@@ -74,6 +74,21 @@ import {
     getAchievableThresholdsForN,
     getAlternativeNRecommendations,
 } from './lite-threshold-params.js';
+import {
+    LITE_MAX_INPUT_AGGREGATE_BYTES,
+    LITE_MAX_INPUT_FILES,
+    liteInputSelectionWithinProfile,
+    readLiteCreateProfile,
+} from './lite-profile-validation.js';
+import { renderLiteExportSnapshotView } from './lite-export-renderer.js';
+import {
+    clearLiteExportController,
+    createLiteExportController,
+} from './lite-export-controller.js';
+import {
+    createLiteRestoreController,
+    LiteRestoreOperationCancelledError,
+} from './lite-restore-controller.js';
 
 // Lite retains at most one explicitly authorized successful archive keypair,
 // solely for an immediate custody decision. It must be exported or explicitly
@@ -97,18 +112,16 @@ let liteLogCollapsed = true;
 let unregisterLiteSessionWipe = null;
 const LITE_RESTORE_INLINE_ERROR_ID = 'liteRestoreInlineError';
 const LITE_EXPORT_RANDOM_BYTES = 16;
-const LITE_MAX_INPUT_FILES = 256;
 // With the worst supported n/k expansion (24/2 = 12), this leaves at least
 // 32 MiB inside the immutable 128 MiB browser-export aggregate profile for
 // QVPACK framing, QENC overhead, shares, and embedded lifecycle artifacts.
-const LITE_MAX_INPUT_AGGREGATE_BYTES = 8 * 1024 * 1024;
 
 /** Ephemeral controller. Exact output names exist only in its private in-memory map. */
 let liteExportController = null;
 let liteExportPreparationKind = null;
 let liteExportEpoch = 0;
 let liteReimportVerification = null;
-let liteRestoreOperation = null;
+const liteRestoreController = createLiteRestoreController();
 let liteTabController = null;
 let boundLiteAuthPolicyControl = null;
 let boundLiteRestoreExpectedSignerControl = null;
@@ -282,13 +295,6 @@ function snapshotLiteRawKeyBackupAcknowledgement() {
     }
 }
 
-function boundedIntegerInput(input, minimum, maximum) {
-    const value = Number(input?.value);
-    return Number.isInteger(value) && value >= minimum && value <= maximum
-        ? value
-        : null;
-}
-
 function readLiteCreateConfiguration() {
     const nInput = document.getElementById('liteN');
     const thresholdInput = document.getElementById('liteThreshold');
@@ -304,32 +310,7 @@ function readLiteCreateConfiguration() {
     ) {
         return null;
     }
-    const n = boundedIntegerInput(
-        nInput,
-        LITE_MIN_SHARDS,
-        LITE_MAX_SHARDS,
-    );
-    const thresholdPercent = boundedIntegerInput(
-        thresholdInput,
-        LITE_MIN_THRESHOLD_PERCENT,
-        LITE_MAX_THRESHOLD_PERCENT,
-    );
-    if (n === null || thresholdPercent === null) return null;
-    return { n, thresholdPercent };
-}
-
-function liteInputSelectionWithinProfile(fileList) {
-    const count = Number(fileList?.length || 0);
-    if (!Number.isSafeInteger(count) || count === 0 || count > LITE_MAX_INPUT_FILES) return false;
-    let aggregate = 0;
-    for (let index = 0; index < count; index += 1) {
-        const file = fileList[index];
-        const size = Number(file?.size);
-        if (!Number.isSafeInteger(size) || size < 0) return false;
-        if (aggregate > LITE_MAX_INPUT_AGGREGATE_BYTES - size) return false;
-        aggregate += size;
-    }
-    return true;
+    return readLiteCreateProfile(nInput.value, thresholdInput.value);
 }
 
 function refreshLiteRawKeyBackupControl() {
@@ -350,7 +331,7 @@ function refreshLiteRawKeyBackupControl() {
     const disabled = liteCreateInProgress ||
         liteExportController !== null ||
         liteReimportVerification !== null ||
-        liteRestoreOperation !== null ||
+        liteRestoreController.isActive() ||
         liteArchiveKeys.hasRetainedKeyPair();
     acknowledgement.disabled = disabled;
     if (disabled) resetLiteRawKeyBackupAcknowledgement();
@@ -363,45 +344,6 @@ function createOpaqueLiteExportBasename() {
         return `qv-${Array.from(randomBytes, (value) => value.toString(16).padStart(2, '0')).join('')}`;
     } finally {
         wipeBytes(randomBytes);
-    }
-}
-
-function exportSourceByteLength(source) {
-    if (source instanceof Uint8Array) return source.byteLength;
-    if (source instanceof Blob) return source.size;
-    throw new Error('Browser export plan rejected.');
-}
-
-function privateExportArtifactMap(plan) {
-    const byExactName = new Map();
-    plan.forEach((artifact, index) => {
-        byExactName.set(artifact.name, {
-            index,
-            byteLength: exportSourceByteLength(artifact.source),
-        });
-    });
-    return byExactName;
-}
-
-function exportRoleLabel(role) {
-    switch (role) {
-        case 'shard': return 'Shard artifact';
-        case 'archive-state': return 'Archive-state artifact';
-        case 'lifecycle-bundle': return 'Lifecycle-bundle artifact';
-        case 'private-key': return 'Private-key artifact';
-        case 'public-key': return 'Public-key artifact';
-        default: return 'Artifact';
-    }
-}
-
-function exportStateLabel(state) {
-    switch (state) {
-        case BROWSER_EXPORT_STATES.READY: return 'Ready for individual download';
-        case BROWSER_EXPORT_STATES.REQUESTED_UNVERIFIED: return 'Download requested; re-import not verified';
-        case BROWSER_EXPORT_STATES.VERIFIED: return 'Exact name, size, and SHA3-512 digest verified';
-        case BROWSER_EXPORT_STATES.FAILED: return 'Verification failed; retry required';
-        case BROWSER_EXPORT_STATES.CANCELLED: return 'Cancelled; best-effort cleanup attempted';
-        default: return 'Unavailable';
     }
 }
 
@@ -457,87 +399,14 @@ function requireLiteExportControls({ requireReachable = false, preparation = fal
 }
 
 function renderLiteExportSnapshot(kind, snapshot, { active = true } = {}) {
-    const {
-        panel,
-        title,
-        status,
-        rowsRoot,
-        reimportInput,
-        reimportButton,
-        cancelButton,
-    } = requireLiteExportControls();
-
-    const rows = snapshot?.rows || [];
-    const verifiedCount = rows.filter((row) => row.state === BROWSER_EXPORT_STATES.VERIFIED).length;
-    panel.hidden = false;
-    title.textContent = kind === 'key-backup'
-        ? 'Verify optional 1-of-1 key artifacts'
-        : 'Verify required archive artifacts';
-    if (snapshot?.complete) {
-        status.textContent = `${verifiedCount} of ${rows.length} artifacts passed exact name, size, and SHA3-512 digest re-import verification. Download requests are not durable-storage proof.`;
-    } else if (kind === 'key-backup') {
-        status.textContent = `${verifiedCount} of ${rows.length} optional key artifacts re-import verified. The threshold archive is already complete; cancel this optional export if a 1-of-1 copy is not required.`;
-    } else {
-        status.textContent = `${verifiedCount} of ${rows.length} required archive artifacts re-import verified. Creation remains incomplete until every row is verified.`;
-    }
-
-    const totalsByRole = new Map();
-    rows.forEach((row) => totalsByRole.set(row.role, (totalsByRole.get(row.role) || 0) + 1));
-    const ordinalsByRole = new Map();
-    rowsRoot.replaceChildren();
-    rows.forEach((row) => {
-        const ordinal = (ordinalsByRole.get(row.role) || 0) + 1;
-        ordinalsByRole.set(row.role, ordinal);
-
-        const item = document.createElement('li');
-        item.className = 'lite-export-session-row';
-        item.setAttribute('data-testid', `lite-export-row-${row.index}`);
-
-        const identity = document.createElement('span');
-        identity.className = 'lite-export-session-role';
-        identity.textContent = `${exportRoleLabel(row.role)} ${ordinal} of ${totalsByRole.get(row.role)}`;
-
-        const state = document.createElement('span');
-        state.className = 'lite-export-session-state';
-        state.textContent = exportStateLabel(row.state);
-
-        const action = document.createElement('button');
-        action.type = 'button';
-        action.className = 'button secondary small';
-        action.setAttribute('data-testid', `lite-export-row-action-${row.index}`);
-        if (row.state === BROWSER_EXPORT_STATES.READY) {
-            action.textContent = 'Download';
-        } else if (
-            row.state === BROWSER_EXPORT_STATES.REQUESTED_UNVERIFIED ||
-            row.state === BROWSER_EXPORT_STATES.FAILED
-        ) {
-            action.textContent = 'Retry';
-        } else {
-            action.textContent = row.state === BROWSER_EXPORT_STATES.VERIFIED ? 'Verified' : 'Unavailable';
-            action.disabled = true;
-        }
-        if (!active) action.disabled = true;
-        if (active) {
-            action.addEventListener('click', (event) => {
-                if (!event.isTrusted || !action.isConnected || !rowsRoot.contains(action)) return;
-                void requestLiteExportArtifact(row.index);
-            });
-        }
-
-        item.append(identity, state, action);
-        rowsRoot.appendChild(item);
+    renderLiteExportSnapshotView({
+        kind,
+        snapshot,
+        controls: requireLiteExportControls(),
+        active,
+        verificationActive: liteReimportVerification !== null,
+        onRequest: (index) => { void requestLiteExportArtifact(index); },
     });
-
-    const reimportEnabled = active && liteReimportVerification === null;
-    reimportInput.disabled = !reimportEnabled;
-    reimportButton.disabled = !reimportEnabled;
-    reimportButton.classList.toggle('initially-hidden', !active);
-    cancelButton.disabled = !active;
-    cancelButton.textContent = kind === 'key-backup'
-        ? 'Cancel & discard pending 1-of-1 key'
-        : 'Cancel incomplete archive export';
-    cancelButton.classList.toggle('initially-hidden', !active);
-    panel.classList.remove('initially-hidden');
     if (active) requireLiteExportControls({ requireReachable: true });
     return true;
 }
@@ -687,13 +556,7 @@ function completeLiteExportSession(controller, snapshot) {
     liteExportController = null;
     try { revokeAllLiteObjectUrls(); } catch { /* Continue security settlement. */ }
     runLiteUiBestEffort(refreshLiteExternalCopyWarning);
-    try { controller.objectUrls.clear(); } catch { /* Continue security settlement. */ }
-    try {
-        for (const timer of controller.objectUrlTimers.values()) clearTimeout(timer);
-    } catch { /* Continue security settlement. */ }
-    try { controller.objectUrlTimers.clear(); } catch { /* Continue security settlement. */ }
-    try { controller.requesting.clear(); } catch { /* Continue security settlement. */ }
-    try { controller.exactArtifacts.clear(); } catch { /* Continue security settlement. */ }
+    clearLiteExportController(controller);
 
     if (controller.kind === 'archive') {
         let settlementFailed = false;
@@ -919,14 +782,7 @@ function cancelLiteExportSession({ announce = true } = {}) {
         liteExportController = null;
         const archiveArtifactMayExist =
             controller.kind === 'archive' && controller.artifactRequestAttempted === true;
-        try { controller.session.cancel(); } catch { /* Continue key settlement. */ }
-        try { controller.exactArtifacts.clear(); } catch { /* Continue key settlement. */ }
-        try {
-            for (const timer of controller.objectUrlTimers.values()) clearTimeout(timer);
-        } catch { /* Continue key settlement. */ }
-        try { controller.objectUrlTimers.clear(); } catch { /* Continue key settlement. */ }
-        try { controller.objectUrls.clear(); } catch { /* Continue key settlement. */ }
-        try { controller.requesting.clear(); } catch { /* Continue key settlement. */ }
+        clearLiteExportController(controller, { cancelSession: true });
         if (controller.kind === 'archive') {
             try {
                 liteArchiveKeys.discardOperation(controller.keyOperation);
@@ -1196,17 +1052,8 @@ function summarizeLiteRestoreInputs(files) {
         : 'Lite restore input set';
 }
 
-class LiteRestoreOperationCancelledError extends Error {
-    constructor() {
-        super('Lite restore operation cancelled.');
-        this.name = 'LiteRestoreOperationCancelledError';
-    }
-}
-
 function assertLiteRestoreOperation(operation) {
-    if (liteRestoreOperation !== operation || operation?.cancelled === true) {
-        throw new LiteRestoreOperationCancelledError();
-    }
+    liteRestoreController.assertActive(operation);
 }
 
 function publishLiteRestoreBlob(operation, blob, filename) {
@@ -1262,8 +1109,7 @@ function publishLiteRestoreBlob(operation, blob, filename) {
 }
 
 function cancelLiteRestoreOperation() {
-    if (!liteRestoreOperation) return false;
-    liteRestoreOperation.cancelled = true;
+    if (!liteRestoreController.cancel()) return false;
     runLiteUiBestEffort(updateCreateShardsButton);
     return true;
 }
@@ -1580,7 +1426,7 @@ function refreshLiteWorkflowNavigation() {
     if (!protectTab || !restoreTab) return;
 
     const createCustodyBlocked = unresolvedLiteCreateCustodyState() !== null;
-    const restoreBlocked = liteRestoreOperation !== null;
+    const restoreBlocked = liteRestoreController.isActive();
     protectTab.disabled = restoreBlocked;
     protectTab.setAttribute('aria-disabled', String(restoreBlocked));
     restoreTab.disabled = createCustodyBlocked;
@@ -1625,7 +1471,7 @@ function updateCreateShardsButton() {
     const operationLocked = liteCreateInProgress ||
         liteExportController !== null ||
         liteReimportVerification !== null ||
-        liteRestoreOperation !== null ||
+        liteRestoreController.isActive() ||
         isLiteObjectUrlAccountingCompromised();
     const custodyDecisionPending = liteArchiveKeys.hasRetainedKeyPair();
     btn.disabled = operationLocked || custodyDecisionPending || !validSelection || !validConfig ||
@@ -1645,7 +1491,7 @@ async function downloadLiteKeys() {
         liteCreateInProgress ||
         liteExportController ||
         liteReimportVerification ||
-        liteRestoreOperation ||
+        liteRestoreController.isActive() ||
         isLiteObjectUrlAccountingCompromised()
     ) {
         if (isLiteObjectUrlAccountingCompromised()) {
@@ -1658,7 +1504,6 @@ async function downloadLiteKeys() {
     }
     let retainedKeyPair = null;
     let session = null;
-    let exactArtifacts = null;
     let candidateController = null;
     let handedOff = false;
     let exportEpoch = null;
@@ -1700,24 +1545,17 @@ async function downloadLiteKeys() {
                 role: 'public-key',
             },
         ];
-        exactArtifacts = privateExportArtifactMap(plan);
         session = await createBrowserExportSession(plan);
         if (exportEpoch !== liteExportEpoch) {
             session.cancel();
-            exactArtifacts.clear();
             return;
         }
 
-        candidateController = {
+        candidateController = createLiteExportController({
             kind: 'key-backup',
             session,
-            exactArtifacts,
-            objectUrls: new Map(),
-            objectUrlTimers: new Map(),
-            requesting: new Set(),
-            privateKeyRequestAttempted: false,
-            artifactRequestAttempted: false,
-        };
+            plan,
+        });
         renderLiteExportSnapshot('key-backup', session.snapshot());
         log('Optional 1-of-1 key artifacts are held temporarily; each requires an individual download request and exact name, size, and SHA3-512 digest verification.', { isLiteMode: true });
 
@@ -1735,8 +1573,11 @@ async function downloadLiteKeys() {
         if (liteExportController === candidateController) {
             liteExportController = null;
         }
-        try { session?.cancel(); } catch { /* Continue ownership return. */ }
-        try { exactArtifacts?.clear(); } catch { /* Continue ownership return. */ }
+        if (candidateController) {
+            clearLiteExportController(candidateController, { cancelSession: true });
+        } else {
+            try { session?.cancel(); } catch { /* Continue ownership return. */ }
+        }
         let restoredForRetry = retainedKeyPair === null && liteArchiveKeys.hasRetainedKeyPair();
         if (retainedKeyPair && exportEpoch === liteExportEpoch) {
             try {
@@ -1774,7 +1615,7 @@ async function downloadLiteKeys() {
 }
 
 function discardPendingLiteKeys() {
-    if (liteCreateInProgress || liteExportController || liteReimportVerification || liteRestoreOperation) {
+    if (liteCreateInProgress || liteExportController || liteReimportVerification || liteRestoreController.isActive()) {
         runLiteUiBestEffort(updateCreateShardsButton);
         return;
     }
@@ -1821,14 +1662,14 @@ async function createLiteShards() {
         liteCreateInProgress ||
         liteExportController !== null ||
         liteReimportVerification !== null ||
-        liteRestoreOperation !== null ||
+        liteRestoreController.isActive() ||
         liteArchiveKeys.hasRetainedKeyPair() ||
         isLiteObjectUrlAccountingCompromised()
     ) {
         resetLiteRawKeyBackupAcknowledgement();
         if (isLiteObjectUrlAccountingCompromised()) {
             showToast('Lite publication is unavailable in this page after a capability-cleanup failure; reload before creating another archive.', 'error');
-        } else if (liteRestoreOperation) {
+        } else if (liteRestoreController.isActive()) {
             showToast('Wait for the active Lite Restore to settle before creating an archive.', 'warning');
         } else if (liteArchiveKeys.hasRetainedKeyPair()) {
             showToast('Export or explicitly discard the pending 1-of-1 key before creating another archive.', 'warning');
@@ -1913,7 +1754,7 @@ async function createLiteShards() {
     let archiveStateBytes = null;
     let lifecycleBundleBytes = null;
     let pendingSession = null;
-    let exactArtifacts = null;
+    let candidateController = null;
     let handedOff = false;
     let keyOperation;
     try {
@@ -2017,25 +1858,20 @@ async function createLiteShards() {
             },
         );
 
-        exactArtifacts = privateExportArtifactMap(plan);
         pendingSession = await createBrowserExportSession(plan);
         liteArchiveKeys.assertActive(keyOperation);
         if (exportEpoch !== liteExportEpoch) {
             throw new LiteArchiveCreationCancelledError();
         }
 
-        const candidateController = {
+        candidateController = createLiteExportController({
             kind: 'archive',
             session: pendingSession,
-            exactArtifacts,
-            objectUrls: new Map(),
-            objectUrlTimers: new Map(),
-            requesting: new Set(),
+            plan,
             keyOperation,
             retainRawKeyForBackup,
             shardCount,
-            artifactRequestAttempted: false,
-        };
+        });
         refreshLiteKeyAvailability();
         renderLiteExportSnapshot('archive', pendingSession.snapshot());
 
@@ -2062,10 +1898,13 @@ async function createLiteShards() {
         handedOff = true;
         keyOperation = null;
         pendingSession = null;
-        exactArtifacts = null;
+        candidateController = null;
     } catch (error) {
-        try { pendingSession?.cancel(); } catch { /* Continue operation-key settlement. */ }
-        try { exactArtifacts?.clear(); } catch { /* Continue operation-key settlement. */ }
+        if (candidateController) {
+            clearLiteExportController(candidateController, { cancelSession: true });
+        } else {
+            try { pendingSession?.cancel(); } catch { /* Continue operation-key settlement. */ }
+        }
         if (error instanceof LiteArchiveCreationCancelledError) {
             runLiteUiBestEffort(() => {
                 logWarning('Lite archive creation cancelled; operation key material was discarded.', { isLiteMode: true });
@@ -2110,7 +1949,7 @@ async function restoreLiteShards() {
         return;
     }
 
-    if (unresolvedLiteCreateCustodyState() !== null || liteRestoreOperation !== null) {
+    if (unresolvedLiteCreateCustodyState() !== null || liteRestoreController.isActive()) {
         showInlineError(LITE_RESTORE_INLINE_ERROR_ID, {
             title: 'Lite restore blocked',
             cause: 'Another Lite custody or restore workflow remains unresolved.',
@@ -2174,8 +2013,7 @@ async function restoreLiteShards() {
 
     const selectedFiles = [...shardsInput.files];
     const expectedEd25519Signer = String(expectedSignerControl.value || '').trim();
-    const operation = { cancelled: false };
-    liteRestoreOperation = operation;
+    const operation = liteRestoreController.begin();
     let shardBytesArr = [];
     let parsedShards = [];
     let bundleEntries = [];
@@ -2209,7 +2047,7 @@ async function restoreLiteShards() {
             files: selectedFiles,
             expectedSignerInput: expectedSignerControl,
             expectedEd25519Signer,
-            isCurrent: () => liteRestoreOperation === operation && operation.cancelled !== true,
+            isCurrent: () => liteRestoreController.isCurrent(operation),
         });
         assertLiteRestoreOperation(operation);
         if (preflight?.canEvaluate !== true) {
@@ -2405,7 +2243,7 @@ async function restoreLiteShards() {
             // branch. Re-apply the terminal clear unconditionally at settlement.
             runLiteUiBestEffort(clearLiteRestoreSessionPresentation);
         }
-        if (liteRestoreOperation === operation) liteRestoreOperation = null;
+        liteRestoreController.settle(operation);
         runLiteUiBestEffort(() => setWorkflowBusy('liteViewRestore', false));
         runLiteUiBestEffort(updateCreateShardsButton);
         if (!operation.cancelled) void updateShardsStatus();
@@ -2470,9 +2308,8 @@ function unresolvedLiteCreateCustodyState() {
 }
 
 function unresolvedLiteModeSwitchState() {
-    if (liteRestoreOperation) {
-        return liteRestoreOperation.cancelled ? 'restore-settling' : 'restore';
-    }
+    const restoreStatus = liteRestoreController.status();
+    if (restoreStatus) return restoreStatus;
     return unresolvedLiteCreateCustodyState();
 }
 
