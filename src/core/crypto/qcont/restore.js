@@ -7,21 +7,18 @@
  */
 import { sha3_512 } from '@noble/hashes/sha3.js';
 import { hashBytes } from '../index.js';
-import { asciiBytes, base64ToBytes, bytesEqual, digestSha256, toHex } from '../bytes.js';
+import { base64ToBytes, bytesEqual, digestSha256, toHex } from '../bytes.js';
 import {
   dedupeTimestampEvidenceForPresentation,
   resolveOpenTimestampTarget,
 } from '../auth/opentimestamps.js';
 import { computeDetachedSignatureIdentityDigestHex } from '../auth/signature-identity.js';
-import { isSupportedStellarSignatureDocumentBytes, verifyStellarSigAgainstBytes } from '../auth/stellar-sig.js';
-import { normalizePqPublicKeyPins, packPqpk, verifyQsigAgainstBytes } from '../auth/qsig.js';
+import { verifyStellarSigAgainstBytes } from '../auth/stellar-sig.js';
+import { normalizePqPublicKeyPins, packPqpk } from '../auth/qsig.js';
 import {
   canonicalizeArchiveStateDescriptor,
-  canonicalizeCohortBinding,
-  canonicalizeSourceEvidence,
   decodeLifecycleSignatureBytes,
   deriveCohortId,
-  inspectLifecycleTransitions,
   LIFECYCLE_SIGNATURE_FAMILY_DESCRIPTORS,
   parseArchiveStateDescriptorBytes,
   parseLifecycleBundleBytes,
@@ -31,22 +28,26 @@ import { validateContainerPolicyMetadata } from '../policy.js';
 import { resolveErasureRuntime } from '../erasure-runtime.js';
 import {
   assertArchiveStateMatchesQencMetadata,
-  mergeLifecycleShardIntoCohortGroups,
   normalizeHexString,
-  rehydrateLifecycleBundleForCohort,
   reconstructLifecycleCohortMaterial,
 } from './lifecycle-cohort-shared.js';
+import { evaluateSuccessorArchivePolicy } from './restore-policy.js';
+import { resolveSuccessorArchiveContext } from './restore-context.js';
+import {
+  buildLifecycleVerificationFailureResult,
+  buildSelfSignedIgnoredWarning,
+  detectExternalLifecycleSignatureType,
+  verifySuccessorQsigWithPinnedKeys,
+} from './restore-signatures.js';
+import {
+  buildEmptySuccessorSourceEvidenceReport,
+  buildEmptySuccessorTransitionReport,
+  buildSuccessorSourceEvidenceReport,
+  buildSuccessorTransitionReport,
+  finalizeSuccessorAuthenticityReport,
+} from './restore-authenticity.js';
 
-const MAGIC_QSIG = asciiBytes('PQSG');
-const PIN_MISMATCH_WARNING_PREFIX = 'Pinned PQ signer key did not match';
 const KEY_COMMITMENT_MAX_LEN = 32;
-
-function ensurePositiveInteger(value, field, min = 1) {
-  if (!Number.isInteger(value) || value < min) {
-    throw new Error(`Invalid ${field}`);
-  }
-  return value;
-}
 
 function dedupeWarnings(warnings) {
   return [...new Set((Array.isArray(warnings) ? warnings : []).filter(Boolean))];
@@ -64,252 +65,6 @@ function isSuccessorParsedShard(shard) {
   );
 }
 
-function detectExternalLifecycleSignatureType(signature) {
-  const bytes = signature?.bytes;
-  if (!(bytes instanceof Uint8Array) || bytes.length === 0) return 'unknown';
-  if (bytes.length >= MAGIC_QSIG.length && bytesEqual(bytes.subarray(0, MAGIC_QSIG.length), MAGIC_QSIG)) {
-    return 'qsig';
-  }
-  return isSupportedStellarSignatureDocumentBytes(bytes) ? 'stellar-sig' : 'unknown';
-}
-
-function buildLifecycleVerificationFailureResult({
-  family = 'archive-approval',
-  source = 'bundle',
-  format = 'unknown',
-  suite = format === 'qsig' ? 'unknown' : 'ed25519',
-  name = 'signature',
-  artifactId = name,
-  error = 'Verification failed',
-  warnings = [],
-  targetType = '',
-  targetRef = '',
-}) {
-  return {
-    ok: false,
-    selfSigned: false,
-    family,
-    source,
-    format,
-    suite,
-    type: format === 'stellar-sig' ? 'sig' : format,
-    embeddedKeyVerified: false,
-    bundledKeyVerified: false,
-    externallyPinned: false,
-    authorizedForPolicy: false,
-    // Deprecated compatibility aliases; bundlePinned is not a trust signal.
-    bundlePinned: false,
-    userPinned: false,
-    signerPinned: false,
-    strongPq: false,
-    name,
-    artifactId,
-    error,
-    warnings: dedupeWarnings(warnings),
-    targetType,
-    targetRef,
-  };
-}
-
-function buildSelfSignedIgnoredWarning(result) {
-  const name = String(result?.name || result?.artifactId || 'detached PQ signature').trim();
-  return `${name}: detached PQ signature verified only with the embedded signer key and was ignored for archive policy because no external signer pin verified.`;
-}
-
-function buildPinnedPqSignerMismatchFailure(verified, mismatchWarning) {
-  return {
-    ...(verified || {}),
-    ok: false,
-    selfSigned: false,
-    bundledKeyVerified: false,
-    externallyPinned: false,
-    authorizedForPolicy: false,
-    // Deprecated compatibility aliases; bundlePinned is not a trust signal.
-    bundlePinned: false,
-    userPinned: false,
-    signerPinned: false,
-    type: 'qsig',
-    format: 'qsig',
-    error: mismatchWarning,
-    warnings: dedupeWarnings([
-      ...((verified?.warnings || []).filter((warning) => !String(warning).startsWith(PIN_MISMATCH_WARNING_PREFIX))),
-    ]),
-  };
-}
-
-function safeVerifySuccessorQsigAgainstBytes(options) {
-  try {
-    return verifyQsigAgainstBytes(options);
-  } catch (error) {
-    return buildLifecycleVerificationFailureResult({
-      format: 'qsig',
-      suite: 'unknown',
-      error: error?.message || String(error),
-    });
-  }
-}
-
-function verifySuccessorQsigWithPinnedKeys({
-  messageBytes,
-  qsigBytes,
-  bundlePqPublicKeyFileBytes = null,
-  normalizedPinnedPqPins = [],
-  requireBundledPqKeyMatch = false,
-}) {
-  if (normalizedPinnedPqPins.length === 0) {
-    return safeVerifySuccessorQsigAgainstBytes({
-      messageBytes,
-      qsigBytes,
-      bundlePqPublicKeyFileBytes,
-      pinnedPqPublicKeyFileBytes: null,
-      requireBundledPqKeyMatch,
-    });
-  }
-
-  if (normalizedPinnedPqPins.length === 1) {
-    const verified = safeVerifySuccessorQsigAgainstBytes({
-      messageBytes,
-      qsigBytes,
-      bundlePqPublicKeyFileBytes,
-      pinnedPqPublicKeyFileBytes: normalizedPinnedPqPins[0].bytes,
-      requireBundledPqKeyMatch,
-    });
-    if (!verified.ok || verified.externallyPinned === true) {
-      return verified;
-    }
-    const mismatchWarning = bundlePqPublicKeyFileBytes instanceof Uint8Array
-      ? 'Provided PQ signer keys did not match the bundled signer key.'
-      : 'Provided PQ signer keys did not match this verified signature.';
-    return buildPinnedPqSignerMismatchFailure({
-      ...verified,
-      warnings: dedupeWarnings([
-        ...(verified.warnings || []).filter((warning) => !String(warning).startsWith(PIN_MISMATCH_WARNING_PREFIX)),
-      ]),
-    }, mismatchWarning);
-  }
-
-  let baseline = null;
-  let firstOk = null;
-  const matches = [];
-  const retainedWarnings = [];
-
-  for (const candidatePin of normalizedPinnedPqPins) {
-    const result = safeVerifySuccessorQsigAgainstBytes({
-      messageBytes,
-      qsigBytes,
-      bundlePqPublicKeyFileBytes,
-      pinnedPqPublicKeyFileBytes: candidatePin.bytes,
-      requireBundledPqKeyMatch,
-    });
-    if (!baseline) baseline = result;
-    if (!firstOk && result.ok) firstOk = result;
-    for (const warning of result.warnings || []) {
-      if (!String(warning).startsWith(PIN_MISMATCH_WARNING_PREFIX)) {
-        retainedWarnings.push(warning);
-      }
-    }
-    if (result.ok && result.externallyPinned === true) {
-      matches.push(result);
-    }
-  }
-
-  if (matches.length > 1) {
-    return buildLifecycleVerificationFailureResult({
-      format: 'qsig',
-      suite: 'unknown',
-      error: 'Multiple provided .pqpk files match this detached PQ signature. Keep only one exact PQ pin per signer.',
-      warnings: dedupeWarnings(retainedWarnings),
-    });
-  }
-
-  if (matches.length === 1) {
-    return {
-      ...matches[0],
-      warnings: dedupeWarnings(matches[0].warnings || []),
-    };
-  }
-
-  const verified = firstOk || safeVerifySuccessorQsigAgainstBytes({
-    messageBytes,
-    qsigBytes,
-    bundlePqPublicKeyFileBytes,
-    pinnedPqPublicKeyFileBytes: null,
-    requireBundledPqKeyMatch,
-  });
-  if (!verified.ok) {
-    return {
-      ...verified,
-      warnings: dedupeWarnings([...retainedWarnings, ...(verified.warnings || [])]),
-    };
-  }
-
-  const mismatchWarning = bundlePqPublicKeyFileBytes instanceof Uint8Array
-    ? 'Provided PQ signer keys did not match the bundled signer key.'
-    : 'Provided PQ signer keys did not match this verified signature.';
-
-  return buildPinnedPqSignerMismatchFailure({
-    ...verified,
-    warnings: dedupeWarnings([
-      ...retainedWarnings,
-      ...(verified.warnings || []).filter((warning) => !String(warning).startsWith(PIN_MISMATCH_WARNING_PREFIX)),
-    ]),
-  }, mismatchWarning);
-}
-
-function collectSuccessorCandidateCohorts(shards) {
-  const byIdentity = new Map();
-  for (const shard of shards) {
-    mergeLifecycleShardIntoCohortGroups(byIdentity, shard, {
-      groupLabel: 'candidate set',
-      missingIdentityMessage: 'Successor shard is missing archive/state/cohort identity',
-    });
-  }
-  return [...byIdentity.values()];
-}
-
-function analyzeSameStateSuccessorCohorts(candidates) {
-  const byState = new Map();
-  for (const candidate of candidates) {
-    const key = `${candidate.archiveId}:${candidate.stateId}`;
-    if (!byState.has(key)) {
-      byState.set(key, {
-        archiveId: candidate.archiveId,
-        stateId: candidate.stateId,
-        candidates: [],
-      });
-    }
-    byState.get(key).candidates.push(candidate);
-  }
-
-  const states = [...byState.values()].map((entry) => ({
-    archiveId: entry.archiveId,
-    stateId: entry.stateId,
-    candidates: entry.candidates,
-    cohortIds: [...new Set(entry.candidates.map((candidate) => candidate.cohortId))].sort(),
-    mixedLifecycleBundleVariantCohorts: entry.candidates
-      .filter((candidate) => candidate.embeddedLifecycleBundles.size > 1)
-      .map((candidate) => candidate.cohortId)
-      .sort(),
-  })).map((entry) => ({
-    ...entry,
-    forkDetected: entry.cohortIds.length > 1,
-  }));
-
-  return {
-    states,
-    byState: new Map(states.map((entry) => [`${entry.archiveId}:${entry.stateId}`, entry])),
-  };
-}
-
-function buildSameStateForkRejectionMessage(stateAnalysis) {
-  return [
-    `Multiple valid cohorts were detected for archive ${stateAnalysis.archiveId} state ${stateAnalysis.stateId}.`,
-    `Cohort IDs: ${stateAnalysis.cohortIds.join(', ')}.`,
-    'Restore rejects mixed same-state cohorts; provide shards from exactly one internally consistent cohort.',
-    'Quantum Vault will not auto-select a winner by timestamp, attachment count, or lexical identifier order.',
-  ].join(' ');
-}
-
 function collectSortedUniqueLifecycleBundleDigests(shards) {
   return [...new Set(
     (Array.isArray(shards) ? shards : [])
@@ -323,225 +78,6 @@ function buildMixedLifecycleBundleVariantWarning(embeddedLifecycleBundleDigestsU
     return '';
   }
   return `Payload reconstruction used shards carrying multiple embedded lifecycle-bundle digests (${embeddedLifecycleBundleDigestsUsed.join(', ')}); authenticity and policy were evaluated against selected lifecycle bundle ${selectedLifecycleBundleDigestHex}.`;
-}
-
-function buildSuccessorTransitionReport(lifecycleBundle, signatureResults = []) {
-  const inspection = inspectLifecycleTransitions(lifecycleBundle);
-  const maintenanceByDigest = new Map();
-
-  for (const result of Array.isArray(signatureResults) ? signatureResults : []) {
-    if (String(result?.family || '') !== 'maintenance') continue;
-    const digestHex = normalizeHexString(result?.targetDigest?.value);
-    if (!digestHex) continue;
-    if (!maintenanceByDigest.has(digestHex)) {
-      maintenanceByDigest.set(digestHex, {
-        signatureIds: [],
-        verifiedSignatureIds: [],
-        purposeLabels: [],
-      });
-    }
-    const entry = maintenanceByDigest.get(digestHex);
-    const signatureId = result?.artifactId || result?.name || '';
-    if (signatureId) {
-      entry.signatureIds.push(signatureId);
-      if (result?.ok === true) {
-        entry.verifiedSignatureIds.push(signatureId);
-      }
-    }
-    entry.purposeLabels.push(...(Array.isArray(result?.maintenancePurposeLabels) ? result.maintenancePurposeLabels : []));
-  }
-
-  const records = inspection.records.map((record) => {
-    const maintenance = maintenanceByDigest.get(record.digest.value) || {
-      signatureIds: [],
-      verifiedSignatureIds: [],
-      purposeLabels: [],
-    };
-    return {
-      index: record.index,
-      digestHex: record.digest.value,
-      transitionType: record.transitionRecord.transitionType,
-      archiveId: record.transitionRecord.archiveId,
-      fromStateId: record.transitionRecord.fromStateId,
-      toStateId: record.transitionRecord.toStateId,
-      fromCohortId: record.transitionRecord.fromCohortId,
-      toCohortId: record.transitionRecord.toCohortId,
-      fromCohortBindingDigest: record.transitionRecord.fromCohortBindingDigest,
-      toCohortBindingDigest: record.transitionRecord.toCohortBindingDigest,
-      maintenanceSignatureIds: [...new Set(maintenance.signatureIds)].sort(),
-      verifiedMaintenanceSignatureIds: [...new Set(maintenance.verifiedSignatureIds)].sort(),
-      maintenanceSignatureCount: [...new Set(maintenance.signatureIds)].length,
-      verifiedMaintenanceSignatureCount: [...new Set(maintenance.verifiedSignatureIds)].length,
-      maintenancePurposeLabels: [...new Set([
-        ...(Array.isArray(record.maintenancePurposeLabels) ? record.maintenancePurposeLabels : []),
-        ...maintenance.purposeLabels,
-      ])].sort(),
-    };
-  });
-
-  return {
-    present: inspection.present,
-    chainValid: inspection.chainValid,
-    validationScope: inspection.validationScope,
-    count: records.length,
-    signed: records.some((record) => record.maintenanceSignatureCount > 0),
-    maintenanceSignatureVerified: records.some((record) => record.verifiedMaintenanceSignatureCount > 0),
-    maintenancePurposeLabels: [...new Set(records.flatMap((record) => record.maintenancePurposeLabels))].sort(),
-    currentArchiveId: inspection.archiveId,
-    currentStateId: inspection.stateId,
-    currentCohortId: inspection.currentCohortId,
-    currentCohortBindingDigestHex: inspection.currentCohortBindingDigest.value,
-    records,
-  };
-}
-
-function buildSuccessorSourceEvidenceReport(lifecycleBundle, signatureResults = []) {
-  const sourceEvidenceByDigest = new Map();
-
-  for (const result of Array.isArray(signatureResults) ? signatureResults : []) {
-    if (String(result?.family || '') !== 'source-evidence') continue;
-    const digestHex = normalizeHexString(result?.targetDigest?.value);
-    if (!digestHex) continue;
-    if (!sourceEvidenceByDigest.has(digestHex)) {
-      sourceEvidenceByDigest.set(digestHex, {
-        signatureIds: [],
-        verifiedSignatureIds: [],
-      });
-    }
-    const entry = sourceEvidenceByDigest.get(digestHex);
-    const signatureId = result?.artifactId || result?.name || '';
-    if (signatureId) {
-      entry.signatureIds.push(signatureId);
-      if (result?.ok === true) {
-        entry.verifiedSignatureIds.push(signatureId);
-      }
-    }
-  }
-
-  const records = (Array.isArray(lifecycleBundle?.sourceEvidence) ? lifecycleBundle.sourceEvidence : []).map((sourceEvidence, index) => {
-    const canonicalSourceEvidence = canonicalizeSourceEvidence(sourceEvidence);
-    const digestHex = canonicalSourceEvidence.digest.value;
-    const signatures = sourceEvidenceByDigest.get(digestHex) || {
-      signatureIds: [],
-      verifiedSignatureIds: [],
-    };
-    const signatureIds = [...new Set(signatures.signatureIds)].sort();
-    const verifiedSignatureIds = [...new Set(signatures.verifiedSignatureIds)].sort();
-    const externalSourceSignatureRefs = Array.isArray(sourceEvidence.externalSourceSignatureRefs)
-      ? [...sourceEvidence.externalSourceSignatureRefs]
-      : [];
-    const descriptiveFieldNames = typeof sourceEvidence.mediaType === 'string' && sourceEvidence.mediaType.length > 0
-      ? ['mediaType']
-      : [];
-
-    return {
-      index,
-      digestHex,
-      targetRef: `source-evidence:sha3-512:${digestHex}`,
-      relationType: sourceEvidence.relationType,
-      sourceObjectType: sourceEvidence.sourceObjectType,
-      sourceDigests: sourceEvidence.sourceDigests.map((digest) => ({ ...digest })),
-      externalSourceSignatureRefs,
-      externalSourceSignatureRefCount: externalSourceSignatureRefs.length,
-      descriptiveFieldNames,
-      mediaType: sourceEvidence.mediaType || null,
-      sourceEvidenceSignatureIds: signatureIds,
-      verifiedSourceEvidenceSignatureIds: verifiedSignatureIds,
-      sourceEvidenceSignatureCount: signatureIds.length,
-      verifiedSourceEvidenceSignatureCount: verifiedSignatureIds.length,
-    };
-  });
-
-  return {
-    present: records.length > 0,
-    count: records.length,
-    signed: records.some((record) => record.sourceEvidenceSignatureCount > 0),
-    signatureVerified: records.some((record) => record.verifiedSourceEvidenceSignatureCount > 0),
-    sourceEvidenceSignatureCount: records.reduce((sum, record) => sum + record.sourceEvidenceSignatureCount, 0),
-    verifiedSourceEvidenceSignatureCount: records.reduce((sum, record) => sum + record.verifiedSourceEvidenceSignatureCount, 0),
-    externalSourceSignatureRefCount: records.reduce((sum, record) => sum + record.externalSourceSignatureRefCount, 0),
-    externalSourceSignatureRefsPresent: records.some((record) => record.externalSourceSignatureRefCount > 0),
-    descriptiveFieldNames: [...new Set(records.flatMap((record) => record.descriptiveFieldNames))].sort(),
-    records,
-  };
-}
-
-function buildEmptySuccessorTransitionReport({ archiveId = '', stateId = '' } = {}) {
-  return {
-    present: false,
-    chainValid: false,
-    validationScope: 'unavailable',
-    count: 0,
-    signed: false,
-    maintenanceSignatureVerified: false,
-    maintenancePurposeLabels: [],
-    currentArchiveId: archiveId,
-    currentStateId: stateId,
-    currentCohortId: '',
-    currentCohortBindingDigestHex: '',
-    records: [],
-  };
-}
-
-function buildEmptySuccessorSourceEvidenceReport() {
-  return {
-    present: false,
-    count: 0,
-    signed: false,
-    signatureVerified: false,
-    sourceEvidenceSignatureCount: 0,
-    verifiedSourceEvidenceSignatureCount: 0,
-    externalSourceSignatureRefCount: 0,
-    externalSourceSignatureRefsPresent: false,
-    descriptiveFieldNames: [],
-    records: [],
-  };
-}
-
-function buildSuccessorAuthenticityStatus(report, {
-  integrityVerified = true,
-  cohortForkDetected = false,
-  bundleCohortMixed = false,
-  mixedLifecycleBundleVariantsWithinCohort = bundleCohortMixed,
-} = {}) {
-  const verificationStatus = report?.verification?.status || {};
-  const policySatisfied = report?.policy?.satisfied === true;
-  const bundledKeyVerified = verificationStatus.bundledKeyVerified === true;
-  const externallyPinned = verificationStatus.externallyPinned === true;
-  return {
-    integrityVerified,
-    archiveApprovalSignatureVerified: verificationStatus.archiveApprovalSignatureVerified === true,
-    strongPqSignatureVerified: verificationStatus.strongPqSignatureVerified === true,
-    archiveApprovalCryptographicallyVerified: verificationStatus.archiveApprovalCryptographicallyVerified === true,
-    strongPqArchiveApprovalCryptographicallyVerified: verificationStatus.strongPqArchiveApprovalCryptographicallyVerified === true,
-    bundledKeyVerified,
-    externallyPinned,
-    authorizedForPolicy: verificationStatus.authorizedForPolicy === true,
-    // Deprecated compatibility aliases fail closed for stale report consumers.
-    signerPinned: externallyPinned,
-    bundlePinned: false,
-    userPinned: externallyPinned,
-    userPinProvided: verificationStatus.userPinProvided === true,
-    transitionRecordPresent: verificationStatus.transitionRecordPresent === true,
-    transitionChainValid: verificationStatus.transitionChainValid === true,
-    sourceEvidencePresent: verificationStatus.sourceEvidencePresent === true,
-    cohortForkDetected,
-    bundleCohortMixed,
-    mixedLifecycleBundleVariantsWithinCohort,
-    maintenanceSignatureVerified: verificationStatus.maintenanceSignatureVerified === true,
-    sourceEvidenceSignatureVerified: verificationStatus.sourceEvidenceSignatureVerified === true,
-    otsEvidenceLinked: verificationStatus.otsEvidenceLinked === true,
-    policySatisfied,
-    archivePolicySatisfied: policySatisfied,
-  };
-}
-
-function finalizeSuccessorAuthenticityReport(report, statusOptions = {}) {
-  return {
-    ...report,
-    warnings: dedupeWarnings(report?.warnings || []),
-    status: buildSuccessorAuthenticityStatus(report, statusOptions),
-  };
 }
 
 function buildLifecycleBundleVerifierInputs(publicKey) {
@@ -741,89 +277,6 @@ function buildLifecycleVerificationCounts(results) {
     unidentifiableSignerWarnings,
     unanchoredArchiveApprovalWarnings,
   };
-}
-
-function evaluateSuccessorArchivePolicy(authPolicy, verification) {
-  const counts = verification?.counts || {
-    cryptographicallyValidArchiveApproval: 0,
-    cryptographicallyValidArchiveApprovalStrongPq: 0,
-    validArchiveApproval: 0,
-    validArchiveApprovalStrongPq: 0,
-    policyEligibleArchiveApproval: 0,
-    policyEligibleArchiveApprovalStrongPq: 0,
-  };
-  const cryptographicallyValid = counts.cryptographicallyValidArchiveApproval || 0;
-  const policyEligible = counts.policyEligibleArchiveApproval || 0;
-  const policyEligibleStrongPq = counts.policyEligibleArchiveApprovalStrongPq || 0;
-  const minValidSignatures = ensurePositiveInteger(
-    Number(authPolicy.minValidSignatures),
-    'authPolicy.minValidSignatures',
-    1
-  );
-  const level = String(authPolicy.level || '');
-
-  if (level === 'integrity-only') {
-    return {
-      level,
-      minValidSignatures,
-      satisfied: true,
-      validArchiveApprovals: policyEligible,
-      cryptographicallyValidArchiveApprovals: cryptographicallyValid,
-      externallyPinnedArchiveApprovals: policyEligible,
-      deficits: { missingArchiveApprovals: 0, missingStrongPqApprovals: 0 },
-      reason: 'integrity-only policy does not require signatures',
-    };
-  }
-
-  if (level === 'any-signature') {
-    const satisfied = policyEligible >= minValidSignatures;
-    const missingArchiveApprovals = Math.max(0, minValidSignatures - policyEligible);
-    return {
-      level,
-      minValidSignatures,
-      satisfied,
-      validArchiveApprovals: policyEligible,
-      cryptographicallyValidArchiveApprovals: cryptographicallyValid,
-      externallyPinnedArchiveApprovals: policyEligible,
-      deficits: { missingArchiveApprovals, missingStrongPqApprovals: 0 },
-      reason: satisfied
-        ? 'required externally pinned archive-approval signature count satisfied'
-        : policyEligible === 0 && cryptographicallyValid > 0
-          ? 'verified archive-approval signatures lack an external signer pin'
-          : policyEligible === 0
-            ? 'no verified archive-approval signature satisfies archive policy'
-            : `externally pinned archive-approval signature threshold not satisfied (${policyEligible}/${minValidSignatures})`,
-    };
-  }
-
-  if (level === 'strong-pq-signature') {
-    const satisfied = (
-      policyEligible >= minValidSignatures &&
-      policyEligibleStrongPq >= 1
-    );
-    const missingArchiveApprovals = Math.max(0, minValidSignatures - policyEligible);
-    const missingStrongPqApprovals = policyEligibleStrongPq >= 1 ? 0 : 1;
-    return {
-      level,
-      minValidSignatures,
-      satisfied,
-      validArchiveApprovals: policyEligible,
-      validStrongPqArchiveApprovals: policyEligibleStrongPq,
-      cryptographicallyValidArchiveApprovals: cryptographicallyValid,
-      cryptographicallyValidStrongPqArchiveApprovals: counts.cryptographicallyValidArchiveApprovalStrongPq || 0,
-      externallyPinnedArchiveApprovals: policyEligible,
-      deficits: { missingArchiveApprovals, missingStrongPqApprovals },
-      reason: satisfied
-        ? 'required externally pinned strong PQ archive-approval signature present'
-        : policyEligible < minValidSignatures
-          ? cryptographicallyValid > 0 && policyEligible === 0
-            ? 'verified archive-approval signatures lack an external signer pin'
-            : `externally pinned archive-approval signature threshold not satisfied (${policyEligible}/${minValidSignatures})`
-          : 'no externally pinned strong PQ archive-approval signature satisfies archive policy',
-    };
-  }
-
-  throw new Error(`Unsupported authPolicy.level: ${authPolicy.level}`);
 }
 
 async function verifySuccessorBundledSignature({
@@ -1347,165 +800,6 @@ export async function verifyArchiveAuthenticity({
   }, parsedBundle.lifecycleBundle, verification);
 }
 
-async function resolveSuccessorArchiveContext(shards, verificationOptions = {}) {
-  const rawCandidates = collectSuccessorCandidateCohorts(shards);
-  if (rawCandidates.length === 0) {
-    throw new Error('No valid successor archive/state/cohort candidate sets found');
-  }
-
-  let candidates = rawCandidates;
-  let selectionSource = 'embedded';
-  let uploadedArchiveState = null;
-  let stateScopedAnalysis = analyzeSameStateSuccessorCohorts(candidates);
-  const selectedArchiveId = normalizeHexString(verificationOptions.selectedArchiveId);
-  const selectedStateId = normalizeHexString(verificationOptions.selectedStateId);
-  const selectedCohortId = normalizeHexString(verificationOptions.selectedCohortId);
-
-  const applyExplicitCandidateFilter = (field, selectedValue, label, sourceLabel) => {
-    if (!selectedValue) return;
-    candidates = candidates.filter((candidate) => normalizeHexString(candidate?.[field]) === selectedValue);
-    if (candidates.length === 0) {
-      throw new Error(`Selected ${label} ${selectedValue} does not match any successor shard candidate.`);
-    }
-    selectionSource = sourceLabel;
-  };
-
-  applyExplicitCandidateFilter('archiveId', selectedArchiveId, 'archiveId', 'selected-archive-id');
-
-  if (verificationOptions.archiveStateBytes instanceof Uint8Array) {
-    uploadedArchiveState = parseArchiveStateDescriptorBytes(verificationOptions.archiveStateBytes);
-    candidates = candidates.filter((candidate) => bytesEqual(candidate.archiveStateBytes, uploadedArchiveState.bytes));
-    if (candidates.length === 0) {
-      throw new Error('Provided archive-state descriptor does not match any shard archive/state candidate');
-    }
-    selectionSource = 'uploaded-archive-state';
-  }
-
-  applyExplicitCandidateFilter('stateId', selectedStateId, 'stateId', 'selected-state-id');
-  stateScopedAnalysis = analyzeSameStateSuccessorCohorts(candidates);
-  applyExplicitCandidateFilter('cohortId', selectedCohortId, 'cohortId', 'selected-cohort-id');
-
-  let lifecycleBundle;
-  let lifecycleBundleBytes;
-  let lifecycleBundleDigestHex;
-  let lifecycleBundleSource = 'embedded';
-  let candidate = null;
-  const requestedLifecycleBundleDigestHex = normalizeHexString(
-    verificationOptions.selectedLifecycleBundleDigestHex
-  );
-
-  if (verificationOptions.lifecycleBundleBytes instanceof Uint8Array) {
-    const parsedBundle = await parseLifecycleBundleBytes(verificationOptions.lifecycleBundleBytes);
-    if (
-      requestedLifecycleBundleDigestHex &&
-      requestedLifecycleBundleDigestHex !== normalizeHexString(parsedBundle.digest.value)
-    ) {
-      throw new Error('Provided lifecycle-bundle bytes do not match selectedLifecycleBundleDigestHex');
-    }
-    const canonicalBundleArchiveState = canonicalizeArchiveStateDescriptor(parsedBundle.lifecycleBundle.archiveState);
-    const canonicalBundleCohortBinding = canonicalizeCohortBinding(parsedBundle.lifecycleBundle.currentCohortBinding);
-    if (uploadedArchiveState && !bytesEqual(uploadedArchiveState.bytes, canonicalBundleArchiveState.bytes)) {
-      throw new Error('Provided archive-state descriptor does not match provided lifecycle bundle');
-    }
-    const matching = candidates.filter((item) => (
-      item.archiveStateDigestHex === parsedBundle.lifecycleBundle.archiveStateDigest.value &&
-      item.cohortBindingDigestHex === parsedBundle.lifecycleBundle.currentCohortBindingDigest.value &&
-      bytesEqual(item.archiveStateBytes, canonicalBundleArchiveState.bytes) &&
-      bytesEqual(item.cohortBindingBytes, canonicalBundleCohortBinding.bytes)
-    ));
-    if (matching.length === 0) {
-      throw new Error('Provided lifecycle bundle does not match the selected archive/state/cohort candidate');
-    }
-    if (matching.length > 1) {
-      throw new Error('Provided lifecycle bundle matches multiple successor shard candidates unexpectedly');
-    }
-    candidate = matching[0];
-    lifecycleBundle = parsedBundle.lifecycleBundle;
-    lifecycleBundleBytes = parsedBundle.bytes;
-    lifecycleBundleDigestHex = parsedBundle.digest.value;
-    lifecycleBundleSource = 'uploaded-lifecycle-bundle';
-    selectionSource = 'uploaded-lifecycle-bundle';
-  } else {
-    if (candidates.length > 1) {
-      if (stateScopedAnalysis.states.length === 1 && stateScopedAnalysis.states[0].forkDetected) {
-        throw new Error(buildSameStateForkRejectionMessage(stateScopedAnalysis.states[0]));
-      }
-      if (uploadedArchiveState || selectedArchiveId || selectedStateId) {
-        throw new Error(
-          'Selected successor archive/state still matches multiple shard cohorts. Provide the lifecycle bundle or explicitly select one cohort.'
-        );
-      }
-      throw new Error(
-        'Multiple successor archive/state/cohort candidate sets were found. Provide the archive-state descriptor, lifecycle bundle, or explicit archive/state/cohort selection to disambiguate.'
-      );
-    }
-    candidate = candidates[0];
-    const embeddedDigests = [...candidate.embeddedLifecycleBundles.keys()].sort();
-    const explicitDigest = requestedLifecycleBundleDigestHex;
-    if (explicitDigest) {
-      const selected = candidate.embeddedLifecycleBundles.get(explicitDigest);
-      if (!selected) {
-        throw new Error(`Selected lifecycle-bundle digest ${explicitDigest} is not present in the chosen archive/state/cohort candidate`);
-      }
-      ({ lifecycleBundle, lifecycleBundleBytes, lifecycleBundleDigestHex } =
-        await rehydrateLifecycleBundleForCohort(candidate, selected, 'Selected embedded lifecycle bundle'));
-      lifecycleBundleSource = 'embedded-selected-lifecycle-bundle-digest';
-    } else if (embeddedDigests.length === 1) {
-      const selected = candidate.embeddedLifecycleBundles.get(embeddedDigests[0]);
-      ({ lifecycleBundle, lifecycleBundleBytes, lifecycleBundleDigestHex } =
-        await rehydrateLifecycleBundleForCohort(candidate, selected, 'Embedded lifecycle bundle'));
-    } else {
-      throw new Error(
-        'Selected archive/state/cohort carries multiple embedded lifecycle-bundle digests. Provide lifecycle-bundle bytes or explicit operator selection of one embedded bundle digest.'
-      );
-    }
-  }
-
-  const selectedStateAnalysis = stateScopedAnalysis.byState.get(`${candidate.archiveId}:${candidate.stateId}`) || {
-    archiveId: candidate.archiveId,
-    stateId: candidate.stateId,
-    cohortIds: [candidate.cohortId],
-    forkDetected: false,
-    mixedLifecycleBundleVariantCohorts: candidate.embeddedLifecycleBundles.size > 1 ? [candidate.cohortId] : [],
-  };
-  const explicitlySelectedLifecycleBundle = (
-    lifecycleBundleSource === 'uploaded-lifecycle-bundle' ||
-    lifecycleBundleSource === 'embedded-selected-lifecycle-bundle-digest'
-  );
-  const explicitlySelectedCohort = selectedCohortId === candidate.cohortId;
-  if (selectedStateAnalysis.forkDetected && !explicitlySelectedLifecycleBundle && !explicitlySelectedCohort) {
-    throw new Error(buildSameStateForkRejectionMessage(selectedStateAnalysis));
-  }
-
-  const authenticity = await evaluateSuccessorAuthenticity(candidate, lifecycleBundle, verificationOptions);
-  if (selectedStateAnalysis.forkDetected && (explicitlySelectedLifecycleBundle || explicitlySelectedCohort)) {
-    authenticity.warnings = dedupeWarnings([
-      ...(authenticity.warnings || []),
-      `Multiple valid cohorts remain known for archive ${candidate.archiveId} state ${candidate.stateId}. Proceeding with explicitly selected cohort ${candidate.cohortId}; known cohort IDs: ${selectedStateAnalysis.cohortIds.join(', ')}. Quantum Vault did not auto-select a winner.`,
-    ]);
-  } else {
-    authenticity.warnings = dedupeWarnings(authenticity.warnings || []);
-  }
-
-  return {
-    candidate,
-    lifecycleBundle,
-    lifecycleBundleBytes,
-    lifecycleBundleDigestHex,
-    selectionSource,
-    lifecycleBundleSource,
-    availableLifecycleBundleDigests: [...candidate.embeddedLifecycleBundles.keys()].sort(),
-    cohortSelection: {
-      sameStateForkDetected: selectedStateAnalysis.forkDetected,
-      knownCohortIdsForState: [...selectedStateAnalysis.cohortIds],
-      mixedLifecycleBundleVariantCohorts: [...selectedStateAnalysis.mixedLifecycleBundleVariantCohorts],
-      explicitlySelectedCohort,
-      explicitlySelectedLifecycleBundle,
-    },
-    authenticity,
-  };
-}
-
 async function restoreSuccessorFromShards(shards, options = {}) {
   const onLog = options.onLog || (() => {});
   const onWarn = options.onWarn || options.onError || (() => {});
@@ -1513,7 +807,11 @@ async function restoreSuccessorFromShards(shards, options = {}) {
   const verificationOptions = options.verification || {};
   const keyValidationHooks = options.keyValidationHooks || null;
 
-  const archiveContext = await resolveSuccessorArchiveContext(shards, verificationOptions);
+  const archiveContext = await resolveSuccessorArchiveContext(
+    shards,
+    verificationOptions,
+    evaluateSuccessorAuthenticity,
+  );
   const candidate = archiveContext.candidate;
   const group = candidate.shards.slice();
   const embeddedLifecycleBundleDigestsUsed = collectSortedUniqueLifecycleBundleDigests(group);
