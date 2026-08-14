@@ -510,7 +510,7 @@ test('active archive and retained-key custody block Lite Restore until explicit 
   await expect(page.locator('#liteDiscardKeysBtn')).toBeHidden();
 });
 
-test('partial archive cancellation warns about external copies and retries failed URL revocation', async ({ page }) => {
+test('partial archive cancellation warns and blocks publication after failed URL revocation', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/');
   await beginLiteArchiveWithoutAutomaticDownloads(
@@ -545,9 +545,14 @@ test('partial archive cancellation warns about external copies and retries faile
   } finally {
     page.off('download', onRetryDownload);
   }
-  await expect.poll(() => page.evaluate(() => window.__qvRevokeAttempts)).toBe(2);
+  // Once revocation throws, capability accounting is poisoned. A retry must be
+  // rejected before another revocation attempt or download can occur.
+  expect(await page.evaluate(() => window.__qvRevokeAttempts)).toBe(1);
   await expect(page.getByTestId('operations-log')).toContainText(
     'Artifact download request failed; retry the affected row',
+  );
+  await expect(page.locator('#liteExternalCopyWarningSummary')).toContainText(
+    'No further Lite publication is allowed in this page',
   );
   await page.getByTestId('mode-toggle-control').click();
   await expect(page.getByTestId('mode-toggle')).not.toBeChecked();
@@ -557,7 +562,7 @@ test('partial archive cancellation warns about external copies and retries faile
   );
   await expect(lastToast(page)).toContainText('before switching modes');
   await page.getByTestId('lite-export-cancel').click();
-  await expect.poll(() => page.evaluate(() => window.__qvRevokeAttempts)).toBeGreaterThanOrEqual(3);
+  await expect.poll(() => page.evaluate(() => window.__qvRevokeAttempts)).toBeGreaterThanOrEqual(2);
   await expect(page.getByTestId('operations-log')).toContainText(
     'requested downloads and any reported pending URL capabilities remain outside that proof',
   );
