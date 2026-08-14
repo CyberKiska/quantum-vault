@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import test from 'node:test';
 
 const commandContracts = Object.freeze([
@@ -89,15 +89,75 @@ async function listSourceFiles(dir) {
   return out;
 }
 
-test('CLI hardening boundary keeps Node APIs out of core crypto and UI modules out of CLI', async () => {
-  for (const filePath of await listSourceFiles('src/core/crypto')) {
+function literalImportSpecifiers(source) {
+  const specifiers = [];
+  const patterns = [
+    /(?:import|export)\s+(?:[^'";]*?\s+from\s+)?['"]([^'"]+)['"]/g,
+    /import\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  ];
+  for (const pattern of patterns) {
+    for (const match of source.matchAll(pattern)) specifiers.push(match[1]);
+  }
+  return specifiers;
+}
+
+function isWithin(target, root) {
+  const pathFromRoot = relative(root, target);
+  return pathFromRoot === '' || (
+    pathFromRoot !== '..' &&
+    !pathFromRoot.startsWith(`..${sep}`) &&
+    !isAbsolute(pathFromRoot)
+  );
+}
+
+function assertImportDirection(filePath, source, forbiddenRoots) {
+  for (const specifier of literalImportSpecifiers(source)) {
+    if (specifier.startsWith('node:')) {
+      assert.fail(`${filePath} imports Node API ${specifier}`);
+    }
+    if (!specifier.startsWith('.')) continue;
+    const target = resolve(dirname(filePath), specifier);
+    for (const forbiddenRoot of forbiddenRoots) {
+      assert.equal(
+        isWithin(target, forbiddenRoot),
+        false,
+        `${filePath} crosses into ${relative(resolve('.'), forbiddenRoot)} via ${specifier}`,
+      );
+    }
+  }
+}
+
+test('architecture keeps Core crypto runtime-neutral and UI dependencies out of Core and CLI', async () => {
+  const appRoot = resolve('src/app');
+  const featuresRoot = resolve('src/core/features');
+  const cliRoot = resolve('src/core/cli');
+  const mainModule = resolve('src/main.js');
+
+  for (const relativeFilePath of await listSourceFiles('src/core/crypto')) {
+    const filePath = resolve(relativeFilePath);
     const source = await readFile(filePath, 'utf8');
-    assert.equal(/from\s+['"]node:/.test(source), false, `${filePath} imports a node: module`);
+    assertImportDirection(filePath, source, [appRoot, featuresRoot, cliRoot, mainModule]);
+    assert.equal(
+      /(?:\b(?:document|window|navigator)\s*\.|\b(?:HTMLElement|HTMLInputElement|HTMLButtonElement)\b)/.test(source),
+      false,
+      `${relativeFilePath} directly uses a browser DOM global`,
+    );
   }
 
-  for (const filePath of await listSourceFiles('src/core/cli')) {
+  for (const relativeFilePath of await listSourceFiles('src/core/cli')) {
+    const filePath = resolve(relativeFilePath);
     const source = await readFile(filePath, 'utf8');
-    assert.equal(/features\/.*-ui\.js/.test(source), false, `${filePath} imports browser UI code`);
+    for (const specifier of literalImportSpecifiers(source)) {
+      if (!specifier.startsWith('.')) continue;
+      const target = resolve(dirname(filePath), specifier);
+      for (const forbiddenRoot of [appRoot, featuresRoot, mainModule]) {
+        assert.equal(
+          isWithin(target, forbiddenRoot),
+          false,
+          `${relativeFilePath} imports browser UI code via ${specifier}`,
+        );
+      }
+    }
   }
 });
 
