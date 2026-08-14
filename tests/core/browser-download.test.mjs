@@ -5,6 +5,7 @@ import {
   getBrowserObjectUrlState,
   requestBrowserDownload,
   revokeAllBrowserObjectUrls,
+  revokeBrowserObjectUrl,
   scheduleBrowserObjectUrlRevocation,
 } from '../../src/app/browser-download.js';
 import { wipeSessionSecrets } from '../../src/app/session-wipe.js';
@@ -57,6 +58,17 @@ test('browser downloads retain bounded URLs until delayed or session cleanup', a
       /invalid/,
     );
     assert.equal(clicks, 2);
+
+    const third = requestBrowserDownload(new Blob(['third']), 'third.bin');
+    URL.revokeObjectURL = () => { throw new Error('fault injected'); };
+    assert.equal(revokeBrowserObjectUrl(third), false);
+    assert.equal(getBrowserObjectUrlState().count, 1);
+    assert.equal(getBrowserObjectUrlState().accountingCompromised, true);
+    assert.throws(
+      () => requestBrowserDownload(new Blob(['blocked']), 'blocked.bin'),
+      /accounting is unavailable/,
+    );
+    URL.revokeObjectURL = (objectUrl) => revoked.push(objectUrl);
   } finally {
     revokeAllBrowserObjectUrls();
     globalThis.document = originalDocument;

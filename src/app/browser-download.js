@@ -75,6 +75,9 @@ export function revokeBrowserObjectUrl(objectUrl) {
         outstandingObjectUrls.delete(objectUrl);
         return true;
     } catch {
+        // The browser may still hold the capability and the page can no longer
+        // prove cleanup. Keep it tracked and block every later publication.
+        accountingCompromised = true;
         return false;
     }
 }
