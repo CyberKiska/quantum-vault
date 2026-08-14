@@ -25,6 +25,14 @@ import {
 import { createSuccessorShardInputRefreshController } from './qcont/successor-workflow-input.js';
 import { resetSuccessorSelectionSession } from './qcont/successor-selection-ui.js';
 import { registerSessionWipeHandler } from '../../app/session-wipe.js';
+import {
+    DEFAULT_BROWSER_OBJECT_URL_REVOKE_DELAY_MS,
+    getBrowserObjectUrlState,
+    markBrowserObjectUrlAccountingCompromised,
+    requestBrowserDownload,
+    revokeAllBrowserObjectUrls,
+    revokeBrowserObjectUrl,
+} from '../../app/browser-download.js';
 import { readFileAsUint8Array, setWorkflowBusy } from '../../utils.js';
 import { createBundlePayloadFromFiles, isBundlePayload, parseBundlePayload } from './bundle-payload.js';
 import {
@@ -94,7 +102,6 @@ const LITE_MAX_INPUT_FILES = 256;
 // 32 MiB inside the immutable 128 MiB browser-export aggregate profile for
 // QVPACK framing, QENC overhead, shares, and embedded lifecycle artifacts.
 const LITE_MAX_INPUT_AGGREGATE_BYTES = 8 * 1024 * 1024;
-const LITE_OBJECT_URL_REVOKE_DELAY_MS = 1000;
 
 /** Ephemeral controller. Exact output names exist only in its private in-memory map. */
 let liteExportController = null;
@@ -124,9 +131,6 @@ let boundLiteExternalCopyWarningSummary = null;
 // handoff. A same-ID DOM replacement has no trusted event handlers and could
 // otherwise strand an operation key behind inert controls.
 const boundLiteExportControls = new WeakSet();
-// URL -> Blob byte length. The aggregate remains inside the same immutable
-// 128 MiB publication profile even if revocation is fault-injected.
-const liteOutstandingObjectUrls = new Map();
 let liteObjectUrlAccountingCompromised = false;
 let liteKeyBackupVerifiedAfterLastCreate = false;
 let liteKeyBackupCancelledAfterLastCreate = false;
@@ -549,107 +553,23 @@ function renderLiteExportPreparation(kind) {
 }
 
 function revokeLiteObjectUrl(objectUrl) {
-    if (!liteOutstandingObjectUrls.has(objectUrl)) return true;
-    try {
-        URL.revokeObjectURL(objectUrl);
-        liteOutstandingObjectUrls.delete(objectUrl);
-        return true;
-    } catch {
-        // Keep failed revocations tracked so a later cleanup boundary retries.
-        return false;
-    }
+    return revokeBrowserObjectUrl(objectUrl);
 }
 
 function revokeAllLiteObjectUrls() {
-    for (const objectUrl of [...liteOutstandingObjectUrls.keys()]) {
-        revokeLiteObjectUrl(objectUrl);
-    }
+    revokeAllBrowserObjectUrls();
 }
 
-function outstandingLiteObjectUrlBytes() {
-    let aggregate = 0;
-    for (const byteLength of liteOutstandingObjectUrls.values()) {
-        if (
-            !Number.isSafeInteger(byteLength) ||
-            byteLength < 0 ||
-            aggregate > MAX_BROWSER_EXPORT_AGGREGATE_BYTES - byteLength
-        ) {
-            return MAX_BROWSER_EXPORT_AGGREGATE_BYTES + 1;
-        }
-        aggregate += byteLength;
-    }
-    return aggregate;
+function isLiteObjectUrlAccountingCompromised() {
+    return liteObjectUrlAccountingCompromised || getBrowserObjectUrlState().accountingCompromised;
 }
 
-function requestOneBrowserDownload(source, exactName, signal) {
-    let objectUrl = null;
-    let objectUrlTracked = false;
-    let objectUrlByteLength = 0;
-    let anchor = null;
+function requestOneBrowserDownload(source, exactName, signal, assertActive) {
     try {
-        if (signal?.aborted) throw new Error('Browser export request cancelled.');
-        const blob = source instanceof Blob ? source : new Blob([source], { type: 'application/octet-stream' });
-        objectUrlByteLength = blob.size;
-        if (
-            liteOutstandingObjectUrls.size >= MAX_BROWSER_EXPORT_ARTIFACTS ||
-            outstandingLiteObjectUrlBytes() > MAX_BROWSER_EXPORT_AGGREGATE_BYTES - blob.size
-        ) {
-            throw new Error('Browser export request exceeded the fixed object-URL profile.');
-        }
-        objectUrl = URL.createObjectURL(blob);
-        liteOutstandingObjectUrls.set(objectUrl, blob.size);
-        objectUrlTracked = true;
-        anchor = document.createElement('a');
-        anchor.href = objectUrl;
-        anchor.download = exactName;
-        anchor.addEventListener('click', (event) => {
-            if (signal?.aborted) event.preventDefault();
-        }, { capture: true });
-        if (signal?.aborted) throw new Error('Browser export request cancelled.');
-        // Chromium permits a user-gesture download from a detached anchor. Do
-        // not expose the exact private output name or Blob capability to DOM
-        // observers, mutation tooling, or page serialization.
-        anchor.click();
-        return objectUrl;
+        return requestBrowserDownload(source, exactName, { signal, assertActive });
     } catch (error) {
-        if (objectUrl) {
-            if (!objectUrlTracked) {
-                try { objectUrlTracked = liteOutstandingObjectUrls.has(objectUrl); } catch { /* Fall through. */ }
-            }
-            if (objectUrlTracked) {
-                if (!revokeLiteObjectUrl(objectUrl)) {
-                    // The request failed before a durable per-row association;
-                    // without that predecessor link no retry is safe.
-                    liteObjectUrlAccountingCompromised = true;
-                }
-            } else {
-                // Bookkeeping failed after capability creation. The URL is not
-                // in the Map, so bypass the tracked-only helper and revoke it
-                // directly before propagating the fixed request failure.
-                try {
-                    URL.revokeObjectURL(objectUrl);
-                } catch {
-                    liteObjectUrlAccountingCompromised = true;
-                    // If direct revocation also faults, make one bounded attempt
-                    // to retain the capability for later cleanup accounting.
-                    try {
-                        liteOutstandingObjectUrls.set(objectUrl, objectUrlByteLength);
-                    } catch {
-                        // No further publication is safe when a created
-                        // capability can be neither revoked nor accounted for.
-                        liteObjectUrlAccountingCompromised = true;
-                    }
-                }
-            }
-            runLiteUiBestEffort(refreshLiteExternalCopyWarning);
-        }
+        runLiteUiBestEffort(refreshLiteExternalCopyWarning);
         throw error;
-    } finally {
-        if (anchor) {
-            try { anchor.removeAttribute('href'); } catch { /* Continue scrub. */ }
-            try { anchor.removeAttribute('download'); } catch { /* Continue scrub. */ }
-            try { anchor.remove(); } catch { /* Detached cleanup is best effort. */ }
-        }
     }
 }
 
@@ -684,7 +604,7 @@ async function requestLiteExportArtifact(index) {
         requireLiteExportControls({ requireReachable: true });
         const row = controller.session.snapshot().rows[index];
         if (!row) throw new Error('Browser export state rejected.');
-        if (liteObjectUrlAccountingCompromised) {
+        if (isLiteObjectUrlAccountingCompromised()) {
             throw new Error('Browser export capability accounting is unavailable.');
         }
         // Conservatively record the hazard before attempting publication. A
@@ -733,7 +653,7 @@ async function requestLiteExportArtifact(index) {
                         controller.objectUrlTimers.delete(index);
                     }
                     runLiteUiBestEffort(refreshLiteExternalCopyWarning);
-                }, LITE_OBJECT_URL_REVOKE_DELAY_MS);
+                }, DEFAULT_BROWSER_OBJECT_URL_REVOKE_DELAY_MS);
                 controller.objectUrlTimers.set(index, timer);
             } catch (error) {
                 if (timer !== undefined) clearTimeout(timer);
@@ -741,6 +661,7 @@ async function requestLiteExportArtifact(index) {
                 try { controller.objectUrlTimers.delete(index); } catch { /* Continue cleanup. */ }
                 if (!revokeLiteObjectUrl(requestedObjectUrl)) {
                     liteObjectUrlAccountingCompromised = true;
+                    markBrowserObjectUrlAccountingCompromised();
                 }
                 runLiteUiBestEffort(refreshLiteExternalCopyWarning);
                 throw error;
@@ -1117,11 +1038,12 @@ function refreshLiteExternalCopyWarning({ strict = false } = {}) {
     if (liteRestorePlaintextExternalCopyHazard) {
         warnings.push('A restored plaintext download was requested and may remain outside page control; cancellation, page cleanup, and object-URL revocation cannot delete a browser-managed copy.');
     }
-    if (liteOutstandingObjectUrls.size > 0) {
-        const capabilityLabel = liteOutstandingObjectUrls.size === 1 ? 'capability' : 'capabilities';
-        warnings.push(`Best-effort cleanup remains pending for ${liteOutstandingObjectUrls.size} bounded in-page object-URL ${capabilityLabel}. Controller and key settlement do not prove URL revocation.`);
+    const objectUrlState = getBrowserObjectUrlState();
+    if (objectUrlState.count > 0) {
+        const capabilityLabel = objectUrlState.count === 1 ? 'capability' : 'capabilities';
+        warnings.push(`Best-effort cleanup remains pending for ${objectUrlState.count} bounded in-page object-URL ${capabilityLabel}. Controller and key settlement do not prove URL revocation.`);
     }
-    if (liteObjectUrlAccountingCompromised) {
+    if (isLiteObjectUrlAccountingCompromised()) {
         warnings.push('Browser object-URL cleanup or per-row capability accounting failed closed. No further Lite publication is allowed in this page; close the page after handling any requested downloads.');
     }
     const message = warnings.join(' ');
@@ -1289,55 +1211,27 @@ function assertLiteRestoreOperation(operation) {
 
 function publishLiteRestoreBlob(operation, blob, filename) {
     let objectUrl = null;
-    let objectUrlTracked = false;
-    let objectUrlByteLength = 0;
-    let anchor = null;
     let failure = null;
     let revocationFailed = false;
     try {
         assertLiteRestoreOperation(operation);
-        if (liteObjectUrlAccountingCompromised) {
+        if (isLiteObjectUrlAccountingCompromised()) {
             throw new Error('Lite publication capability accounting is unavailable.');
         }
         if (!(blob instanceof Blob)) {
             throw new Error('Lite restore output is unavailable.');
-        }
-        objectUrlByteLength = blob.size;
-        if (
-            !Number.isSafeInteger(objectUrlByteLength) ||
-            objectUrlByteLength < 0 ||
-            objectUrlByteLength > MAX_BROWSER_EXPORT_ARTIFACT_BYTES ||
-            liteOutstandingObjectUrls.size >= MAX_BROWSER_EXPORT_ARTIFACTS ||
-            outstandingLiteObjectUrlBytes() > MAX_BROWSER_EXPORT_AGGREGATE_BYTES - objectUrlByteLength
-        ) {
-            throw new Error('Lite restore output exceeded the fixed browser publication profile.');
         }
         // Record and visibly render the conservative external-copy hazard before
         // creating any plaintext capability. A false-positive warning is safer
         // than an unreported browser-managed plaintext copy.
         liteRestorePlaintextExternalCopyHazard = true;
         refreshLiteExternalCopyWarning({ strict: true });
-        assertLiteRestoreOperation(operation);
-        objectUrl = URL.createObjectURL(blob);
-        liteOutstandingObjectUrls.set(objectUrl, objectUrlByteLength);
-        objectUrlTracked = true;
-        assertLiteRestoreOperation(operation);
-        anchor = document.createElement('a');
-        assertLiteRestoreOperation(operation);
-        anchor.href = objectUrl;
-        assertLiteRestoreOperation(operation);
-        anchor.download = filename;
-        assertLiteRestoreOperation(operation);
-        anchor.addEventListener('click', (event) => {
-            if (liteRestoreOperation !== operation || operation.cancelled === true) {
-                event.preventDefault();
-            }
-        }, { capture: true });
-        assertLiteRestoreOperation(operation);
-        // Keep authenticated plaintext names and Blob capabilities out of the
-        // connected DOM, and recheck the cancellation token at the last
-        // application-controlled boundary before the native click.
-        anchor.click();
+        objectUrl = requestOneBrowserDownload(
+            blob,
+            filename,
+            undefined,
+            () => assertLiteRestoreOperation(operation),
+        );
     } catch (error) {
         if (error instanceof LiteRestoreOperationCancelledError) {
             failure = error;
@@ -1353,30 +1247,11 @@ function publishLiteRestoreBlob(operation, blob, filename) {
             }
         }
     } finally {
-        if (anchor) {
-            try { anchor.removeAttribute('href'); } catch { /* Continue cleanup. */ }
-            try { anchor.removeAttribute('download'); } catch { /* Continue cleanup. */ }
-            try { anchor.remove(); } catch { /* Detached cleanup is best effort. */ }
-        }
         if (objectUrl !== null) {
-            if (!objectUrlTracked) {
-                try { objectUrlTracked = liteOutstandingObjectUrls.has(objectUrl); } catch { /* Fall through. */ }
-            }
-            if (objectUrlTracked) {
-                if (!revokeLiteObjectUrl(objectUrl)) revocationFailed = true;
-            } else {
-                // Bookkeeping may have faulted after capability creation. Try a
-                // direct revoke, then retain bounded accounting if that faults.
-                try {
-                    URL.revokeObjectURL(objectUrl);
-                } catch {
-                    revocationFailed = true;
-                    try { liteOutstandingObjectUrls.set(objectUrl, objectUrlByteLength); } catch { /* Poison below. */ }
-                }
-            }
-            if (revocationFailed) liteObjectUrlAccountingCompromised = true;
+            if (!revokeLiteObjectUrl(objectUrl)) revocationFailed = true;
             runLiteUiBestEffort(refreshLiteExternalCopyWarning);
         }
+        if (getBrowserObjectUrlState().accountingCompromised) revocationFailed = true;
     }
     if (revocationFailed) {
         assertLiteRestoreOperation(operation);
@@ -1751,7 +1626,7 @@ function updateCreateShardsButton() {
         liteExportController !== null ||
         liteReimportVerification !== null ||
         liteRestoreOperation !== null ||
-        liteObjectUrlAccountingCompromised;
+        isLiteObjectUrlAccountingCompromised();
     const custodyDecisionPending = liteArchiveKeys.hasRetainedKeyPair();
     btn.disabled = operationLocked || custodyDecisionPending || !validSelection || !validConfig ||
         !validAuthPolicy || !validCustodyControl;
@@ -1771,9 +1646,9 @@ async function downloadLiteKeys() {
         liteExportController ||
         liteReimportVerification ||
         liteRestoreOperation ||
-        liteObjectUrlAccountingCompromised
+        isLiteObjectUrlAccountingCompromised()
     ) {
-        if (liteObjectUrlAccountingCompromised) {
+        if (isLiteObjectUrlAccountingCompromised()) {
             runLiteUiBestEffort(() => {
                 showToast('Lite publication is unavailable in this page after a capability-cleanup failure; reload before exporting.', 'error');
             });
@@ -1948,10 +1823,10 @@ async function createLiteShards() {
         liteReimportVerification !== null ||
         liteRestoreOperation !== null ||
         liteArchiveKeys.hasRetainedKeyPair() ||
-        liteObjectUrlAccountingCompromised
+        isLiteObjectUrlAccountingCompromised()
     ) {
         resetLiteRawKeyBackupAcknowledgement();
-        if (liteObjectUrlAccountingCompromised) {
+        if (isLiteObjectUrlAccountingCompromised()) {
             showToast('Lite publication is unavailable in this page after a capability-cleanup failure; reload before creating another archive.', 'error');
         } else if (liteRestoreOperation) {
             showToast('Wait for the active Lite Restore to settle before creating an archive.', 'warning');
@@ -2226,7 +2101,7 @@ async function createLiteShards() {
 async function restoreLiteShards() {
     const shardsInput = document.getElementById('liteShardsInput');
 
-    if (liteObjectUrlAccountingCompromised) {
+    if (isLiteObjectUrlAccountingCompromised()) {
         showToast('Lite publication is unavailable in this page after a capability-cleanup failure; reload before restoring.', 'error');
         logError('Lite Restore was blocked because browser publication capability accounting is unavailable.', {
             isLiteMode: true,

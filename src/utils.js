@@ -1,5 +1,12 @@
 // --- UI Utility Functions ---
 
+import {
+    markBrowserObjectUrlAccountingCompromised,
+    requestBrowserDownload,
+    revokeBrowserObjectUrl,
+    scheduleBrowserObjectUrlRevocation,
+} from './app/browser-download.js';
+
 export { validateRsParams, calculateShamirThreshold } from './core/crypto/splitting/rs-params.js';
 
 export function shortenHash(hash) {
@@ -13,14 +20,15 @@ export async function readFileAsUint8Array(file) {
 }
 
 export function download(blob, filename) {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = filename;
-    a.style.display = 'none';
-    document.body.appendChild(a);
-    a.click();
-    URL.revokeObjectURL(a.href);
-    a.remove();
+    const objectUrl = requestBrowserDownload(blob, filename);
+    try {
+        scheduleBrowserObjectUrlRevocation(objectUrl);
+    } catch (error) {
+        if (!revokeBrowserObjectUrl(objectUrl)) {
+            markBrowserObjectUrlAccountingCompromised();
+        }
+        throw error;
+    }
 }
 
 /** Interactive controls disabled while a workflow runs (avoids double-submit and mid-flight input changes). */

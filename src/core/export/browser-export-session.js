@@ -124,6 +124,11 @@ function validateExactFilename(name) {
   if (WINDOWS_RESERVED_BASENAME_RE.test(firstComponent)) planInvalid();
 }
 
+export function assertBrowserExportFilename(name) {
+  validateExactFilename(name);
+  return name;
+}
+
 function portableFilenameAlias(name) {
   // This is intentionally a conservative approximation rather than a rename:
   // exact names are retained privately, while aliases are rejected up front.
