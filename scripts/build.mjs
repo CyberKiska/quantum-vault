@@ -204,8 +204,9 @@ async function buildManifestForDirectory({
   };
 }
 
-function injectBuildIntegrities(htmlTemplate, { basePath, erasureSri, mainJsSri }) {
+function injectBuildValues(htmlTemplate, { appVersion, basePath, erasureSri, mainJsSri }) {
   return htmlTemplate
+    .replaceAll('%APP_VERSION%', appVersion)
     .replaceAll('%BASE_PATH%', basePath)
     .replaceAll('%ERASURE_JS_SRI%', erasureSri)
     .replaceAll('%MAIN_JS_SRI%', mainJsSri);
@@ -282,7 +283,8 @@ export async function buildProject({
   // We scope HTML integrity attributes to executable scripts only. Non-script
   // artifacts remain covered by BUILD.manifest.json rather than implying that
   // browsers enforce SRI uniformly across every deployed file type.
-  const html = injectBuildIntegrities(htmlTemplate, {
+  const html = injectBuildValues(htmlTemplate, {
+    appVersion: packageJson.version,
     basePath,
     erasureSri: sriSha384(erasureBytes),
     mainJsSri: sriSha384(mainJsBytes),
@@ -292,6 +294,7 @@ export async function buildProject({
     writeFile(path.join(distDir, 'index.html'), html, 'utf8'),
     writeFile(path.join(distDir, 'style.css'), css, 'utf8'),
     writeFile(path.join(distDir, '.nojekyll'), '', 'utf8'),
+    cp(path.join(root, 'scripts', 'verify-build.mjs'), path.join(distDir, 'verify-build.mjs')),
   ]);
 
   // Determinism here means "same source tree, lockfile, build inputs, and

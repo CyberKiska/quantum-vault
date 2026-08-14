@@ -599,9 +599,9 @@ Current residual risks include:
   boundary is not a streaming-memory guarantee
 - Lite Create and its optional raw-key export avoid automatic multi-download
   bursts through one explicit request per artifact plus exact re-import, with
-  same-page two-archive and fault-injection coverage in Chromium. Pro publication
-  remains legacy fire-and-forget; Lite Restore URLs are bounded, tracked, and
-  late-cancel guarded, but output is still unverified and non-atomic. Browser
+  same-page two-archive and fault-injection coverage in Chromium. Pro and Lite
+  publication now share bounded, session-cleaned object-URL accounting; Lite
+  Restore remains late-cancel guarded, but output is still unverified and non-atomic. Browser
   quota behavior and other browser engines remain unproved
 - Lite Restore excludes concurrent Create/Pro work, gates late plaintext output,
   and poisons publication after URL cleanup/accounting failure, but it still

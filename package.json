@@ -22,6 +22,8 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
+    "release:repro": "node scripts/verify-reproducible-build.mjs",
+    "release:verify": "node scripts/verify-build.mjs dist",
     "cli": "node bin/qv.mjs",
     "test:core": "node --test tests/core/*.test.mjs",
     "test:cli": "node --test tests/cli/*.test.mjs",
@@ -33,7 +35,7 @@
     "corpus:verify": "node scripts/corpus-verify.mjs",
     "dependencies:check": "npm ls --all",
     "check": "npm run test:core && npm run test:cli && npm run test:parity && npm run selftest && npm run cli:selftest && npm run schema:fixtures && npm run corpus:verify && npm run build",
-    "release:check": "npm run dependencies:check && npm run check && npm run test:browser",
+    "release:check": "npm run dependencies:check && npm run check && npm run release:repro && npm run release:verify && npm run test:browser",
     "deploy": "npm run build"
   },
   "dependencies": {

@@ -85,7 +85,17 @@ jobs:
       - name: Build
         env:
           BASE_PATH: ${{ inputs.base-path }}
+          BUILD_TIMESTAMP: 2000-01-01T00:00:00.000Z
         run: npm run build
+
+      - name: Verify reproducible build
+        env:
+          BASE_PATH: ${{ inputs.base-path }}
+          BUILD_TIMESTAMP: 2000-01-01T00:00:00.000Z
+        run: npm run release:repro
+
+      - name: Verify build manifest
+        run: npm run release:verify
 
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium

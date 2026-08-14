@@ -393,12 +393,17 @@ Additional commands:
 ```bash
 npm run build
 npm run selftest
+npm run release:repro
+npm run release:verify
 ```
 
 Production builds split the optional cryptographic self-test into an on-demand
 ES module chunk. `BUILD.manifest.json` records every emitted entry, shared chunk,
 source map, and public asset; deployment must publish the complete `dist/` tree,
 not only `assets/main.js`.
+
+See [`docs/release-verification.md`](docs/release-verification.md) for
+deterministic rebuild and offline artifact-set verification instructions.
 
 ### Deploy to GitHub Pages
 

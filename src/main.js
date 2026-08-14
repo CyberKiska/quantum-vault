@@ -149,8 +149,31 @@ export function initializeApplication() {
     console.log('Quantum Vault application initialized successfully');
 }
 
+function refuseFramedExecution() {
+    let isTopLevel = false;
+    try {
+        isTopLevel = window.self === window.top;
+    } catch {
+        // Cross-origin access failures are treated as framed execution.
+    }
+    if (isTopLevel) return false;
+
+    const head = document.createElement('head');
+    const title = document.createElement('title');
+    title.textContent = 'Quantum Vault blocked';
+    head.appendChild(title);
+    const body = document.createElement('body');
+    const message = document.createElement('main');
+    message.setAttribute('role', 'alert');
+    message.textContent = 'Quantum Vault refuses to run inside another page. Open the application directly.';
+    body.appendChild(message);
+    document.documentElement.replaceChildren(head, body);
+    return true;
+}
+
 if (typeof window !== 'undefined') {
-    if (!transientResetHandlerInstalled) {
+    const framedExecutionBlocked = refuseFramedExecution();
+    if (!framedExecutionBlocked && !transientResetHandlerInstalled) {
         window.addEventListener('pageshow', (event) => {
             if (event.persisted) {
                 resetTransientUiState({ dispatchEvents: true });
@@ -158,7 +181,10 @@ if (typeof window !== 'undefined') {
         });
         transientResetHandlerInstalled = true;
     }
-    if (document.readyState === 'loading') {
+    if (framedExecutionBlocked) {
+        // Response-header CSP remains the preferred deployment control. This
+        // fail-closed runtime guard covers static hosts that cannot set it.
+    } else if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', initializeApplication);
     } else {
         initializeApplication();

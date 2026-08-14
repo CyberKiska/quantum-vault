@@ -68,7 +68,8 @@ Current product surfaces:
 Current release-gate note:
 
 - automated release-gate coverage for successor-default build/export, mixed legacy/successor rejection, same-state cohort ambiguity, and lifecycle-bundle ambiguity currently lives in `src/core/crypto/selftest.js`
-- a dedicated headless browser harness is not yet part of the repo; until one lands, maintainers MUST manually verify before release that Lite and Pro restore/reshare actions remain disabled until required successor selections are made, mixed legacy/successor input shows the blocking compatibility message, and successor-first labels remain on the create/build/attach surface
+- the Playwright release gate verifies Lite and Pro successor create, restore, attach, reshare, selection, custody, page-transition, and visual-smoke behavior in Chromium
+- deterministic double-build and offline artifact-set verification are documented in [`release-verification.md`](release-verification.md)
 
 ## Control rules
 
@@ -76,7 +77,7 @@ Current release-gate note:
    A topic may be summarized elsewhere, but only one document owns its normative definition.
 
 2. The core destination docs are:
-   `README.md`, `glossary.md`, `WHITEPAPER.md`, `format-spec.md`, `trust-and-policy.md`, `security-model.md`, `long-term-archive.md`.
+   `README.md`, `glossary.md`, `WHITEPAPER.md`, `format-spec.md`, `trust-and-policy.md`, `security-model.md`, `long-term-archive.md`, `release-verification.md`.
 
    Format-compatibility appendices that are actively referenced by `format-spec.md` live under `docs/appendices/`.
    They are support docs by default, but an appendix may own a bounded compatibility topic when a core owner doc explicitly delegates that topic to it.
@@ -103,6 +104,7 @@ Current release-gate note:
 | Archive policy, proof counting, pinning, role semantics | `trust-and-policy.md` | `trust-and-policy.md` |
 | Threat model, assumptions, invariants, claim boundaries | `security-model.md` | `security-model.md` |
 | Archive classes, OAIS mapping, renewal, migration | `long-term-archive.md` | `long-term-archive.md` |
+| Reproducible builds and offline release verification | `release-verification.md`, `scripts/verify-build.mjs` | `release-verification.md` |
 | Shared vocabulary, key terminology, and status terms | `glossary.md` | `glossary.md` |
 | Format-compatibility appendices for canonicalization, identifier registries, detached artifact handling, and vectors | `docs/appendices/` | `format-spec.md` remains the primary owner for format semantics; active appendices carry compatibility detail and may own bounded delegated semantics when a core owner doc says so |
 | Contributor process and doc hygiene | `docs/README.md`, `docs/process/DOCS-WRITING.md` | `docs/README.md` |
@@ -128,6 +130,7 @@ Current release-gate note:
 | `docs/trust-and-policy.md` | Normative policy/pinning doc | Release Candidate |
 | `docs/security-model.md` | Normative threat/invariants doc | Release Candidate |
 | `docs/long-term-archive.md` | Mixed archival/roadmap doc | Release Candidate |
+| `docs/release-verification.md` | Release reproducibility and offline verification guide | Active |
 | `docs/process/DOCS-WRITING.md` | Contributor guidance | Secondary process guide |
 | `docs/process/IMPLEMENTATION-NOTES.md` | Contributor successor-family design and codebase guide | Secondary contributor reference |
 | `docs/series/SERIES-STANDARTS.md` | Cross-app engineering/security reference | Unpublished contributor reference |
