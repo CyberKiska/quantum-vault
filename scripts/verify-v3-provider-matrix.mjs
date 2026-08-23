@@ -25,8 +25,8 @@ const KMAC256_L256_CUSTOMIZATIONS = Object.freeze([
 ]);
 const AUTHORITATIVE_PROVIDER_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
   audit: '0e4243312195e24647fde7702eacbdea9a739784113ee8dfd5995e137596d307ddc251ed6b292bf24e7fa1e823cbdba4dddc2e183ac1ccc17ba47cdef8fb548a',
-  candidates: 'd261f803d821719a3b297f8873e02888c1c1cf9a361b35896eae3118d01700068c426b43463948ec71eb1fbb4930a78dc91205c5c57b6ee5fd68e870417a856c',
-  operations: 'ea23126d67b9e2c120d7fadd118305ff8394b782bd7678ec74cf20a0b919db63b44bfb8321571f5669b83cf7cbde2c0150a41bf683e74cb3c30dde246aa1b082',
+  candidates: '9f12d0d482dc05912c36b34890edbb9976c28f209d64dc7e7c198088832a2068d584c96e08de78e030167c217a13bcf418c4798fc2d938173ae7c023944d752f',
+  operations: 'e266d93a8bdd3568b3b0dd9ba76593ce8a52b53729452bdeb0ca7f2f2ba826a10f6f73a725cdce365fcfe31d8ec77e2dd42cb9e2c79360070c2c37ef3bbb8353',
   probes: '73f38fa8b4b64285d9f157f8e14b6ead007c0956cab88b8735da80f4be67030502c8ab592607ddc383ac9ea220c0381fb9a33e5ca037652f331d4fa25a332109',
 });
 
@@ -281,6 +281,19 @@ export function verifyV3ProviderMatrix(
   const aesGcmEncrypt = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-gcm-encrypt');
   assert(aesGcmEncrypt?.deterministicForCompleteInputs === true, 'AES-GCM encryption must be deterministic for complete key/nonce/AAD/plaintext inputs');
   assert(aesGcmEncrypt?.randomnessOwnership === 'none', 'AES-GCM provider operation must not own nonce generation');
+  const randomBytes = operationsRegistry.operations.find((operation) => operation.id === 'random-bytes');
+  assert(randomBytes?.requestUnit === 'octets', 'random-bytes request unit must be octets');
+  assert(randomBytes?.minimumRequestBytes === 1, 'random-bytes must reject an empty request');
+  assert(randomBytes?.maximumRequestBytes === 65536, 'random-bytes must retain the W3C 65,536-byte per-call ceiling');
+  assert(randomBytes?.providerInvocation === 'single-logical-call-no-qv-chunking', 'random-bytes must not hide QV-side chunking behind one request');
+  assert(randomBytes?.oversizePolicy === 'reject-before-provider-call', 'random-bytes must reject an oversized request before provider invocation');
+  assert(randomBytes?.outputPolicy === 'fresh-octet-string-exact-request-length-or-no-output', 'random-bytes must return an exact fresh result or no output');
+  assert(randomBytes?.errorBufferPolicy === 'discard-and-best-effort-wipe-before-error', 'random-bytes must not release a partial error buffer');
+  assert(randomBytes?.requestAuthority === 'trusted-suite-call-site-only-no-artifact-controlled-length', 'random-bytes length must not be controlled by artifact input');
+  assert(randomBytes?.deterministicHookPolicy === 'absent-from-production-build-and-public-api', 'random-bytes must exclude deterministic hooks from production');
+  assert(randomBytes?.fallbackPolicy === 'prohibited', 'random-bytes must fail closed without a fallback');
+  assert(randomBytes?.productionOutputFilter === 'no-application-statistical-or-value-health-test', 'random-bytes must not claim an application output test validates the platform RBG');
+  assert(randomBytes?.standardsContract === 'W3C-WebCrypto-REC-20170126-section-10.2.1-adapted-octet-return', 'random-bytes must bind the dated W3C Recommendation contract');
 
   assert(candidatesRegistry.format === 'quantum-vault-v3-provider-candidate-registry/v1', 'provider candidate registry format mismatch');
   assert(allowedStatuses.candidates.includes(candidatesRegistry.status), `provider candidate registry status is invalid for ${validationMode}`);

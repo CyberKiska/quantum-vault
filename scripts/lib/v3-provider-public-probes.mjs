@@ -81,7 +81,7 @@ export async function runWebCryptoPublicProbes(runtimeCrypto) {
       rawDek.fill(0);
       return { unwrappedBytes: 32, wrappedBytes: wrapped.byteLength };
     }),
-    capture('csprng-quota-boundary', async () => {
+    capture('random-bytes-quota-boundary', async () => {
       cryptoProvider.getRandomValues(new Uint8Array(65536));
       let rejected = false;
       try {

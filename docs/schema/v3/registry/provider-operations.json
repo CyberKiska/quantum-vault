@@ -43,15 +43,6 @@
       "outputBytes": 40
     },
     {
-      "id": "csprng",
-      "ownerAdr": "014",
-      "status": "proposed-disabled",
-      "probeProfile": "randomness",
-      "secretBearing": true,
-      "deterministicForCompleteInputs": false,
-      "randomnessOwnership": "provider-required-production-randomness"
-    },
-    {
       "id": "kmac256-l256",
       "ownerAdr": "014",
       "status": "proposed-disabled",
@@ -133,6 +124,27 @@
       "secretBearing": true,
       "deterministicForCompleteInputs": false,
       "randomnessOwnership": "provider-required-production-randomness"
+    },
+    {
+      "id": "random-bytes",
+      "ownerAdr": "014",
+      "status": "proposed-disabled",
+      "probeProfile": "randomness",
+      "secretBearing": true,
+      "deterministicForCompleteInputs": false,
+      "randomnessOwnership": "provider-required-production-randomness",
+      "requestUnit": "octets",
+      "minimumRequestBytes": 1,
+      "maximumRequestBytes": 65536,
+      "providerInvocation": "single-logical-call-no-qv-chunking",
+      "oversizePolicy": "reject-before-provider-call",
+      "outputPolicy": "fresh-octet-string-exact-request-length-or-no-output",
+      "errorBufferPolicy": "discard-and-best-effort-wipe-before-error",
+      "requestAuthority": "trusted-suite-call-site-only-no-artifact-controlled-length",
+      "deterministicHookPolicy": "absent-from-production-build-and-public-api",
+      "fallbackPolicy": "prohibited",
+      "productionOutputFilter": "no-application-statistical-or-value-health-test",
+      "standardsContract": "W3C-WebCrypto-REC-20170126-section-10.2.1-adapted-octet-return"
     },
     {
       "id": "sha3-512-one-shot",

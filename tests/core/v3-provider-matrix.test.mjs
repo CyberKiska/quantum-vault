@@ -102,6 +102,31 @@ test('accepted-disabled provider mode rejects reversed or widened AES-KW geometr
   }
 });
 
+test('accepted-disabled provider mode rejects weakened random-byte boundaries or authority', async () => {
+  const mutations = [
+    [(operation) => { operation.requestUnit = 'bits'; }, /request unit must be octets/],
+    [(operation) => { operation.minimumRequestBytes = 0; }, /must reject an empty request/],
+    [(operation) => { operation.maximumRequestBytes = 65537; }, /65,536-byte per-call ceiling/],
+    [(operation) => { operation.providerInvocation = 'chunk-until-complete'; }, /must not hide QV-side chunking/],
+    [(operation) => { operation.oversizePolicy = 'truncate'; }, /reject an oversized request before provider invocation/],
+    [(operation) => { operation.outputPolicy = 'partial-output-permitted'; }, /exact fresh result or no output/],
+    [(operation) => { operation.errorBufferPolicy = 'return-partial'; }, /must not release a partial error buffer/],
+    [(operation) => { operation.requestAuthority = 'artifact-field'; }, /length must not be controlled by artifact input/],
+    [(operation) => { operation.deterministicHookPolicy = 'runtime-option'; }, /exclude deterministic hooks from production/],
+    [(operation) => { operation.fallbackPolicy = 'library-prng'; }, /fail closed without a fallback/],
+    [(operation) => { operation.productionOutputFilter = 'consecutive-output-health-test'; }, /must not claim an application output test validates the platform RBG/],
+    [(operation) => { operation.standardsContract = 'latest-webcrypto'; }, /bind the dated W3C Recommendation contract/],
+  ];
+  for (const [mutate, expected] of mutations) {
+    const registries = promoteAcceptedDisabled(await loadRegistries());
+    mutate(registries.operationsRegistry.operations.find((entry) => entry.id === 'random-bytes'));
+    assert.throws(
+      () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
+      expected,
+    );
+  }
+});
+
 test('accepted-disabled provider mode rejects a changed audit outcome that remains superficially blocked', async () => {
   const registries = promoteAcceptedDisabled(await loadRegistries());
   registries.auditRegistry.records[0].independentAuditStatus = 'fail-no-independent-audit';
@@ -252,7 +277,7 @@ test('disabled-candidate evaluation can identify one immutable prequalified plat
   audit.releaseDisposition = 'supported-for-release';
   const evaluation = evaluateDisabledCandidateProviderPlan({
     runtimeKind: 'browser',
-    operationIds: ['aes-256-gcm-encrypt', 'csprng'],
+    operationIds: ['aes-256-gcm-encrypt', 'random-bytes'],
     operations: operationsRegistry.operations,
     providers,
     auditRecords,
@@ -260,7 +285,7 @@ test('disabled-candidate evaluation can identify one immutable prequalified plat
   assert.equal(evaluation.candidateViable, true);
   assert.deepEqual(evaluation.candidateAssignments, [
     { operationId: 'aes-256-gcm-encrypt', providerId: 'browser-webcrypto' },
-    { operationId: 'csprng', providerId: 'browser-webcrypto' },
+    { operationId: 'random-bytes', providerId: 'browser-webcrypto' },
   ]);
   assert.equal(Object.isFrozen(evaluation.candidateAssignments), true);
   assert.equal(Object.isFrozen(evaluation), true);

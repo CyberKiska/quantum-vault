@@ -62,7 +62,7 @@
         "aes-256-gcm-encrypt",
         "aes-256-kw-unwrap-32",
         "aes-256-kw-wrap-32",
-        "csprng"
+        "random-bytes"
       ],
       "auditScopeId": "audit-browser-webcrypto"
     },
@@ -100,9 +100,9 @@
         "aes-256-gcm-encrypt",
         "aes-256-kw-unwrap-32",
         "aes-256-kw-wrap-32",
-        "csprng",
         "kmac256-l256",
-        "kmac256-l64"
+        "kmac256-l64",
+        "random-bytes"
       ],
       "auditScopeId": "audit-node-webcrypto-24.19.0"
     },
@@ -144,7 +144,6 @@
         "aes-256-gcm-encrypt",
         "aes-256-kw-unwrap-32",
         "aes-256-kw-wrap-32",
-        "csprng",
         "kmac256-l256",
         "kmac256-l64",
         "ml-dsa-sign",
@@ -152,6 +151,7 @@
         "ml-kem-1024-decapsulate",
         "ml-kem-1024-encapsulate",
         "ml-kem-1024-keygen",
+        "random-bytes",
         "sha3-512-one-shot",
         "sha3-512-stream",
         "slh-dsa-sign",
