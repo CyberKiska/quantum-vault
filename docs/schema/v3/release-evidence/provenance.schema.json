@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/release-evidence/provenance.schema.json",
+  "title": "Quantum Vault v3 candidate local provenance",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "attestationRef",
+    "buildRecipeType",
+    "builder",
+    "byproductRefs",
+    "completionResult",
+    "environmentProfileRef",
+    "generation",
+    "invocationRef",
+    "materialRefs",
+    "objectType",
+    "provenanceProfile",
+    "providerReportRefs",
+    "subjectRefs"
+  ],
+  "properties": {
+    "attestationRef": { "$ref": "common.schema.json#/$defs/nullableTypedReference" },
+    "builder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["authorityResult", "builderId"],
+      "properties": {
+        "authorityResult": { "enum": ["unanchored", "not-established"] },
+        "builderId": { "$ref": "common.schema.json#/$defs/asciiId" }
+      }
+    },
+    "buildRecipeType": { "$ref": "common.schema.json#/$defs/asciiId" },
+    "byproductRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
+    "completionResult": { "enum": ["failed", "incomplete", "succeeded"] },
+    "environmentProfileRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+    "generation": { "const": 3 },
+    "invocationRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+    "materialRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
+    "objectType": { "const": "provenance" },
+    "provenanceProfile": { "const": "QV-PROVENANCE-LOCAL-CANDIDATE-v1" },
+    "providerReportRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
+    "subjectRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" }
+  }
+}

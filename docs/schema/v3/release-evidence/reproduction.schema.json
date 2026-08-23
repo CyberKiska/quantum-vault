@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/release-evidence/reproduction.schema.json",
+  "title": "Quantum Vault v3 candidate two-build reproduction report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "builderRuns",
+    "candidateSubjectRefs",
+    "comparisons",
+    "exclusions",
+    "finalResult",
+    "generation",
+    "manifestRef",
+    "objectType",
+    "reproductionProfile"
+  ],
+  "properties": {
+    "builderRuns": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["environmentRef", "mutableCacheShared", "networking", "outputRefs", "result", "runId"],
+        "properties": {
+          "environmentRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+          "mutableCacheShared": { "const": false },
+          "networking": { "const": "denied" },
+          "outputRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
+          "result": { "enum": ["failed", "incomplete", "succeeded"] },
+          "runId": { "$ref": "common.schema.json#/$defs/asciiId" }
+        }
+      }
+    },
+    "candidateSubjectRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
+    "comparisons": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["candidateRef", "firstBuildRef", "result", "secondBuildRef", "subjectPath"],
+        "properties": {
+          "candidateRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+          "firstBuildRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+          "result": { "enum": ["different", "identical", "not-compared"] },
+          "secondBuildRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+          "subjectPath": { "$ref": "common.schema.json#/$defs/portablePath" }
+        }
+      }
+    },
+    "exclusions": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["envelopeRef", "innerSubjectRef", "reason", "role"],
+        "properties": {
+          "envelopeRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+          "innerSubjectRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+          "reason": { "type": "string", "minLength": 1, "maxLength": 1024 },
+          "role": { "enum": ["platform-notarization-envelope", "platform-signing-envelope"] }
+        }
+      }
+    },
+    "finalResult": { "enum": ["failed", "incomplete", "reproduced"] },
+    "generation": { "const": 3 },
+    "manifestRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+    "objectType": { "const": "reproduction" },
+    "reproductionProfile": { "const": "QV-REPRODUCTION-TWICE-CANDIDATE-v1" }
+  }
+}

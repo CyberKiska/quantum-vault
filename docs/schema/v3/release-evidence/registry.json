@@ -1,0 +1,82 @@
+{
+  "format": "quantum-vault-v3-release-evidence-registry/v1",
+  "status": "proposed-disabled",
+  "ownerAdr": "015",
+  "profiles": [
+    { "id": "QV-AUDIT-SCOPE-CANDIDATE-v1", "objectType": "audit-scope", "eligibility": "proposed-disabled", "schema": "audit-scope.schema.json" },
+    { "id": "QV-IMPLEMENTATION-MANIFEST-CANDIDATE-v1", "objectType": "implementation-manifest", "eligibility": "proposed-disabled", "schema": "implementation-manifest.schema.json" },
+    { "id": "QV-LOCAL-CAPABILITY-REPORT-CANDIDATE-v1", "objectType": "local-capability-report", "eligibility": "proposed-disabled", "schema": "local-capability-report.schema.json" },
+    { "id": "QV-PROVENANCE-LOCAL-CANDIDATE-v1", "objectType": "provenance", "eligibility": "proposed-disabled", "schema": "provenance.schema.json" },
+    { "id": "QV-REPRODUCTION-TWICE-CANDIDATE-v1", "objectType": "reproduction", "eligibility": "proposed-disabled", "schema": "reproduction.schema.json" },
+    { "id": "QV-SBOM-ENVELOPE-CANDIDATE-v1", "objectType": "sbom-envelope", "eligibility": "proposed-disabled", "schema": "sbom-envelope.schema.json" }
+  ],
+  "sbomDocumentProfiles": [
+    { "id": "cyclonedx-json-1.6", "eligibility": "reserved-disabled" },
+    { "id": "spdx-json-2.3", "eligibility": "reserved-disabled" }
+  ],
+  "resultLanes": [
+    "attestorAuthority",
+    "attestorIdentity",
+    "auditCoverage",
+    "conformanceCorpus",
+    "dependencyClosure",
+    "manifestStructure",
+    "moduleValidation",
+    "offlineArchiveClosure",
+    "providerQualification",
+    "releaseProfile",
+    "reproduction",
+    "sbomAgreement",
+    "subjectFixity",
+    "vulnerabilityEligibility"
+  ],
+  "orderingRules": [
+    { "path": "audit-scope.dependencyRefs", "key": "objectType-digestValue" },
+    { "path": "audit-scope.excludedPaths", "key": "utf16-string" },
+    { "path": "audit-scope.findings", "key": "findingId" },
+    { "path": "audit-scope.includedPaths", "key": "utf16-string" },
+    { "path": "audit-scope.invariantIds", "key": "utf16-string" },
+    { "path": "audit-scope.normativeInputRefs", "key": "objectType-digestValue" },
+    { "path": "audit-scope.reviewerClaims", "key": "role-identityClaim" },
+    { "path": "audit-scope.runtimeProviderRefs", "key": "objectType-digestValue" },
+    { "path": "implementation-manifest.cryptoProviders", "key": "operationId-providerId-target" },
+    { "path": "implementation-manifest.dependencyGraphs", "key": "objectType-digestValue" },
+    { "path": "implementation-manifest.environmentProfile.variables", "key": "name" },
+    { "path": "implementation-manifest.normativeInputs", "key": "objectType-digestValue" },
+    { "path": "implementation-manifest.outputs", "key": "path" },
+    { "path": "implementation-manifest.provenanceRefs", "key": "objectType-digestValue" },
+    { "path": "implementation-manifest.runtimeToolchains", "key": "kind-name-target" },
+    { "path": "implementation-manifest.sbomRefs", "key": "objectType-digestValue" },
+    { "path": "implementation-manifest.source.generatedSourceRefs", "key": "objectType-digestValue" },
+    { "path": "implementation-manifest.source.patchRefs", "key": "objectType-digestValue" },
+    { "path": "implementation-manifest.testEvidence", "key": "objectType-digestValue" },
+    { "path": "implementation-manifest.vulnerabilitySnapshotRefs", "key": "objectType-digestValue" },
+    { "path": "local-capability-report.operationResults", "key": "operationId-providerId" },
+    { "path": "offline-input-inventory.requiredInputClasses", "key": "id" },
+    { "path": "provenance.byproductRefs", "key": "objectType-digestValue" },
+    { "path": "provenance.materialRefs", "key": "objectType-digestValue" },
+    { "path": "provenance.providerReportRefs", "key": "objectType-digestValue" },
+    { "path": "provenance.subjectRefs", "key": "objectType-digestValue" },
+    { "path": "reproduction.builderRuns", "key": "runId" },
+    { "path": "reproduction.candidateSubjectRefs", "key": "objectType-digestValue" },
+    { "path": "reproduction.comparisons", "key": "subjectPath" },
+    { "path": "reproduction.exclusions", "key": "role-innerSubjectRef" },
+    { "path": "sbom-envelope.subjectRefs", "key": "objectType-digestValue" }
+  ],
+  "developmentCaps": {
+    "manifestBytes": 1048576,
+    "componentCount": 4096,
+    "dependencyEdges": 16384,
+    "outputCount": 4096,
+    "pathBytes": 1024,
+    "referenceArrayItems": 4096
+  },
+  "claimLimits": [
+    "development caps are not accepted release maxima",
+    "both SBOM document profiles remain reserved until the owner decision selects one",
+    "release evidence never enters normal archive wire semantics or sealed recipient delivery",
+    "reproducibility establishes repeatability, not trust or security",
+    "embedded attestations cannot bootstrap authority",
+    "LocalCapabilityReport is ephemeral and is not an ImplementationManifest"
+  ]
+}

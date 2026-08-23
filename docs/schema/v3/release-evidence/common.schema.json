@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/release-evidence/common.schema.json",
+  "title": "Quantum Vault v3 candidate release-evidence common types",
+  "$defs": {
+    "asciiId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$"
+    },
+    "exactVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^v?[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$"
+    },
+    "portablePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*//)[A-Za-z0-9._@+/-]+$"
+    },
+    "typedReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digestAlgorithm", "digestValue", "objectType"],
+      "properties": {
+        "digestAlgorithm": { "const": "QV-DIGEST-SHA3-512-v1" },
+        "digestValue": { "type": "string", "pattern": "^[0-9a-f]{128}$" },
+        "objectType": { "$ref": "#/$defs/asciiId" }
+      }
+    },
+    "nullableTypedReference": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/typedReference" }
+      ]
+    },
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifactRef", "byteLength", "mediaType", "path", "reproductionSubject", "role"],
+      "properties": {
+        "artifactRef": { "$ref": "#/$defs/typedReference" },
+        "byteLength": { "type": "integer", "minimum": 0, "maximum": 1073741824 },
+        "mediaType": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$" },
+        "path": { "$ref": "#/$defs/portablePath" },
+        "reproductionSubject": { "type": "boolean" },
+        "role": { "$ref": "#/$defs/asciiId" }
+      }
+    },
+    "result": {
+      "enum": ["blocked", "failed", "incomplete", "not-applicable", "not-established", "succeeded", "unanchored", "unsupported"]
+    },
+    "stringArray": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": { "type": "string", "maxLength": 1024 }
+    },
+    "typedReferenceArray": {
+      "type": "array",
+      "maxItems": 4096,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/typedReference" }
+    }
+  }
+}
