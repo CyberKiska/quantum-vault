@@ -1,0 +1,130 @@
+{
+  "format": "quantum-vault-v3-construction-gate-registry/v1",
+  "status": "prototype-gates-open",
+  "gates": [
+    {
+      "id": "aes-kw-fixed-dek",
+      "ownerAdrs": ["009", "014"],
+      "status": "partial-public-probe-only",
+      "bytesEnabled": false,
+      "releaseEnabled": false,
+      "candidate": {
+        "algorithm": "AES-256-KW",
+        "plaintextBytes": 32,
+        "wrappedBytes": 40,
+        "aesKwpAllowed": false
+      },
+      "availableEvidence": ["aes-256-kw-rfc3394-public-kat", "chromium-webcrypto-raw-roundtrip", "node-webcrypto-raw-roundtrip"],
+      "requiredEvidence": [
+        "exact-browser-node-rust-parity",
+        "exact-temporary-dek-algorithm-usages-extractability",
+        "failure-and-boundary-parity",
+        "independent-composition-review",
+        "slot-set-tag-and-payload-authentication-vectors"
+      ],
+      "blockers": [
+        "firefox-webkit-real-safari-and-rust-evidence-absent",
+        "kw-success-is-not-final-dek-authentication",
+        "temporary-key-lifecycle-contract-not-frozen"
+      ]
+    },
+    {
+      "id": "control-closure-carrier",
+      "ownerAdrs": ["006", "110", "120"],
+      "status": "deferred-owner-decisions-absent",
+      "bytesEnabled": false,
+      "releaseEnabled": false,
+      "candidate": null,
+      "availableEvidence": [],
+      "requiredEvidence": [
+        "accepted-control-closure-carrier-context",
+        "accepted-evidence-renewal-carrier-context",
+        "critical-root-cardinality-and-predecessor-rules",
+        "offline-closure-and-cycle-vectors"
+      ],
+      "blockers": [
+        "adr-110-not-present-or-accepted",
+        "adr-120-not-present-or-accepted",
+        "no-stable-carrier-profile-or-bytes-authorized"
+      ]
+    },
+    {
+      "id": "erasure-codec-profile",
+      "ownerAdrs": ["011"],
+      "status": "blocked-profile-unselected",
+      "bytesEnabled": false,
+      "releaseEnabled": false,
+      "candidate": null,
+      "availableEvidence": ["prototype-vendored-rs-regression-vectors"],
+      "requiredEvidence": [
+        "exact-codec-symbol-stripe-padding-and-index-profile",
+        "honest-executable-loss-bound",
+        "independently-authored-js-rust-vectors",
+        "malformed-fragment-and-resource-corpus",
+        "reviewed-decoder-behavior"
+      ],
+      "blockers": [
+        "exact-codec-profile-unselected",
+        "independent-loss-bound-review-absent",
+        "prototype-erasure-code-is-not-normative"
+      ]
+    },
+    {
+      "id": "recipient-key-path",
+      "ownerAdrs": ["005", "014"],
+      "status": "blocked-portable-key-profile-unselected",
+      "bytesEnabled": false,
+      "releaseEnabled": false,
+      "candidate": {
+        "kem": "ML-KEM-1024",
+        "source": "externally-provisioned-only",
+        "generatedProtectedKeyProfile": null,
+        "passwordFallbackAllowed": false
+      },
+      "availableEvidence": ["prototype-raw-key-length-checks"],
+      "requiredEvidence": [
+        "canonical-public-and-private-key-encodings",
+        "cold-catalog-free-network-denied-recovery",
+        "exact-key-pair-consistency-procedure",
+        "key-backup-and-loss-result-contract",
+        "public-private-validation-js-browser-node-rust",
+        "secret-copy-and-cleanup-boundary"
+      ],
+      "blockers": [
+        "browser-pq-provider-hard-audit-predicate-open",
+        "key-backup-completion-evidence-unselected",
+        "portable-private-key-object-unselected",
+        "protected-key-container-not-approved"
+      ]
+    },
+    {
+      "id": "signature-suite",
+      "ownerAdrs": ["010", "014"],
+      "status": "blocked-suite-unselected",
+      "bytesEnabled": false,
+      "releaseEnabled": false,
+      "candidate": null,
+      "availableEvidence": ["prototype-pqpk-qsig-vectors-not-v3"],
+      "requiredEvidence": [
+        "accepted-ml-dsa-or-slh-dsa-parameter-set",
+        "exact-pure-prehash-context-choice",
+        "independent-js-rust-provider-vectors",
+        "quantum-signer-golden-producer-contract",
+        "v3-key-object-generation-and-encoding"
+      ],
+      "blockers": [
+        "browser-pq-provider-hard-audit-predicate-open",
+        "parameter-sets-and-signature-mode-unselected",
+        "reserved-purpose-context-rows-disabled",
+        "v3-wrapper-magic-and-numeric-codes-unselected"
+      ]
+    }
+  ],
+  "claimLimits": [
+    "prototype success does not accept a construction or authorize conforming bytes",
+    "no gate may be closed by API presence, a single runtime, self-review, or generic risk acceptance",
+    "prototype QV formats and vectors are not V3 normative evidence",
+    "a missing owner decision leaves the dependent feature disabled",
+    "no password fallback, compatibility shim, or silent provider fallback is authorized"
+  ]
+}

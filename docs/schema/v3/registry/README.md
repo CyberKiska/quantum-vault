@@ -12,4 +12,6 @@ Provider groundwork is separately checked by `npm run v3:provider-matrix`. It re
 
 Opt-in public-data groundwork probes can be run with `npm run --silent v3:provider-probe:node` or `npm run --silent v3:provider-probe:browser -- --browser=chromium`. Their ephemeral report is deliberately not the M0-frozen `LocalCapabilityReport`; public KAT/API success never changes the disabled registry state.
 
+`npm run v3:construction-gates` checks the non-shipping AES-KW, signature, erasure, recipient-key, and later control-closure prototype gates. Partial public experiment evidence never promotes a construction or enables bytes.
+
 The ordinary dependency and corpus checks use only committed inputs and are safe for CI. Maintainers with the uncommitted design packet can additionally run `npm run v3:dependencies:internal` and `npm run v3:corpus-manifest:internal` to detect drift from those private source documents.
