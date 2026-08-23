@@ -16,4 +16,6 @@ Opt-in public-data groundwork probes can be run with `npm run --silent v3:provid
 
 `npm run v3:review-dispositions` checks the candidate review ledger, all proposed ADR dispositions, open findings, and blocked gate sign-offs. Assigned humans and independent acceptance are deliberately not inferred; a finding-to-invariant registry mismatch remains an explicit blocker.
 
+`npm run v3:adr-completeness` checks the public R3-GW-01 mechanical snapshot for every ADR from 000 through 015. Maintainers with the private decision packet can run `npm run v3:adr-completeness:internal` to detect header/section drift. A mechanically present section never establishes semantic completeness or acceptance.
+
 The ordinary dependency and corpus checks use only committed inputs and are safe for CI. Maintainers with the uncommitted design packet can additionally run `npm run v3:dependencies:internal` and `npm run v3:corpus-manifest:internal` to detect drift from those private source documents.

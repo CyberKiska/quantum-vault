@@ -1,0 +1,199 @@
+{
+  "format": "quantum-vault-v3-adr-completeness-registry/v1",
+  "status": "proposed-incomplete",
+  "requiredHeaders": [
+    "acceptanceDependencies",
+    "blocks",
+    "decisionOwner",
+    "generation",
+    "implementationOwner",
+    "independentReviewers",
+    "lastUpdated",
+    "status",
+    "supersededBy",
+    "supersedes"
+  ],
+  "requiredAreas": [
+    "claimsNonclaims",
+    "grammarPreimage",
+    "limits",
+    "openBlockers",
+    "primarySources",
+    "vectors"
+  ],
+  "grammarPreimageNotApplicableRationales": {
+    "000": "foundational threat trust result and release contract; no object or byte grammar is owned",
+    "003": "disclosure threat and result semantics; carrier bytes and object preimages are delegated",
+    "008": "cross-cutting resource ceilings and failure rules; downstream grammars consume them",
+    "014": "provider and runtime qualification is excluded from normative wire bytes and preimages"
+  },
+  "records": [
+    {
+      "adr": "000",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "grammarPreimageApplicable": false,
+      "missingHeaders": [],
+      "missingAreas": [],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    },
+    {
+      "adr": "001",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "grammarPreimageApplicable": true,
+      "missingHeaders": ["supersededBy"],
+      "missingAreas": [],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    },
+    {
+      "adr": "002",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "grammarPreimageApplicable": true,
+      "missingHeaders": ["supersededBy"],
+      "missingAreas": [],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    },
+    {
+      "adr": "003",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "grammarPreimageApplicable": false,
+      "missingHeaders": [],
+      "missingAreas": [],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    },
+    {
+      "adr": "004",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "grammarPreimageApplicable": true,
+      "missingHeaders": [],
+      "missingAreas": [],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    },
+    {
+      "adr": "005",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "grammarPreimageApplicable": true,
+      "missingHeaders": [],
+      "missingAreas": [],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    },
+    {
+      "adr": "006",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "missing", "implementationOwner": "missing", "independentReviewers": "missing" },
+      "grammarPreimageApplicable": true,
+      "missingHeaders": ["decisionOwner", "implementationOwner", "independentReviewers", "lastUpdated", "supersededBy"],
+      "missingAreas": ["claimsNonclaims"],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    },
+    {
+      "adr": "007",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "missing", "implementationOwner": "missing", "independentReviewers": "missing" },
+      "grammarPreimageApplicable": true,
+      "missingHeaders": ["decisionOwner", "implementationOwner", "independentReviewers", "lastUpdated", "supersededBy"],
+      "missingAreas": [],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    },
+    {
+      "adr": "008",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "missing", "implementationOwner": "missing", "independentReviewers": "missing" },
+      "grammarPreimageApplicable": false,
+      "missingHeaders": ["decisionOwner", "implementationOwner", "independentReviewers", "lastUpdated", "supersededBy", "supersedes"],
+      "missingAreas": ["claimsNonclaims"],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    },
+    {
+      "adr": "009",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "grammarPreimageApplicable": true,
+      "missingHeaders": ["supersededBy"],
+      "missingAreas": [],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    },
+    {
+      "adr": "010",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "missing", "implementationOwner": "missing", "independentReviewers": "missing" },
+      "grammarPreimageApplicable": true,
+      "missingHeaders": ["decisionOwner", "implementationOwner", "independentReviewers", "lastUpdated", "supersededBy"],
+      "missingAreas": ["claimsNonclaims"],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    },
+    {
+      "adr": "011",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "missing", "implementationOwner": "missing", "independentReviewers": "missing" },
+      "grammarPreimageApplicable": true,
+      "missingHeaders": ["decisionOwner", "implementationOwner", "independentReviewers", "lastUpdated", "supersededBy"],
+      "missingAreas": ["claimsNonclaims", "grammarPreimage"],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    },
+    {
+      "adr": "012",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "missing", "implementationOwner": "missing", "independentReviewers": "missing" },
+      "grammarPreimageApplicable": true,
+      "missingHeaders": ["decisionOwner", "implementationOwner", "independentReviewers", "lastUpdated", "supersededBy"],
+      "missingAreas": ["claimsNonclaims", "limits"],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    },
+    {
+      "adr": "013",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "missing", "implementationOwner": "missing", "independentReviewers": "missing" },
+      "grammarPreimageApplicable": true,
+      "missingHeaders": ["decisionOwner", "implementationOwner", "independentReviewers", "lastUpdated", "supersededBy", "supersedes"],
+      "missingAreas": ["claimsNonclaims", "limits"],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    },
+    {
+      "adr": "014",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "grammarPreimageApplicable": false,
+      "missingHeaders": ["supersededBy"],
+      "missingAreas": [],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    },
+    {
+      "adr": "015",
+      "sourceStatus": "proposed",
+      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "grammarPreimageApplicable": true,
+      "missingHeaders": ["supersededBy"],
+      "missingAreas": [],
+      "semanticCompleteness": "not-independently-reviewed",
+      "acceptanceEligible": false
+    }
+  ],
+  "claimLimits": [
+    "this is a mechanical heading and header audit not an independent semantic review",
+    "present sections do not prove correct or complete claims grammar limits vectors sources or blockers",
+    "implementation ownership does not replace an accountable human decision owner",
+    "unassigned or absent reviewers block acceptance",
+    "no proposed record or mechanical pass authorizes conforming V3 bytes"
+  ]
+}
