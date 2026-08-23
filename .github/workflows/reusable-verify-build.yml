@@ -82,6 +82,15 @@ jobs:
       - name: Binary corpus
         run: npm run corpus:verify
 
+      - name: V3 decision dependencies
+        run: npm run v3:dependencies
+
+      - name: V3 candidate registries
+        run: npm run v3:registries
+
+      - name: V3 corpus manifest
+        run: npm run v3:corpus-manifest
+
       - name: Build
         env:
           BASE_PATH: ${{ inputs.base-path }}
