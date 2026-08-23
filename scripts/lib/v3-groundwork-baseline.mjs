@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
-import { lstat, open, readdir } from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { lstat, open, opendir, realpath } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 
 export const V3_GROUNDWORK_BASELINE_FORMAT = 'quantum-vault-v3-groundwork-code-baseline/v2';
@@ -10,6 +10,8 @@ export const V3_GROUNDWORK_BASELINE_MAX_FILE_BYTES = 16 * 1024 * 1024;
 export const V3_GROUNDWORK_BASELINE_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 export const V3_GROUNDWORK_BASELINE_MAX_FILES = 8192;
 export const V3_GROUNDWORK_BASELINE_MAX_DEPTH = 32;
+export const V3_GROUNDWORK_BASELINE_MAX_RECORD_BYTES = 128 * 1024 * 1024;
+export const V3_GROUNDWORK_BASELINE_MAX_TRAVERSED_ENTRIES = V3_GROUNDWORK_BASELINE_MAX_FILES * 4;
 
 const SHA3_512_HEX = /^[0-9a-f]{128}$/;
 const GIT_OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -42,6 +44,36 @@ function portablePath(value) {
   return value.split(sep).join('/');
 }
 
+function pathLabel(rootDir, path) {
+  return portablePath(relative(rootDir, path)) || '.';
+}
+
+function pathEscapesRoot(rootDir, path) {
+  const relativePath = relative(rootDir, path);
+  return relativePath === '..' || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath);
+}
+
+function statSnapshot(info) {
+  return {
+    ctimeNs: info.ctimeNs,
+    dev: info.dev,
+    ino: info.ino,
+    mode: info.mode,
+    mtimeNs: info.mtimeNs,
+    nlink: info.nlink,
+    size: info.size,
+  };
+}
+
+function sameStatSnapshot(left, right) {
+  return ['ctimeNs', 'dev', 'ino', 'mode', 'mtimeNs', 'nlink', 'size']
+    .every((field) => left[field] === right[field]);
+}
+
+function isExecutable(info) {
+  return (info.mode & 0o111n) !== 0n;
+}
+
 export function assertV3PortableBaselinePath(value, label = 'baseline path') {
   assert(typeof value === 'string' && value.length > 0 && value.length <= 4096, `${label} is not a bounded string`);
   assert(value === value.normalize('NFC'), `${label} is not NFC-normalized`);
@@ -66,17 +98,111 @@ function assertSortedUniquePortablePaths(values, label) {
   }
 }
 
-async function readStableRegularFile(path, maxBytes, label) {
-  const before = await lstat(path, { bigint: true });
-  assert(!before.isSymbolicLink() && before.isFile(), `groundwork baseline path must be a regular non-symlink file: ${label}`);
-  assert(before.size <= BigInt(maxBytes), `groundwork baseline file exceeds ${maxBytes} bytes: ${label}`);
+function testingControls(testing) {
+  assert(testing === undefined || (testing && typeof testing === 'object' && !Array.isArray(testing)), 'groundwork baseline testing controls must be an object');
+  const entryLimit = testing?.entryLimit ?? V3_GROUNDWORK_BASELINE_MAX_TRAVERSED_ENTRIES;
+  assert(Number.isSafeInteger(entryLimit) && entryLimit >= 1
+    && entryLimit <= V3_GROUNDWORK_BASELINE_MAX_TRAVERSED_ENTRIES, 'groundwork baseline testing entry limit is invalid');
+  assert(testing?.beforeFinalRevalidation === undefined
+    || typeof testing.beforeFinalRevalidation === 'function', 'groundwork baseline testing hook is invalid');
+  return {
+    beforeFinalRevalidation: testing?.beforeFinalRevalidation,
+    entryLimit,
+  };
+}
+
+function rememberDirectory(state, path, info) {
+  const label = pathLabel(state.rootDir, path);
+  assert(!info.isSymbolicLink() && info.isDirectory(), `groundwork baseline directory must be a real directory: ${label}`);
+  const snapshot = statSnapshot(info);
+  const existing = state.directories.get(path);
+  if (existing) {
+    assert(sameStatSnapshot(existing.snapshot, snapshot), `groundwork baseline directory changed during capture: ${label}`);
+    return existing;
+  }
+  assert(state.directories.size < state.entryLimit + 1, 'groundwork baseline traversal exceeds its retained-directory limit');
+  const retained = { path, snapshot };
+  state.directories.set(path, retained);
+  return retained;
+}
+
+function resolveContainedPortablePath(rootDir, relativePath, label = relativePath) {
+  assertV3PortableBaselinePath(relativePath, label);
+  const path = join(rootDir, ...relativePath.split('/'));
+  assert(!pathEscapesRoot(rootDir, path), `groundwork protected path escapes root: ${relativePath}`);
+  return path;
+}
+
+async function snapshotContainedPath(state, relativePath, expectedKind) {
+  const path = resolveContainedPortablePath(state.rootDir, relativePath);
+  const segments = relativePath.split('/');
+  let componentPath = state.rootDir;
+  for (let index = 0; index <= segments.length; index += 1) {
+    if (index > 0) componentPath = join(componentPath, segments[index - 1]);
+    const info = await lstat(componentPath, { bigint: true });
+    const isFinal = index === segments.length;
+    assert(!info.isSymbolicLink(), `groundwork baseline path components must not be symbolic links: ${relativePath}`);
+    if (!isFinal || expectedKind === 'directory') {
+      assert(info.isDirectory(), `groundwork baseline path component must be a directory: ${relativePath}`);
+      rememberDirectory(state, componentPath, info);
+    } else if (expectedKind === 'file') {
+      assert(info.isFile(), `groundwork baseline path must be a regular file: ${relativePath}`);
+    } else {
+      assert(info.isDirectory() || info.isFile(), `groundwork baseline contains an unsupported filesystem entry: ${relativePath}`);
+      if (info.isDirectory()) rememberDirectory(state, componentPath, info);
+    }
+  }
+  const canonicalPath = await realpath(path);
+  assert(!pathEscapesRoot(state.canonicalRoot, canonicalPath), `groundwork baseline real path escapes root: ${relativePath}`);
+  const info = await lstat(path, { bigint: true });
+  assert(!info.isSymbolicLink(), `groundwork baseline path components must not be symbolic links: ${relativePath}`);
+  if (expectedKind === 'directory') {
+    assert(info.isDirectory(), `groundwork baseline directory must be a real directory: ${relativePath}`);
+    rememberDirectory(state, path, info);
+  } else if (expectedKind === 'file') {
+    assert(info.isFile(), `groundwork baseline path must be a regular file: ${relativePath}`);
+  } else {
+    assert(info.isDirectory() || info.isFile(), `groundwork baseline contains an unsupported filesystem entry: ${relativePath}`);
+    if (info.isDirectory()) rememberDirectory(state, path, info);
+  }
+  return {
+    canonicalPath,
+    info,
+    path,
+    snapshot: statSnapshot(info),
+  };
+}
+
+async function assertDirectoryUnchanged(state, retained) {
+  const label = pathLabel(state.rootDir, retained.path);
+  const after = await lstat(retained.path, { bigint: true });
+  assert(!after.isSymbolicLink() && after.isDirectory(), `groundwork baseline directory changed during capture: ${label}`);
+  assert(sameStatSnapshot(retained.snapshot, statSnapshot(after)), `groundwork baseline directory changed during capture: ${label}`);
+  const canonicalPath = await realpath(retained.path);
+  assert(!pathEscapesRoot(state.canonicalRoot, canonicalPath), `groundwork baseline directory escaped root during capture: ${label}`);
+}
+
+async function assertFileUnchangedAfterCapture(state, retained) {
+  const after = await lstat(retained.path, { bigint: true });
+  assert(!after.isSymbolicLink() && after.isFile()
+    && sameStatSnapshot(retained.snapshot, statSnapshot(after)), `groundwork baseline file changed after capture: ${retained.relativePath}`);
+  const canonicalPath = await realpath(retained.path);
+  assert(canonicalPath === retained.canonicalPath
+    && !pathEscapesRoot(state.canonicalRoot, canonicalPath), `groundwork baseline file changed after capture: ${retained.relativePath}`);
+  await snapshotContainedPath(state, retained.relativePath, 'file');
+}
+
+async function readStableRegularFile(state, relativePath, maxBytes) {
+  const before = await snapshotContainedPath(state, relativePath, 'file');
+  const { path } = before;
+  assert(before.info.size <= BigInt(maxBytes), `groundwork baseline file exceeds ${maxBytes} bytes: ${relativePath}`);
   assert(Number.isInteger(fsConstants.O_NOFOLLOW), 'groundwork baseline capture requires O_NOFOLLOW support');
   const handle = await open(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
   try {
     const opened = await handle.stat({ bigint: true });
-    assert(opened.isFile(), `groundwork baseline path is not a regular file: ${label}`);
-    assert(opened.dev === before.dev && opened.ino === before.ino, `groundwork baseline path changed before open: ${label}`);
-    assert(opened.size <= BigInt(maxBytes), `groundwork baseline file exceeds ${maxBytes} bytes: ${label}`);
+    assert(opened.isFile(), `groundwork baseline path is not a regular file: ${relativePath}`);
+    assert(opened.dev === before.info.dev && opened.ino === before.info.ino, `groundwork baseline path changed before open: ${relativePath}`);
+    assert(opened.size <= BigInt(maxBytes), `groundwork baseline file exceeds ${maxBytes} bytes: ${relativePath}`);
     const expectedSize = Number(opened.size);
     const bytes = Buffer.alloc(Math.min(maxBytes + 1, expectedSize + 1));
     let offset = 0;
@@ -86,56 +212,87 @@ async function readStableRegularFile(path, maxBytes, label) {
       offset += bytesRead;
     }
     const after = await handle.stat({ bigint: true });
-    assert(offset === expectedSize && offset <= maxBytes, `groundwork baseline file changed while being read: ${label}`);
-    for (const field of ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs']) {
-      assert(after[field] === opened[field], `groundwork baseline file changed while being read: ${label}`);
-    }
-    return bytes.subarray(0, offset);
+    assert(offset === expectedSize && offset <= maxBytes, `groundwork baseline file changed while being read: ${relativePath}`);
+    assert(sameStatSnapshot(statSnapshot(after), statSnapshot(opened)), `groundwork baseline file changed while being read: ${relativePath}`);
+    const pathAfter = await snapshotContainedPath(state, relativePath, 'file');
+    assert(pathAfter.canonicalPath === before.canonicalPath
+      && sameStatSnapshot(pathAfter.snapshot, before.snapshot), `groundwork baseline file changed while being read: ${relativePath}`);
+    return {
+      bytes: bytes.subarray(0, offset),
+      canonicalPath: before.canonicalPath,
+      executable: isExecutable(before.info),
+      path,
+      relativePath,
+      snapshot: before.snapshot,
+    };
   } finally {
     await handle.close();
   }
 }
 
+async function readDirectoryEntriesBounded(directory, state) {
+  const entries = [];
+  const handle = await opendir(directory, { bufferSize: 32 });
+  try {
+    while (true) {
+      const entry = await handle.read();
+      if (entry === null) break;
+      state.visitedEntries += 1;
+      assert(state.visitedEntries <= state.entryLimit, 'groundwork baseline traversal exceeds its entry limit');
+      entries.push(entry);
+    }
+  } finally {
+    await handle.close();
+  }
+  return entries;
+}
+
 async function collectDirectory(directory, rootDir, out, state, depth) {
   assert(depth <= V3_GROUNDWORK_BASELINE_MAX_DEPTH, `groundwork baseline exceeds directory depth ${V3_GROUNDWORK_BASELINE_MAX_DEPTH}`);
-  const before = await lstat(directory, { bigint: true });
-  assert(before.isDirectory() && !before.isSymbolicLink(), `groundwork baseline directory must be real: ${portablePath(relative(rootDir, directory))}`);
-  const entries = await readdir(directory, { withFileTypes: true });
-  state.visitedEntries += entries.length;
-  assert(state.visitedEntries <= V3_GROUNDWORK_BASELINE_MAX_FILES * 4, 'groundwork baseline traversal exceeds its entry limit');
+  const directoryRelativePath = pathLabel(rootDir, directory);
+  const before = await snapshotContainedPath(state, directoryRelativePath, 'directory');
+  const entries = await readDirectoryEntriesBounded(directory, state);
   for (const entry of entries.sort((left, right) => compareText(left.name, right.name))) {
-    const path = join(directory, entry.name);
-    const relativePath = portablePath(relative(rootDir, path));
+    const relativePath = portablePath(join(directoryRelativePath, entry.name));
     assertV3PortableBaselinePath(relativePath);
-    if (entry.isSymbolicLink()) throw new Error(`groundwork baseline forbids symbolic links: ${relativePath}`);
-    if (entry.isDirectory()) {
+    const path = resolveContainedPortablePath(rootDir, relativePath);
+    const info = await lstat(path, { bigint: true });
+    if (info.isSymbolicLink()) throw new Error(`groundwork baseline forbids symbolic links: ${relativePath}`);
+    if (info.isDirectory()) {
       await collectDirectory(path, rootDir, out, state, depth + 1);
-    } else if (entry.isFile()) {
+    } else if (info.isFile()) {
       out.push({ path, relativePath });
       assert(out.length <= V3_GROUNDWORK_BASELINE_MAX_FILES, `groundwork baseline exceeds ${V3_GROUNDWORK_BASELINE_MAX_FILES} files`);
     } else {
       throw new Error(`groundwork baseline contains an unsupported filesystem entry: ${relativePath}`);
     }
   }
-  const after = await lstat(directory, { bigint: true });
-  for (const field of ['dev', 'ino', 'mtimeNs', 'ctimeNs']) {
-    assert(after[field] === before[field], `groundwork baseline directory changed during traversal: ${portablePath(relative(rootDir, directory))}`);
-  }
+  await assertDirectoryUnchanged(state, { path: directory, snapshot: before.snapshot });
 }
 
-export async function buildV3GroundworkProtectedTree({ rootDir, paths }) {
+export async function buildV3GroundworkProtectedTree({ rootDir, paths, testing } = {}) {
   assert(typeof rootDir === 'string' && rootDir.length > 0, 'groundwork baseline rootDir is required');
   assertSortedUniquePortablePaths(paths, 'groundwork protected paths');
+  const controls = testingControls(testing);
   const resolvedRoot = resolve(rootDir);
   const rootBefore = await lstat(resolvedRoot, { bigint: true });
   assert(rootBefore.isDirectory() && !rootBefore.isSymbolicLink(), 'groundwork baseline root must be a real directory');
+  const canonicalRoot = await realpath(resolvedRoot);
+  const rootAfterRealpath = await lstat(resolvedRoot, { bigint: true });
+  assert(sameStatSnapshot(statSnapshot(rootBefore), statSnapshot(rootAfterRealpath)), 'groundwork baseline root changed during capture');
   const filesToRead = [];
-  const state = { visitedEntries: 0 };
+  const state = {
+    canonicalRoot,
+    directories: new Map(),
+    entryLimit: controls.entryLimit,
+    rootDir: resolvedRoot,
+    visitedEntries: 0,
+  };
+  rememberDirectory(state, resolvedRoot, rootBefore);
   for (const protectedPath of paths) {
-    const absolutePath = resolve(resolvedRoot, protectedPath);
-    assert(absolutePath === resolvedRoot || absolutePath.startsWith(`${resolvedRoot}${sep}`), `groundwork protected path escapes root: ${protectedPath}`);
-    const info = await lstat(absolutePath);
-    assert(!info.isSymbolicLink(), `groundwork baseline forbids symbolic links: ${protectedPath}`);
+    const pathState = await snapshotContainedPath(state, protectedPath, 'any');
+    const absolutePath = pathState.path;
+    const { info } = pathState;
     if (info.isDirectory()) {
       await collectDirectory(absolutePath, resolvedRoot, filesToRead, state, 0);
     } else if (info.isFile()) {
@@ -151,21 +308,30 @@ export async function buildV3GroundworkProtectedTree({ rootDir, paths }) {
   for (const entry of filesToRead) {
     const remaining = V3_GROUNDWORK_BASELINE_MAX_TOTAL_BYTES - totalBytes;
     assert(remaining > 0, `groundwork baseline exceeds ${V3_GROUNDWORK_BASELINE_MAX_TOTAL_BYTES} total bytes`);
-    const bytes = await readStableRegularFile(entry.path, Math.min(V3_GROUNDWORK_BASELINE_MAX_FILE_BYTES, remaining), entry.relativePath);
-    totalBytes += bytes.byteLength;
+    const retained = await readStableRegularFile(state, entry.relativePath, Math.min(V3_GROUNDWORK_BASELINE_MAX_FILE_BYTES, remaining));
+    totalBytes += retained.bytes.byteLength;
     files.push({
-      byteLength: bytes.byteLength,
+      byteLength: retained.bytes.byteLength,
+      executable: retained.executable,
       path: entry.relativePath,
-      sha3_512: digestHex(bytes),
+      sha3_512: digestHex(retained.bytes),
     });
+    entry.retained = retained;
   }
-  const rootAfter = await lstat(resolvedRoot, { bigint: true });
-  for (const field of ['dev', 'ino', 'mtimeNs', 'ctimeNs']) {
-    assert(rootAfter[field] === rootBefore[field], 'groundwork baseline root changed during capture');
+
+  // This is a userspace, deliberately non-atomic capture. The retained path
+  // identities let observable races fail closed, but a hostile OS can always
+  // change and restore namespace state between checks.
+  await controls.beforeFinalRevalidation?.();
+  for (const entry of filesToRead) {
+    await assertFileUnchangedAfterCapture(state, entry.retained);
+  }
+  for (const retained of [...state.directories.values()].sort((left, right) => compareText(left.path, right.path))) {
+    await assertDirectoryUnchanged(state, retained);
   }
   return {
     files,
-    format: 'quantum-vault-v3-protected-tree-manifest/v1',
+    format: 'quantum-vault-v3-protected-tree-manifest/v2',
     paths: [...paths],
     totalBytes,
   };
@@ -184,15 +350,16 @@ function verifySourceProvenance(source) {
 
 function verifyProtectedTreeManifest(manifest) {
   exactKeys(manifest, ['files', 'format', 'paths', 'totalBytes'], 'groundwork protected-tree manifest');
-  assert(manifest.format === 'quantum-vault-v3-protected-tree-manifest/v1', 'groundwork protected-tree manifest format mismatch');
+  assert(manifest.format === 'quantum-vault-v3-protected-tree-manifest/v2', 'groundwork protected-tree manifest format mismatch');
   assertSortedUniquePortablePaths(manifest.paths, 'groundwork protected paths');
   assert(Array.isArray(manifest.files) && manifest.files.length > 0 && manifest.files.length <= V3_GROUNDWORK_BASELINE_MAX_FILES, 'groundwork baseline files are missing or excessive');
   const paths = [];
   let totalBytes = 0;
   for (const file of manifest.files) {
-    exactKeys(file, ['byteLength', 'path', 'sha3_512'], 'groundwork baseline file');
+    exactKeys(file, ['byteLength', 'executable', 'path', 'sha3_512'], 'groundwork baseline file');
     assertV3PortableBaselinePath(file.path, 'groundwork baseline file path');
     assert(Number.isSafeInteger(file.byteLength) && file.byteLength >= 0 && file.byteLength <= V3_GROUNDWORK_BASELINE_MAX_FILE_BYTES, `invalid groundwork baseline byte length for ${file.path}`);
+    assert(typeof file.executable === 'boolean', `invalid groundwork baseline executable flag for ${file.path}`);
     assert(SHA3_512_HEX.test(file.sha3_512), `invalid groundwork baseline digest for ${file.path}`);
     paths.push(file.path);
     totalBytes += file.byteLength;
@@ -251,7 +418,9 @@ export function compareV3ProtectedTrees(expected, actual, { allowedNewRoots = []
   for (const [path, file] of expectedByPath) {
     const current = actualByPath.get(path);
     if (!current) removed.push(path);
-    else if (current.byteLength !== file.byteLength || current.sha3_512 !== file.sha3_512) changed.push(path);
+    else if (current.byteLength !== file.byteLength
+      || current.executable !== file.executable
+      || current.sha3_512 !== file.sha3_512) changed.push(path);
   }
   for (const path of actualByPath.keys()) {
     if (expectedByPath.has(path)) continue;
