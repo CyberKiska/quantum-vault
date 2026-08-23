@@ -11,6 +11,7 @@ import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 const schemaDir = path.resolve('docs/schema');
 const fixturesIndexPath = path.join(schemaDir, 'fixtures/index.json');
 const corpusDir = path.join(schemaDir, 'corpus');
+const ACTIVE_BINARY_CORPUS_FAMILIES = Object.freeze(['ots', 'pqpk', 'qcont', 'qsig']);
 
 function createCaptureStream() {
   const chunks = [];
@@ -118,7 +119,10 @@ test('schema JSON fixtures canonicalize byte-identically through CLI and core', 
 
 test('binary corpus fixtures inspect through the CLI envelope with core parity', async () => {
   const tempDir = await mkdtemp(path.join(tmpdir(), 'qv-parity-corpus-'));
-  const corpusFiles = await listJsonFiles(corpusDir);
+  const corpusFiles = [];
+  for (const family of ACTIVE_BINARY_CORPUS_FAMILIES) {
+    corpusFiles.push(...await listJsonFiles(path.join(corpusDir, family)));
+  }
   assert(corpusFiles.length > 0, 'expected binary corpus fixtures');
 
   for (const corpusPath of corpusFiles) {

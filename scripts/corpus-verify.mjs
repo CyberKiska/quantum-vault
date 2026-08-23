@@ -12,6 +12,7 @@ import { parseLifecycleShard } from '../src/core/crypto/qcont/lifecycle-shard.js
 
 const thisDir = dirname(fileURLToPath(import.meta.url));
 const corpusDir = resolve(thisDir, '../docs/schema/corpus');
+const ACTIVE_BINARY_CORPUS_FAMILIES = Object.freeze(['ots', 'pqpk', 'qcont', 'qsig']);
 
 function formatError(error) {
   if (error instanceof Error) {
@@ -258,7 +259,10 @@ async function verifyBinaryCorpusCase(filePath, tempDir) {
 
 export async function runCorpusVerify() {
   const schemaReport = await runSchemaFixtureCheck();
-  const binaryFiles = await listCorpusFiles(corpusDir);
+  const binaryFiles = [];
+  for (const family of ACTIVE_BINARY_CORPUS_FAMILIES) {
+    binaryFiles.push(...await listCorpusFiles(resolve(corpusDir, family)));
+  }
   const binaryResults = [];
   const tempDir = await mkdtemp(join(tmpdir(), 'qv-corpus-cli-'));
 
