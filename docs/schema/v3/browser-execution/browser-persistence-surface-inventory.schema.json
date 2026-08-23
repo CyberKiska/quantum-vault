@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/browser-execution/browser-persistence-surface-inventory.schema.json",
+  "title": "Quantum Vault v3 candidate BrowserPersistenceSurfaceInventory",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "cleanProfile",
+    "distribution",
+    "finalArtifactTransactions",
+    "format",
+    "networkBoundary",
+    "profileScan",
+    "qualified",
+    "resultReasons",
+    "secretSentinelSetId",
+    "status",
+    "surfaces",
+    "tuple",
+    "workflow"
+  ],
+  "properties": {
+    "format": { "const": "quantum-vault-v3-browser-persistence-surface-inventory/v1" },
+    "status": { "enum": ["failed", "not-run", "qualified", "unsupported"] },
+    "tuple": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["architecture", "browserFamily", "browserVersion", "bundleRef", "distributionMode", "implementationManifestRef", "osName", "osVersion", "runtimeName", "runtimeVersion"],
+      "properties": {
+        "architecture": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "browserFamily": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "browserVersion": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bundleRef": { "$ref": "../release-evidence/common.schema.json#/$defs/typedReference" },
+        "distributionMode": { "enum": ["local-packaged-application", "local-pwa", "loopback-static"] },
+        "implementationManifestRef": { "$ref": "../release-evidence/common.schema.json#/$defs/typedReference" },
+        "osName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "osVersion": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "runtimeName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "runtimeVersion": { "type": "string", "minLength": 1, "maxLength": 128 }
+      }
+    },
+    "distribution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["applicationId", "basePath", "host", "port", "scheme", "scope", "serviceWorkerPath"],
+      "properties": {
+        "applicationId": { "type": ["string", "null"], "maxLength": 255 },
+        "basePath": { "type": ["string", "null"], "maxLength": 1024 },
+        "host": { "type": ["string", "null"], "maxLength": 255 },
+        "port": { "type": ["integer", "null"], "minimum": 1, "maximum": 65535 },
+        "scheme": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "scope": { "type": ["string", "null"], "maxLength": 1024 },
+        "serviceWorkerPath": { "type": ["string", "null"], "maxLength": 1024 }
+      }
+    },
+    "cleanProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["createdFromEmptyRoot", "initialStateAbsent"],
+      "properties": {
+        "createdFromEmptyRoot": { "const": true },
+        "initialStateAbsent": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 128 } }
+      }
+    },
+    "networkBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["externalDeniedBeforeProvisioning", "permittedLocalOrigin", "proofBeforeApplicationCode", "unexpectedRequests"],
+      "properties": {
+        "externalDeniedBeforeProvisioning": { "const": true },
+        "permittedLocalOrigin": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "proofBeforeApplicationCode": { "const": true },
+        "unexpectedRequests": { "const": 0 }
+      }
+    },
+    "secretSentinelSetId": { "const": "V3-BROWSER-PERSISTENCE-SENTINELS-CANDIDATE-v1" },
+    "surfaces": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["classified", "crashRestartScanCovered", "id", "scannable", "secretMatches", "unauthorizedWrites", "writeSpyInstalled"],
+        "properties": {
+          "classified": { "const": true },
+          "crashRestartScanCovered": { "const": true },
+          "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "scannable": { "const": true },
+          "secretMatches": { "const": 0 },
+          "unauthorizedWrites": { "const": 0 },
+          "writeSpyInstalled": { "const": true }
+        }
+      }
+    },
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["coldCreateResult", "coldRestoreResult", "crashRestartCompleted"],
+      "properties": {
+        "coldCreateResult": { "enum": ["failed", "not-run", "passed", "unsupported"] },
+        "coldRestoreResult": { "enum": ["failed", "not-run", "passed", "unsupported"] },
+        "crashRestartCompleted": { "type": "boolean" }
+      }
+    },
+    "finalArtifactTransactions": {
+      "type": "array",
+      "maxItems": 255,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["artifactRef", "explicitUserAuthorization", "finalEncryptedArtifactOnly", "privateOrIntermediateSecretPresent"],
+        "properties": {
+          "artifactRef": { "$ref": "../release-evidence/common.schema.json#/$defs/typedReference" },
+          "explicitUserAuthorization": { "const": true },
+          "finalEncryptedArtifactOnly": { "const": true },
+          "privateOrIntermediateSecretPresent": { "const": false }
+        }
+      }
+    },
+    "profileScan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["completeProfileCovered", "logAndUiCovered", "secretMatches", "unknownWritableSurfaces"],
+      "properties": {
+        "completeProfileCovered": { "const": true },
+        "logAndUiCovered": { "const": true },
+        "secretMatches": { "const": 0 },
+        "unknownWritableSurfaces": { "const": 0 }
+      }
+    },
+    "resultReasons": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 1024 } },
+    "qualified": { "type": "boolean" }
+  }
+}
