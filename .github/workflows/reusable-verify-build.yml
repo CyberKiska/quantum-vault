@@ -91,6 +91,9 @@ jobs:
       - name: V3 corpus manifest
         run: npm run v3:corpus-manifest
 
+      - name: V3 provider candidate matrix
+        run: npm run v3:provider-matrix
+
       - name: V3 resource measurement plan
         run: npm run v3:resource-plan
 
