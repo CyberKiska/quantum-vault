@@ -1,6 +1,6 @@
-import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha3_512 } from '@noble/hashes/sha3.js';
 import { runSchemaFixtureCheck } from './schema-fixtures.mjs';
@@ -9,10 +9,11 @@ import { toHex } from '../src/core/crypto/bytes.js';
 import { unpackPqpk, unpackQsig, verifyQsigAgainstBytes } from '../src/core/crypto/auth/qsig.js';
 import { parseOpenTimestampProof, resolveOpenTimestampTarget } from '../src/core/crypto/auth/opentimestamps.js';
 import { parseLifecycleShard } from '../src/core/crypto/qcont/lifecycle-shard.js';
+import { listRegisteredBinaryCorpusFiles } from './lib/corpus-families.mjs';
+import { parseJsonStrict, readJsonStrict } from './lib/strict-json.mjs';
 
 const thisDir = dirname(fileURLToPath(import.meta.url));
 const corpusDir = resolve(thisDir, '../docs/schema/corpus');
-const ACTIVE_BINARY_CORPUS_FAMILIES = Object.freeze(['ots', 'pqpk', 'qcont', 'qsig']);
 
 function formatError(error) {
   if (error instanceof Error) {
@@ -50,7 +51,10 @@ async function runCliJson(args) {
   }
   let json = null;
   try {
-    json = stdoutText ? JSON.parse(stdoutText) : null;
+    json = stdoutText ? parseJsonStrict(stdoutText, {
+      source: `qv ${args.join(' ')} stdout`,
+      maxBytes: 4 * 1024 * 1024,
+    }) : null;
   } catch (error) {
     throw new Error(`qv ${args.join(' ')} emitted non-JSON stdout: ${error?.message || error}`);
   }
@@ -69,22 +73,6 @@ function decodeOptionalRuntimeBytes(runtime, field) {
     return null;
   }
   return decodeCaseBytes(runtime[field], `runtime.${field}`);
-}
-
-async function listCorpusFiles(dir) {
-  const out = [];
-  const entries = await readdir(dir, { withFileTypes: true });
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    const fullPath = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      out.push(...await listCorpusFiles(fullPath));
-      continue;
-    }
-    if (entry.isFile() && extname(entry.name) === '.json') {
-      out.push(fullPath);
-    }
-  }
-  return out;
 }
 
 function ensureExpectedDigest(corpusCase, bytes) {
@@ -229,7 +217,7 @@ async function executeRuntimeCheck(corpusCase, bytes) {
 }
 
 async function verifyBinaryCorpusCase(filePath, tempDir) {
-  const corpusCase = JSON.parse(await readFile(filePath, 'utf8'));
+  const corpusCase = await readJsonStrict(filePath, { maxBytes: 4 * 1024 * 1024 });
   if (!corpusCase || typeof corpusCase !== 'object') {
     throw new Error(`Invalid corpus case JSON: ${filePath}`);
   }
@@ -259,10 +247,7 @@ async function verifyBinaryCorpusCase(filePath, tempDir) {
 
 export async function runCorpusVerify() {
   const schemaReport = await runSchemaFixtureCheck();
-  const binaryFiles = [];
-  for (const family of ACTIVE_BINARY_CORPUS_FAMILIES) {
-    binaryFiles.push(...await listCorpusFiles(resolve(corpusDir, family)));
-  }
+  const binaryFiles = await listRegisteredBinaryCorpusFiles(corpusDir);
   const binaryResults = [];
   const tempDir = await mkdtemp(join(tmpdir(), 'qv-corpus-cli-'));
 

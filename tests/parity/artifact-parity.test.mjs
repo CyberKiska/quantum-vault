@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -7,11 +7,11 @@ import { sha3_512 } from '@noble/hashes/sha3.js';
 import { runCanonicalizeCommand, runInspectCommand, runQvCli } from '../../src/core/cli/qv.js';
 import { toHex } from '../../src/core/crypto/bytes.js';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
+import { listRegisteredBinaryCorpusFiles } from '../../scripts/lib/corpus-families.mjs';
 
 const schemaDir = path.resolve('docs/schema');
 const fixturesIndexPath = path.join(schemaDir, 'fixtures/index.json');
 const corpusDir = path.join(schemaDir, 'corpus');
-const ACTIVE_BINARY_CORPUS_FAMILIES = Object.freeze(['ots', 'pqpk', 'qcont', 'qsig']);
 
 function createCaptureStream() {
   const chunks = [];
@@ -40,20 +40,6 @@ async function runCli(args) {
     stderrText: stderr.text(),
     json: stdout.text() ? JSON.parse(stdout.text()) : null,
   };
-}
-
-async function listJsonFiles(dir) {
-  const files = [];
-  const entries = await readdir(dir, { withFileTypes: true });
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...await listJsonFiles(fullPath));
-    } else if (entry.isFile() && entry.name.endsWith('.json')) {
-      files.push(fullPath);
-    }
-  }
-  return files;
 }
 
 function decodeCaseBytes(corpusCase) {
@@ -119,10 +105,7 @@ test('schema JSON fixtures canonicalize byte-identically through CLI and core', 
 
 test('binary corpus fixtures inspect through the CLI envelope with core parity', async () => {
   const tempDir = await mkdtemp(path.join(tmpdir(), 'qv-parity-corpus-'));
-  const corpusFiles = [];
-  for (const family of ACTIVE_BINARY_CORPUS_FAMILIES) {
-    corpusFiles.push(...await listJsonFiles(path.join(corpusDir, family)));
-  }
+  const corpusFiles = await listRegisteredBinaryCorpusFiles(corpusDir);
   assert(corpusFiles.length > 0, 'expected binary corpus fixtures');
 
   for (const corpusPath of corpusFiles) {
