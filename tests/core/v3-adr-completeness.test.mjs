@@ -137,6 +137,18 @@ test('an applicable ADR cannot self-exempt its grammar lane with generic prose',
   );
 });
 
+test('a verifier-classified non-applicable ADR cannot weaken its exact rationale', async () => {
+  const markdown = (await readFile('docs/internal/rework-v3/decisions/012-transaction-and-secret-release.md', 'utf8'))
+    .replace(
+      /Grammar\/preimage applicability: not-applicable — .+/,
+      'Grammar/preimage applicability: not-applicable — this ADR does not define artifact bytes at this time',
+    );
+  assert.throws(
+    () => inspectAdrMarkdown(markdown, { adr: '012' }),
+    /differs from the verifier-owned G0 classification/,
+  );
+});
+
 test('ADR progress validation permits one consistently accepted layer record', async () => {
   const inputs = await loadInputs();
   inputs.internalRecords = await scanInternalAdrDirectory('docs/internal/rework-v3/decisions');

@@ -111,13 +111,24 @@ test('accepted-disabled provider mode rejects a changed audit outcome that remai
   );
 });
 
-test('groundwork registry cannot claim qualification while the hard audit predicate is open', async () => {
-  const registries = await loadRegistries();
+test('accepted-disabled registry cannot claim qualification while the hard audit predicate is open', async () => {
+  const registries = promoteAcceptedDisabled(await loadRegistries());
   const provider = registries.candidatesRegistry.providers.find((entry) => entry.id === 'browser-noble-hashes-kmac-2.3.0');
   provider.qualification = 'qualified';
   assert.throws(
-    () => verifyV3ProviderMatrix(registries),
+    () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
     /must not claim qualification in groundwork|must fail qualification while its audit predicate is open/,
+  );
+});
+
+test('accepted-disabled provider status cannot be relabeled as operational acceptance', async () => {
+  const registries = promoteAcceptedDisabled(await loadRegistries());
+  registries.operationsRegistry.operations.find(
+    (entry) => entry.id === 'sha3-512-one-shot',
+  ).status = 'accepted';
+  assert.throws(
+    () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
+    /is not disabled with a phase-consistent decision status/,
   );
 });
 

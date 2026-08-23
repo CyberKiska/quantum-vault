@@ -35,6 +35,31 @@ test('v3 candidate registries are closed and cross-consistent', async () => {
   assert.equal(report.signatureRows, 18);
 });
 
+test('selective core promotion cannot conceal incomplete active preimages', async () => {
+  const documents = await loadDocuments();
+  assert.throws(
+    () => verifyV3RegistryDocuments(documents, { validationMode: 'accepted-disabled' }),
+    /status is invalid for accepted-disabled/,
+  );
+
+  for (const registry of [documents.algorithms, documents.objectTypes, documents.preimages, documents.errorCodes, documents.signaturePurposes]) {
+    registry.status = 'accepted-disabled';
+  }
+  for (const entry of [
+    ...documents.algorithms.algorithms,
+    ...documents.algorithms.profiles,
+    ...documents.objectTypes.objectTypes,
+    ...documents.preimages.entries,
+    ...documents.signaturePurposes.purposes,
+  ]) {
+    if (entry.eligibility === 'proposed-disabled') entry.eligibility = 'accepted-disabled';
+  }
+  assert.throws(
+    () => verifyV3RegistryDocuments(documents, { validationMode: 'accepted-disabled' }),
+    /has an invalid member set|conformanceVector must be an object|must freeze a nonempty field grammar before M1/,
+  );
+});
+
 test('registry pins preserve candidate promotion while accepted-disabled mode rejects residual proposed entries', async () => {
   const documents = await loadDocuments();
   for (const registry of [documents.algorithms, documents.objectTypes, documents.preimages, documents.errorCodes, documents.signaturePurposes]) {

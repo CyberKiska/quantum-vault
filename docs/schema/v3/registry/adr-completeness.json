@@ -27,6 +27,7 @@
     "000": "this ADR defines threat, trust, result, and release-boundary semantics; it owns no artifact grammar or identity preimage",
     "003": "this ADR defines disclosure threats, policy results, and nonclaims; ADRs 004 and 006 own the carrier grammar and identity preimages",
     "008": "this ADR defines parser and operational ceilings consumed by other grammars; it owns no artifact grammar or identity preimage",
+    "012": "this ADR defines transaction, result, failure, and secret-release semantics; it owns no artifact grammar or identity preimage, and any future journal/export object requires a separate decision before enablement",
     "014": "this ADR defines provider, runtime, and qualification behavior outside normative artifact bytes; ADR 015 owns release-evidence object grammars"
   },
   "records": [
@@ -154,7 +155,7 @@
       "adr": "012",
       "sourceStatus": "proposed",
       "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
-      "grammarPreimageApplicable": true,
+      "grammarPreimageApplicable": false,
       "missingHeaders": [],
       "missingAreas": [],
       "semanticCompleteness": "not-independently-reviewed",

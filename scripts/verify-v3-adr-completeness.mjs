@@ -63,6 +63,7 @@ const GRAMMAR_PREIMAGE_RATIONALE_BY_ADR = new Map(EXPECTED_ADRS.map((adr) => [ad
 GRAMMAR_PREIMAGE_RATIONALE_BY_ADR.set('000', 'this ADR defines threat, trust, result, and release-boundary semantics; it owns no artifact grammar or identity preimage');
 GRAMMAR_PREIMAGE_RATIONALE_BY_ADR.set('003', 'this ADR defines disclosure threats, policy results, and nonclaims; ADRs 004 and 006 own the carrier grammar and identity preimages');
 GRAMMAR_PREIMAGE_RATIONALE_BY_ADR.set('008', 'this ADR defines parser and operational ceilings consumed by other grammars; it owns no artifact grammar or identity preimage');
+GRAMMAR_PREIMAGE_RATIONALE_BY_ADR.set('012', 'this ADR defines transaction, result, failure, and secret-release semantics; it owns no artifact grammar or identity preimage, and any future journal/export object requires a separate decision before enablement');
 GRAMMAR_PREIMAGE_RATIONALE_BY_ADR.set('014', 'this ADR defines provider, runtime, and qualification behavior outside normative artifact bytes; ADR 015 owns release-evidence object grammars');
 
 function compareText(left, right) {
@@ -198,7 +199,7 @@ export function inspectAdrMarkdown(markdown, { adr }) {
       ? headingMatches(headings, /(grammar|preimage|canonical|manifest|object|state machine|stream|carrier)/)
       : true,
     limits: headingMatches(headings, /(limit|resource|ceiling|bound|cardinality|padding and length|parser|cancellation)/),
-    openBlockers: headingMatches(headings, /(open blocker|deferred question|acceptance checklist)/),
+    openBlockers: headingMatches(headings, /(open blocker|(^| )blockers?( |$)|deferred question|acceptance checklist)/),
     primarySources: headingMatches(headings, /(primary source|references)/),
     vectors: headingMatches(headings, /(vector|conformance evidence|adversarial|test case|executable gate)/),
   };
