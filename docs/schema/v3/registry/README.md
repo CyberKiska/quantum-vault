@@ -8,4 +8,8 @@ These registries preserve the candidate identifiers, review invariants, decision
 
 Run `npm run v3:registries` to validate closed shapes, uniqueness, references, ordering, and the currently specified preimage DAG.
 
+Provider groundwork is separately checked by `npm run v3:provider-matrix`. It records per-operation candidates, executable probe requirements, and exact audit-scope blockers. Every candidate remains unsupported for release; in particular, the bundled-browser hard audit predicate cannot be replaced by KATs, self-review, or risk acceptance.
+
+Opt-in public-data groundwork probes can be run with `npm run --silent v3:provider-probe:node` or `npm run --silent v3:provider-probe:browser -- --browser=chromium`. Their ephemeral report is deliberately not the M0-frozen `LocalCapabilityReport`; public KAT/API success never changes the disabled registry state.
+
 The ordinary dependency and corpus checks use only committed inputs and are safe for CI. Maintainers with the uncommitted design packet can additionally run `npm run v3:dependencies:internal` and `npm run v3:corpus-manifest:internal` to detect drift from those private source documents.
