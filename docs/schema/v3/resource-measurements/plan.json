@@ -1,0 +1,86 @@
+{
+  "format": "quantum-vault-v3-resource-measurement-plan/v1",
+  "status": "prototype-measurement-only",
+  "seed": 305419896,
+  "warmupRuns": 1,
+  "measuredRuns": 3,
+  "payloadFixtures": [
+    {
+      "id": "payload-control-ceiling",
+      "bytes": 1048576,
+      "chunkBytes": 65536
+    },
+    {
+      "id": "payload-development-large",
+      "bytes": 16777216,
+      "chunkBytes": 262144
+    },
+    {
+      "id": "payload-empty",
+      "bytes": 0,
+      "chunkBytes": 65536
+    },
+    {
+      "id": "payload-one-byte",
+      "bytes": 1,
+      "chunkBytes": 65536
+    }
+  ],
+  "allocationFixtures": [
+    {
+      "id": "allocation-exact-control-cap",
+      "declaredBytes": 1048576,
+      "operationalCapBytes": 1048576,
+      "expectedDecision": "within-cap"
+    },
+    {
+      "id": "allocation-host-index-overflow",
+      "declaredBytes": "18446744073709551615",
+      "operationalCapBytes": 1048576,
+      "expectedDecision": "reject-before-allocation"
+    },
+    {
+      "id": "allocation-one-over-control-cap",
+      "declaredBytes": 1048577,
+      "operationalCapBytes": 1048576,
+      "expectedDecision": "reject-before-allocation"
+    }
+  ],
+  "paddingExperiments": [
+    {
+      "id": "padding-geometric-4k-through-1m",
+      "wireEligible": false,
+      "buckets": [4096, 16384, 65536, 262144, 1048576],
+      "inputBytes": [0, 1, 4095, 4096, 4097, 65535, 65536, 65537, 1048576]
+    }
+  ],
+  "cancellationFixtures": [
+    {
+      "id": "cancel-cooperative-payload-traversal",
+      "bytes": 16777216,
+      "chunkBytes": 262144,
+      "requestAfterChunks": 4,
+      "yieldEveryChunks": 1
+    }
+  ],
+  "requiredRuntimeKinds": ["browser", "node"],
+  "requiredMeasurements": [
+    "allocation-decision-before-allocation",
+    "cancellation-latency",
+    "cleanup-live-bytes",
+    "input-output-bytes",
+    "memory-observation-availability",
+    "padding-bytes-and-overhead",
+    "peak-tracked-live-bytes",
+    "raw-duration-repetitions",
+    "runtime-identity"
+  ],
+  "claimLimits": [
+    "fixture sizes are measurement points, not supported maxima",
+    "experimental padding buckets are not wire identifiers or accepted format values",
+    "instrumented allocation counts do not prove process-wide peak memory",
+    "garbage-collected memory deltas are observational and may be noisy",
+    "cancellation cleanup is best effort and does not prove physical erasure",
+    "throughput has no universal pass threshold"
+  ]
+}

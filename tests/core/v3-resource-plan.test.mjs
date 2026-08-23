@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { runPortableResourceMeasurements } from '../../scripts/lib/v3-resource-measurement-core.mjs';
+import {
+  runV3ResourcePlanCheck,
+  verifyV3ResourceMeasurementPlan,
+} from '../../scripts/verify-v3-resource-plan.mjs';
+
+async function loadPlan() {
+  return JSON.parse(await readFile('docs/schema/v3/resource-measurements/plan.json', 'utf8'));
+}
+
+test('v3 resource plan covers reproducible Node/browser measurement dimensions', async () => {
+  const report = await runV3ResourcePlanCheck();
+  assert.deepEqual(report, {
+    payloadFixtures: 4,
+    allocationFixtures: 3,
+    paddingExperiments: 1,
+    cancellationFixtures: 1,
+  });
+});
+
+test('v3 resource plan rejects promotion of experimental padding to wire use', async () => {
+  const plan = await loadPlan();
+  plan.paddingExperiments[0].wireEligible = true;
+  assert.throws(
+    () => verifyV3ResourceMeasurementPlan(plan),
+    /must remain ineligible for wire use/,
+  );
+});
+
+test('v3 resource plan rejects undeclared acceptance thresholds', async () => {
+  const plan = await loadPlan();
+  plan.acceptedMaximumPayloadBytes = 16777216;
+  assert.throws(
+    () => verifyV3ResourceMeasurementPlan(plan),
+    /resource plan keys must be exactly/,
+  );
+});
+
+test('v3 resource plan rejects an allocation expectation that could allocate before its cap check', async () => {
+  const plan = await loadPlan();
+  const fixture = plan.allocationFixtures.find((entry) => entry.id === 'allocation-one-over-control-cap');
+  fixture.expectedDecision = 'within-cap';
+  assert.throws(
+    () => verifyV3ResourceMeasurementPlan(plan),
+    /expectedDecision does not match checked arithmetic/,
+  );
+});
+
+test('portable resource harness records raw runs, cancellation, and complete cleanup', async () => {
+  const source = await loadPlan();
+  const plan = {
+    ...source,
+    warmupRuns: 1,
+    measuredRuns: 3,
+    payloadFixtures: [{ id: 'payload-test', bytes: 8193, chunkBytes: 4096 }],
+    cancellationFixtures: [{
+      id: 'cancel-test',
+      bytes: 16384,
+      chunkBytes: 4096,
+      requestAfterChunks: 1,
+      yieldEveryChunks: 1,
+    }],
+  };
+  const report = await runPortableResourceMeasurements(plan, { kind: 'test' });
+  assert.equal(report.payloads[0].runs.length, 3);
+  assert(report.payloads[0].runs.every((run) => run.inputBytes === run.outputBytes));
+  assert(report.payloads[0].runs.every((run) => run.allocation.liveBytes === 0));
+  assert.equal(report.allocations.find((entry) => entry.fixtureId === 'allocation-one-over-control-cap').allocationAttempted, false);
+  assert.equal(report.cancellations[0].requested, true);
+  assert.equal(report.cancellations[0].cleanupLiveBytes, 0);
+  assert(report.cancellations[0].processedBytes < plan.cancellationFixtures[0].bytes);
+});
