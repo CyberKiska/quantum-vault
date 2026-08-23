@@ -1,6 +1,7 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readJsonStrict } from './lib/strict-json.mjs';
+import { V3_G0_DISPOSITION_CLAIM_LIMITS } from './lib/v3-g0-disposition.mjs';
 
 const EXPECTED_FINDINGS = [
   'F-M0-001',
@@ -32,7 +33,28 @@ const ALLOWED_SCOPES = new Set([
 const SHA3_512_HEX = /^[0-9a-f]{128}$/;
 const REVIEW_EVIDENCE_PATH = /^docs\/internal\/rework-v3\/review-evidence\/[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
 const APPROVAL_EVIDENCE_PATH = /^docs\/internal\/rework-v3\/approval-evidence\/[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
-const HUMAN_PRINCIPAL_ID = /^principal:[a-z0-9][a-z0-9._-]{2,63}$/;
+const REVIEW_DISPOSITION_FORMAT = 'quantum-vault-v3-review-disposition-registry/v2';
+const CANONICAL_PRINCIPAL_ID = /^principal:[a-z0-9][a-z0-9._-]{2,63}$/;
+const REVIEW_DISPOSITION_KEYS = Object.freeze([
+  'claimLimits',
+  'completionPredicate',
+  'decisionDispositions',
+  'findings',
+  'format',
+  'gateSignoffs',
+  'reviewRevision',
+  'status',
+  'unregisteredInvariantReferences',
+]);
+const DECISION_DISPOSITION_KEYS = Object.freeze([
+  'accountableOwner',
+  'adr',
+  'conformingBytesEnabled',
+  'g0DecisionFindingsDispositioned',
+  'implementationPrincipal',
+  'independentReviewers',
+  'status',
+]);
 
 function compareText(left, right) {
   if (left < right) return -1;
@@ -46,6 +68,14 @@ function sameJson(left, right) {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
+}
+
+function exactKeys(value, expected, label) {
+  assert(value && typeof value === 'object' && !Array.isArray(value), `${label} must be an object`);
+  assert(
+    sameJson(Object.keys(value).sort(compareText), [...expected].sort(compareText)),
+    `${label} member set mismatch`,
+  );
 }
 
 function assertSortedUnique(values, label) {
@@ -68,18 +98,19 @@ function immutableFindingDefinition(finding) {
   };
 }
 
-function isNamedHuman(value) {
-  return typeof value === 'string' && HUMAN_PRINCIPAL_ID.test(value);
+function isCanonicalPrincipal(value) {
+  return typeof value === 'string' && CANONICAL_PRINCIPAL_ID.test(value);
 }
 
 function normalizedIdentity(value) {
   return typeof value === 'string' ? value.trim().toLocaleLowerCase('en-US') : '';
 }
 
-function assertIndependentReviewers(reviewers, owner, label) {
+function assertIndependentReviewers(reviewers, disallowedPrincipals, label) {
   assertSortedUnique(reviewers, label);
-  assert(reviewers.every(isNamedHuman), `${label} must contain named humans`);
-  assert(reviewers.every((reviewer) => normalizedIdentity(reviewer) !== normalizedIdentity(owner)), `${label} must be independent of the decision owner`);
+  assert(reviewers.every(isCanonicalPrincipal), `${label} must contain canonical principals`);
+  const disallowedIdentities = new Set(disallowedPrincipals.map(normalizedIdentity));
+  assert(reviewers.every((reviewer) => !disallowedIdentities.has(normalizedIdentity(reviewer))), `${label} must differ from the decision owner and implementation principal`);
 }
 
 function validateDispositionEvidence(finding, { requireComplete = false } = {}) {
@@ -110,7 +141,7 @@ function validateApprovalEvidence(gate, { requireComplete = false } = {}) {
       'signatureEnvelopeSha3_512', 'subjectReviewRevisionDigest',
     ]), `${gate.gate} approval evidence must have an exact closed shape`);
     assert(['decision-owner', 'independent-reviewer'].includes(entry.role), `${gate.gate} approval role is invalid`);
-    assert(isNamedHuman(entry.principal), `${gate.gate} approval principal is invalid`);
+    assert(isCanonicalPrincipal(entry.principal), `${gate.gate} approval principal is invalid`);
     assert(entry.decision === `accept-${gate.gate.toLowerCase()}-disabled`, `${gate.gate} approval decision is invalid`);
     assert(SHA3_512_HEX.test(entry.subjectReviewRevisionDigest), `${gate.gate} approval subject digest is invalid`);
     assert(SHA3_512_HEX.test(entry.dispositionDigest), `${gate.gate} approval disposition digest is invalid`);
@@ -155,10 +186,12 @@ function validateImmutableFindingReferences({ findingsRegistry, dependencies, re
 }
 
 export function verifyV3ReviewDispositions({ ledger, findingsRegistry, dependencies, reviewInvariants, corpusIndex }) {
-  assert(ledger.format === 'quantum-vault-v3-review-disposition-registry/v1', 'review disposition format mismatch');
+  exactKeys(ledger, REVIEW_DISPOSITION_KEYS, 'review disposition registry');
+  assert(ledger.format === REVIEW_DISPOSITION_FORMAT, 'review disposition format mismatch');
   assert(findingsRegistry?.format === 'quantum-vault-v3-review-finding-registry/v1', 'review finding registry format mismatch');
   assert(findingsRegistry.status === 'proposed-review-input', 'review finding registry status mismatch');
   assert(ledger.status === 'blocked-open-findings', 'candidate review ledger must remain blocked');
+  assert(sameJson(ledger.claimLimits, V3_G0_DISPOSITION_CLAIM_LIMITS), 'review disposition claim limits mismatch');
   validateImmutableFindingReferences({ findingsRegistry, dependencies, reviewInvariants, corpusIndex });
   assert(sameJson(Object.keys(ledger.reviewRevision || {}).sort(compareText), [
     'digestAlgorithm', 'digestValue', 'preimageProfile', 'sourceKind',
@@ -171,8 +204,10 @@ export function verifyV3ReviewDispositions({ ledger, findingsRegistry, dependenc
   const decisionAdrs = ledger.decisionDispositions.map((entry) => entry.adr);
   assert(sameJson(decisionAdrs, expectedAdrs), 'decision disposition set must match the ADR dependency registry');
   for (const decision of ledger.decisionDispositions) {
+    exactKeys(decision, DECISION_DISPOSITION_KEYS, `ADR ${decision?.adr || '<unknown>'} decision disposition`);
     assert(decision.status === 'proposed', `ADR ${decision.adr} must remain proposed`);
     assert(decision.accountableOwner === null, `ADR ${decision.adr} must not invent an accountable owner`);
+    assert(decision.implementationPrincipal === null, `ADR ${decision.adr} must not invent an implementation principal`);
     assertSortedUnique(decision.independentReviewers, `ADR ${decision.adr}.independentReviewers`);
     assert(decision.independentReviewers.length === 0, `ADR ${decision.adr} must not invent independent reviewers`);
     assert(decision.g0DecisionFindingsDispositioned === false, `ADR ${decision.adr} cannot claim G0 decision findings are dispositioned`);
@@ -271,20 +306,29 @@ export function verifyV3ReviewDispositions({ ledger, findingsRegistry, dependenc
 
 /** Validate consistent partial G0 progress without treating it as G0 readiness. */
 export function verifyV3ReviewProgress({ ledger, findingsRegistry, dependencies, reviewInvariants, corpusIndex }) {
-  assert(ledger.format === 'quantum-vault-v3-review-disposition-registry/v1', 'review disposition format mismatch');
+  exactKeys(ledger, REVIEW_DISPOSITION_KEYS, 'review disposition registry');
+  assert(ledger.format === REVIEW_DISPOSITION_FORMAT, 'review disposition format mismatch');
   assert(['blocked-open-findings', 'g0-review-in-progress'].includes(ledger.status), 'review progress cannot assert terminal G0 acceptance; the composed readiness verifier owns that claim');
   assert(findingsRegistry?.format === 'quantum-vault-v3-review-finding-registry/v1', 'review finding registry format mismatch');
+  assert(sameJson(ledger.claimLimits, V3_G0_DISPOSITION_CLAIM_LIMITS), 'review disposition claim limits mismatch');
   validateImmutableFindingReferences({ findingsRegistry, dependencies, reviewInvariants, corpusIndex });
   const expectedAdrs = Object.keys(dependencies.records).sort(compareText);
   assert(sameJson(ledger.decisionDispositions.map((entry) => entry.adr), expectedAdrs), 'decision disposition set must match the ADR dependency registry');
   for (const decision of ledger.decisionDispositions) {
+    exactKeys(decision, DECISION_DISPOSITION_KEYS, `ADR ${decision?.adr || '<unknown>'} decision disposition`);
     assert(['proposed', 'accepted', 'frozen'].includes(decision.status), `ADR ${decision.adr} review status is invalid`);
-    assert(decision.accountableOwner === null || isNamedHuman(decision.accountableOwner), `ADR ${decision.adr} accountable owner is invalid`);
-    assertIndependentReviewers(decision.independentReviewers, decision.accountableOwner, `ADR ${decision.adr}.independentReviewers`);
+    assert(decision.accountableOwner === null || isCanonicalPrincipal(decision.accountableOwner), `ADR ${decision.adr} accountable decision principal is invalid`);
+    assert(decision.implementationPrincipal === null || isCanonicalPrincipal(decision.implementationPrincipal), `ADR ${decision.adr} implementation principal is invalid`);
+    assertIndependentReviewers(
+      decision.independentReviewers,
+      [decision.accountableOwner, decision.implementationPrincipal],
+      `ADR ${decision.adr}.independentReviewers`,
+    );
     assert(typeof decision.g0DecisionFindingsDispositioned === 'boolean', `ADR ${decision.adr} G0 disposition flag must be explicit`);
     assert(decision.conformingBytesEnabled === false, `ADR ${decision.adr} cannot enable conforming bytes before G0`);
     if (['accepted', 'frozen'].includes(decision.status)) {
-      assert(isNamedHuman(decision.accountableOwner), `ADR ${decision.adr} accepted status requires an accountable human`);
+      assert(isCanonicalPrincipal(decision.accountableOwner), `ADR ${decision.adr} accepted status requires an accountable decision principal`);
+      assert(isCanonicalPrincipal(decision.implementationPrincipal), `ADR ${decision.adr} accepted status requires an accountable implementation principal`);
       assert(decision.independentReviewers.length > 0, `ADR ${decision.adr} accepted status requires independent reviewers`);
       assert(decision.g0DecisionFindingsDispositioned === true, `ADR ${decision.adr} accepted status requires G0 decision findings dispositioned`);
     }
@@ -300,7 +344,7 @@ export function verifyV3ReviewProgress({ ledger, findingsRegistry, dependencies,
     assert(ALLOWED_FINDING_STATUSES.has(finding.status), `${finding.id} has an invalid status`);
     assert(['assigned', 'unassigned'].includes(finding.ownerAssignmentStatus), `${finding.id} owner assignment status is invalid`);
     assert((finding.assignedOwner === null) === (finding.ownerAssignmentStatus === 'unassigned'), `${finding.id} owner assignment fields disagree`);
-    if (finding.assignedOwner !== null) assert(isNamedHuman(finding.assignedOwner), `${finding.id} assigned owner is invalid`);
+    if (finding.assignedOwner !== null) assert(isCanonicalPrincipal(finding.assignedOwner), `${finding.id} assigned accountable principal is invalid`);
     if (!['open', 'fix-required'].includes(finding.status)) {
       assert(finding.ownerAssignmentStatus === 'assigned', `${finding.id} closed disposition requires an assigned owner`);
       assert(finding.status === 'verified-fixed', `${finding.id} has no registered discriminated closure contract for ${finding.status}`);
@@ -313,7 +357,7 @@ export function verifyV3ReviewProgress({ ledger, findingsRegistry, dependencies,
   assert(sameJson(ledger.gateSignoffs.map((entry) => entry.gate), EXPECTED_GATES), 'gate sign-off set mismatch');
   for (const gate of ledger.gateSignoffs) {
     assert(gate.conformingBytesEnabled === false, `${gate.gate} cannot enable conforming bytes at G0`);
-    assertIndependentReviewers(gate.independentReviewers, gate.decisionOwner, `${gate.gate}.independentReviewers`);
+    assertIndependentReviewers(gate.independentReviewers, [gate.decisionOwner], `${gate.gate}.independentReviewers`);
     assert((gate.subjectReviewRevisionDigest === null || /^[0-9a-f]{128}$/.test(gate.subjectReviewRevisionDigest)), `${gate.gate} subject revision digest is invalid`);
     assert((gate.dispositionDigest === null || /^[0-9a-f]{128}$/.test(gate.dispositionDigest)), `${gate.gate} disposition digest is invalid`);
     assert(['blocked', 'research-blocked'].includes(gate.status), `${gate.gate} must remain blocked during nonterminal G0 review`);

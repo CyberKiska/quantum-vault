@@ -589,11 +589,11 @@ function evaluateV3G0PreauthorizationReadiness(inputs) {
     blockers,
     'G0_REGISTRY_STATE_INCONSISTENT',
     [
-      ...(adrCompleteness.format === 'quantum-vault-v3-adr-completeness-registry/v1' && adrCompleteness.status === 'g0-accepted' ? [] : ['adr-completeness']),
+      ...(adrCompleteness.format === 'quantum-vault-v3-adr-completeness-registry/v2' && adrCompleteness.status === 'g0-accepted' ? [] : ['adr-completeness']),
       ...(dependencies.format === 'quantum-vault-v3-adr-dependency-registry/v1' && dependencies.status === 'accepted' ? [] : ['adr-dependencies']),
       ...(reviewFindings.format === 'quantum-vault-v3-review-finding-registry/v1' && reviewFindings.status === 'accepted-review-input' ? [] : ['review-findings']),
       ...(reviewInvariants.format === 'quantum-vault-v3-review-invariant-registry/v1' && reviewInvariants.status === 'accepted-review-input' ? [] : ['review-invariants']),
-      ...(reviewDispositions.format === 'quantum-vault-v3-review-disposition-registry/v1' ? [] : ['review-dispositions-format']),
+      ...(reviewDispositions.format === 'quantum-vault-v3-review-disposition-registry/v2' ? [] : ['review-dispositions-format']),
       ...(algorithms.format === 'quantum-vault-v3-algorithm-registry/v1' && algorithms.status === 'accepted-disabled' ? [] : ['algorithms']),
       ...(objectTypes.format === 'quantum-vault-v3-object-type-registry/v1' && objectTypes.status === 'accepted-disabled' ? [] : ['object-types']),
       ...(preimages.format === 'quantum-vault-v3-preimage-registry/v1' && preimages.status === 'accepted-disabled' ? [] : ['preimages']),
@@ -795,11 +795,12 @@ function evaluateV3G0PreauthorizationReadiness(inputs) {
       const disposition = dispositionsByAdr.get(adr);
       return !completeness
         || completeness.ownerStates?.decisionOwner !== 'named'
-        || completeness.ownerStates?.implementationOwner !== 'named'
+        || completeness.ownerStates?.implementationPrincipal !== 'named'
         || !disposition
-        || !isCanonicalPrincipal(disposition.accountableOwner);
+        || !isCanonicalPrincipal(disposition.accountableOwner)
+        || !isCanonicalPrincipal(disposition.implementationPrincipal);
     }),
-    'Every ADR needs a named implementation owner and a canonical accountable decision principal.',
+    'Every ADR needs canonical accountable decision and implementation principals; a descriptive implementation scope is not authority.',
   );
 
   addBlocker(
@@ -813,7 +814,10 @@ function evaluateV3G0PreauthorizationReadiness(inputs) {
         || completeness.semanticCompleteness !== 'independently-reviewed'
         || completeness.acceptanceEligible !== true
         || !disposition
-        || !hasIndependentReviewers(disposition.independentReviewers, [disposition.accountableOwner]);
+        || !hasIndependentReviewers(disposition.independentReviewers, [
+          disposition.accountableOwner,
+          disposition.implementationPrincipal,
+        ]);
     }),
     'Every ADR needs independent semantic review, reviewer identity, and explicit acceptance eligibility.',
   );
@@ -821,7 +825,10 @@ function evaluateV3G0PreauthorizationReadiness(inputs) {
   for (const adr of expectedAdrs) {
     const source = sourcesByAdr.get(adr);
     const disposition = dispositionsByAdr.get(adr);
-    if (!source || !disposition || source.sourceHeaders?.decisionOwner !== disposition.accountableOwner) {
+    if (!source
+      || !disposition
+      || source.sourceHeaders?.decisionOwner !== disposition.accountableOwner
+      || source.sourceHeaders?.implementationPrincipal !== disposition.implementationPrincipal) {
       principalBindingMismatches.push(adr);
       continue;
     }
@@ -841,14 +848,8 @@ function evaluateV3G0PreauthorizationReadiness(inputs) {
     blockers,
     'ADR_PRINCIPAL_BINDING_MISMATCH',
     principalBindingMismatches,
-    'Each accepted ADR must name the exact same canonical decision-owner and independent-reviewer principals in its source header and disposition record.',
+    'Each accepted ADR must name the exact same canonical decision-owner, implementation, and independent-reviewer principals in its source header and disposition record.',
   );
-  blockers.push({
-    code: 'G0_IMPLEMENTATION_PRINCIPAL_BINDING_UNAVAILABLE',
-    subjects: ['canonical-implementation-principals'],
-    message: 'G0 remains fail-closed until each ADR carries a canonical accountable implementation principal, distinct from descriptive module/team scope, and the exact principal set is bound by the reviewed disposition digest and authenticated approval receipts.',
-  });
-
   if (!reviewRevisionIsBound(reviewDispositions.reviewRevision, computedReviewRevision)) {
     blockers.push({
       code: 'REVIEW_REVISION_UNBOUND',

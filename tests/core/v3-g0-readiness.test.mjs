@@ -199,7 +199,6 @@ function installFixtureApprovals(inputs) {
 
 function implementedBlockerCodes(report, { includeCoreRegistryFailure = false } = {}) {
   const intentionallyUnavailableMechanisms = new Set([
-    'G0_IMPLEMENTATION_PRINCIPAL_BINDING_UNAVAILABLE',
     // makeReady deliberately fabricates non-authoritative preimage source/KAT
     // semantics. Transition pins must reject that fixture while these tests
     // isolate the other G0 blocker classes.
@@ -283,7 +282,7 @@ function makeReady(inputs) {
     record.sourceStatus = 'accepted';
     record.ownerStates = {
       decisionOwner: 'named',
-      implementationOwner: 'named',
+      implementationPrincipal: 'named',
       independentReviewers: 'named',
     };
     record.missingHeaders = [];
@@ -295,17 +294,19 @@ function makeReady(inputs) {
     record.sourceStatus = 'accepted';
     record.ownerStates = {
       decisionOwner: 'named',
-      implementationOwner: 'named',
+      implementationPrincipal: 'named',
       independentReviewers: 'named',
     };
     record.missingHeaders = [];
     record.missingAreas = [];
     record.sourceHeaders.decisionOwner = `principal:fixture-owner-${record.adr}`;
+    record.sourceHeaders.implementationPrincipal = `principal:fixture-implementer-${record.adr}`;
     record.sourceHeaders.independentReviewers = `principal:fixture-reviewer-${record.adr}`;
   }
   for (const disposition of ready.reviewDispositions.decisionDispositions) {
     disposition.status = 'accepted';
     disposition.accountableOwner = `principal:fixture-owner-${disposition.adr}`;
+    disposition.implementationPrincipal = `principal:fixture-implementer-${disposition.adr}`;
     disposition.independentReviewers = [`principal:fixture-reviewer-${disposition.adr}`];
     disposition.g0DecisionFindingsDispositioned = true;
   }
@@ -516,7 +517,6 @@ test('G0 remains fail-closed after structural completion until every unavailable
   const report = evaluateV3G0Readiness(inputs);
   assert.deepEqual(report.blockers.map((blocker) => blocker.code), [
     'G0_CORE_REGISTRIES_INVALID',
-    'G0_IMPLEMENTATION_PRINCIPAL_BINDING_UNAVAILABLE',
     'G0_PREIMAGE_EXTRACTION_VERIFIER_UNAVAILABLE',
     'G0_RELEASE_EVIDENCE_GRAPH_INCOMPLETE',
     'G0_RELEASE_EVIDENCE_INSTANCE_VERIFIER_UNAVAILABLE',
@@ -526,13 +526,17 @@ test('G0 remains fail-closed after structural completion until every unavailable
 
 test('approval receipts cannot substitute for successful recomputable preauthorization', async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
+  inputs.reviewDispositions.decisionDispositions[0].implementationPrincipal = null;
   const recomputed = recomputeV3G0Readiness(inputs);
   assert.equal(recomputed.preauthorizationReport.result, 'blocked');
   assert.equal(recomputed.authorizationReport, null);
   assert.equal(recomputed.transitionContext, null);
   assert.equal(recomputed.finalReport.result, 'blocked');
   assert(recomputed.preauthorizationReport.blockers.some(
-    (entry) => entry.code === 'G0_IMPLEMENTATION_PRINCIPAL_BINDING_UNAVAILABLE',
+    (entry) => entry.code === 'ADR_ACCOUNTABILITY_INCOMPLETE',
+  ));
+  assert(recomputed.preauthorizationReport.blockers.some(
+    (entry) => entry.code === 'ADR_PRINCIPAL_BINDING_MISMATCH',
   ));
 });
 
@@ -739,18 +743,27 @@ test('G0 readiness rejects a disposition that weakens its immutable finding defi
   ]);
 });
 
-test('G0 readiness rejects self-review and contradictory decision-disposition flags', async () => {
+test('G0 readiness rejects review by the decision owner or implementation principal and contradictory flags', async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   const disposition = inputs.reviewDispositions.decisionDispositions[0];
-  disposition.independentReviewers = [disposition.accountableOwner];
+  disposition.independentReviewers = [disposition.implementationPrincipal];
   disposition.g0DecisionFindingsDispositioned = false;
   const signoff = inputs.reviewDispositions.gateSignoffs.find((entry) => entry.gate === 'G0');
   signoff.independentReviewers = [signoff.decisionOwner];
-  refreshSignoffBinding(inputs);
   const report = evaluateV3G0Readiness(inputs);
   assert.deepEqual(implementedBlockerCodes(report), [
     'ADR_G0_DISPOSITION_FLAGS_INCOMPLETE',
     'ADR_INDEPENDENT_REVIEW_INCOMPLETE',
+    'ADR_PRINCIPAL_BINDING_MISMATCH',
+    'G0_DISPOSITION_SNAPSHOT_INVALID',
+  ]);
+});
+
+test('G0 readiness conditionally rejects implementation-principal source/disposition mismatch', async () => {
+  const inputs = makeReady(await loadV3G0ReadinessInputs());
+  inputs.internalAdrRecords[0].sourceHeaders.implementationPrincipal = 'principal:substituted-implementer';
+  const report = evaluateV3G0Readiness(inputs);
+  assert.deepEqual(implementedBlockerCodes(report), [
     'ADR_PRINCIPAL_BINDING_MISMATCH',
   ]);
 });

@@ -60,6 +60,17 @@ test('review disposition verification rejects an omitted finding', async () => {
   assert.throws(() => verifyV3ReviewDispositions(inputs), /review finding set mismatch/);
 });
 
+test('review disposition v2 rejects legacy format and decision shape replay', async () => {
+  const legacyFormat = await loadInputs();
+  legacyFormat.ledger.format = 'quantum-vault-v3-review-disposition-registry/v1';
+  assert.throws(() => verifyV3ReviewDispositions(legacyFormat), /format mismatch/);
+
+  const legacyDecision = await loadInputs();
+  delete legacyDecision.ledger.decisionDispositions[0].implementationPrincipal;
+  legacyDecision.ledger.decisionDispositions[0].implementationOwner = 'module-team';
+  assert.throws(() => verifyV3ReviewDispositions(legacyDecision), /decision disposition member set mismatch/);
+});
+
 test('review dispositions cannot weaken a bundle-bound finding definition', async () => {
   const inputs = await loadInputs();
   inputs.ledger.findings[2].riskAcceptanceAllowed = true;
@@ -94,10 +105,11 @@ test('review disposition verification rejects a gate sign-off while findings rem
 test('review disposition verification rejects invented ADR ownership or conforming bytes', async () => {
   const inputs = await loadInputs();
   inputs.ledger.decisionDispositions[0].accountableOwner = 'implementation-agent';
+  inputs.ledger.decisionDispositions[0].implementationPrincipal = 'principal:invented-implementer';
   inputs.ledger.decisionDispositions[0].conformingBytesEnabled = true;
   assert.throws(
     () => verifyV3ReviewDispositions(inputs),
-    /must not invent an accountable owner|must not enable conforming bytes/,
+    /must not invent an accountable owner|must not invent an implementation principal|must not enable conforming bytes/,
   );
 });
 
@@ -123,6 +135,26 @@ test('review progress validation permits truthful partial ownership and assignme
     acceptedDecisions: 0,
     closedG0Findings: 0,
   });
+});
+
+test('accepted review dispositions require a canonical implementation principal and reviewer separation', async () => {
+  const missing = await loadInputs();
+  missing.ledger.status = 'g0-review-in-progress';
+  const decision = missing.ledger.decisionDispositions[0];
+  decision.status = 'accepted';
+  decision.accountableOwner = 'principal:fixture-owner';
+  decision.independentReviewers = ['principal:fixture-reviewer'];
+  decision.g0DecisionFindingsDispositioned = true;
+  assert.throws(
+    () => verifyV3ReviewProgress(missing),
+    /requires an accountable implementation principal/,
+  );
+
+  decision.implementationPrincipal = 'principal:fixture-reviewer';
+  assert.throws(
+    () => verifyV3ReviewProgress(missing),
+    /must differ from the decision owner and implementation principal/,
+  );
 });
 
 test('review progress cannot self-assert terminal G0 acceptance or an accepted sign-off', async () => {

@@ -1,17 +1,18 @@
 import { createHash } from 'node:crypto';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 
-export const V3_G0_DISPOSITION_SNAPSHOT_FORMAT = 'quantum-vault-v3-g0-disposition-snapshot/v2';
-export const V3_G0_DISPOSITION_SNAPSHOT_PROFILE = 'QV-G0-DISPOSITION-SNAPSHOT-JCS-v2';
+export const V3_G0_DISPOSITION_SNAPSHOT_FORMAT = 'quantum-vault-v3-g0-disposition-snapshot/v3';
+export const V3_G0_DISPOSITION_SNAPSHOT_PROFILE = 'QV-G0-DISPOSITION-SNAPSHOT-JCS-v3';
 export const V3_G0_DISPOSITION_CLAIM_LIMITS = Object.freeze([
-  'this ledger records candidate findings and blockers but is not a human review or acceptance',
-  'an owner role is not an assigned accountable human',
+  'this ledger records candidate findings and blockers but is not an authenticated review or acceptance',
+  'an owner role is not an assigned accountable principal',
   'no open blocking finding may be hidden by a green implementation test suite',
   'the provider-audit predicate cannot be replaced by KATs self-audit popularity reproducibility or generic risk acceptance',
   'no conforming V3 bytes or release profile is enabled',
 ]);
 
 const SHA3_512_HEX = /^[0-9a-f]{128}$/;
+const CANONICAL_PRINCIPAL_ID = /^principal:[a-z0-9][a-z0-9._-]{2,63}$/;
 const MAX_COLLECTION_MEMBERS = 8_192;
 const MAX_TEXT_LENGTH = 16_384;
 
@@ -42,6 +43,14 @@ function boundedText(value, label, { nullable = false } = {}) {
   assert(typeof value === 'string' && value.length > 0 && value.length <= MAX_TEXT_LENGTH, `${label} is invalid`);
 }
 
+function canonicalPrincipal(value, label, { nullable = false } = {}) {
+  if (nullable && value === null) return;
+  assert(
+    typeof value === 'string' && CANONICAL_PRINCIPAL_ID.test(value),
+    `${label} is not a canonical principal`,
+  );
+}
+
 function textArray(value, label, { sortedUnique = false } = {}) {
   assert(Array.isArray(value) && value.length <= MAX_COLLECTION_MEMBERS, `${label} must be a bounded array`);
   value.forEach((member, index) => boundedText(member, `${label} member ${index}`));
@@ -51,6 +60,13 @@ function textArray(value, label, { sortedUnique = false } = {}) {
       `${label} must be sorted and unique`,
     );
   }
+}
+
+function independentPrincipalArray(value, disallowedPrincipals, label) {
+  textArray(value, label, { sortedUnique: true });
+  value.forEach((principal, index) => canonicalPrincipal(principal, `${label} member ${index}`));
+  const disallowed = new Set(disallowedPrincipals.filter((principal) => principal !== null));
+  assert(value.every((principal) => !disallowed.has(principal)), `${label} is not independent of an accountable principal`);
 }
 
 function digestJson(value) {
@@ -83,13 +99,19 @@ function validateDecisionDispositions(decisions) {
       'adr',
       'conformingBytesEnabled',
       'g0DecisionFindingsDispositioned',
+      'implementationPrincipal',
       'independentReviewers',
       'status',
     ], `G0 ADR ${decision?.adr || '<unknown>'} disposition`);
     boundedText(decision.adr, 'G0 ADR disposition identifier');
     boundedText(decision.status, `${decision.adr} disposition status`);
-    boundedText(decision.accountableOwner, `${decision.adr} accountable owner`, { nullable: true });
-    textArray(decision.independentReviewers, `${decision.adr} independent reviewers`, { sortedUnique: true });
+    canonicalPrincipal(decision.accountableOwner, `${decision.adr} accountable decision principal`, { nullable: true });
+    canonicalPrincipal(decision.implementationPrincipal, `${decision.adr} implementation principal`, { nullable: true });
+    independentPrincipalArray(
+      decision.independentReviewers,
+      [decision.accountableOwner, decision.implementationPrincipal],
+      `${decision.adr} independent reviewers`,
+    );
     assert(typeof decision.g0DecisionFindingsDispositioned === 'boolean', `${decision.adr} G0 finding-disposition state is invalid`);
     assert(typeof decision.conformingBytesEnabled === 'boolean', `${decision.adr} conforming-byte state is invalid`);
   }
@@ -133,7 +155,7 @@ function validateFindings(findings) {
     ], `review finding ${finding?.id || '<unknown>'}`);
     boundedText(finding.id, 'review finding identifier');
     textArray(finding.affectedAdrs, `${finding.id} affected ADRs`, { sortedUnique: true });
-    boundedText(finding.assignedOwner, `${finding.id} assigned owner`, { nullable: true });
+    canonicalPrincipal(finding.assignedOwner, `${finding.id} assigned accountable principal`, { nullable: true });
     validateDispositionEvidence(finding.dispositionEvidence, finding.id);
     textArray(finding.gates, `${finding.id} gates`, { sortedUnique: true });
     textArray(finding.invariantIds, `${finding.id} invariant IDs`, { sortedUnique: true });
@@ -166,7 +188,7 @@ function validateApprovalEvidence(evidence, gate) {
     ], `${gate} approval evidence ${index}`);
     boundedText(entry.decision, `${gate} approval evidence ${index} decision`);
     assert(SHA3_512_HEX.test(entry.dispositionDigest), `${gate} approval evidence ${index} disposition digest is invalid`);
-    boundedText(entry.principal, `${gate} approval evidence ${index} principal`);
+    canonicalPrincipal(entry.principal, `${gate} approval evidence ${index} principal`);
     boundedText(entry.role, `${gate} approval evidence ${index} role`);
     boundedText(entry.signatureEnvelopePath, `${gate} approval evidence ${index} signature-envelope path`);
     assert(SHA3_512_HEX.test(entry.signatureEnvelopeSha3_512), `${gate} approval evidence ${index} signature-envelope digest is invalid`);
@@ -193,10 +215,14 @@ function validateGateSignoffs(gateSignoffs) {
     validateApprovalEvidence(signoff.approvalEvidence, signoff.gate);
     assert(typeof signoff.conformingBytesEnabled === 'boolean', `${signoff.gate} conforming-byte state is invalid`);
     assert(typeof signoff.corpusBuildEvidenceAvailable === 'boolean', `${signoff.gate} corpus-build state is invalid`);
-    boundedText(signoff.decisionOwner, `${signoff.gate} decision owner`, { nullable: true });
+    canonicalPrincipal(signoff.decisionOwner, `${signoff.gate} decision owner`, { nullable: true });
     assert(signoff.dispositionDigest === null || SHA3_512_HEX.test(signoff.dispositionDigest), `${signoff.gate} disposition digest is invalid`);
     assert(typeof signoff.findingsClosed === 'boolean', `${signoff.gate} findings-closed state is invalid`);
-    textArray(signoff.independentReviewers, `${signoff.gate} independent reviewers`, { sortedUnique: true });
+    independentPrincipalArray(
+      signoff.independentReviewers,
+      [signoff.decisionOwner],
+      `${signoff.gate} independent reviewers`,
+    );
     boundedText(signoff.status, `${signoff.gate} status`);
     assert(signoff.subjectReviewRevisionDigest === null || SHA3_512_HEX.test(signoff.subjectReviewRevisionDigest), `${signoff.gate} subject-review digest is invalid`);
   }
@@ -238,7 +264,7 @@ function validateRegistry(registry) {
     'status',
     'unregisteredInvariantReferences',
   ], 'G0 disposition registry');
-  assert(registry.format === 'quantum-vault-v3-review-disposition-registry/v1', 'G0 disposition registry format mismatch');
+  assert(registry.format === 'quantum-vault-v3-review-disposition-registry/v2', 'G0 disposition registry format mismatch');
   assert(
     ['blocked-open-findings', 'g0-accepted-later-gates-blocked'].includes(registry.status),
     'G0 disposition registry status is invalid',

@@ -1,5 +1,5 @@
 {
-  "format": "quantum-vault-v3-adr-completeness-registry/v1",
+  "format": "quantum-vault-v3-adr-completeness-registry/v2",
   "status": "proposed-incomplete",
   "requiredHeaders": [
     "acceptanceDependencies",
@@ -7,7 +7,8 @@
     "decisionOwner",
     "generation",
     "grammarPreimageApplicability",
-    "implementationOwner",
+    "implementationPrincipal",
+    "implementationScope",
     "independentReviewers",
     "lastUpdated",
     "status",
@@ -32,7 +33,7 @@
     {
       "adr": "000",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "unassigned", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": false,
       "missingHeaders": [],
       "missingAreas": [],
@@ -42,7 +43,7 @@
     {
       "adr": "001",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": true,
       "missingHeaders": [],
       "missingAreas": [],
@@ -52,7 +53,7 @@
     {
       "adr": "002",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": true,
       "missingHeaders": [],
       "missingAreas": [],
@@ -62,7 +63,7 @@
     {
       "adr": "003",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": false,
       "missingHeaders": [],
       "missingAreas": [],
@@ -72,7 +73,7 @@
     {
       "adr": "004",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": true,
       "missingHeaders": [],
       "missingAreas": [],
@@ -82,7 +83,7 @@
     {
       "adr": "005",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": true,
       "missingHeaders": [],
       "missingAreas": [],
@@ -92,7 +93,7 @@
     {
       "adr": "006",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "unassigned", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": true,
       "missingHeaders": [],
       "missingAreas": [],
@@ -102,7 +103,7 @@
     {
       "adr": "007",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "unassigned", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": true,
       "missingHeaders": [],
       "missingAreas": [],
@@ -112,7 +113,7 @@
     {
       "adr": "008",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "unassigned", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": false,
       "missingHeaders": [],
       "missingAreas": [],
@@ -122,7 +123,7 @@
     {
       "adr": "009",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": true,
       "missingHeaders": [],
       "missingAreas": [],
@@ -132,7 +133,7 @@
     {
       "adr": "010",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "unassigned", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": true,
       "missingHeaders": [],
       "missingAreas": [],
@@ -142,7 +143,7 @@
     {
       "adr": "011",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "unassigned", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": true,
       "missingHeaders": [],
       "missingAreas": [],
@@ -152,7 +153,7 @@
     {
       "adr": "012",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "unassigned", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": true,
       "missingHeaders": [],
       "missingAreas": [],
@@ -162,7 +163,7 @@
     {
       "adr": "013",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "unassigned", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": true,
       "missingHeaders": [],
       "missingAreas": [],
@@ -172,7 +173,7 @@
     {
       "adr": "014",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": false,
       "missingHeaders": [],
       "missingAreas": [],
@@ -182,7 +183,7 @@
     {
       "adr": "015",
       "sourceStatus": "proposed",
-      "ownerStates": { "decisionOwner": "unassigned", "implementationOwner": "named", "independentReviewers": "unassigned" },
+      "ownerStates": { "decisionOwner": "unassigned", "implementationPrincipal": "unassigned", "independentReviewers": "unassigned" },
       "grammarPreimageApplicable": true,
       "missingHeaders": [],
       "missingAreas": [],
@@ -193,7 +194,7 @@
   "claimLimits": [
     "this is a mechanical heading and header audit not an independent semantic review",
     "present sections do not prove correct or complete claims grammar limits vectors sources or blockers",
-    "implementation ownership does not replace an accountable human decision owner",
+    "an implementation scope does not replace an assigned accountable implementation principal or decision principal",
     "unassigned or absent reviewers block acceptance",
     "no proposed record or mechanical pass authorizes conforming V3 bytes"
   ]

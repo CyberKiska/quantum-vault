@@ -14,7 +14,7 @@ export const V3_G0_FINAL_READINESS_PROFILE = 'QV-G0-FINAL-READINESS-JCS-v1';
 
 export const V3_G0_READINESS_EVIDENCE_PROFILES = Object.freeze({
   acceptanceSnapshot: 'QV-G0-ACCEPTANCE-SNAPSHOT-JCS-v1',
-  dispositionSnapshot: 'QV-G0-DISPOSITION-SNAPSHOT-JCS-v2',
+  dispositionSnapshot: 'QV-G0-DISPOSITION-SNAPSHOT-JCS-v3',
   groundworkBaseline: 'QV-G0-CODE-BASELINE-JCS-v2',
   privateReviewPacket: 'QV-PRIVATE-REVIEW-PACKET-BYTES-v1',
   reviewRevision: 'QV-PRIVATE-REVIEW-BUNDLE-JCS-v1',

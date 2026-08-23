@@ -4,13 +4,47 @@ import { fileURLToPath } from 'node:url';
 import { readJsonStrict } from './lib/strict-json.mjs';
 
 const EXPECTED_ADRS = Array.from({ length: 16 }, (_, index) => String(index).padStart(3, '0'));
+const ADR_COMPLETENESS_FORMAT = 'quantum-vault-v3-adr-completeness-registry/v2';
+const CANONICAL_PRINCIPAL_ID = /^principal:[a-z0-9][a-z0-9._-]{2,63}$/;
+const ADR_COMPLETENESS_KEYS = Object.freeze([
+  'claimLimits',
+  'format',
+  'grammarPreimageNotApplicableRationales',
+  'records',
+  'requiredAreas',
+  'requiredHeaders',
+  'status',
+]);
+const ADR_COMPLETENESS_RECORD_KEYS = Object.freeze([
+  'acceptanceEligible',
+  'adr',
+  'grammarPreimageApplicable',
+  'missingAreas',
+  'missingHeaders',
+  'ownerStates',
+  'semanticCompleteness',
+  'sourceStatus',
+]);
+const ADR_PRINCIPAL_STATE_KEYS = Object.freeze([
+  'decisionOwner',
+  'implementationPrincipal',
+  'independentReviewers',
+]);
+const ADR_COMPLETENESS_CLAIM_LIMITS = Object.freeze([
+  'this is a mechanical heading and header audit not an independent semantic review',
+  'present sections do not prove correct or complete claims grammar limits vectors sources or blockers',
+  'an implementation scope does not replace an assigned accountable implementation principal or decision principal',
+  'unassigned or absent reviewers block acceptance',
+  'no proposed record or mechanical pass authorizes conforming V3 bytes',
+]);
 const REQUIRED_HEADERS = [
   'acceptanceDependencies',
   'blocks',
   'decisionOwner',
   'generation',
   'grammarPreimageApplicability',
-  'implementationOwner',
+  'implementationPrincipal',
+  'implementationScope',
   'independentReviewers',
   'lastUpdated',
   'status',
@@ -43,6 +77,14 @@ function sameJson(left, right) {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
+}
+
+function exactKeys(value, expected, label) {
+  assert(value && typeof value === 'object' && !Array.isArray(value), `${label} must be an object`);
+  assert(
+    sameJson(Object.keys(value).sort(compareText), [...expected].sort(compareText)),
+    `${label} member set mismatch`,
+  );
 }
 
 function assertSortedUnique(values, label) {
@@ -79,7 +121,7 @@ function headingMatches(headings, expression) {
   return headings.some((heading) => expression.test(heading));
 }
 
-function ownerState(value) {
+function principalState(value) {
   if (value === null || value.trim().length === 0) return 'missing';
   const normalized = value.trim();
   return /^(?:missing\b|none\b|null\b|tbd\b|to be assigned\b|unassigned\b)/i.test(normalized)
@@ -89,12 +131,20 @@ function ownerState(value) {
 }
 
 export function parseAdrPrincipalList(value, label = 'ADR principal list') {
-  if (value === null || ownerState(value) !== 'named') return [];
+  if (value === null || principalState(value) !== 'named') return [];
   const principals = value.split(',').map((entry) => entry.trim());
   assert(principals.every((entry) => entry.length > 0), `${label} contains an empty principal`);
   assert(value === principals.join(', '), `${label} must use canonical comma-space separation`);
   assertSortedUnique(principals, label);
   return principals;
+}
+
+function isCanonicalPrincipal(value) {
+  return typeof value === 'string' && CANONICAL_PRINCIPAL_ID.test(value);
+}
+
+function normalizedIdentity(value) {
+  return typeof value === 'string' ? value.trim().toLocaleLowerCase('en-US') : '';
 }
 
 function parseGrammarPreimageApplicability(value, adr) {
@@ -122,7 +172,8 @@ export function inspectAdrMarkdown(markdown, { adr }) {
     .map((line) => normalizeHeading(line.replace(/^#{2,3}\s+/, '')));
   const statusValue = header.status || null;
   const decisionOwner = header['decision owner'] || null;
-  const implementationOwner = header['implementation owner'] || null;
+  const implementationScope = header['implementation scope'] || null;
+  const implementationPrincipal = header['implementation principal'] || null;
   const independentReviewers = header['independent reviewers'] || null;
   const grammarPreimage = parseGrammarPreimageApplicability(header['grammar/preimage applicability'], adr);
   const headerPresence = {
@@ -131,7 +182,8 @@ export function inspectAdrMarkdown(markdown, { adr }) {
     decisionOwner: Boolean(decisionOwner),
     generation: Boolean(header['format/profile generation'] || header['format generation']),
     grammarPreimageApplicability: Boolean(header['grammar/preimage applicability']),
-    implementationOwner: Boolean(implementationOwner),
+    implementationPrincipal: Boolean(implementationPrincipal),
+    implementationScope: Boolean(implementationScope),
     independentReviewers: Boolean(independentReviewers),
     lastUpdated: Boolean(header['last updated']),
     status: Boolean(statusValue),
@@ -152,21 +204,22 @@ export function inspectAdrMarkdown(markdown, { adr }) {
   };
   const missingHeaders = REQUIRED_HEADERS.filter((field) => !headerPresence[field]);
   const missingAreas = REQUIRED_AREAS.filter((field) => !areaPresence[field]);
-  const decisionOwnerState = ownerState(decisionOwner);
-  const implementationOwnerState = ownerState(implementationOwner);
-  const reviewerState = ownerState(independentReviewers);
+  const decisionOwnerState = principalState(decisionOwner);
+  const implementationPrincipalState = principalState(implementationPrincipal);
+  const reviewerState = principalState(independentReviewers);
   return {
     adr,
     sourceStatus: statusValue ? statusValue.replace(/`/g, '').trim().toLowerCase() : null,
     ownerStates: {
       decisionOwner: decisionOwnerState,
-      implementationOwner: implementationOwnerState,
+      implementationPrincipal: implementationPrincipalState,
       independentReviewers: reviewerState,
     },
     sourceHeaders: {
       acceptanceDependencies: header['acceptance dependencies'] || header['depends on'] || null,
       decisionOwner,
-      implementationOwner,
+      implementationPrincipal,
+      implementationScope,
       independentReviewers,
     },
     grammarPreimageApplicable: grammarPreimage.applicable,
@@ -203,10 +256,12 @@ export async function scanInternalAdrDirectory(internalDecisionDir) {
 }
 
 export function verifyV3AdrCompleteness({ ledger, dependencies, reviewDispositions, internalRecords = null }) {
-  assert(ledger.format === 'quantum-vault-v3-adr-completeness-registry/v1', 'ADR completeness registry format mismatch');
+  exactKeys(ledger, ADR_COMPLETENESS_KEYS, 'ADR completeness registry');
+  assert(ledger.format === ADR_COMPLETENESS_FORMAT, 'ADR completeness registry format mismatch');
   assert(ledger.status === 'proposed-incomplete', 'ADR completeness registry must remain incomplete');
   assert(sameJson(ledger.requiredHeaders, REQUIRED_HEADERS), 'required ADR header set mismatch');
   assert(sameJson(ledger.requiredAreas, REQUIRED_AREAS), 'required ADR completeness area set mismatch');
+  assert(sameJson(ledger.claimLimits, ADR_COMPLETENESS_CLAIM_LIMITS), 'ADR completeness claim limits mismatch');
   const dependencyAdrs = Object.keys(dependencies.records).sort(compareText);
   assert(sameJson(dependencyAdrs, EXPECTED_ADRS), 'dependency registry ADR set mismatch');
   const recordAdrs = ledger.records.map((record) => record.adr);
@@ -221,10 +276,13 @@ export function verifyV3AdrCompleteness({ ledger, dependencies, reviewDispositio
   }
 
   for (const record of ledger.records) {
+    exactKeys(record, ADR_COMPLETENESS_RECORD_KEYS, `ADR ${record?.adr || '<unknown>'} completeness record`);
+    exactKeys(record.ownerStates, ADR_PRINCIPAL_STATE_KEYS, `ADR ${record?.adr || '<unknown>'} principal states`);
     const disposition = reviewDispositions.decisionDispositions.find((entry) => entry.adr === record.adr);
     assert(disposition, `ADR ${record.adr} has no review disposition`);
     assert(disposition.status === record.sourceStatus, `ADR ${record.adr} source and disposition statuses differ`);
     assert(disposition.accountableOwner === null, `ADR ${record.adr} review ledger unexpectedly names an owner`);
+    assert(disposition.implementationPrincipal === null, `ADR ${record.adr} review ledger unexpectedly names an implementation principal`);
     assert(disposition.independentReviewers.length === 0, `ADR ${record.adr} review ledger unexpectedly names reviewers`);
     assert(record.ownerStates.decisionOwner !== 'named', `ADR ${record.adr} completeness ledger contradicts unassigned review ownership`);
     assert(record.ownerStates.independentReviewers !== 'named', `ADR ${record.adr} completeness ledger contradicts unassigned review reviewers`);
@@ -236,7 +294,8 @@ export function verifyV3AdrCompleteness({ ledger, dependencies, reviewDispositio
     assertSortedUnique(record.missingAreas, `ADR ${record.adr}.missingAreas`);
     assert(record.missingAreas.every((field) => REQUIRED_AREAS.includes(field)), `ADR ${record.adr} cites an unknown missing area`);
     assert(['missing', 'named', 'unassigned'].includes(record.ownerStates.decisionOwner), `ADR ${record.adr} decision owner state invalid`);
-    assert(['missing', 'named', 'unassigned'].includes(record.ownerStates.implementationOwner), `ADR ${record.adr} implementation owner state invalid`);
+    assert(['missing', 'named', 'unassigned'].includes(record.ownerStates.implementationPrincipal), `ADR ${record.adr} implementation principal state invalid`);
+    assert(record.ownerStates.implementationPrincipal !== 'named', `ADR ${record.adr} completeness ledger contradicts an unassigned implementation principal`);
     assert(['missing', 'named', 'unassigned'].includes(record.ownerStates.independentReviewers), `ADR ${record.adr} reviewer state invalid`);
     assert(record.semanticCompleteness === 'not-independently-reviewed', `ADR ${record.adr} cannot claim semantic completeness`);
     assert(record.acceptanceEligible === false, `ADR ${record.adr} cannot become acceptance-eligible through a mechanical audit`);
@@ -278,10 +337,12 @@ function mechanicalAdrFacts(record) {
 
 /** Validate a truthful, partially completed G0 review without granting readiness. */
 export function verifyV3AdrProgress({ ledger, dependencies, reviewDispositions, internalRecords }) {
-  assert(ledger.format === 'quantum-vault-v3-adr-completeness-registry/v1', 'ADR completeness registry format mismatch');
+  exactKeys(ledger, ADR_COMPLETENESS_KEYS, 'ADR completeness registry');
+  assert(ledger.format === ADR_COMPLETENESS_FORMAT, 'ADR completeness registry format mismatch');
   assert(['proposed-incomplete', 'g0-review-in-progress', 'g0-accepted'].includes(ledger.status), 'ADR completeness progress status is invalid');
   assert(sameJson(ledger.requiredHeaders, REQUIRED_HEADERS), 'required ADR header set mismatch');
   assert(sameJson(ledger.requiredAreas, REQUIRED_AREAS), 'required ADR completeness area set mismatch');
+  assert(sameJson(ledger.claimLimits, ADR_COMPLETENESS_CLAIM_LIMITS), 'ADR completeness claim limits mismatch');
   assert(sameJson(Object.keys(dependencies.records).sort(compareText), EXPECTED_ADRS), 'dependency registry ADR set mismatch');
   assert(sameJson(ledger.records.map((record) => record.adr), EXPECTED_ADRS), 'ADR completeness record set mismatch');
   assert(Array.isArray(internalRecords), 'G0 progress validation requires private ADR sources');
@@ -295,6 +356,8 @@ export function verifyV3AdrProgress({ ledger, dependencies, reviewDispositions, 
   assert(sameJson(sourceRationales, ledger.grammarPreimageNotApplicableRationales), 'private ADR applicability rationales differ from the checked-in completeness snapshot');
 
   for (const record of ledger.records) {
+    exactKeys(record, ADR_COMPLETENESS_RECORD_KEYS, `ADR ${record?.adr || '<unknown>'} completeness record`);
+    exactKeys(record.ownerStates, ADR_PRINCIPAL_STATE_KEYS, `ADR ${record?.adr || '<unknown>'} principal states`);
     const disposition = dispositionsByAdr.get(record.adr);
     assert(disposition, `ADR ${record.adr} has no review disposition`);
     assert(['proposed', 'accepted', 'frozen'].includes(record.sourceStatus), `ADR ${record.adr} source status is invalid during G0 review`);
@@ -309,18 +372,27 @@ export function verifyV3AdrProgress({ ledger, dependencies, reviewDispositions, 
     assert(['not-independently-reviewed', 'independently-reviewed'].includes(record.semanticCompleteness), `ADR ${record.adr} semantic completeness state is invalid`);
     assert(typeof record.acceptanceEligible === 'boolean', `ADR ${record.adr} acceptance eligibility must be explicit`);
     assert((disposition.accountableOwner === null) === (record.ownerStates.decisionOwner !== 'named'), `ADR ${record.adr} owner state differs from its disposition`);
+    assert((disposition.implementationPrincipal === null) === (record.ownerStates.implementationPrincipal !== 'named'), `ADR ${record.adr} implementation-principal state differs from its disposition`);
     assert((disposition.independentReviewers.length === 0) === (record.ownerStates.independentReviewers !== 'named'), `ADR ${record.adr} reviewer state differs from its disposition`);
     if (record.acceptanceEligible || ['accepted', 'frozen'].includes(record.sourceStatus)) {
       assert(record.missingHeaders.length === 0 && record.missingAreas.length === 0, `ADR ${record.adr} cannot be eligible or accepted with missing structure`);
-      assert(record.ownerStates.decisionOwner === 'named' && record.ownerStates.implementationOwner === 'named', `ADR ${record.adr} cannot be eligible or accepted without named owners`);
+      assert(record.ownerStates.decisionOwner === 'named' && record.ownerStates.implementationPrincipal === 'named', `ADR ${record.adr} cannot be eligible or accepted without named accountable principals`);
       assert(record.ownerStates.independentReviewers === 'named', `ADR ${record.adr} cannot be eligible or accepted without independent reviewers`);
       assert(record.semanticCompleteness === 'independently-reviewed', `ADR ${record.adr} cannot be eligible or accepted without independent semantic review`);
       const source = sourcesByAdr.get(record.adr);
       assert(source.sourceHeaders.decisionOwner === disposition.accountableOwner, `ADR ${record.adr} decision-owner header differs from its disposition principal`);
+      assert(isCanonicalPrincipal(disposition.implementationPrincipal), `ADR ${record.adr} accepted status requires a canonical implementation principal`);
+      assert(source.sourceHeaders.implementationPrincipal === disposition.implementationPrincipal, `ADR ${record.adr} implementation-principal header differs from its disposition principal`);
+      const sourceReviewers = parseAdrPrincipalList(source.sourceHeaders.independentReviewers, `ADR ${record.adr} independent-reviewer header`);
       assert(sameJson(
-        parseAdrPrincipalList(source.sourceHeaders.independentReviewers, `ADR ${record.adr} independent-reviewer header`),
+        sourceReviewers,
         disposition.independentReviewers,
       ), `ADR ${record.adr} independent-reviewer header differs from its disposition principals`);
+      const disallowedReviewIdentities = new Set([
+        disposition.accountableOwner,
+        disposition.implementationPrincipal,
+      ].map(normalizedIdentity));
+      assert(sourceReviewers.every((reviewer) => !disallowedReviewIdentities.has(normalizedIdentity(reviewer))), `ADR ${record.adr} independent reviewers must differ from the decision owner and implementation principal`);
     }
     if (['accepted', 'frozen'].includes(record.sourceStatus)) {
       assert(record.acceptanceEligible === true, `ADR ${record.adr} accepted status requires acceptanceEligible=true`);

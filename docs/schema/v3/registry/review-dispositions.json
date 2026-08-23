@@ -1,5 +1,5 @@
 {
-  "format": "quantum-vault-v3-review-disposition-registry/v1",
+  "format": "quantum-vault-v3-review-disposition-registry/v2",
   "status": "blocked-open-findings",
   "reviewRevision": {
     "sourceKind": "private-content-addressed-review-bundle",
@@ -8,22 +8,22 @@
     "digestValue": null
   },
   "decisionDispositions": [
-    { "adr": "000", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
-    { "adr": "001", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
-    { "adr": "002", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
-    { "adr": "003", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
-    { "adr": "004", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
-    { "adr": "005", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
-    { "adr": "006", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
-    { "adr": "007", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
-    { "adr": "008", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
-    { "adr": "009", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
-    { "adr": "010", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
-    { "adr": "011", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
-    { "adr": "012", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
-    { "adr": "013", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
-    { "adr": "014", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
-    { "adr": "015", "status": "proposed", "accountableOwner": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false }
+    { "adr": "000", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
+    { "adr": "001", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
+    { "adr": "002", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
+    { "adr": "003", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
+    { "adr": "004", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
+    { "adr": "005", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
+    { "adr": "006", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
+    { "adr": "007", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
+    { "adr": "008", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
+    { "adr": "009", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
+    { "adr": "010", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
+    { "adr": "011", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
+    { "adr": "012", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
+    { "adr": "013", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
+    { "adr": "014", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false },
+    { "adr": "015", "status": "proposed", "accountableOwner": null, "implementationPrincipal": null, "independentReviewers": [], "g0DecisionFindingsDispositioned": false, "conformingBytesEnabled": false }
   ],
   "findings": [
     {
@@ -222,8 +222,8 @@
     "requiresNormallyNoHighSeverityOpenFinding": true
   },
   "claimLimits": [
-    "this ledger records candidate findings and blockers but is not a human review or acceptance",
-    "an owner role is not an assigned accountable human",
+    "this ledger records candidate findings and blockers but is not an authenticated review or acceptance",
+    "an owner role is not an assigned accountable principal",
     "no open blocking finding may be hidden by a green implementation test suite",
     "the provider-audit predicate cannot be replaced by KATs self-audit popularity reproducibility or generic risk acceptance",
     "no conforming V3 bytes or release profile is enabled"

@@ -15,13 +15,14 @@ function registry() {
   return JSON.parse(readFileSync(REGISTRY_PATH, 'utf8'));
 }
 
-test('G0 disposition v2 snapshot binds the exact non-circular review ledger', () => {
+test('G0 disposition v3 snapshot binds the exact non-circular review ledger', () => {
   const source = registry();
   const snapshot = buildV3G0DispositionSnapshot(source);
   assert.equal(snapshot.format, V3_G0_DISPOSITION_SNAPSHOT_FORMAT);
-  assert.equal(V3_G0_DISPOSITION_SNAPSHOT_PROFILE, 'QV-G0-DISPOSITION-SNAPSHOT-JCS-v2');
+  assert.equal(V3_G0_DISPOSITION_SNAPSHOT_PROFILE, 'QV-G0-DISPOSITION-SNAPSHOT-JCS-v3');
   assert.deepEqual(snapshot.ledger.claimLimits, V3_G0_DISPOSITION_CLAIM_LIMITS);
   assert.deepEqual(snapshot.ledger.findings, source.findings);
+  assert.equal(snapshot.ledger.decisionDispositions[0].implementationPrincipal, null);
   assert.deepEqual(snapshot.ledger.gateSignoffs[0], {
     conformingBytesEnabled: false,
     corpusBuildEvidenceAvailable: false,
@@ -40,6 +41,7 @@ test('disposition digest changes for top-level, later-finding, and later-gate se
   const baselineDigest = computeV3G0DispositionDigest(source);
   for (const mutate of [
     (value) => { value.status = 'g0-accepted-later-gates-blocked'; },
+    (value) => { value.decisionDispositions[0].implementationPrincipal = 'principal:fixture-implementer'; },
     (value) => { value.findings.find((entry) => entry.id === 'F-M1-001').status = 'verified-fixed'; },
     (value) => { value.gateSignoffs.find((entry) => entry.gate === 'G3').status = 'research-blocked'; },
   ]) {
@@ -83,9 +85,44 @@ test('disposition snapshot exact-closes claim limits, nested records, and top-le
   nestedUnknown.gateSignoffs[1].comment = 'hidden later-gate semantics';
   assert.throws(() => buildV3G0DispositionSnapshot(nestedUnknown), /member set mismatch/);
 
+  const missingImplementationPrincipal = registry();
+  delete missingImplementationPrincipal.decisionDispositions[0].implementationPrincipal;
+  assert.throws(() => buildV3G0DispositionSnapshot(missingImplementationPrincipal), /member set mismatch/);
+
   const duplicate = registry();
   duplicate.decisionDispositions.push(structuredClone(duplicate.decisionDispositions[0]));
   assert.throws(() => buildV3G0DispositionSnapshot(duplicate), /sorted and unique/);
+});
+
+test('disposition snapshot canonicalizes every principal lane and enforces local independence', () => {
+  const approvalEvidence = {
+    decision: 'accept-g0-disabled',
+    dispositionDigest: '1'.repeat(128),
+    principal: 'not-a-principal',
+    role: 'independent-reviewer',
+    signatureEnvelopePath: 'fixture-envelope.json',
+    signatureEnvelopeSha3_512: '2'.repeat(128),
+    subjectReviewRevisionDigest: '3'.repeat(128),
+  };
+  for (const [mutate, expected] of [
+    [(value) => { value.decisionDispositions[0].accountableOwner = 'alice'; }, /accountable decision principal is not a canonical principal/],
+    [(value) => { value.decisionDispositions[0].implementationPrincipal = 'module\/team'; }, /implementation principal is not a canonical principal/],
+    [(value) => {
+      value.decisionDispositions[0].implementationPrincipal = 'principal:fixture-implementer';
+      value.decisionDispositions[0].independentReviewers = ['principal:fixture-implementer'];
+    }, /independent reviewers is not independent/],
+    [(value) => { value.findings[0].assignedOwner = 'fixture-owner'; }, /assigned accountable principal is not a canonical principal/],
+    [(value) => { value.gateSignoffs[0].decisionOwner = 'fixture-owner'; }, /decision owner is not a canonical principal/],
+    [(value) => {
+      value.gateSignoffs[0].decisionOwner = 'principal:fixture-owner';
+      value.gateSignoffs[0].independentReviewers = ['principal:fixture-owner'];
+    }, /independent reviewers is not independent/],
+    [(value) => { value.gateSignoffs[0].approvalEvidence = [approvalEvidence]; }, /approval evidence 0 principal is not a canonical principal/],
+  ]) {
+    const changed = registry();
+    mutate(changed);
+    assert.throws(() => buildV3G0DispositionSnapshot(changed), expected);
+  }
 });
 
 test('disposition snapshot rejects Proxy inputs instead of authorizing changing reads', () => {

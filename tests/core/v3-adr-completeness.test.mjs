@@ -51,6 +51,16 @@ test('ADR completeness verification rejects an omitted decision record', async (
   assert.throws(() => verifyV3AdrCompleteness(inputs), /ADR completeness record set mismatch/);
 });
 
+test('ADR completeness v2 rejects legacy format and implementation-owner state replay', async () => {
+  const legacyFormat = await loadInputs();
+  legacyFormat.ledger.format = 'quantum-vault-v3-adr-completeness-registry/v1';
+  assert.throws(() => verifyV3AdrCompleteness(legacyFormat), /format mismatch/);
+
+  const legacyState = await loadInputs();
+  legacyState.ledger.records[0].ownerStates.implementationOwner = 'named';
+  assert.throws(() => verifyV3AdrCompleteness(legacyState), /principal states member set mismatch/);
+});
+
 test('ADR completeness verification rejects mechanical promotion to acceptance eligibility', async () => {
   const inputs = await loadInputs();
   inputs.ledger.records[0].acceptanceEligible = true;
@@ -75,7 +85,8 @@ test('ADR heading scanner distinguishes missing structure from semantic review',
   assert.deepEqual(record.missingAreas, ['claimsNonclaims', 'grammarPreimage', 'limits', 'openBlockers', 'vectors']);
   assert.deepEqual(record.missingHeaders, [
     'decisionOwner',
-    'implementationOwner',
+    'implementationPrincipal',
+    'implementationScope',
     'independentReviewers',
     'lastUpdated',
     'supersededBy',
@@ -135,7 +146,7 @@ test('ADR progress validation permits one consistently accepted layer record', a
   const disposition = inputs.reviewDispositions.decisionDispositions[0];
   for (const target of [record, source]) {
     target.sourceStatus = 'accepted';
-    target.ownerStates = { decisionOwner: 'named', implementationOwner: 'named', independentReviewers: 'named' };
+    target.ownerStates = { decisionOwner: 'named', implementationPrincipal: 'named', independentReviewers: 'named' };
     target.missingHeaders = [];
     target.missingAreas = [];
   }
@@ -143,13 +154,45 @@ test('ADR progress validation permits one consistently accepted layer record', a
   record.acceptanceEligible = true;
   disposition.status = 'accepted';
   disposition.accountableOwner = 'principal:fixture-owner';
+  disposition.implementationPrincipal = 'principal:fixture-implementer';
   disposition.independentReviewers = ['principal:fixture-reviewer'];
   disposition.g0DecisionFindingsDispositioned = true;
   source.sourceHeaders.decisionOwner = disposition.accountableOwner;
+  source.sourceHeaders.implementationPrincipal = disposition.implementationPrincipal;
   source.sourceHeaders.independentReviewers = disposition.independentReviewers.join(', ');
   assert.deepEqual(verifyV3AdrProgress(inputs), {
     adrs: 16,
     accepted: 1,
     acceptanceEligible: 1,
   });
+});
+
+test('accepted ADRs require an exact canonical implementation principal distinct from reviewers', async () => {
+  const inputs = await loadInputs();
+  inputs.internalRecords = await scanInternalAdrDirectory('docs/internal/rework-v3/decisions');
+  inputs.ledger.status = 'g0-review-in-progress';
+  const record = inputs.ledger.records[0];
+  const source = inputs.internalRecords[0];
+  const disposition = inputs.reviewDispositions.decisionDispositions[0];
+  for (const target of [record, source]) {
+    target.sourceStatus = 'accepted';
+    target.ownerStates = { decisionOwner: 'named', implementationPrincipal: 'named', independentReviewers: 'named' };
+    target.missingHeaders = [];
+    target.missingAreas = [];
+  }
+  record.semanticCompleteness = 'independently-reviewed';
+  record.acceptanceEligible = true;
+  disposition.status = 'accepted';
+  disposition.accountableOwner = 'principal:fixture-owner';
+  disposition.implementationPrincipal = 'principal:fixture-implementer';
+  disposition.independentReviewers = ['principal:fixture-implementer'];
+  disposition.g0DecisionFindingsDispositioned = true;
+  source.sourceHeaders.decisionOwner = disposition.accountableOwner;
+  source.sourceHeaders.implementationPrincipal = disposition.implementationPrincipal;
+  source.sourceHeaders.independentReviewers = disposition.independentReviewers.join(', ');
+
+  assert.throws(
+    () => verifyV3AdrProgress(inputs),
+    /independent reviewers must differ from the decision owner and implementation principal/,
+  );
 });
