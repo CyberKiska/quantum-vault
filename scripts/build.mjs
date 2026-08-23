@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, version as esbuildVersion } from 'esbuild';
 import { createSchemaRegistry } from './lib/json-schema-lite.mjs';
+import { readJsonStrict } from './lib/strict-json.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -112,7 +113,7 @@ function resolveNpmVersion(packageJson) {
 }
 
 async function readJsonFile(filePath) {
-  return JSON.parse(await readFile(filePath, 'utf8'));
+  return readJsonStrict(filePath, { maxBytes: 4 * 1024 * 1024 });
 }
 
 async function copyPublicAssets(publicDir, distDir) {

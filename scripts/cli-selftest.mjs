@@ -3,6 +3,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseJsonStrict } from './lib/strict-json.mjs';
 
 const thisDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(thisDir, '..');
@@ -70,7 +71,10 @@ async function runJsonQv(args, options = {}) {
   if (result.stderr !== '') {
     throw new Error(`qv ${result.args.join(' ')} emitted stderr: ${result.stderr}`);
   }
-  return JSON.parse(result.stdout);
+  return parseJsonStrict(result.stdout, {
+    source: `qv ${result.args.join(' ')} stdout`,
+    maxBytes: 4 * 1024 * 1024,
+  });
 }
 
 async function main() {

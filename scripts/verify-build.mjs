@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import { lstat, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseJsonBytesStrict } from './lib/strict-json.mjs';
 
 const BUILD_MANIFEST_FILENAME = 'BUILD.manifest.json';
 const MAX_BUILD_MANIFEST_BYTES = 4 * 1024 * 1024;
@@ -71,7 +72,10 @@ export async function verifyBuildDirectory(directory) {
     throw new Error('Build manifest must be a bounded regular file');
   }
   const manifestBytes = await readFile(manifestPath);
-  const manifest = JSON.parse(manifestBytes.toString('utf8'));
+  const manifest = parseJsonBytesStrict(manifestBytes, {
+    source: manifestPath,
+    maxBytes: MAX_BUILD_MANIFEST_BYTES,
+  });
   if (
     manifest?.type !== 'quantum-vault-build-manifest/v1' ||
     manifest?.version !== 1 ||

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readJsonStrict } from './lib/strict-json.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -35,7 +36,7 @@ async function loadBuildManifest() {
   if (!existsSync(manifestPath)) {
     throw new Error('Built dist/BUILD.manifest.json not found. Run npm run build first.');
   }
-  return JSON.parse(await readFile(manifestPath, 'utf8'));
+  return readJsonStrict(manifestPath, { maxBytes: 4 * 1024 * 1024 });
 }
 
 function normalizeBasePath(value) {

@@ -12,6 +12,7 @@ import {
 import { toHex } from '../src/core/crypto/bytes.js';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
 import { SchemaValidationError, createSchemaRegistry } from './lib/json-schema-lite.mjs';
+import { readJsonStrict } from './lib/strict-json.mjs';
 
 const thisDir = dirname(fileURLToPath(import.meta.url));
 const schemaDir = resolve(thisDir, '../docs/schema');
@@ -30,7 +31,7 @@ function schemaUriForFile(fileName) {
 }
 
 async function readJsonFile(filePath) {
-  return JSON.parse(await readFile(filePath, 'utf8'));
+  return readJsonStrict(filePath, { maxBytes: 4 * 1024 * 1024 });
 }
 
 async function readFileBytes(filePath) {

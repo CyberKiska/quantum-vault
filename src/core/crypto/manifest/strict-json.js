@@ -56,9 +56,13 @@ function defineJsonDataProperty(target, key, value) {
 }
 
 class StrictJsonParser {
-  constructor(text) {
+  constructor(text, { maxDepth = 256 } = {}) {
+    if (!Number.isSafeInteger(maxDepth) || maxDepth < 1) {
+      throw new Error('JSON maxDepth must be a positive safe integer');
+    }
     this.text = text;
     this.pos = 0;
+    this.maxDepth = maxDepth;
   }
 
   fail(message) {
@@ -82,7 +86,7 @@ class StrictJsonParser {
 
   parse() {
     this.skipWhitespace();
-    const value = this.parseValue();
+    const value = this.parseValue(0);
     this.skipWhitespace();
     if (this.pos !== this.text.length) {
       this.fail('Unexpected trailing data');
@@ -90,14 +94,14 @@ class StrictJsonParser {
     return value;
   }
 
-  parseValue() {
+  parseValue(parentDepth) {
     this.skipWhitespace();
     if (this.pos >= this.text.length) {
       this.fail('Unexpected end of JSON input');
     }
     const codeUnit = this.peek();
-    if (codeUnit === 0x7b) return this.parseObject();
-    if (codeUnit === 0x5b) return this.parseArray();
+    if (codeUnit === 0x7b) return this.parseObject(parentDepth + 1);
+    if (codeUnit === 0x5b) return this.parseArray(parentDepth + 1);
     if (codeUnit === 0x22) return this.parseString();
     if (codeUnit === 0x74) return this.parseLiteral('true', true);
     if (codeUnit === 0x66) return this.parseLiteral('false', false);
@@ -212,7 +216,8 @@ class StrictJsonParser {
     this.fail('Unterminated string');
   }
 
-  parseArray() {
+  parseArray(depth) {
+    if (depth > this.maxDepth) this.fail(`JSON nesting exceeds ${this.maxDepth}`);
     if (this.peek() !== 0x5b) {
       this.fail('Expected array');
     }
@@ -224,7 +229,7 @@ class StrictJsonParser {
       return out;
     }
     while (true) {
-      out.push(this.parseValue());
+      out.push(this.parseValue(depth));
       this.skipWhitespace();
       const codeUnit = this.peek();
       if (codeUnit === 0x2c) {
@@ -240,7 +245,8 @@ class StrictJsonParser {
     }
   }
 
-  parseObject() {
+  parseObject(depth) {
+    if (depth > this.maxDepth) this.fail(`JSON nesting exceeds ${this.maxDepth}`);
     if (this.peek() !== 0x7b) {
       this.fail('Expected object');
     }
@@ -266,7 +272,7 @@ class StrictJsonParser {
         this.fail('Expected ":" after object key');
       }
       this.pos += 1;
-      defineJsonDataProperty(out, key, this.parseValue());
+      defineJsonDataProperty(out, key, this.parseValue(depth));
       this.skipWhitespace();
       const codeUnit = this.peek();
       if (codeUnit === 0x2c) {
@@ -283,13 +289,13 @@ class StrictJsonParser {
   }
 }
 
-export function parseJsonTextStrict(text) {
+export function parseJsonTextStrict(text, options) {
   if (typeof text !== 'string') {
     throw new Error('JSON text must be a string');
   }
-  return new StrictJsonParser(text).parse();
+  return new StrictJsonParser(text, options).parse();
 }
 
-export function parseJsonBytesStrict(bytes) {
-  return parseJsonTextStrict(decodeUtf8JsonBytes(bytes));
+export function parseJsonBytesStrict(bytes, options) {
+  return parseJsonTextStrict(decodeUtf8JsonBytes(bytes), options);
 }

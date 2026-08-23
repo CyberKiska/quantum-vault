@@ -39,6 +39,28 @@ function deepEqual(left, right) {
   return false;
 }
 
+// JSON Schema equality treats object member order as insignificant. Build a
+// type-tagged, unambiguous structural key so uniqueItems remains linear in the
+// number of array entries instead of performing adversary-controlled O(n^2)
+// pairwise comparisons. Instances accepted by this validator are JSON data,
+// so cycles and non-JSON values are outside its contract.
+function structuralEqualityKey(value) {
+  if (value === null) return 'null';
+  if (typeof value === 'boolean') return value ? 'bool:1' : 'bool:0';
+  if (typeof value === 'number') return `number:${Object.is(value, -0) ? '0' : String(value)}`;
+  if (typeof value === 'string') return `string:${JSON.stringify(value)}`;
+  if (Array.isArray(value)) {
+    return `array:[${value.map((entry) => structuralEqualityKey(entry)).join(',')}]`;
+  }
+  if (isObject(value)) {
+    const members = Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${structuralEqualityKey(value[key])}`);
+    return `object:{${members.join(',')}}`;
+  }
+  throw new Error(`Unsupported non-JSON instance value in uniqueItems: ${typeof value}`);
+}
+
 function encodePointerToken(token) {
   return String(token).replace(/~/g, '~0').replace(/\//g, '~1');
 }
@@ -104,13 +126,16 @@ export const SUPPORTED_SCHEMA_KEYS = new Set([
   'required',
   'additionalProperties',
   'items',
+  'prefixItems',
   'minItems',
   'maxItems',
   'minLength',
   'maxLength',
   'pattern',
+  'format',
   'minimum',
   'maximum',
+  'uniqueItems',
   'oneOf',
   'allOf'
 ]);
@@ -144,6 +169,70 @@ function matchesType(typeName, value) {
       return value === null;
     default:
       throw new Error(`Unsupported JSON Schema type in local validator: ${typeName}`);
+  }
+}
+
+// JSON Schema's date-time format is the RFC 3339 Internet date/time profile.
+// Do not delegate this security-relevant check to Date.parse(): engines accept
+// implementation-specific extensions and normalize invalid calendar dates.
+function isRfc3339DateTime(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/.exec(value);
+  if (!match) return false;
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText, offsetSign, offsetHourText, offsetMinuteText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+  const offsetHour = offsetHourText === undefined ? 0 : Number(offsetHourText);
+  const offsetMinute = offsetMinuteText === undefined ? 0 : Number(offsetMinuteText);
+  if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 60
+    || offsetHour > 23 || offsetMinute > 59) return false;
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const monthDays = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (day < 1 || day > monthDays[month - 1]) return false;
+  if (second !== 60) return true;
+
+  // RFC 3339 section 5.7 permits :60 only for a leap second at the end of
+  // a UTC month. Translate the numeric-offset local minute to UTC without
+  // Date.parse normalization, then check that boundary. This validates the
+  // representation, not whether an external authority actually announced a
+  // leap second for that historical or future month.
+  const signedOffsetMinutes = (offsetSign === '-' ? -1 : 1) * ((offsetHour * 60) + offsetMinute);
+  const utcMinutesUnbounded = (hour * 60) + minute - signedOffsetMinutes;
+  const dayDelta = Math.floor(utcMinutesUnbounded / (24 * 60));
+  const utcMinuteOfDay = ((utcMinutesUnbounded % (24 * 60)) + (24 * 60)) % (24 * 60);
+  let utcYear = year;
+  let utcMonth = month;
+  let utcDay = day + dayDelta;
+  if (utcDay === 0) {
+    utcMonth -= 1;
+    if (utcMonth === 0) {
+      utcYear -= 1;
+      utcMonth = 12;
+    }
+    const previousLeapYear = utcYear % 4 === 0 && (utcYear % 100 !== 0 || utcYear % 400 === 0);
+    utcDay = [31, previousLeapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][utcMonth - 1];
+  } else if (utcDay > monthDays[month - 1]) {
+    utcDay = 1;
+    utcMonth += 1;
+    if (utcMonth === 13) {
+      utcYear += 1;
+      utcMonth = 1;
+    }
+  }
+  const utcLeapYear = utcYear % 4 === 0 && (utcYear % 100 !== 0 || utcYear % 400 === 0);
+  const utcMonthDays = [31, utcLeapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return utcMinuteOfDay === 1439 && utcDay === utcMonthDays[utcMonth - 1];
+}
+
+function validateFormat(instance, format, instancePath, schemaPath) {
+  if (format !== 'date-time') {
+    throw new Error(`Unsupported JSON Schema format in local validator at ${schemaPath}: ${format}`);
+  }
+  if (!isRfc3339DateTime(instance)) {
+    throw new SchemaValidationError(`${instancePath}: string does not match RFC 3339 date-time at ${schemaPath}`);
   }
 }
 
@@ -185,6 +274,9 @@ export function createSchemaRegistry(entries) {
       throw new SchemaValidationError(`${instancePath}: rejected by boolean false schema (${schemaPath})`);
     }
     assertSupportedSchemaKeywords(schema, schemaPath);
+    if (schema.format != null && schema.format !== 'date-time') {
+      throw new Error(`Unsupported JSON Schema format in local validator at ${schemaPath}: ${schema.format}`);
+    }
 
     if (schema.$ref) {
       const resolved = resolveRef(baseUri, schema.$ref, schemaPath);
@@ -246,8 +338,9 @@ export function createSchemaRegistry(entries) {
     }
 
     if (schema.type) {
-      if (!matchesType(schema.type, instance)) {
-        throw new SchemaValidationError(`${instancePath}: expected type ${schema.type} at ${schemaPath}`);
+      const allowedTypes = Array.isArray(schema.type) ? schema.type : [schema.type];
+      if (!allowedTypes.some((typeName) => matchesType(typeName, instance))) {
+        throw new SchemaValidationError(`${instancePath}: expected type ${allowedTypes.join(' or ')} at ${schemaPath}`);
       }
     }
 
@@ -260,6 +353,9 @@ export function createSchemaRegistry(entries) {
       }
       if (schema.pattern != null && !(new RegExp(schema.pattern).test(instance))) {
         throw new SchemaValidationError(`${instancePath}: string does not match pattern ${schema.pattern} at ${schemaPath}`);
+      }
+      if (schema.format != null) {
+        validateFormat(instance, schema.format, instancePath, schemaPath);
       }
     }
 
@@ -279,8 +375,30 @@ export function createSchemaRegistry(entries) {
       if (schema.maxItems != null && instance.length > schema.maxItems) {
         throw new SchemaValidationError(`${instancePath}: array longer than maxItems ${schema.maxItems} at ${schemaPath}`);
       }
-      if (schema.items) {
+      if (schema.uniqueItems === true) {
+        const firstIndexByKey = new Map();
         for (let index = 0; index < instance.length; index += 1) {
+          const key = structuralEqualityKey(instance[index]);
+          if (firstIndexByKey.has(key)) {
+            throw new SchemaValidationError(`${instancePath}: duplicate array items at indexes ${firstIndexByKey.get(key)} and ${index} are forbidden at ${schemaPath}`);
+          }
+          firstIndexByKey.set(key, index);
+        }
+      }
+      const prefixLength = Array.isArray(schema.prefixItems) ? schema.prefixItems.length : 0;
+      if (Array.isArray(schema.prefixItems)) {
+        for (let index = 0; index < Math.min(instance.length, prefixLength); index += 1) {
+          validateSchema(
+            instance[index],
+            schema.prefixItems[index],
+            baseUri,
+            joinInstancePath(instancePath, index),
+            `${schemaPath}/prefixItems/${index}`
+          );
+        }
+      }
+      if (Object.prototype.hasOwnProperty.call(schema, 'items')) {
+        for (let index = prefixLength; index < instance.length; index += 1) {
           validateSchema(
             instance[index],
             schema.items,
