@@ -8,6 +8,59 @@ const TYPED_REFERENCE_KEYS = ['digestAlgorithm', 'digestValue', 'objectType'];
 const TYPED_REFERENCE_PATTERN = /^[0-9a-f]{128}$/;
 const ASCII_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
 const PORTABLE_PATH_PATTERN = /^(?!.*(?:^|\/)\.{1,2}(?:\/|$))(?!.*(?:^|\/)[^/]*\.(?:\/|$))(?!.*(?:^|\/)(?:[Cc][Oo][Nn]|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|[Cc][Oo][Mm][1-9]|[Ll][Pp][Tt][1-9])(?:\.[^/]*)?(?:\/|$))[A-Za-z0-9_@+.-]+(?:\/[A-Za-z0-9_@+.-]+)*$/;
+export const V3_RELEASE_BUILD_ARTIFACT_PROFILE_ID = 'QV-BUILD-ARTIFACT-BYTES-v1';
+export const V3_RELEASE_PACKAGE_OBJECT_MAX_BYTES = 1024 * 1024;
+export const V3_RELEASE_BUILD_ARTIFACT_MAX_BYTES = 16 * 1024 * 1024;
+
+export const V3_RELEASE_EVIDENCE_ORDERING_RULES = Object.freeze([
+  Object.freeze({ path: 'audit-scope.dependencyRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'audit-scope.excludedPaths', key: 'utf16-string' }),
+  Object.freeze({ path: 'audit-scope.findings', key: 'findingId' }),
+  Object.freeze({ path: 'audit-scope.includedPaths', key: 'utf16-string' }),
+  Object.freeze({ path: 'audit-scope.invariantIds', key: 'utf16-string' }),
+  Object.freeze({ path: 'audit-scope.normativeInputRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'audit-scope.reviewerClaims', key: 'role-identityClaim' }),
+  Object.freeze({ path: 'audit-scope.runtimeProviderRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'implementation-manifest.buildInvocation.configurationRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'implementation-manifest.buildInvocation.features', key: 'utf16-string' }),
+  Object.freeze({ path: 'implementation-manifest.cryptoProviders', key: 'operationId-target-providerId' }),
+  Object.freeze({ path: 'implementation-manifest.dependencyGraphs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'implementation-manifest.environmentProfile.variables', key: 'name' }),
+  Object.freeze({ path: 'implementation-manifest.normativeInputs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'implementation-manifest.outputs', key: 'path' }),
+  Object.freeze({ path: 'implementation-manifest.runtimeToolchains', key: 'kind-name-target' }),
+  Object.freeze({ path: 'implementation-manifest.source.generatedSourceRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'implementation-manifest.source.patchRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'local-capability-report.operationResults', key: 'operationId-providerId' }),
+  Object.freeze({ path: 'offline-input-archive.archiveEntries', key: 'path' }),
+  Object.freeze({ path: 'offline-input-archive.archiveEntries[].upstreamIntegrity', key: 'originProfile-algorithm' }),
+  Object.freeze({ path: 'offline-input-archive.inputClassCoverage', key: 'inputClass' }),
+  Object.freeze({ path: 'offline-input-inventory.requiredInputClasses', key: 'id' }),
+  Object.freeze({ path: 'provenance.byproductRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'provenance.materialRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'provenance.providerReportRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'provenance.subjectRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'release-evidence-snapshot.auditScopeRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'release-evidence-snapshot.provenanceRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'release-evidence-snapshot.reproductionReportRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'release-evidence-snapshot.sbomRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'release-evidence-snapshot.testEvidenceRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'release-evidence-snapshot.vulnerabilitySnapshotRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'release-preservation-inventory.inventoryEntries', key: 'path' }),
+  Object.freeze({ path: 'reproduction.builderRuns', key: 'runId' }),
+  Object.freeze({ path: 'reproduction.builderRuns[].outputRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'reproduction.candidateSubjectRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'reproduction.comparisons', key: 'subjectPath' }),
+  Object.freeze({ path: 'reproduction.exclusions', key: 'role-innerSubjectRef' }),
+  Object.freeze({ path: 'sbom-envelope.subjectRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'test-evidence.providerQualificationRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'test-evidence.runnerRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'test-evidence.suites', key: 'suiteId' }),
+  Object.freeze({ path: 'vulnerability-snapshot.advisoryDatabaseRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'vulnerability-snapshot.findings', key: 'advisoryId-affectedComponent' }),
+  Object.freeze({ path: 'vulnerability-snapshot.scannerRefs', key: 'objectType-digestValue' }),
+  Object.freeze({ path: 'vulnerability-snapshot.subjectRefs', key: 'objectType-digestValue' }),
+]);
 
 const ROLE_SCHEMA_FILES = Object.freeze({
   'audit-scope': 'audit-scope.schema.json',
@@ -24,23 +77,23 @@ const ROLE_SCHEMA_FILES = Object.freeze({
 const AUTHORITATIVE_SCHEMA_CONTRACTS = Object.freeze({
   'audit-scope.schema.json': Object.freeze({
     id: 'https://quantum-vault.local/schema/v3/release-evidence/audit-scope.schema.json',
-    sha3_512: '0174b895d156f7592f62510b301abf67cc2dc5923f65452f557ca706bf893ccd92b73eabc61be0dec08116a93bd72b17bb08bb57bfb2106462c49fa6468fe8d9',
+    sha3_512: '1adcf17debdcdd97d284869c87b0e7adc1f741ef10bc9b9f36e88f4afc81a077f9d25fc8cd4eda638e9409f5701dafce6c34efe11793b91fec15fcac05382830',
   }),
   'common.schema.json': Object.freeze({
     id: 'https://quantum-vault.local/schema/v3/release-evidence/common.schema.json',
-    sha3_512: '502e51c0c3ab0b28d3ba85c298d65664b95960291d5964cbadc27bba9f45135ccf80fc534b47f27ded988e3493d346306e44df1c64b0aef303c0c5ebd516aef7',
+    sha3_512: 'ee2a31f76be2cab6f6021c03b2401dffbaa6c70a6fd00771f412c91b73aa86c2925753dc77ee4e278cff225971e52fb472b67335025c760c85986b6d7b7b750f',
   }),
   'implementation-manifest.schema.json': Object.freeze({
     id: 'https://quantum-vault.local/schema/v3/release-evidence/implementation-manifest.schema.json',
-    sha3_512: 'f52626f1768edd2a43d505108e7f22aeb3eb623ff326f86b4b95b500879504b562434ef7ffde4944006d46770f0ff0cf04952e3f1471bac71488df7e6db01ef3',
+    sha3_512: '440b07e6575232fb868cf064426c6ebd39aedf7f1eb046dc49a64734d6050e492a2a0935975d2b8301200552aa3327004c3955c28eb7dde02deeaa5a23d78e8f',
   }),
   'offline-input-archive.schema.json': Object.freeze({
     id: 'https://quantum-vault.local/schema/v3/release-evidence/offline-input-archive.schema.json',
-    sha3_512: 'ce58600561f88f20c20d16a077695fb84feb435b3c8a8873333a00164cda2fd10da58d64dab5046f1ba6774872b8e1799c82047cfffa83505a39229ec8f86880',
+    sha3_512: 'dcc0bf28d986094b00cbec715034433d33eb90ad44a56d3ff99ca2485e99d584bf02bb97342f4c2e4266cc77944208794e9a3faddb992a1721acc98f64e10cc2',
   }),
   'provenance.schema.json': Object.freeze({
     id: 'https://quantum-vault.local/schema/v3/release-evidence/provenance.schema.json',
-    sha3_512: 'af0bd2900ea3408530d27d95a5bd386e2ed2726726ce5c60bfd16a044c45a9c39dc1af4f3f7f498b2a0d005e82b605e321079a30dd8f34d4a7fb11976c1f605c',
+    sha3_512: '9a60e1c41ba07ef4ba2cd75edfca0218d6a589889e679fea20e9024e8af343d949ddb03d0c1087e002e192ccb5923116916b2d07e3f3b8b6798f81a073ff0cfa',
   }),
   'release-evidence-snapshot.schema.json': Object.freeze({
     id: 'https://quantum-vault.local/schema/v3/release-evidence/release-evidence-snapshot.schema.json',
@@ -48,19 +101,19 @@ const AUTHORITATIVE_SCHEMA_CONTRACTS = Object.freeze({
   }),
   'release-preservation-inventory.schema.json': Object.freeze({
     id: 'https://quantum-vault.local/schema/v3/release-evidence/release-preservation-inventory.schema.json',
-    sha3_512: 'a90ddbcec7758a05386638c7b6fb5728c51add412eb4e071f4ae782bb83e235d14e5b43dfd9ac87a431bca6201c40451eb049249be6cb3325b7283af0641a81d',
+    sha3_512: 'c986d6dbf4e179acf426ace947cfde2d04ac29927627f517cc1d7140214243f18dbdfe1f1d9a3065b382e1e01d8c19e351e5a8fd19b9d93892f5b35515408da2',
   }),
   'reproduction.schema.json': Object.freeze({
     id: 'https://quantum-vault.local/schema/v3/release-evidence/reproduction.schema.json',
-    sha3_512: '1478dce0090f413e3903b74b5597dafda65ad76d395356397e4c959fcaee555d1eae652ac7e4b21a2c7e7222b72df1e92e9e2a5965edbe57c45fe28c585ee371',
+    sha3_512: 'deab503940c9b4ad3c83afc31ea9c8d3dddf07d83832a5f4cf16746f09178644bbf9d4fb923ca5679b825cbc1a2138b6f5647f1fbb566249ee8ad64f2f141423',
   }),
   'sbom-envelope.schema.json': Object.freeze({
     id: 'https://quantum-vault.local/schema/v3/release-evidence/sbom-envelope.schema.json',
-    sha3_512: '73742aa5f8ab4880b6b46b4ccf112a915cea88a2168f99fc797bec03c59d04a55729f2133b26c11aefd59231b4fd07989d6860b3462bd5f0af651afad78d5e1e',
+    sha3_512: '75746a9466fdaa5da053e5a89291cecc8ba27f2c6486949a1ff7d1d65fabaa07aff4eb9e6792355845d7a953225da6191274c60a00b5fb3c8aa0e8e5dd594bd6',
   }),
   'test-evidence.schema.json': Object.freeze({
     id: 'https://quantum-vault.local/schema/v3/release-evidence/test-evidence.schema.json',
-    sha3_512: '4892de1cb3f931349dba5a26d9dd5104e7a3c5c4507430af03bfaad254327a34f8a2a48cb2a087cde6050167f87df3b7ee1ae3452b15227322cf0ddfc7eccc2e',
+    sha3_512: '1b78adb6b399fdcfa333e6cd2cd2670387277877a8d4fc22046620fdd95b7b4079c5cc9cc6ba0476febb7a787bd1630114adedaa75436e032f2b31ea0605caa7',
   }),
   'vulnerability-snapshot.schema.json': Object.freeze({
     id: 'https://quantum-vault.local/schema/v3/release-evidence/vulnerability-snapshot.schema.json',
@@ -112,8 +165,8 @@ const RELATIONSHIP_MATCHERS = V3_RELEASE_EVIDENCE_RELATIONSHIPS.map((entry) => (
 const DEFAULT_LIMITS = Object.freeze({
   maxObjectRecords: 4096,
   maxResourceRecords: 65535,
-  maxObjectBytes: 1024 * 1024,
-  maxResourceBytes: 16 * 1024 * 1024,
+  maxObjectBytes: V3_RELEASE_PACKAGE_OBJECT_MAX_BYTES,
+  maxResourceBytes: V3_RELEASE_BUILD_ARTIFACT_MAX_BYTES,
   maxTotalObjectBytes: 64 * 1024 * 1024,
   maxTotalResourceBytes: 64 * 1024 * 1024,
   maxJsonDepth: 24,
@@ -173,8 +226,94 @@ export function v3ReleaseReferenceKey(reference) {
   return `${reference.objectType}\u0000${reference.digestAlgorithm}\u0000${reference.digestValue}`;
 }
 
+function lengthPrefixedAscii(value, label) {
+  requireCondition(typeof value === 'string' && ASCII_ID_PATTERN.test(value), 'INVALID_RELEASE_IDENTITY_PREIMAGE', `${label} is not an ASCII identifier`);
+  const bytes = Buffer.from(value, 'ascii');
+  requireCondition(bytes.byteLength <= 0xffff, 'INVALID_RELEASE_IDENTITY_PREIMAGE', `${label} exceeds the u16 bound`);
+  const length = Buffer.alloc(2);
+  length.writeUInt16BE(bytes.byteLength);
+  return [length, bytes];
+}
+
+function deriveQvHashFrameSha3({ fields, purpose }) {
+  const hash = createHash('sha3-512');
+  hash.update(Buffer.from('QVHF', 'ascii'));
+  hash.update(Buffer.from([0x00, 0x01]));
+  for (const chunk of lengthPrefixedAscii('qv-v3', 'format generation')) hash.update(chunk);
+  for (const chunk of lengthPrefixedAscii('qv-hash-frame-v1', 'preimage profile')) hash.update(chunk);
+  for (const chunk of lengthPrefixedAscii(purpose, 'purpose')) hash.update(chunk);
+  const count = Buffer.alloc(2);
+  count.writeUInt16BE(fields.length);
+  hash.update(count);
+  let previousId = 0;
+  const typeCodes = { ASCII_ID: 0x02, CANONICAL_JCS: 0x06, OCTETS: 0x01 };
+  for (const field of fields) {
+    requireCondition(Number.isSafeInteger(field.id) && field.id > previousId && field.id <= 0xffff, 'INVALID_RELEASE_IDENTITY_PREIMAGE', 'identity field IDs must be increasing u16 values');
+    requireCondition(Object.hasOwn(typeCodes, field.type), 'INVALID_RELEASE_IDENTITY_PREIMAGE', `unsupported identity field type ${field.type}`);
+    requireCondition(field.bytes instanceof Uint8Array, 'INVALID_RELEASE_IDENTITY_PREIMAGE', `identity field ${field.id} must be bytes`);
+    const header = Buffer.alloc(12);
+    header.writeUInt16BE(field.id, 0);
+    header[2] = typeCodes[field.type];
+    header.writeBigUInt64BE(BigInt(field.bytes.byteLength), 4);
+    hash.update(header);
+    hash.update(field.bytes);
+    previousId = field.id;
+  }
+  return hash.digest('hex');
+}
+
+export function deriveV3ReleaseEvidenceReference({ bytes, objectType }) {
+  requireCondition(bytes instanceof Uint8Array, 'INVALID_RELEASE_IDENTITY_INPUT', 'identity source bytes must be Uint8Array bytes');
+  requireCondition(typeof SharedArrayBuffer === 'undefined' || !(bytes.buffer instanceof SharedArrayBuffer), 'SHARED_RELEASE_BYTES_FORBIDDEN', 'identity source must not use concurrently mutable SharedArrayBuffer storage');
+  requireCondition(typeof objectType === 'string' && ASCII_ID_PATTERN.test(objectType), 'INVALID_RELEASE_IDENTITY_INPUT', 'identity object type is invalid');
+  const identityBytes = Buffer.from(bytes);
+  let purpose;
+  let fields;
+  if (RELEASE_ROLE_TYPES.has(objectType)) {
+    requireCondition(identityBytes.byteLength <= V3_RELEASE_PACKAGE_OBJECT_MAX_BYTES, 'RELEASE_GRAPH_RESOURCE_LIMIT', `package object exceeds ${V3_RELEASE_PACKAGE_OBJECT_MAX_BYTES} bytes`);
+    let document;
+    try {
+      document = parseJsonBytesStrict(identityBytes, {
+        source: `${objectType} identity source`,
+        maxBytes: V3_RELEASE_PACKAGE_OBJECT_MAX_BYTES,
+        maxDepth: 64,
+      });
+      requireCondition(Buffer.from(canonicalizeJsonToBytes(document)).equals(identityBytes), 'NONCANONICAL_RELEASE_OBJECT', `${objectType} identity source is not exact RFC 8785 bytes`);
+    } catch (error) {
+      if (error instanceof V3ReleaseEvidenceGraphError) throw error;
+      fail('INVALID_RELEASE_IDENTITY_PREIMAGE', `${objectType} identity source is invalid: ${error?.message || error}`);
+    }
+    requireCondition(document?.objectType === objectType, 'CROSS_TYPE_REFERENCE', `${objectType} identity source has a different objectType`);
+    purpose = 'package-object-id/v1';
+    fields = [
+      { bytes: Buffer.from(objectType, 'ascii'), id: 1, type: 'ASCII_ID' },
+      { bytes: identityBytes, id: 2, type: 'CANONICAL_JCS' },
+    ];
+  } else {
+    requireCondition(objectType === 'build-artifact', 'UNSUPPORTED_RELEASE_RESOURCE_TYPE', `release resource type ${objectType} is not build-artifact`);
+    requireCondition(identityBytes.byteLength <= V3_RELEASE_BUILD_ARTIFACT_MAX_BYTES, 'RELEASE_GRAPH_RESOURCE_LIMIT', `build artifact exceeds ${V3_RELEASE_BUILD_ARTIFACT_MAX_BYTES} bytes`);
+    purpose = 'build-artifact-id/v1';
+    fields = [
+      { bytes: Buffer.from(V3_RELEASE_BUILD_ARTIFACT_PROFILE_ID, 'ascii'), id: 1, type: 'ASCII_ID' },
+      { bytes: identityBytes, id: 2, type: 'OCTETS' },
+    ];
+  }
+  return {
+    digestAlgorithm: DIGEST_ALGORITHM,
+    digestValue: deriveQvHashFrameSha3({ fields, purpose }),
+    objectType,
+  };
+}
+
 function referenceEqual(left, right) {
   return v3ReleaseReferenceKey(left) === v3ReleaseReferenceKey(right);
+}
+
+function verifyRecordIdentity(reference, bytes, label) {
+  const derived = deriveV3ReleaseEvidenceReference({ bytes, objectType: reference.objectType });
+  requireCondition(referenceEqual(reference, derived), reference.objectType === 'build-artifact'
+    ? 'BUILD_ARTIFACT_IDENTITY_MISMATCH'
+    : 'PACKAGE_OBJECT_IDENTITY_MISMATCH', `${label} reference does not match its exact qv-hash-frame-v1 SHA3-512 preimage`);
 }
 
 function validateLimits(overrides = {}) {
@@ -196,7 +335,8 @@ function assertRecordArray(records, maxRecords, label) {
 function asBoundedBytes(value, maxBytes, label) {
   requireCondition(value instanceof Uint8Array, 'INVALID_RELEASE_GRAPH_INPUT', `${label} must be Uint8Array bytes`);
   requireCondition(value.byteLength <= maxBytes, 'RELEASE_GRAPH_RESOURCE_LIMIT', `${label} exceeds ${maxBytes} bytes`);
-  return value;
+  requireCondition(typeof SharedArrayBuffer === 'undefined' || !(value.buffer instanceof SharedArrayBuffer), 'SHARED_RELEASE_BYTES_FORBIDDEN', `${label} must not use concurrently mutable SharedArrayBuffer storage`);
+  return Buffer.from(value);
 }
 
 function addTotal(total, amount, maximum, label) {
@@ -232,6 +372,113 @@ function assertReferenceArray(references, label, { sorted = true } = {}) {
   requireCondition(new Set(keys).size === keys.length, 'DUPLICATE_TYPED_REFERENCE', `${label} contains a duplicate typed reference`);
   if (sorted) requireCondition(sameJson(keys, [...keys].sort(compareText)), 'NONCANONICAL_REFERENCE_ORDER', `${label} is not in canonical reference order`);
   return keys;
+}
+
+function referenceOrderingKey(reference) {
+  validateTypedReference(reference, 'ordered typed reference');
+  return [reference.objectType, reference.digestValue];
+}
+
+function compareSemanticKeys(left, right) {
+  const leftParts = Array.isArray(left) ? left : [left];
+  const rightParts = Array.isArray(right) ? right : [right];
+  const length = Math.max(leftParts.length, rightParts.length);
+  for (let index = 0; index < length; index += 1) {
+    if (index >= leftParts.length) return -1;
+    if (index >= rightParts.length) return 1;
+    const compared = compareText(leftParts[index], rightParts[index]);
+    if (compared !== 0) return compared;
+  }
+  return 0;
+}
+
+function assertStrictSemanticOrder(values, keyFor, label) {
+  requireCondition(Array.isArray(values), 'INVALID_RELEASE_ORDERING_INPUT', `${label} must be an array`);
+  let previous = null;
+  for (let index = 0; index < values.length; index += 1) {
+    const key = keyFor(values[index]);
+    const parts = Array.isArray(key) ? key : [key];
+    requireCondition(parts.length > 0 && parts.every((part) => typeof part === 'string'), 'INVALID_RELEASE_ORDERING_INPUT', `${label}[${index}] has an invalid semantic key`);
+    if (previous !== null) {
+      requireCondition(compareSemanticKeys(previous, parts) < 0, 'NONCANONICAL_SEMANTIC_ORDER', `${label} must be strictly ordered by its declared semantic key`);
+    }
+    previous = parts;
+  }
+}
+
+export function verifyV3ReleaseEvidenceDocumentOrdering(document) {
+  const refs = (values, label) => assertStrictSemanticOrder(values, referenceOrderingKey, label);
+  const text = (values, label) => assertStrictSemanticOrder(values, (value) => value, label);
+  if (document.objectType === 'audit-scope') {
+    refs(document.dependencyRefs, 'audit-scope.dependencyRefs');
+    text(document.excludedPaths, 'audit-scope.excludedPaths');
+    assertStrictSemanticOrder(document.findings, (entry) => entry.findingId, 'audit-scope.findings');
+    text(document.includedPaths, 'audit-scope.includedPaths');
+    text(document.invariantIds, 'audit-scope.invariantIds');
+    refs(document.normativeInputRefs, 'audit-scope.normativeInputRefs');
+    assertStrictSemanticOrder(document.reviewerClaims, (entry) => [entry.role, entry.identityClaim], 'audit-scope.reviewerClaims');
+    refs(document.runtimeProviderRefs, 'audit-scope.runtimeProviderRefs');
+  } else if (document.objectType === 'implementation-manifest') {
+    refs(document.buildInvocation.configurationRefs, 'implementation-manifest.buildInvocation.configurationRefs');
+    text(document.buildInvocation.features, 'implementation-manifest.buildInvocation.features');
+    assertStrictSemanticOrder(document.cryptoProviders, (entry) => [entry.operationId, entry.target, entry.providerId], 'implementation-manifest.cryptoProviders');
+    const providerAssignments = new Set();
+    for (const provider of document.cryptoProviders) {
+      const assignment = `${provider.operationId}\u0000${provider.target}`;
+      requireCondition(!providerAssignments.has(assignment), 'DUPLICATE_PROVIDER_OPERATION_ASSIGNMENT', `implementation-manifest.cryptoProviders assigns more than one provider to ${provider.operationId}/${provider.target}`);
+      providerAssignments.add(assignment);
+    }
+    refs(document.dependencyGraphs, 'implementation-manifest.dependencyGraphs');
+    assertStrictSemanticOrder(document.environmentProfile.variables, (entry) => entry.name, 'implementation-manifest.environmentProfile.variables');
+    refs(document.normativeInputs, 'implementation-manifest.normativeInputs');
+    assertStrictSemanticOrder(document.outputs, (entry) => entry.path, 'implementation-manifest.outputs');
+    assertStrictSemanticOrder(document.runtimeToolchains, (entry) => [entry.kind, entry.name, entry.target], 'implementation-manifest.runtimeToolchains');
+    refs(document.source.generatedSourceRefs, 'implementation-manifest.source.generatedSourceRefs');
+    refs(document.source.patchRefs, 'implementation-manifest.source.patchRefs');
+  } else if (document.objectType === 'offline-input-archive') {
+    assertStrictSemanticOrder(document.archiveEntries, (entry) => entry.path, 'offline-input-archive.archiveEntries');
+    for (const [index, entry] of document.archiveEntries.entries()) {
+      assertStrictSemanticOrder(entry.upstreamIntegrity, (integrity) => [integrity.originProfile, integrity.algorithm], `offline-input-archive.archiveEntries[${index}].upstreamIntegrity`);
+    }
+    assertStrictSemanticOrder(document.inputClassCoverage, (entry) => entry.inputClass, 'offline-input-archive.inputClassCoverage');
+  } else if (document.objectType === 'provenance') {
+    refs(document.byproductRefs, 'provenance.byproductRefs');
+    refs(document.materialRefs, 'provenance.materialRefs');
+    refs(document.providerReportRefs, 'provenance.providerReportRefs');
+    refs(document.subjectRefs, 'provenance.subjectRefs');
+  } else if (document.objectType === 'release-evidence-snapshot') {
+    refs(document.auditScopeRefs, 'release-evidence-snapshot.auditScopeRefs');
+    refs(document.provenanceRefs, 'release-evidence-snapshot.provenanceRefs');
+    refs(document.reproductionReportRefs, 'release-evidence-snapshot.reproductionReportRefs');
+    refs(document.sbomRefs, 'release-evidence-snapshot.sbomRefs');
+    refs(document.testEvidenceRefs, 'release-evidence-snapshot.testEvidenceRefs');
+    refs(document.vulnerabilitySnapshotRefs, 'release-evidence-snapshot.vulnerabilitySnapshotRefs');
+  } else if (document.objectType === 'release-preservation-inventory') {
+    assertStrictSemanticOrder(document.inventoryEntries, (entry) => entry.path, 'release-preservation-inventory.inventoryEntries');
+  } else if (document.objectType === 'reproduction') {
+    assertStrictSemanticOrder(document.builderRuns, (entry) => entry.runId, 'reproduction.builderRuns');
+    for (const [index, run] of document.builderRuns.entries()) refs(run.outputRefs, `reproduction.builderRuns[${index}].outputRefs`);
+    refs(document.candidateSubjectRefs, 'reproduction.candidateSubjectRefs');
+    assertStrictSemanticOrder(document.comparisons, (entry) => entry.subjectPath, 'reproduction.comparisons');
+    assertStrictSemanticOrder(document.exclusions, (entry) => [entry.role, ...referenceOrderingKey(entry.innerSubjectRef)], 'reproduction.exclusions');
+  } else if (document.objectType === 'sbom-envelope') {
+    refs(document.subjectRefs, 'sbom-envelope.subjectRefs');
+  } else if (document.objectType === 'test-evidence') {
+    refs(document.providerQualificationRefs, 'test-evidence.providerQualificationRefs');
+    refs(document.runnerRefs, 'test-evidence.runnerRefs');
+    assertStrictSemanticOrder(document.suites, (entry) => entry.suiteId, 'test-evidence.suites');
+  } else if (document.objectType === 'vulnerability-snapshot') {
+    refs(document.advisoryDatabaseRefs, 'vulnerability-snapshot.advisoryDatabaseRefs');
+    assertStrictSemanticOrder(document.findings, (entry) => [entry.advisoryId, entry.affectedComponent], 'vulnerability-snapshot.findings');
+    refs(document.scannerRefs, 'vulnerability-snapshot.scannerRefs');
+    refs(document.subjectRefs, 'vulnerability-snapshot.subjectRefs');
+  } else if (document.objectType === 'local-capability-report') {
+    assertStrictSemanticOrder(document.operationResults, (entry) => [entry.operationId, entry.providerId], 'local-capability-report.operationResults');
+  } else if (document.format === 'quantum-vault-v3-offline-input-inventory/v1') {
+    assertStrictSemanticOrder(document.requiredInputClasses, (entry) => entry.id, 'offline-input-inventory.requiredInputClasses');
+  } else {
+    fail('UNSUPPORTED_RELEASE_OBJECT_TYPE', 'semantic ordering received an unsupported release document');
+  }
 }
 
 function assertPortablePathCollection(paths, label) {
@@ -337,17 +584,21 @@ function mapRecords(records, {
         const canonical = Buffer.from(canonicalizeJsonToBytes(document));
         requireCondition(canonical.equals(Buffer.from(bytes)), 'NONCANONICAL_RELEASE_OBJECT', `${label}[${index}] is not exact RFC 8785 bytes`);
         schemaRegistry.validate(schemaUri, document);
+        verifyV3ReleaseEvidenceDocumentOrdering(document);
       } catch (error) {
         if (error instanceof V3ReleaseEvidenceGraphError) throw error;
         fail('INVALID_RELEASE_OBJECT', `${label}[${index}] failed strict schema validation: ${error?.message || error}`);
       }
       requireCondition(document.objectType === reference.objectType, 'CROSS_TYPE_REFERENCE', `${label}[${index}] reference type differs from document type`);
+      verifyRecordIdentity(reference, bytes, `${label}[${index}]`);
       const fingerprint = `${reference.objectType}\u0000${createHash('sha3-512').update(bytes).digest('hex')}`;
       requireCondition(!contentIdentity.has(fingerprint), 'REFERENCE_ALIAS', `${label}[${index}] repeats identical ${reference.objectType} bytes under another reference`);
       contentIdentity.set(fingerprint, key);
       byKey.set(key, { bytes, document, key, reference, references: [] });
     } else {
       requireCondition(!RELEASE_ROLE_TYPES.has(reference.objectType), 'RELEASE_OBJECT_AS_OPAQUE_RESOURCE', `${label}[${index}] attempts to carry release role ${reference.objectType} as opaque bytes`);
+      requireCondition(reference.objectType === 'build-artifact', 'UNSUPPORTED_RELEASE_RESOURCE_TYPE', `${label}[${index}] resource type must be build-artifact`);
+      verifyRecordIdentity(reference, bytes, `${label}[${index}]`);
       const fingerprint = `${reference.objectType}\u0000${createHash('sha3-512').update(bytes).digest('hex')}`;
       requireCondition(!contentIdentity.has(fingerprint), 'REFERENCE_ALIAS', `${label}[${index}] repeats identical ${reference.objectType} bytes under another reference`);
       contentIdentity.set(fingerprint, key);
@@ -464,7 +715,7 @@ function manifestInputReferenceKeys(manifest) {
       if (provider[field] !== null) references.push(provider[field]);
     }
   }
-  return referenceKeySet(references, 'implementation manifest input references', { sorted: false });
+  return new Set(references.map((reference) => v3ReleaseReferenceKey(reference)));
 }
 
 function verifyOfflineArchive(offline, resourceByKey, requiredInputClasses, blockers) {
@@ -478,11 +729,34 @@ function verifyOfflineArchive(offline, resourceByKey, requiredInputClasses, bloc
     const resource = resourceByKey.get(key);
     requireCondition(resource, 'MISSING_REFERENCED_BYTES', `offline archive entry ${index} lacks exact bytes`);
     requireCondition(resource.bytes.byteLength === entry.byteLength, 'ARCHIVE_ENTRY_LENGTH_MISMATCH', `offline archive entry ${entry.path} length differs from bytes`);
-    const sha512 = createHash('sha512').update(resource.bytes).digest();
-    const expectedIntegrity = entry.sourceIntegrity.algorithm === 'SHA-512'
-      ? sha512.toString('hex')
-      : `sha512-${sha512.toString('base64')}`;
-    requireCondition(entry.sourceIntegrity.value === expectedIntegrity, 'ARCHIVE_SOURCE_INTEGRITY_MISMATCH', `offline archive entry ${entry.path} source integrity differs from bytes`);
+    for (const integrity of entry.upstreamIntegrity) {
+      let algorithm;
+      let encoding;
+      let prefix = '';
+      if (integrity.algorithm === 'SHA-256') {
+        algorithm = 'sha256';
+        encoding = 'hex';
+      } else if (integrity.algorithm === 'SHA-512') {
+        algorithm = 'sha512';
+        encoding = 'hex';
+      } else if (integrity.algorithm === 'SRI-SHA-256') {
+        algorithm = 'sha256';
+        encoding = 'base64';
+        prefix = 'sha256-';
+      } else if (integrity.algorithm === 'SRI-SHA-384') {
+        algorithm = 'sha384';
+        encoding = 'base64';
+        prefix = 'sha384-';
+      } else if (integrity.algorithm === 'SRI-SHA-512') {
+        algorithm = 'sha512';
+        encoding = 'base64';
+        prefix = 'sha512-';
+      } else {
+        fail('UNSUPPORTED_UPSTREAM_INTEGRITY_ALGORITHM', `offline archive entry ${entry.path} has unsupported upstream integrity ${integrity.algorithm}`);
+      }
+      const expectedIntegrity = `${prefix}${createHash(algorithm).update(resource.bytes).digest(encoding)}`;
+      requireCondition(integrity.value === expectedIntegrity, 'UPSTREAM_INTEGRITY_MISMATCH', `offline archive entry ${entry.path} ${integrity.originProfile}/${integrity.algorithm} integrity differs from bytes`);
+    }
     entryKeys.add(key);
     inputClassByKey.set(key, entry.inputClass);
     classesWithEntries.add(entry.inputClass);
@@ -535,7 +809,11 @@ function verifyReproductionReports(reproductionRefs, reports, manifest, outputKe
     .filter((subject) => subject.reproductionSubject)
     .map((subject) => [v3ReleaseReferenceKey(subject.artifactRef), subject.path]));
   const expectedCandidates = new Set(expectedCandidatePaths.keys());
+  const expectedExcludedOutputs = new Set(manifest.outputs
+    .filter((subject) => !subject.reproductionSubject)
+    .map((subject) => v3ReleaseReferenceKey(subject.artifactRef)));
   const unionCandidates = new Set();
+  const unionExcludedOutputs = new Set();
   for (let reportIndex = 0; reportIndex < reports.length; reportIndex += 1) {
     const report = reports[reportIndex];
     const candidateKeys = referenceKeySet(report.candidateSubjectRefs, `reproduction[${reportIndex}].candidateSubjectRefs`);
@@ -550,6 +828,8 @@ function verifyReproductionReports(reproductionRefs, reports, manifest, outputKe
       return referenceKeySet(run.outputRefs, `reproduction[${reportIndex}].builderRuns[${runIndex}].outputRefs`);
     });
     const comparisonCandidates = new Set();
+    const firstComparisonOutputs = new Set();
+    const secondComparisonOutputs = new Set();
     assertPortablePathCollection(report.comparisons.map((comparison) => comparison.subjectPath), `reproduction[${reportIndex}] subject paths`);
     for (const comparison of report.comparisons) {
       const candidateKey = v3ReleaseReferenceKey(comparison.candidateRef);
@@ -558,6 +838,8 @@ function verifyReproductionReports(reproductionRefs, reports, manifest, outputKe
       requireCondition(expectedCandidatePaths.get(candidateKey) === comparison.subjectPath, 'REPRODUCTION_SUBJECT_PATH_MISMATCH', `reproduction comparison path ${comparison.subjectPath} differs from the implementation manifest`);
       requireCondition(runOutputs[0].has(v3ReleaseReferenceKey(comparison.firstBuildRef))
         && runOutputs[1].has(v3ReleaseReferenceKey(comparison.secondBuildRef)), 'REPRODUCTION_OUTPUT_MISMATCH', `reproduction comparison ${comparison.subjectPath} does not use builder outputs`);
+      firstComparisonOutputs.add(v3ReleaseReferenceKey(comparison.firstBuildRef));
+      secondComparisonOutputs.add(v3ReleaseReferenceKey(comparison.secondBuildRef));
       if (comparison.result === 'identical') {
         requireCondition(referenceEqual(comparison.candidateRef, comparison.firstBuildRef)
           && referenceEqual(comparison.candidateRef, comparison.secondBuildRef), 'CONTRADICTORY_REPRODUCTION', `identical comparison ${comparison.subjectPath} has different build-artifact identities`);
@@ -565,6 +847,20 @@ function verifyReproductionReports(reproductionRefs, reports, manifest, outputKe
       resolveReference(comparison.candidateRef, new Map(), resourceByKey, `reproduction comparison ${comparison.subjectPath}`);
     }
     requireSetEquals(comparisonCandidates, candidateKeys, 'REPRODUCTION_SUBJECT_MISMATCH', `reproduction[${reportIndex}] comparisons`);
+    requireSetEquals(runOutputs[0], firstComparisonOutputs, 'REPRODUCTION_OUTPUT_MISMATCH', `reproduction[${reportIndex}] first builder output closure`);
+    requireSetEquals(runOutputs[1], secondComparisonOutputs, 'REPRODUCTION_OUTPUT_MISMATCH', `reproduction[${reportIndex}] second builder output closure`);
+    const reportEnvelopeKeys = new Set();
+    for (const [exclusionIndex, exclusion] of report.exclusions.entries()) {
+      const envelopeKey = v3ReleaseReferenceKey(exclusion.envelopeRef);
+      const innerKey = v3ReleaseReferenceKey(exclusion.innerSubjectRef);
+      requireCondition(expectedExcludedOutputs.has(envelopeKey), 'REPRODUCTION_EXCLUSION_MISMATCH', `reproduction[${reportIndex}] exclusion ${exclusionIndex} does not identify a non-reproduction manifest output`);
+      requireCondition(candidateKeys.has(innerKey), 'REPRODUCTION_EXCLUSION_MISMATCH', `reproduction[${reportIndex}] exclusion ${exclusionIndex} does not wrap a reproduced candidate`);
+      requireCondition(!reportEnvelopeKeys.has(envelopeKey) && !unionExcludedOutputs.has(envelopeKey), 'DUPLICATE_REPRODUCTION_EXCLUSION', `reproduction exclusion repeats envelope ${envelopeKey}`);
+      resolveReference(exclusion.envelopeRef, new Map(), resourceByKey, `reproduction exclusion ${exclusionIndex} envelope`);
+      resolveReference(exclusion.innerSubjectRef, new Map(), resourceByKey, `reproduction exclusion ${exclusionIndex} inner subject`);
+      reportEnvelopeKeys.add(envelopeKey);
+      unionExcludedOutputs.add(envelopeKey);
+    }
     if (report.finalResult === 'reproduced') {
       requireCondition(report.builderRuns.every((run) => run.result === 'succeeded')
         && report.comparisons.every((comparison) => comparison.result === 'identical'), 'CONTRADICTORY_REPRODUCTION', `reproduction[${reportIndex}] claims reproduced without successful identical builds`);
@@ -573,6 +869,7 @@ function verifyReproductionReports(reproductionRefs, reports, manifest, outputKe
     }
   }
   requireSetEquals(unionCandidates, expectedCandidates, 'REPRODUCTION_SUBJECT_OMISSION', 'reproduction report candidate union');
+  requireSetEquals(unionExcludedOutputs, expectedExcludedOutputs, 'REPRODUCTION_EXCLUSION_OMISSION', 'reproduction exclusion union');
   requireSubset(expectedCandidates, outputKeys, 'REPRODUCTION_SUBJECT_MISMATCH', 'reproduction subjects');
   return new Set(reproductionRefs.map(v3ReleaseReferenceKey));
 }
@@ -657,8 +954,14 @@ function compareTimestamps(left, right) {
 }
 
 function verifyTestEvidence(testDocuments, archiveIndex, blockers) {
+  const providerQualificationKeys = new Set();
   for (let index = 0; index < testDocuments.length; index += 1) {
     const evidence = testDocuments[index];
+    for (const reference of evidence.providerQualificationRefs) {
+      const key = v3ReleaseReferenceKey(reference);
+      requireCondition(!providerQualificationKeys.has(key), 'DUPLICATE_PROVIDER_QUALIFICATION', `test evidence repeats provider qualification report ${key}`);
+      providerQualificationKeys.add(key);
+    }
     requireArchivedInputClass(evidence.corpusIndexRef, 'test-corpus', archiveIndex, 'TEST_INPUT_NOT_ARCHIVED', `test evidence ${index} corpus index`);
     for (const runner of evidence.runnerRefs) {
       requireArchivedInputClass(runner, 'test-runner', archiveIndex, 'TEST_INPUT_NOT_ARCHIVED', `test evidence ${index} runner`);
@@ -678,6 +981,8 @@ function verifyTestEvidence(testDocuments, archiveIndex, blockers) {
     if (evidence.result !== 'succeeded') blockers.add('TEST_EVIDENCE_NOT_SUCCESSFUL');
   }
   blockers.add('TEST_TRANSCRIPT_SEMANTICS_UNAVAILABLE');
+  blockers.add('PROVIDER_QUALIFICATION_REPORT_SEMANTICS_UNAVAILABLE');
+  return providerQualificationKeys;
 }
 
 function verifyVulnerabilityEvidence(vulnerabilityDocuments, outputKeys, archiveIndex, minimumCutoff, blockers) {
@@ -762,10 +1067,10 @@ function addStatusBlockers({ audits, provenances, reproductions, sboms }, blocke
 
 /**
  * Verifies the exact offline relationship closure that current ADR 015 and its
- * candidate schemas define. It deliberately does not derive package-object or
- * build-artifact identities: those preimages remain proposed, not accepted.
- * Therefore a structurally valid report still carries explicit hard blockers
- * and cannot be interpreted as release eligibility or G0 acceptance.
+ * proposed-disabled schemas define. Every object and resource identity is
+ * recomputed from the exact qv-hash-frame-v1 preimage and full SHA3-512 output.
+ * A structurally valid report can still carry later evidence blockers and is
+ * never interpreted as release authority or conforming archive-byte authority.
  */
 export function verifyV3ReleaseEvidenceGraph({
   rootReference,
@@ -834,8 +1139,13 @@ export function verifyV3ReleaseEvidenceGraph({
   }
 
   const blockers = new Set([
-    'BUILD_ARTIFACT_IDENTITY_DERIVATION_UNAVAILABLE',
-    'PACKAGE_OBJECT_IDENTITY_DERIVATION_UNAVAILABLE',
+    'BUILD_ARTIFACT_STREAMING_IDENTITY_UNAVAILABLE',
+    'PACKAGE_OBJECT_IDENTITY_AUTHORITY_UNAVAILABLE',
+    'PROVENANCE_DESCRIPTOR_BINDING_UNAVAILABLE',
+    'RELEASE_RESOURCE_CARRIER_GRAMMAR_UNAVAILABLE',
+    'REPRODUCTION_ENVELOPE_BINDING_UNAVAILABLE',
+    'REPRODUCTION_RUN_ISOLATION_EVIDENCE_UNAVAILABLE',
+    'UPSTREAM_INTEGRITY_ORIGIN_AUTHORITY_UNAVAILABLE',
   ]);
   const outputKeys = subjectArtifactKeys(manifest, resourceByKey);
   const sourceRecord = resourceByKey.get(v3ReleaseReferenceKey(manifest.source.sourceTreeRef));
@@ -854,8 +1164,6 @@ export function verifyV3ReleaseEvidenceGraph({
     requireCondition(referenceEqual(audit.sourceRef, manifest.source.sourceTreeRef), 'AUDIT_SCOPE_TUPLE_MISMATCH', `audit ${index} source differs from manifest`);
     requireSetEquals(referenceKeySet(audit.dependencyRefs, `audit[${index}].dependencyRefs`), referenceKeySet(manifest.dependencyGraphs, 'manifest dependencyGraphs'), 'AUDIT_SCOPE_TUPLE_MISMATCH', `audit ${index} dependency scope`);
     requireSetEquals(referenceKeySet(audit.normativeInputRefs, `audit[${index}].normativeInputRefs`), referenceKeySet(manifest.normativeInputs, 'manifest normativeInputs'), 'AUDIT_SCOPE_TUPLE_MISMATCH', `audit ${index} normative scope`);
-    const providerRefs = manifest.cryptoProviders.map((provider) => provider.qualificationReportRef);
-    requireSetEquals(referenceKeySet(audit.runtimeProviderRefs, `audit[${index}].runtimeProviderRefs`), referenceKeySet(providerRefs, 'manifest provider qualification refs', { sorted: false }), 'AUDIT_SCOPE_TUPLE_MISMATCH', `audit ${index} provider scope`);
     const reproductionKey = v3ReleaseReferenceKey(audit.reproductionReportRef);
     requireCondition(reproductionRefKeys.has(reproductionKey), 'AUDIT_SCOPE_REPRODUCTION_MISMATCH', `audit ${index} references a reproduction outside the snapshot`);
     auditedReproductionKeys.add(reproductionKey);
@@ -866,12 +1174,16 @@ export function verifyV3ReleaseEvidenceGraph({
   const expectedMaterials = manifestInputKeys;
   for (const [index, provenance] of provenances.entries()) {
     requireSetEquals(referenceKeySet(provenance.materialRefs, `provenance[${index}].materialRefs`), expectedMaterials, 'PROVENANCE_MATERIAL_MISMATCH', `provenance ${index} materials`);
-    const providerRefs = manifest.cryptoProviders.map((provider) => provider.qualificationReportRef);
-    requireSetEquals(referenceKeySet(provenance.providerReportRefs, `provenance[${index}].providerReportRefs`), referenceKeySet(providerRefs, 'manifest provider qualification refs', { sorted: false }), 'PROVENANCE_PROVIDER_MISMATCH', `provenance ${index} provider reports`);
   }
   verifySubjectCoverage(provenances, 'subjectRefs', outputKeys, 'provenance');
   verifySubjectCoverage(sboms, 'subjectRefs', outputKeys, 'SBOM envelopes');
-  verifyTestEvidence(tests, archiveIndex, blockers);
+  const providerQualificationKeys = verifyTestEvidence(tests, archiveIndex, blockers);
+  for (const [index, audit] of audits.entries()) {
+    requireSetEquals(referenceKeySet(audit.runtimeProviderRefs, `audit[${index}].runtimeProviderRefs`), providerQualificationKeys, 'AUDIT_SCOPE_TUPLE_MISMATCH', `audit ${index} provider qualification scope`);
+  }
+  for (const [index, provenance] of provenances.entries()) {
+    requireSetEquals(referenceKeySet(provenance.providerReportRefs, `provenance[${index}].providerReportRefs`), providerQualificationKeys, 'PROVENANCE_PROVIDER_MISMATCH', `provenance ${index} provider reports`);
+  }
   verifyVulnerabilityEvidence(vulnerabilities, outputKeys, archiveIndex, minimumAdvisoryDataCutoff, blockers);
   verifyPreservationInventory(preservation, snapshot, manifest, objectByKey, blockers);
   addStatusBlockers({ audits, provenances, reproductions, sboms }, blockers);
@@ -889,7 +1201,7 @@ export function verifyV3ReleaseEvidenceGraph({
       resourceBytes,
       resources: resourceByKey.size,
     },
-    identityDerivation: 'unavailable-proposed-profile',
+    identityDerivation: 'verified-qv-hash-frame-v1-sha3-512',
     ready: blockerList.length === 0,
     relationshipsValid: true,
     rootKey,

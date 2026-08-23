@@ -4,10 +4,19 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 import {
+  deriveV3ReleaseEvidenceReference,
   V3_RELEASE_EVIDENCE_RELATIONSHIPS,
+  V3_RELEASE_EVIDENCE_ORDERING_RULES,
+  V3_RELEASE_BUILD_ARTIFACT_PROFILE_ID,
+  verifyV3ReleaseEvidenceDocumentOrdering,
   verifyV3ReleaseEvidenceGraph,
   v3ReleaseReferenceKey,
 } from '../../scripts/lib/v3-release-evidence-graph.mjs';
+import { encodeV3PreimageKatFrame } from '../../scripts/lib/v3-preimage-kat.mjs';
+import {
+  extractV3PreimageSource,
+  loadV3PreimageSourceContract,
+} from '../../scripts/lib/v3-preimage-source-extractor.mjs';
 
 const SCHEMA_NAMES = [
   'audit-scope.schema.json',
@@ -64,6 +73,7 @@ function buildFixture(schemas) {
     transcript: reference('build-artifact', 11),
     sbomDocument: reference('build-artifact', 12),
     findingLedger: reference('build-artifact', 13),
+    providerReport: reference('build-artifact', 14),
     offline: reference('offline-input-archive', 101),
     manifest: reference('implementation-manifest', 102),
     reproduction: reference('reproduction', 103),
@@ -89,6 +99,7 @@ function buildFixture(schemas) {
     transcript: 'test and build transcript bytes\n',
     sbomDocument: 'CycloneDX document bytes\n',
     findingLedger: 'audit finding ledger bytes\n',
+    providerReport: 'provider qualification report bytes\n',
   };
   const resourceRecords = Object.entries(resourceTexts).map(([name, text]) => ({
     bytes: Buffer.from(text),
@@ -103,26 +114,31 @@ function buildFixture(schemas) {
     byteLength: resourceByName[name].byteLength,
     inputClass,
     path,
-    sourceIntegrity: { algorithm: 'SHA-512', value: integrity(resourceByName[name]) },
+    upstreamIntegrity: [{
+      algorithm: 'SHA-512',
+      originProfile: 'test-fixture',
+      value: integrity(resourceByName[name]),
+    }],
   });
   const requiredInputClasses = [
     'advisory', 'lockfile', 'scanner', 'source', 'test-corpus', 'test-runner', 'toolchain',
   ];
-  const documents = new Map();
-  const put = (name, document) => documents.set(v3ReleaseReferenceKey(refs[name]), {
-    document,
-    reference: refs[name],
-  });
+  const documentsByName = {};
+  const objectOrder = [];
+  const put = (name, document) => {
+    documentsByName[name] = document;
+    objectOrder.push(name);
+  };
 
   put('offline', {
     archiveEntries: [
       archiveEntry('advisory', 'advisory', 'inputs/advisory.db'),
+      archiveEntry('toolchain', 'toolchain', 'inputs/node.tar'),
       archiveEntry('lockfile', 'lockfile', 'inputs/package-lock.json'),
       archiveEntry('scanner', 'scanner', 'inputs/scanner.bin'),
       archiveEntry('source', 'source', 'inputs/source.tar'),
       archiveEntry('corpus', 'test-corpus', 'inputs/test-corpus.json'),
       archiveEntry('runner', 'test-runner', 'inputs/test-runner.bin'),
-      archiveEntry('toolchain', 'toolchain', 'inputs/node.tar'),
     ],
     closureResult: 'complete',
     generation: 3,
@@ -143,7 +159,15 @@ function buildFixture(schemas) {
       target: 'portable',
       workingTreeProfile: 'clean',
     },
-    cryptoProviders: [],
+    cryptoProviders: [{
+      binaryRef: refs.toolchain,
+      configurationRef: null,
+      implementationVersion: '3.5.4',
+      operationId: 'sha3-512-digest',
+      providerId: 'openssl-cli',
+      sourceRef: refs.source,
+      target: 'portable',
+    }],
     dependencyGraphs: [],
     environmentProfile: {
       concurrency: 1,
@@ -222,7 +246,7 @@ function buildFixture(schemas) {
     materialRefs: [refs.source, refs.toolchain],
     objectType: 'provenance',
     provenanceProfile: 'QV-PROVENANCE-LOCAL-CANDIDATE-v1',
-    providerReportRefs: [],
+    providerReportRefs: [refs.providerReport],
     subjectRefs: [refs.output],
   });
   put('audit', {
@@ -240,7 +264,7 @@ function buildFixture(schemas) {
     reproductionReportRef: refs.reproduction,
     result: 'covered',
     reviewerClaims: [],
-    runtimeProviderRefs: [],
+    runtimeProviderRefs: [refs.providerReport],
     sourceRef: refs.source,
   });
   put('test', {
@@ -248,6 +272,7 @@ function buildFixture(schemas) {
     generation: 3,
     implementationManifestRef: refs.manifest,
     objectType: 'test-evidence',
+    providerQualificationRefs: [refs.providerReport],
     result: 'succeeded',
     runnerRefs: [refs.runner],
     suites: [{ failed: 0, passed: 12, skipped: 0, suiteId: 'core', transcriptRef: refs.transcript }],
@@ -298,23 +323,48 @@ function buildFixture(schemas) {
     vulnerabilitySnapshotRefs: [refs.vulnerability],
   });
 
-  return { documents, refs, requiredInputClasses, resourceRecords, schemas };
+  return { documentsByName, objectOrder, refs, requiredInputClasses, resourceRecords, schemas };
 }
 
 function objectDocument(fixture, name) {
-  return fixture.documents.get(v3ReleaseReferenceKey(fixture.refs[name])).document;
+  return fixture.documentsByName[name];
 }
 
-function materialize(fixture) {
+function materialize(fixture, { mutatePreservation } = {}) {
+  for (const record of fixture.resourceRecords) {
+    Object.assign(record.reference, deriveV3ReleaseEvidenceReference({
+      bytes: record.bytes,
+      objectType: record.reference.objectType,
+    }));
+  }
+
+  for (const name of fixture.objectOrder) {
+    if (name === 'preservation' || name === 'snapshot') continue;
+    Object.assign(fixture.refs[name], deriveV3ReleaseEvidenceReference({
+      bytes: canonicalBytes(objectDocument(fixture, name)),
+      objectType: objectDocument(fixture, name).objectType,
+    }));
+  }
+
   const preservation = objectDocument(fixture, 'preservation');
   for (const entry of preservation.inventoryEntries) {
-    entry.byteLength = canonicalBytes(fixture.documents.get(v3ReleaseReferenceKey(entry.objectRef)).document).byteLength;
+    const targetName = Object.entries(fixture.refs).find(([, candidate]) => candidate === entry.objectRef)?.[0];
+    assert(targetName && objectDocument(fixture, targetName), `missing fixture object for ${entry.objectRef.objectType}`);
+    entry.byteLength = canonicalBytes(objectDocument(fixture, targetName)).byteLength;
   }
+  if (mutatePreservation) mutatePreservation(preservation);
+  for (const name of ['preservation', 'snapshot']) {
+    Object.assign(fixture.refs[name], deriveV3ReleaseEvidenceReference({
+      bytes: canonicalBytes(objectDocument(fixture, name)),
+      objectType: objectDocument(fixture, name).objectType,
+    }));
+  }
+
   return {
     minimumAdvisoryDataCutoff: '2026-08-23T00:00:00Z',
-    objectRecords: [...fixture.documents.values()].map(({ document, reference: objectReference }) => ({
-      bytes: canonicalBytes(document),
-      reference: objectReference,
+    objectRecords: fixture.objectOrder.map((name) => ({
+      bytes: canonicalBytes(objectDocument(fixture, name)),
+      reference: fixture.refs[name],
     })),
     requiredInputClasses: fixture.requiredInputClasses,
     resourceRecords: fixture.resourceRecords,
@@ -330,6 +380,41 @@ function swapArchiveInputClasses(fixture, leftName, rightName) {
   [left.inputClass, right.inputClass] = [right.inputClass, left.inputClass];
 }
 
+function addExcludedSigningEnvelope(fixture, { includeExclusion }) {
+  const envelopeRecord = fixture.resourceRecords.find(({ reference: recordReference }) => (
+    recordReference === fixture.refs.providerReport
+  ));
+  for (const name of ['output', 'providerReport']) {
+    const record = fixture.resourceRecords.find(({ reference: recordReference }) => recordReference === fixture.refs[name]);
+    Object.assign(record.reference, deriveV3ReleaseEvidenceReference({
+      bytes: record.bytes,
+      objectType: 'build-artifact',
+    }));
+  }
+  objectDocument(fixture, 'manifest').outputs.push({
+    artifactRef: fixture.refs.providerReport,
+    byteLength: envelopeRecord.bytes.byteLength,
+    mediaType: 'application/octet-stream',
+    path: 'release/quantum-vault.sig',
+    reproductionSubject: false,
+    role: 'platform-signature',
+  });
+  for (const name of ['provenance', 'sbom', 'vulnerability']) {
+    objectDocument(fixture, name).subjectRefs.push(fixture.refs.providerReport);
+    objectDocument(fixture, name).subjectRefs.sort((left, right) => (
+      v3ReleaseReferenceKey(left) < v3ReleaseReferenceKey(right) ? -1 : 1
+    ));
+  }
+  if (includeExclusion) {
+    objectDocument(fixture, 'reproduction').exclusions.push({
+      envelopeRef: fixture.refs.providerReport,
+      innerSubjectRef: fixture.refs.output,
+      reason: 'platform signature is applied after the reproducible inner build',
+      role: 'platform-signing-envelope',
+    });
+  }
+}
+
 function expectCode(callback, code) {
   assert.throws(callback, (error) => {
     assert.equal(error?.code, code, error?.stack || error);
@@ -343,20 +428,28 @@ test('release evidence graph accepts the exact offline closure but preserves ide
   assert.equal(report.relationshipsValid, true);
   assert.equal(report.ready, false);
   assert.equal(report.counts.objects, 10);
-  assert.equal(report.counts.resources, 13);
+  assert.equal(report.counts.resources, 14);
   assert.ok(report.counts.objectBytes > 0);
   assert.ok(report.counts.references > 0);
   assert.ok(report.counts.resourceBytes > 0);
   assert.deepEqual(report.blockers.map(({ code }) => code), [
     'AUDIT_REVIEWER_CLAIMS_UNESTABLISHED',
-    'BUILD_ARTIFACT_IDENTITY_DERIVATION_UNAVAILABLE',
+    'BUILD_ARTIFACT_STREAMING_IDENTITY_UNAVAILABLE',
     'OFFLINE_RESTORE_TRANSCRIPT_PROFILE_UNAVAILABLE',
-    'PACKAGE_OBJECT_IDENTITY_DERIVATION_UNAVAILABLE',
+    'PACKAGE_OBJECT_IDENTITY_AUTHORITY_UNAVAILABLE',
+    'PROVENANCE_DESCRIPTOR_BINDING_UNAVAILABLE',
+    'PROVIDER_QUALIFICATION_REPORT_SEMANTICS_UNAVAILABLE',
+    'RELEASE_RESOURCE_CARRIER_GRAMMAR_UNAVAILABLE',
+    'REPRODUCTION_ENVELOPE_BINDING_UNAVAILABLE',
+    'REPRODUCTION_RUN_ISOLATION_EVIDENCE_UNAVAILABLE',
     'SBOM_DOCUMENT_SEMANTICS_UNAVAILABLE',
     'TEST_TRANSCRIPT_SEMANTICS_UNAVAILABLE',
+    'UPSTREAM_INTEGRITY_ORIGIN_AUTHORITY_UNAVAILABLE',
     'VULNERABILITY_ADVISORY_CUTOFF_BINDING_UNAVAILABLE',
     'VULNERABILITY_SCANNER_INVOCATION_BINDING_UNAVAILABLE',
   ]);
+  assert.equal(report.identityDerivation, 'verified-qv-hash-frame-v1-sha3-512');
+  assert.equal(V3_RELEASE_BUILD_ARTIFACT_PROFILE_ID, 'QV-BUILD-ARTIFACT-BYTES-v1');
   assert.equal(V3_RELEASE_EVIDENCE_RELATIONSHIPS.length, 17);
 });
 
@@ -426,6 +519,280 @@ test('release evidence graph rejects duplicate, missing, and aliasing records', 
   }
 });
 
+test('release evidence graph recomputes every package-object and build-artifact identity', async () => {
+  const schemas = await loadSchemas();
+  {
+    const fixture = buildFixture(schemas);
+    const input = materialize(fixture);
+    fixture.refs.snapshot.digestValue = 'f'.repeat(128);
+    expectCode(() => verifyV3ReleaseEvidenceGraph(input), 'PACKAGE_OBJECT_IDENTITY_MISMATCH');
+  }
+  {
+    const fixture = buildFixture(schemas);
+    const input = materialize(fixture);
+    input.resourceRecords[0].bytes = Buffer.concat([input.resourceRecords[0].bytes, Buffer.from([0])]);
+    expectCode(() => verifyV3ReleaseEvidenceGraph(input), 'BUILD_ARTIFACT_IDENTITY_MISMATCH');
+  }
+  {
+    const fixture = buildFixture(schemas);
+    const input = materialize(fixture);
+    const substituted = { ...input.resourceRecords[0].reference, objectType: 'opaque-resource' };
+    input.resourceRecords[0] = { ...input.resourceRecords[0], reference: substituted };
+    expectCode(() => verifyV3ReleaseEvidenceGraph(input), 'UNSUPPORTED_RELEASE_RESOURCE_TYPE');
+  }
+});
+
+test('release evidence direct identity hashing is byte-identical to the registered QVHF KAT framing', () => {
+  const artifactBytes = Buffer.from('artifact identity bytes\n');
+  const artifactFrame = encodeV3PreimageKatFrame({
+    purpose: 'build-artifact-id/v1',
+    fields: [
+      { encodedValueHex: Buffer.from(V3_RELEASE_BUILD_ARTIFACT_PROFILE_ID, 'ascii').toString('hex'), id: 1, type: 'ASCII_ID' },
+      { encodedValueHex: artifactBytes.toString('hex'), id: 2, type: 'OCTETS' },
+    ],
+  });
+  assert.equal(
+    deriveV3ReleaseEvidenceReference({ bytes: artifactBytes, objectType: 'build-artifact' }).digestValue,
+    createHash('sha3-512').update(artifactFrame).digest('hex'),
+  );
+
+  const packageBytes = canonicalBytes({ generation: 3, objectType: 'audit-scope' });
+  const packageFrame = encodeV3PreimageKatFrame({
+    purpose: 'package-object-id/v1',
+    fields: [
+      { encodedValueHex: Buffer.from('audit-scope', 'ascii').toString('hex'), id: 1, type: 'ASCII_ID' },
+      { encodedValueHex: packageBytes.toString('hex'), id: 2, type: 'CANONICAL_JCS' },
+    ],
+  });
+  assert.equal(
+    deriveV3ReleaseEvidenceReference({ bytes: packageBytes, objectType: 'audit-scope' }).digestValue,
+    createHash('sha3-512').update(packageFrame).digest('hex'),
+  );
+  expectCode(
+    () => deriveV3ReleaseEvidenceReference({ bytes: Buffer.from('{ "objectType": "audit-scope" }'), objectType: 'audit-scope' }),
+    'NONCANONICAL_RELEASE_OBJECT',
+  );
+});
+
+test('release evidence identities are byte-identical to the authoritative preimage-source extractor', async () => {
+  const contract = await loadV3PreimageSourceContract();
+  const input = materialize(buildFixture(await loadSchemas()));
+  const artifactRecord = input.resourceRecords[0];
+  const extractedArtifact = extractV3PreimageSource({
+    artifactBytes: artifactRecord.bytes,
+    contract,
+    preimageId: 'buildArtifactId',
+    sourceBytes: canonicalBytes({ artifactProfileId: V3_RELEASE_BUILD_ARTIFACT_PROFILE_ID }),
+  });
+  const derivedArtifact = deriveV3ReleaseEvidenceReference({
+    bytes: artifactRecord.bytes,
+    objectType: 'build-artifact',
+  });
+  assert.equal(derivedArtifact.digestAlgorithm, extractedArtifact.digestAlgorithm);
+  assert.equal(derivedArtifact.digestValue, extractedArtifact.digestValue);
+
+  assert.deepEqual(input.objectRecords.map(({ reference: recordReference }) => recordReference.objectType), [
+    'offline-input-archive',
+    'implementation-manifest',
+    'reproduction',
+    'sbom-envelope',
+    'provenance',
+    'audit-scope',
+    'test-evidence',
+    'vulnerability-snapshot',
+    'release-preservation-inventory',
+    'release-evidence-snapshot',
+  ]);
+  for (const record of input.objectRecords) {
+    const extractedObject = extractV3PreimageSource({
+      contract,
+      preimageId: 'packageObjectId',
+      sourceBytes: record.bytes,
+    });
+    const derivedObject = deriveV3ReleaseEvidenceReference({
+      bytes: record.bytes,
+      objectType: record.reference.objectType,
+    });
+    assert.equal(derivedObject.digestAlgorithm, extractedObject.digestAlgorithm, record.reference.objectType);
+    assert.equal(derivedObject.digestValue, extractedObject.digestValue, record.reference.objectType);
+  }
+});
+
+test('release identity derivation reproduces the pinned build and package-object KATs', async () => {
+  const directory = 'docs/schema/corpus/v3/preimages';
+  const [buildSource, buildKat, packageSource, packageKat] = await Promise.all([
+    readFile(`${directory}/buildArtifactId.source.json`, 'utf8').then(JSON.parse),
+    readFile(`${directory}/buildArtifactId.kat.json`, 'utf8').then(JSON.parse),
+    readFile(`${directory}/packageObjectId.source.json`, 'utf8').then(JSON.parse),
+    readFile(`${directory}/packageObjectId.kat.json`, 'utf8').then(JSON.parse),
+  ]);
+  assert.equal(buildSource.source.artifactProfileId, V3_RELEASE_BUILD_ARTIFACT_PROFILE_ID);
+  assert.equal(
+    deriveV3ReleaseEvidenceReference({
+      bytes: Buffer.from(buildSource.artifactBytesHex, 'hex'),
+      objectType: 'build-artifact',
+    }).digestValue,
+    buildKat.expectedDigestValue,
+  );
+  assert.equal(packageSource.source.objectType, 'test-evidence');
+  assert.equal(
+    deriveV3ReleaseEvidenceReference({
+      bytes: canonicalBytes(packageSource.source),
+      objectType: packageSource.source.objectType,
+    }).digestValue,
+    packageKat.expectedDigestValue,
+  );
+});
+
+test('release evidence identity and graph inputs reject concurrently mutable shared bytes', async () => {
+  const shared = new Uint8Array(new SharedArrayBuffer(32));
+  expectCode(
+    () => deriveV3ReleaseEvidenceReference({ bytes: shared, objectType: 'build-artifact' }),
+    'SHARED_RELEASE_BYTES_FORBIDDEN',
+  );
+  const fixture = buildFixture(await loadSchemas());
+  const input = materialize(fixture);
+  const original = input.resourceRecords[0].bytes;
+  const sharedRecordBytes = new Uint8Array(new SharedArrayBuffer(original.byteLength));
+  sharedRecordBytes.set(original);
+  input.resourceRecords[0] = { ...input.resourceRecords[0], bytes: sharedRecordBytes };
+  expectCode(() => verifyV3ReleaseEvidenceGraph(input), 'SHARED_RELEASE_BYTES_FORBIDDEN');
+});
+
+test('every declared release ordering rule rejects noncanonical order or duplicate semantic keys', async () => {
+  const fixture = buildFixture(await loadSchemas());
+  const highLowRefs = (objectType = 'build-artifact') => [reference(objectType, 902), reference(objectType, 901)];
+  const highLowText = () => ['z-value', 'a-value'];
+  const baseByPrefix = {
+    'audit-scope': objectDocument(fixture, 'audit'),
+    'implementation-manifest': objectDocument(fixture, 'manifest'),
+    'local-capability-report': {
+      objectType: 'local-capability-report',
+      operationResults: [{ operationId: 'only', providerId: 'only' }],
+    },
+    'offline-input-archive': objectDocument(fixture, 'offline'),
+    'offline-input-inventory': JSON.parse(await readFile('docs/schema/v3/release-evidence/offline-input-inventory.json', 'utf8')),
+    provenance: objectDocument(fixture, 'provenance'),
+    'release-evidence-snapshot': objectDocument(fixture, 'snapshot'),
+    'release-preservation-inventory': objectDocument(fixture, 'preservation'),
+    reproduction: objectDocument(fixture, 'reproduction'),
+    'sbom-envelope': objectDocument(fixture, 'sbom'),
+    'test-evidence': objectDocument(fixture, 'test'),
+    'vulnerability-snapshot': objectDocument(fixture, 'vulnerability'),
+  };
+  const finding = (findingId) => ({ findingId, residualClaim: null, severity: 'low', status: 'resolved' });
+  const reviewer = (role, identityClaim) => ({
+    authorityResult: 'unanchored', competenceResult: 'unanchored', identityClaim,
+    independenceResult: 'unanchored', role,
+  });
+  const vulnerabilityFinding = (advisoryId, affectedComponent) => ({
+    advisoryId, affectedComponent, disposition: 'fixed', evidenceRef: fixture.refs.findingLedger,
+    severity: 'low',
+  });
+  const mutations = new Map([
+    ['audit-scope.dependencyRefs', (d) => { d.dependencyRefs = highLowRefs(); }],
+    ['audit-scope.excludedPaths', (d) => { d.excludedPaths = highLowText(); }],
+    ['audit-scope.findings', (d) => { d.findings = [finding('z-finding'), finding('a-finding')]; }],
+    ['audit-scope.includedPaths', (d) => { d.includedPaths = highLowText(); }],
+    ['audit-scope.invariantIds', (d) => { d.invariantIds = ['INV-Z-002', 'INV-A-001']; }],
+    ['audit-scope.normativeInputRefs', (d) => { d.normativeInputRefs = highLowRefs(); }],
+    ['audit-scope.reviewerClaims', (d) => { d.reviewerClaims = [reviewer('z-role', 'z'), reviewer('a-role', 'a')]; }],
+    ['audit-scope.runtimeProviderRefs', (d) => { d.runtimeProviderRefs = highLowRefs(); }],
+    ['implementation-manifest.buildInvocation.configurationRefs', (d) => { d.buildInvocation.configurationRefs = highLowRefs(); }],
+    ['implementation-manifest.buildInvocation.features', (d) => { d.buildInvocation.features = highLowText(); }],
+    ['implementation-manifest.cryptoProviders', (d) => {
+      d.cryptoProviders = [
+        { ...d.cryptoProviders[0], operationId: 'z-operation' },
+        { ...d.cryptoProviders[0], operationId: 'a-operation' },
+      ];
+    }],
+    ['implementation-manifest.dependencyGraphs', (d) => { d.dependencyGraphs = highLowRefs(); }],
+    ['implementation-manifest.environmentProfile.variables', (d) => { d.environmentProfile.variables = [{ name: 'Z_VAR', value: '' }, { name: 'A_VAR', value: '' }]; }],
+    ['implementation-manifest.normativeInputs', (d) => { d.normativeInputs = highLowRefs(); }],
+    ['implementation-manifest.outputs', (d) => {
+      d.outputs = [
+        { ...d.outputs[0], artifactRef: reference('build-artifact', 902), path: 'z-output' },
+        { ...d.outputs[0], artifactRef: reference('build-artifact', 901), path: 'a-output' },
+      ];
+    }],
+    ['implementation-manifest.runtimeToolchains', (d) => {
+      d.runtimeToolchains = [
+        { ...d.runtimeToolchains[0], name: 'z-toolchain' },
+        { ...d.runtimeToolchains[0], name: 'a-toolchain' },
+      ];
+    }],
+    ['implementation-manifest.source.generatedSourceRefs', (d) => { d.source.generatedSourceRefs = highLowRefs(); }],
+    ['implementation-manifest.source.patchRefs', (d) => { d.source.patchRefs = highLowRefs(); }],
+    ['local-capability-report.operationResults', (d) => { d.operationResults = [{ operationId: 'z', providerId: 'z' }, { operationId: 'a', providerId: 'a' }]; }],
+    ['offline-input-archive.archiveEntries', (d) => { d.archiveEntries.reverse(); }],
+    ['offline-input-archive.archiveEntries[].upstreamIntegrity', (d) => {
+      const value = d.archiveEntries[0].upstreamIntegrity[0].value;
+      d.archiveEntries[0].upstreamIntegrity = [
+        { algorithm: 'SHA-512', originProfile: 'z-origin', value },
+        { algorithm: 'SHA-512', originProfile: 'a-origin', value },
+      ];
+    }],
+    ['offline-input-archive.inputClassCoverage', (d) => { d.inputClassCoverage.reverse(); }],
+    ['offline-input-inventory.requiredInputClasses', (d) => { d.requiredInputClasses.reverse(); }],
+    ['provenance.byproductRefs', (d) => { d.byproductRefs = highLowRefs(); }],
+    ['provenance.materialRefs', (d) => { d.materialRefs = highLowRefs(); }],
+    ['provenance.providerReportRefs', (d) => { d.providerReportRefs = highLowRefs(); }],
+    ['provenance.subjectRefs', (d) => { d.subjectRefs = highLowRefs(); }],
+    ['release-evidence-snapshot.auditScopeRefs', (d) => { d.auditScopeRefs = highLowRefs('audit-scope'); }],
+    ['release-evidence-snapshot.provenanceRefs', (d) => { d.provenanceRefs = highLowRefs('provenance'); }],
+    ['release-evidence-snapshot.reproductionReportRefs', (d) => { d.reproductionReportRefs = highLowRefs('reproduction'); }],
+    ['release-evidence-snapshot.sbomRefs', (d) => { d.sbomRefs = highLowRefs('sbom-envelope'); }],
+    ['release-evidence-snapshot.testEvidenceRefs', (d) => { d.testEvidenceRefs = highLowRefs('test-evidence'); }],
+    ['release-evidence-snapshot.vulnerabilitySnapshotRefs', (d) => { d.vulnerabilitySnapshotRefs = highLowRefs('vulnerability-snapshot'); }],
+    ['release-preservation-inventory.inventoryEntries', (d) => { d.inventoryEntries.reverse(); }],
+    ['reproduction.builderRuns', (d) => { d.builderRuns.reverse(); }],
+    ['reproduction.builderRuns[].outputRefs', (d) => { d.builderRuns[0].outputRefs = highLowRefs(); }],
+    ['reproduction.candidateSubjectRefs', (d) => { d.candidateSubjectRefs = highLowRefs(); }],
+    ['reproduction.comparisons', (d) => {
+      d.comparisons = [
+        { ...d.comparisons[0], subjectPath: 'z-output' },
+        { ...d.comparisons[0], subjectPath: 'a-output' },
+      ];
+    }],
+    ['reproduction.exclusions', (d) => {
+      d.exclusions = [
+        { envelopeRef: reference('build-artifact', 902), innerSubjectRef: reference('build-artifact', 902), reason: 'z', role: 'platform-signing-envelope' },
+        { envelopeRef: reference('build-artifact', 901), innerSubjectRef: reference('build-artifact', 901), reason: 'a', role: 'platform-notarization-envelope' },
+      ];
+    }],
+    ['sbom-envelope.subjectRefs', (d) => { d.subjectRefs = highLowRefs(); }],
+    ['test-evidence.providerQualificationRefs', (d) => { d.providerQualificationRefs = highLowRefs(); }],
+    ['test-evidence.runnerRefs', (d) => { d.runnerRefs = highLowRefs(); }],
+    ['test-evidence.suites', (d) => {
+      d.suites = [
+        { ...d.suites[0], suiteId: 'z-suite' },
+        { ...d.suites[0], suiteId: 'a-suite' },
+      ];
+    }],
+    ['vulnerability-snapshot.advisoryDatabaseRefs', (d) => { d.advisoryDatabaseRefs = highLowRefs(); }],
+    ['vulnerability-snapshot.findings', (d) => { d.findings = [vulnerabilityFinding('z-advisory', 'z-component'), vulnerabilityFinding('a-advisory', 'a-component')]; }],
+    ['vulnerability-snapshot.scannerRefs', (d) => { d.scannerRefs = highLowRefs(); }],
+    ['vulnerability-snapshot.subjectRefs', (d) => { d.subjectRefs = highLowRefs(); }],
+  ]);
+  assert.deepEqual([...mutations.keys()], V3_RELEASE_EVIDENCE_ORDERING_RULES.map(({ path }) => path));
+  for (const [path, mutate] of mutations) {
+    const prefix = path.slice(0, path.indexOf('.'));
+    const document = structuredClone(baseByPrefix[prefix]);
+    mutate(document);
+    expectCode(() => verifyV3ReleaseEvidenceDocumentOrdering(document), 'NONCANONICAL_SEMANTIC_ORDER');
+  }
+});
+
+test('one operation and target cannot be assigned to two crypto providers', async () => {
+  const fixture = buildFixture(await loadSchemas());
+  const manifest = objectDocument(fixture, 'manifest');
+  manifest.cryptoProviders = [
+    { ...manifest.cryptoProviders[0], providerId: 'alternate-provider' },
+    manifest.cryptoProviders[0],
+  ];
+  expectCode(() => verifyV3ReleaseEvidenceGraph(materialize(fixture)), 'DUPLICATE_PROVIDER_OPERATION_ASSIGNMENT');
+});
+
 test('release evidence graph rejects cross-manifest evidence and preservation omissions', async () => {
   const schemas = await loadSchemas();
   {
@@ -433,7 +800,15 @@ test('release evidence graph rejects cross-manifest evidence and preservation om
     const alternateRef = reference('implementation-manifest', 202);
     const alternate = structuredClone(objectDocument(fixture, 'manifest'));
     alternate.source.vcsRevision = 'alternate-revision';
-    fixture.documents.set(v3ReleaseReferenceKey(alternateRef), { document: alternate, reference: alternateRef });
+    alternate.offlineInputArchiveRef = fixture.refs.offline;
+    alternate.outputs[0].artifactRef = fixture.refs.output;
+    alternate.cryptoProviders[0].binaryRef = fixture.refs.toolchain;
+    alternate.cryptoProviders[0].sourceRef = fixture.refs.source;
+    alternate.runtimeToolchains[0].distributionRef = fixture.refs.toolchain;
+    alternate.source.sourceTreeRef = fixture.refs.source;
+    fixture.refs.alternate = alternateRef;
+    fixture.documentsByName.alternate = alternate;
+    fixture.objectOrder.splice(fixture.objectOrder.indexOf('manifest') + 1, 0, 'alternate');
     objectDocument(fixture, 'test').implementationManifestRef = alternateRef;
     expectCode(() => verifyV3ReleaseEvidenceGraph(materialize(fixture)), 'CROSS_MANIFEST_EVIDENCE');
   }
@@ -466,6 +841,32 @@ test('release evidence graph rejects stale, contradictory, and incomplete eviden
     const fixture = buildFixture(schemas);
     objectDocument(fixture, 'offline').inputClassCoverage.pop();
     expectCode(() => verifyV3ReleaseEvidenceGraph(materialize(fixture)), 'INPUT_CLASS_COVERAGE_MISMATCH');
+  }
+});
+
+test('every non-reproduced manifest output requires one exact signing or notarization exclusion', async () => {
+  const schemas = await loadSchemas();
+  {
+    const fixture = buildFixture(schemas);
+    addExcludedSigningEnvelope(fixture, { includeExclusion: false });
+    expectCode(() => verifyV3ReleaseEvidenceGraph(materialize(fixture)), 'REPRODUCTION_EXCLUSION_OMISSION');
+  }
+  {
+    const fixture = buildFixture(schemas);
+    addExcludedSigningEnvelope(fixture, { includeExclusion: true });
+    const report = verifyV3ReleaseEvidenceGraph(materialize(fixture));
+    assert.equal(report.relationshipsValid, true);
+    assert(report.blockers.some(({ code }) => code === 'REPRODUCTION_ENVELOPE_BINDING_UNAVAILABLE'));
+  }
+  {
+    const fixture = buildFixture(schemas);
+    objectDocument(fixture, 'reproduction').exclusions.push({
+      envelopeRef: fixture.refs.output,
+      innerSubjectRef: fixture.refs.output,
+      reason: 'invalid exclusion of an ordinary reproduction subject',
+      role: 'platform-signing-envelope',
+    });
+    expectCode(() => verifyV3ReleaseEvidenceGraph(materialize(fixture)), 'REPRODUCTION_EXCLUSION_MISMATCH');
   }
 });
 
@@ -564,16 +965,35 @@ test('release evidence graph binds source, subject, archive, and preservation le
   }
   {
     const fixture = buildFixture(schemas);
-    objectDocument(fixture, 'offline').archiveEntries[0].sourceIntegrity.value = '0'.repeat(128);
-    expectCode(() => verifyV3ReleaseEvidenceGraph(materialize(fixture)), 'ARCHIVE_SOURCE_INTEGRITY_MISMATCH');
+    objectDocument(fixture, 'offline').archiveEntries[0].upstreamIntegrity[0].value = '0'.repeat(128);
+    expectCode(() => verifyV3ReleaseEvidenceGraph(materialize(fixture)), 'UPSTREAM_INTEGRITY_MISMATCH');
   }
   {
     const fixture = buildFixture(schemas);
-    const input = materialize(fixture);
-    const preservationRecord = input.objectRecords.find(({ reference: recordRef }) => recordRef === fixture.refs.preservation);
-    const preservation = JSON.parse(Buffer.from(preservationRecord.bytes).toString('utf8'));
-    preservation.inventoryEntries[0].byteLength += 1;
-    preservationRecord.bytes = canonicalBytes(preservation);
+    const input = materialize(fixture, {
+      mutatePreservation: (preservation) => { preservation.inventoryEntries[0].byteLength += 1; },
+    });
     expectCode(() => verifyV3ReleaseEvidenceGraph(input), 'PRESERVATION_LENGTH_MISMATCH');
+  }
+});
+
+test('upstream checksum tokens are recomputed without replacing SHA3-512 artifact identity', async () => {
+  const schemas = await loadSchemas();
+  for (const [algorithm, nodeAlgorithm, encoding, prefix] of [
+    ['SHA-256', 'sha256', 'hex', ''],
+    ['SHA-512', 'sha512', 'hex', ''],
+    ['SRI-SHA-256', 'sha256', 'base64', 'sha256-'],
+    ['SRI-SHA-384', 'sha384', 'base64', 'sha384-'],
+    ['SRI-SHA-512', 'sha512', 'base64', 'sha512-'],
+  ]) {
+    const fixture = buildFixture(schemas);
+    const entry = objectDocument(fixture, 'offline').archiveEntries[0];
+    const record = fixture.resourceRecords.find(({ reference: recordReference }) => recordReference === entry.artifactRef);
+    entry.upstreamIntegrity = [{
+      algorithm,
+      originProfile: 'upstream-checksum',
+      value: `${prefix}${createHash(nodeAlgorithm).update(record.bytes).digest(encoding)}`,
+    }];
+    assert.equal(verifyV3ReleaseEvidenceGraph(materialize(fixture)).relationshipsValid, true, algorithm);
   }
 });

@@ -23,9 +23,9 @@
     "generation": { "const": 3 },
     "implementationManifestRef": { "$ref": "common.schema.json#/$defs/implementationManifestReference" },
     "objectType": { "const": "sbom-envelope" },
-    "sbomDocumentProfile": { "enum": ["cyclonedx-json-1.7", "spdx-json-3.0.1"] },
-    "sbomDocumentRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+    "sbomDocumentProfile": { "const": "cyclonedx-json-1.7" },
+    "sbomDocumentRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
     "sbomEnvelopeProfile": { "const": "QV-SBOM-ENVELOPE-CANDIDATE-v1" },
-    "subjectRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" }
+    "subjectRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" }
   }
 }

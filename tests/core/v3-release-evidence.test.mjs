@@ -8,6 +8,7 @@ import {
   verifyPortablePathCollection,
   verifyReproducedClaim,
   verifyV3ReleaseEvidenceDocuments,
+  verifyV3ReleaseEvidenceG0AcceptedDisabledCandidate,
   verifyV3ReleaseEvidenceProgress,
   verifyV3ReleaseEvidenceSemanticGraph,
 } from '../../scripts/verify-v3-release-evidence.mjs';
@@ -46,56 +47,27 @@ async function loadInputs() {
   };
 }
 
-function replaceUnsafeGenericReferences(node) {
-  if (!node || typeof node !== 'object') return;
-  if (typeof node.$ref === 'string' && /\/[$]defs\/(?:nullableTypedReference|typedReference|typedReferenceArray)$/.test(node.$ref)) {
-    node.$ref = 'common.schema.json#/$defs/buildArtifactReference';
-  }
-  for (const value of Object.values(node)) replaceUnsafeGenericReferences(value);
+function downgradePartialReleaseEvidence(inputs) {
+  const omitted = [
+    'offline-input-archive', 'release-preservation-inventory', 'test-evidence',
+    'vulnerability-snapshot',
+  ];
+  const omittedSet = new Set(omitted);
+  inputs.registry.status = 'proposed-disabled';
+  inputs.registry.profiles = inputs.registry.profiles.filter((profile) => !omittedSet.has(profile.objectType));
+  for (const profile of inputs.registry.profiles) profile.eligibility = 'proposed-disabled';
+  inputs.registry.referenceDag.completeness = 'partial-blocking';
+  inputs.registry.referenceDag.omittedObjectTypes = omitted;
+  inputs.registry.referenceDag.nodes = inputs.registry.referenceDag.nodes.filter((node) => !omittedSet.has(node));
+  inputs.registry.referenceDag.edges = inputs.registry.referenceDag.edges.filter((edge) => (
+    !omittedSet.has(edge.from) && !omittedSet.has(edge.to)
+  ));
+  return inputs;
 }
 
-function promoteCompleteReleaseEvidence(inputs) {
-  const missingProfiles = [
-    ['QV-OFFLINE-INPUT-ARCHIVE-CANDIDATE-v1', 'offline-input-archive', 'offline-input-archive.schema.json'],
-    ['QV-RELEASE-PRESERVATION-INVENTORY-CANDIDATE-v1', 'release-preservation-inventory', 'release-preservation-inventory.schema.json'],
-    ['QV-TEST-EVIDENCE-CANDIDATE-v1', 'test-evidence', 'test-evidence.schema.json'],
-    ['QV-VULNERABILITY-SNAPSHOT-CANDIDATE-v1', 'vulnerability-snapshot', 'vulnerability-snapshot.schema.json'],
-  ];
+function promoteReleaseEvidenceStatusOnly(inputs) {
   inputs.registry.status = 'accepted-disabled';
   for (const profile of inputs.registry.profiles) profile.eligibility = 'accepted-disabled';
-  for (const [id, objectType, schema] of missingProfiles) {
-    inputs.registry.profiles.push({ eligibility: 'accepted-disabled', id, objectType, schema });
-  }
-  inputs.registry.profiles.sort((left, right) => (left.id < right.id ? -1 : 1));
-  inputs.registry.referenceDag.completeness = 'complete';
-  inputs.registry.referenceDag.omittedObjectTypes = [];
-  inputs.registry.referenceDag.nodes = [
-    'audit-scope', 'implementation-manifest', 'offline-input-archive', 'provenance',
-    'release-evidence-snapshot', 'release-preservation-inventory', 'reproduction',
-    'sbom-envelope', 'test-evidence', 'vulnerability-snapshot',
-  ];
-  inputs.registry.referenceDag.edges.push(
-    { from: 'implementation-manifest', to: 'offline-input-archive', field: 'offlineInputArchiveRef' },
-    { from: 'release-evidence-snapshot', to: 'release-preservation-inventory', field: 'preservationInventoryRef' },
-    { from: 'release-evidence-snapshot', to: 'test-evidence', field: 'testEvidenceRefs' },
-    { from: 'release-evidence-snapshot', to: 'vulnerability-snapshot', field: 'vulnerabilitySnapshotRefs' },
-    { from: 'release-preservation-inventory', to: 'audit-scope', field: 'inventoryEntries' },
-    { from: 'release-preservation-inventory', to: 'implementation-manifest', field: 'inventoryEntries' },
-    { from: 'release-preservation-inventory', to: 'offline-input-archive', field: 'inventoryEntries' },
-    { from: 'release-preservation-inventory', to: 'provenance', field: 'inventoryEntries' },
-    { from: 'release-preservation-inventory', to: 'reproduction', field: 'inventoryEntries' },
-    { from: 'release-preservation-inventory', to: 'sbom-envelope', field: 'inventoryEntries' },
-    { from: 'release-preservation-inventory', to: 'test-evidence', field: 'inventoryEntries' },
-    { from: 'release-preservation-inventory', to: 'vulnerability-snapshot', field: 'inventoryEntries' },
-    { from: 'test-evidence', to: 'implementation-manifest', field: 'implementationManifestRef' },
-    { from: 'vulnerability-snapshot', to: 'implementation-manifest', field: 'implementationManifestRef' },
-  );
-  inputs.registry.referenceDag.edges.sort((left, right) => (
-    `${left.from}\u0000${left.to}\u0000${left.field}` < `${right.from}\u0000${right.to}\u0000${right.field}` ? -1 : 1
-  ));
-  for (const [name, schema] of Object.entries(inputs.schemas)) {
-    if (name !== 'common.schema.json') replaceUnsafeGenericReferences(schema);
-  }
   return inputs;
 }
 
@@ -104,8 +76,9 @@ test('live v3 release-evidence state is valid for the declared review phase', as
   const report = await runV3ReleaseEvidenceCheck();
   if (phase === 'g0-groundwork') {
     assert.deepEqual(report, {
+      nodes: 10,
       schemas: 12,
-      profiles: 7,
+      profiles: 11,
       resultLanes: 14,
       lockfileEntries: 36,
       preservedArchives: 0,
@@ -132,8 +105,8 @@ test('release-evidence entry point rejects a legacy phase control before reading
   );
 });
 
-test('release-evidence progress validation accepts the honest partial graph but not M1', async () => {
-  const inputs = await loadInputs();
+test('release-evidence progress validation accepts an honest synthetic partial graph but not complete semantics', async () => {
+  const inputs = downgradePartialReleaseEvidence(await loadInputs());
   assert.deepEqual(verifyV3ReleaseEvidenceProgress(inputs), {
     phase: 'g0-review',
     schemas: 12,
@@ -142,8 +115,32 @@ test('release-evidence progress validation accepts the honest partial graph but 
   });
   assert.throws(
     () => verifyV3ReleaseEvidenceProgress({ ...inputs, requireComplete: true }),
-    /accepted-disabled release-evidence registry|complete release-evidence reference DAG/,
+    /phase-aware G0 readiness and authorization gate|accepted-disabled release-evidence registry|complete role-graph mechanics|fixed invariant contract digest mismatch/,
   );
+});
+
+test('status-only release-evidence promotion cannot authorize an accepted-disabled transition', async () => {
+  const inputs = promoteReleaseEvidenceStatusOnly(await loadInputs());
+  assert.deepEqual(verifyV3ReleaseEvidenceSemanticGraph({ ...inputs, requireComplete: true }), {
+    phase: 'candidate-complete-role-graph',
+    schemas: 12,
+    profiles: 11,
+    nodes: 10,
+  });
+  assert.throws(
+    () => verifyV3ReleaseEvidenceProgress({ ...inputs, requireComplete: true }),
+    /restricted to proposed-disabled groundwork/,
+  );
+  assert.throws(
+    () => verifyV3ReleaseEvidenceProgress(inputs),
+    /restricted to proposed-disabled groundwork/,
+  );
+  assert.deepEqual(verifyV3ReleaseEvidenceG0AcceptedDisabledCandidate(inputs), {
+    phase: 'candidate-complete-role-graph',
+    schemas: 12,
+    profiles: 11,
+    nodes: 10,
+  });
 });
 
 test('release-evidence progress pins the offline inventory and reproduction plan', async () => {
@@ -187,8 +184,11 @@ test('every authoritative release-evidence schema is exact-bound in groundwork a
   }
 });
 
-test('synthetic complete schema rewrites cannot satisfy the authoritative public transition gate', async () => {
-  const inputs = promoteCompleteReleaseEvidence(await loadInputs());
+test('synthetic generic-reference rewrites cannot satisfy the authoritative public transition gate', async () => {
+  const inputs = promoteReleaseEvidenceStatusOnly(await loadInputs());
+  inputs.schemas['provenance.schema.json'].properties.environmentProfileRef = {
+    $ref: 'common.schema.json#/$defs/typedReference',
+  };
   assert.throws(
     () => verifyV3ReleaseEvidenceProgress({ ...inputs, requireComplete: true }),
     /authoritative JCS SHA3-512 digest mismatch/,
@@ -202,15 +202,17 @@ test('accepted release-evidence transition preserves every fixed registry securi
     (registry) => { registry.developmentCaps.manifestBytes = Number.MAX_SAFE_INTEGER; },
     (registry) => { registry.claimLimits = []; },
     (registry) => { registry.claimLimits[0] = 'development caps are accepted release maxima'; },
+    (registry) => { registry.identityContracts.buildArtifact.artifactProfileId = 'QV-BUILD-ARTIFACT-BYTES-v2'; },
+    (registry) => { registry.identityContracts.packageObject.purpose = 'package-object-id/v2'; },
     (registry) => { registry.referenceDag.snapshotExcludedFromPreservationInventory = false; },
     (registry) => { registry.referenceDag.carrierExcludedFromPreservationInventory = false; },
   ];
   for (const mutate of mutations) {
-    const inputs = promoteCompleteReleaseEvidence(await loadInputs());
+    const inputs = promoteReleaseEvidenceStatusOnly(await loadInputs());
     mutate(inputs.registry);
     assert.throws(
       () => verifyV3ReleaseEvidenceProgress({ ...inputs, requireComplete: true }),
-      /release-evidence registry (?:has an invalid top-level member set|fixed invariant contract digest mismatch)/,
+      /release-evidence (?:identity contracts differ|ordering rules differ|registry (?:has an invalid top-level member set|fixed invariant contract digest mismatch))/,
     );
   }
 });
@@ -246,7 +248,7 @@ test('release-evidence progress rejects weakened success, format, integrity, and
   const mutations = [
     (schemas) => { delete schemas['test-evidence.schema.json'].oneOf; },
     (schemas) => { schemas['offline-input-archive.schema.json'].oneOf[0].properties.restoreVerificationResult.const = 'not-run'; },
-    (schemas) => { delete schemas['offline-input-archive.schema.json'].properties.archiveEntries.items.properties.sourceIntegrity.oneOf; },
+    (schemas) => { delete schemas['offline-input-archive.schema.json'].properties.archiveEntries.items.properties.upstreamIntegrity.items.oneOf; },
     (schemas) => { schemas['vulnerability-snapshot.schema.json'].oneOf[0].properties.findings.items.properties.disposition.enum.push('affected'); },
     (schemas) => { delete schemas['vulnerability-snapshot.schema.json'].properties.advisoryDataCutoff.format; },
     (schemas) => { schemas['common.schema.json'].$defs.portablePath.pattern = '^.*$'; },
@@ -256,7 +258,7 @@ test('release-evidence progress rejects weakened success, format, integrity, and
     mutate(inputs.schemas);
     assert.throws(
       () => verifyV3ReleaseEvidenceSemanticGraph(inputs),
-      /must condition|must require successful restore|must bind source-integrity|retains an applicable|bounded RFC 3339|canonical grammar mismatch/,
+      /must condition|must require successful restore|must bind every upstream integrity|retains an applicable|bounded RFC 3339|canonical grammar mismatch/,
     );
   }
 });
@@ -270,8 +272,8 @@ test('release-evidence validation rejects dangling and hidden local references',
 });
 
 test('complete release-evidence validation resolves common aliases before deriving DAG edges', async () => {
-  const inputs = promoteCompleteReleaseEvidence(await loadInputs());
-  assert.equal(verifyV3ReleaseEvidenceSemanticGraph({ ...inputs, requireComplete: true }).phase, 'm1-accepted');
+  const inputs = promoteReleaseEvidenceStatusOnly(await loadInputs());
+  assert.equal(verifyV3ReleaseEvidenceSemanticGraph({ ...inputs, requireComplete: true }).phase, 'candidate-complete-role-graph');
   inputs.schemas['common.schema.json'].$defs.hiddenSnapshotReference = {
     allOf: [
       { properties: { objectType: { const: 'release-evidence-snapshot' } } },
@@ -384,7 +386,7 @@ test('release-evidence verification rejects a content-address reference cycle', 
 });
 
 test('release-evidence verification rejects a generic manifest reference', async () => {
-  const inputs = promoteCompleteReleaseEvidence(await loadInputs());
+  const inputs = promoteReleaseEvidenceStatusOnly(await loadInputs());
   inputs.schemas['common.schema.json'].$defs.implementationManifestReference
     .allOf[1].properties.objectType.const = 'arbitrary-object';
   assert.throws(
@@ -437,18 +439,18 @@ test('release-evidence schemas reject contradictory success claims', async () =>
   const reproduction = {
     builderRuns: [
       {
-        environmentRef: ref('build-environment', '02'),
+        environmentRef: ref('build-artifact', '02'),
         mutableCacheShared: false,
         networking: 'denied',
-        outputRefs: [ref('build-artifact', '03')],
+        outputRefs: [candidateRef],
         result: 'succeeded',
         runId: 'builder-a',
       },
       {
-        environmentRef: ref('build-environment', '04'),
+        environmentRef: ref('build-artifact', '04'),
         mutableCacheShared: false,
         networking: 'denied',
-        outputRefs: [ref('build-artifact', '05')],
+        outputRefs: [candidateRef],
         result: 'succeeded',
         runId: 'builder-b',
       },
@@ -456,9 +458,9 @@ test('release-evidence schemas reject contradictory success claims', async () =>
     candidateSubjectRefs: [candidateRef],
     comparisons: [{
       candidateRef,
-      firstBuildRef: ref('build-artifact', '03'),
+      firstBuildRef: candidateRef,
       result: 'identical',
-      secondBuildRef: ref('build-artifact', '05'),
+      secondBuildRef: candidateRef,
       subjectPath: 'dist/qv.js',
     }],
     exclusions: [],
@@ -500,6 +502,32 @@ test('release-evidence schemas reject contradictory success claims', async () =>
     }),
     /requires outputs|exactly one comparison per candidate/,
   );
+  const extraOutputRef = ref('build-artifact', '07');
+  assert.throws(
+    () => verifyReproducedClaim({
+      ...reproduction,
+      builderRuns: reproduction.builderRuns.map((run) => ({
+        ...run,
+        outputRefs: [candidateRef, extraOutputRef],
+      })),
+    }),
+    /outputs include artifacts outside the reproduced candidate closure/,
+  );
+  assert.throws(
+    () => verifyReproducedClaim({
+      ...reproduction,
+      builderRuns: [
+        { ...reproduction.builderRuns[0], outputRefs: [extraOutputRef] },
+        { ...reproduction.builderRuns[1], outputRefs: [extraOutputRef] },
+      ],
+      comparisons: [{
+        ...reproduction.comparisons[0],
+        firstBuildRef: extraOutputRef,
+        secondBuildRef: extraOutputRef,
+      }],
+    }),
+    /does not reproduce the exact candidate identity/,
+  );
 
   const capability = {
     generatedAt: '2026-08-23T00:00:00Z',
@@ -534,6 +562,7 @@ test('release-evidence schemas reject contradictory success claims', async () =>
     generation: 3,
     implementationManifestRef: ref('implementation-manifest', '12'),
     objectType: 'test-evidence',
+    providerQualificationRefs: [ref('build-artifact', '15')],
     result: 'succeeded',
     runnerRefs: [ref('build-artifact', '13')],
     suites: [{
@@ -563,7 +592,7 @@ test('release-evidence schemas reject contradictory success claims', async () =>
       byteLength: 128,
       inputClass: 'npm-package',
       path: 'inputs/package.tgz',
-      sourceIntegrity: { algorithm: 'SHA-512', value: 'a'.repeat(128) },
+      upstreamIntegrity: [{ algorithm: 'SHA-512', originProfile: 'test-fixture', value: 'a'.repeat(128) }],
     }],
     closureResult: 'complete',
     generation: 3,
@@ -592,7 +621,7 @@ test('release-evidence schemas reject contradictory success claims', async () =>
       ...offlineArchive,
       archiveEntries: [{
         ...offlineArchive.archiveEntries[0],
-        sourceIntegrity: { algorithm: 'SRI-SHA-512', value: 'a'.repeat(128) },
+        upstreamIntegrity: [{ algorithm: 'SRI-SHA-512', originProfile: 'test-fixture', value: 'a'.repeat(128) }],
       }],
     }),
     /expected exactly one matching branch/,

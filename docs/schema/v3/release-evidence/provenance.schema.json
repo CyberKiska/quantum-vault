@@ -21,7 +21,7 @@
     "subjectRefs"
   ],
   "properties": {
-    "attestationRef": { "$ref": "common.schema.json#/$defs/nullableTypedReference" },
+    "attestationRef": { "type": "null" },
     "builder": {
       "type": "object",
       "additionalProperties": false,
@@ -32,16 +32,16 @@
       }
     },
     "buildRecipeType": { "$ref": "common.schema.json#/$defs/asciiId" },
-    "byproductRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
+    "byproductRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
     "completionResult": { "enum": ["failed", "incomplete", "succeeded"] },
-    "environmentProfileRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+    "environmentProfileRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
     "generation": { "const": 3 },
     "implementationManifestRef": { "$ref": "common.schema.json#/$defs/implementationManifestReference" },
-    "invocationRef": { "$ref": "common.schema.json#/$defs/typedReference" },
-    "materialRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
+    "invocationRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
+    "materialRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
     "objectType": { "const": "provenance" },
     "provenanceProfile": { "const": "QV-PROVENANCE-LOCAL-CANDIDATE-v1" },
-    "providerReportRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
-    "subjectRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" }
+    "providerReportRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
+    "subjectRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" }
   }
 }

@@ -26,7 +26,7 @@
         "additionalProperties": false,
         "required": ["byteLength", "mediaType", "objectRef", "path"],
         "properties": {
-          "byteLength": { "type": "integer", "minimum": 1, "maximum": 1099511627776 },
+          "byteLength": { "type": "integer", "minimum": 1, "maximum": 1048576 },
           "mediaType": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$" },
           "objectRef": {
             "oneOf": [

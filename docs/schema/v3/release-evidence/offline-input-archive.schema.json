@@ -24,34 +24,58 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["artifactRef", "byteLength", "inputClass", "path", "sourceIntegrity"],
+        "required": ["artifactRef", "byteLength", "inputClass", "path", "upstreamIntegrity"],
         "properties": {
           "artifactRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
-          "byteLength": { "type": "integer", "minimum": 1, "maximum": 1099511627776 },
+          "byteLength": { "type": "integer", "minimum": 1, "maximum": 16777216 },
           "inputClass": { "$ref": "common.schema.json#/$defs/asciiId" },
           "path": { "$ref": "common.schema.json#/$defs/portablePath" },
-          "sourceIntegrity": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["algorithm", "value"],
-            "properties": {
-              "algorithm": { "enum": ["SHA-512", "SRI-SHA-512"] },
-              "value": { "type": "string", "minLength": 88, "maxLength": 135, "pattern": "^(?:[0-9a-f]{128}|sha512-[A-Za-z0-9+/]{86}==)$" }
-            },
-            "oneOf": [
-              {
-                "properties": {
-                  "algorithm": { "const": "SHA-512" },
-                  "value": { "pattern": "^[0-9a-f]{128}$" }
-                }
+          "upstreamIntegrity": {
+            "type": "array",
+            "maxItems": 16,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["algorithm", "originProfile", "value"],
+              "properties": {
+                "algorithm": { "enum": ["SHA-256", "SHA-512", "SRI-SHA-256", "SRI-SHA-384", "SRI-SHA-512"] },
+                "originProfile": { "$ref": "common.schema.json#/$defs/asciiId" },
+                "value": { "type": "string", "minLength": 51, "maxLength": 135, "pattern": "^(?:[0-9a-f]{64}|[0-9a-f]{128}|sha256-[A-Za-z0-9+/]{43}=|sha384-[A-Za-z0-9+/]{64}|sha512-[A-Za-z0-9+/]{86}==)$" }
               },
-              {
-                "properties": {
-                  "algorithm": { "const": "SRI-SHA-512" },
-                  "value": { "pattern": "^sha512-[A-Za-z0-9+/]{86}==$" }
+              "oneOf": [
+                {
+                  "properties": {
+                    "algorithm": { "const": "SHA-256" },
+                    "value": { "pattern": "^[0-9a-f]{64}$" }
+                  }
+                },
+                {
+                  "properties": {
+                    "algorithm": { "const": "SHA-512" },
+                    "value": { "pattern": "^[0-9a-f]{128}$" }
+                  }
+                },
+                {
+                  "properties": {
+                    "algorithm": { "const": "SRI-SHA-256" },
+                    "value": { "pattern": "^sha256-[A-Za-z0-9+/]{43}=$" }
+                  }
+                },
+                {
+                  "properties": {
+                    "algorithm": { "const": "SRI-SHA-384" },
+                    "value": { "pattern": "^sha384-[A-Za-z0-9+/]{64}$" }
+                  }
+                },
+                {
+                  "properties": {
+                    "algorithm": { "const": "SRI-SHA-512" },
+                    "value": { "pattern": "^sha512-[A-Za-z0-9+/]{86}==$" }
+                  }
                 }
-              }
-            ]
+              ]
+            }
           }
         }
       }

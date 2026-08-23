@@ -27,6 +27,12 @@
       "uniqueItems": true,
       "items": { "$ref": "#/$defs/buildArtifactReference" }
     },
+    "nullableBuildArtifactReference": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/buildArtifactReference" }
+      ]
+    },
     "exactVersion": {
       "type": "string",
       "minLength": 1,
@@ -91,19 +97,13 @@
         "objectType": { "$ref": "#/$defs/asciiId" }
       }
     },
-    "nullableTypedReference": {
-      "oneOf": [
-        { "type": "null" },
-        { "$ref": "#/$defs/typedReference" }
-      ]
-    },
     "subject": {
       "type": "object",
       "additionalProperties": false,
       "required": ["artifactRef", "byteLength", "mediaType", "path", "reproductionSubject", "role"],
       "properties": {
         "artifactRef": { "$ref": "#/$defs/buildArtifactReference" },
-        "byteLength": { "type": "integer", "minimum": 0, "maximum": 1073741824 },
+        "byteLength": { "type": "integer", "minimum": 0, "maximum": 16777216 },
         "mediaType": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$" },
         "path": { "$ref": "#/$defs/portablePath" },
         "reproductionSubject": { "type": "boolean" },
@@ -117,12 +117,6 @@
       "type": "array",
       "maxItems": 4096,
       "items": { "type": "string", "maxLength": 1024 }
-    },
-    "typedReferenceArray": {
-      "type": "array",
-      "maxItems": 4096,
-      "uniqueItems": true,
-      "items": { "$ref": "#/$defs/typedReference" }
     },
     "vulnerabilitySnapshotReference": {
       "allOf": [

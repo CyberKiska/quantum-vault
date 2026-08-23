@@ -159,6 +159,9 @@ export function verifyDecisionDependencyModel({ records, layers, headerRecords, 
       if (dependency === id) issues.push(`ADR ${id} depends on itself`);
     }
   }
+  if (records['015'] && !records['015'].includes('006')) {
+    issues.push('ADR 015 must explicitly depend on ADR 006, which owns package-object-id/v1');
+  }
 
   const headerIds = Object.keys(headerRecords || {}).sort(compareIds);
   if (!sameIds(recordIds, headerIds)) {

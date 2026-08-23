@@ -12,7 +12,7 @@ const PREIMAGE_REGISTRY_PATH = 'docs/schema/v3/registry/preimages.json';
 const OBJECT_TYPE_REGISTRY_PATH = 'docs/schema/v3/registry/object-types.json';
 const CONTROL_REGISTRY_MAX_BYTES = 1024 * 1024;
 const SOURCE_SCHEMA_MAX_BYTES = 16 * 1024 * 1024;
-const SOURCE_REGISTRY_TRANSITION_SHA3_512 = 'a13d30618f60664f729b8f7fb8d575f538334812e2ee066f5dd5aee626e83c9648f4bc2b7ce96a6d1f3c823e80d7564d6d032fa2d9d2053f94dc5bc27143c56d';
+const SOURCE_REGISTRY_TRANSITION_SHA3_512 = 'b731022afe9240540ce9be6785324d4f9ac58e2240e89d1c3d59667280bfa51ebcbdb9f96e1afc7d8a2fe66c37f40cdd2b6919cf73fed8fb08b1b4679beea913';
 const SOURCE_PATH = /^docs\/schema\/v3\/[A-Za-z0-9._/-]+\.schema\.json$/;
 const CONTROL_PATH = /^docs\/schema\/v3\/[A-Za-z0-9._/-]+\.json$/;
 const SHA3_512_HEX = /^[0-9a-f]{128}$/;
@@ -39,6 +39,18 @@ const EXPECTED_G0_PREIMAGES = Object.freeze([
   'shareCommitment',
   'signatureRequestMatchingDigest',
   'stateId',
+]);
+const EXPECTED_PACKAGE_OBJECT_TYPES = Object.freeze([
+  'audit-scope',
+  'implementation-manifest',
+  'offline-input-archive',
+  'provenance',
+  'release-evidence-snapshot',
+  'release-preservation-inventory',
+  'reproduction',
+  'sbom-envelope',
+  'test-evidence',
+  'vulnerability-snapshot',
 ]);
 const VERIFIED_CONTRACT_STATE = new WeakMap();
 
@@ -235,7 +247,7 @@ function validateFieldSource(field, label) {
     assertExactKeys(source, ['kind', 'maximumBytes', 'minimumBytes'], `${label}.source`);
     assert(field.type === 'OCTETS', `${label} artifact source must use OCTETS`);
     assert(Number.isSafeInteger(source.minimumBytes) && source.minimumBytes >= 0, `${label}.source.minimumBytes is invalid`);
-    assert(Number.isSafeInteger(source.maximumBytes) && source.maximumBytes >= source.minimumBytes && source.maximumBytes <= 1000000, `${label}.source.maximumBytes is invalid`);
+    assert(Number.isSafeInteger(source.maximumBytes) && source.maximumBytes >= source.minimumBytes && source.maximumBytes <= 16 * 1024 * 1024, `${label}.source.maximumBytes is invalid`);
   } else {
     throw new Error(`${label}.source.kind is unsupported`);
   }
@@ -249,6 +261,15 @@ function validateEntry(entry, index) {
   assert(['none', 'ceremony-result-v1', 'cohort-merkle-leaf-v1', 'custody-cohort-v1', 'participant-set-v1'].includes(entry.semanticValidator), `${label}.semanticValidator is unsupported`);
   if (entry.source?.kind === 'fixed-schema') validateFixedSourceDescriptor(entry.source, `${label}.source`);
   else validateDispatchSourceDescriptor(entry.source, `${label}.source`);
+  if (entry.preimageId === 'packageObjectId') {
+    assert(entry.source.kind === 'object-type-dispatch', `${label} must use object-type dispatch`);
+    assert(sameJson(
+      entry.source.schemas.map((record) => record.objectType),
+      EXPECTED_PACKAGE_OBJECT_TYPES,
+    ), `${label} must dispatch exactly the ten release-evidence object types`);
+  } else {
+    assert(entry.source.kind === 'fixed-schema', `${label} must use one fixed source schema`);
+  }
   assert(Array.isArray(entry.fields) && entry.fields.length > 0 && entry.fields.length <= 64, `${label}.fields is invalid`);
   entry.fields.forEach((field, fieldIndex) => {
     validateFieldSource(field, `${label}.fields[${fieldIndex}]`);
@@ -304,7 +325,6 @@ function validateSourceRegistryDocument(registry) {
   assert(['proposed-disabled', 'accepted-disabled'].includes(registry.status), 'preimage source registry status is invalid');
   assert(registry.digestAlgorithm === 'QV-DIGEST-SHA3-512-v1', 'preimage source registry digest algorithm mismatch');
   assert(registry.preimageProfile === 'qv-hash-frame-v1', 'preimage source registry profile mismatch');
-  assert(digestCanonicalJson(transitionProjection(registry)) === SOURCE_REGISTRY_TRANSITION_SHA3_512, 'preimage source transition-invariant registry contract digest mismatch');
   assertSortedUnique(registry.supportSchemas, (record) => record?.bundlePath, 'preimage source support schemas');
   registry.supportSchemas.forEach((record, index) => assertSchemaRecord(record, `preimage source supportSchemas[${index}]`));
   assertSortedUnique(registry.entries, (entry) => entry?.preimageId, 'preimage source entries');
@@ -313,6 +333,7 @@ function validateSourceRegistryDocument(registry) {
   registry.residuals.forEach(validateResidual);
   const classified = [...registry.entries.map((entry) => entry.preimageId), ...registry.residuals.map((entry) => entry.preimageId)].sort(compareText);
   assert(sameJson(classified, EXPECTED_G0_PREIMAGES), 'preimage source registry must classify every required G0 preimage exactly once');
+  assert(digestCanonicalJson(transitionProjection(registry)) === SOURCE_REGISTRY_TRANSITION_SHA3_512, 'preimage source transition-invariant registry contract digest mismatch');
 }
 
 function sourceSchemaRecords(registry) {
@@ -552,6 +573,14 @@ function deriveField(field, source, canonicalSourceBytes, artifactBytes) {
   return { encodedValueHex: bytes.toString('hex'), id: field.id, type: field.type };
 }
 
+function snapshotUnsharedBytes(bytes, label) {
+  assert(bytes instanceof Uint8Array, `${label} must be bytes`);
+  const shared = typeof SharedArrayBuffer === 'function'
+    && bytes.buffer instanceof SharedArrayBuffer;
+  assert(!shared, `${label} must not be backed by SharedArrayBuffer`);
+  return Buffer.from(bytes);
+}
+
 export function extractV3PreimageSource({ contract, preimageId, sourceBytes, artifactBytes }) {
   const verified = VERIFIED_CONTRACT_STATE.get(contract);
   assert(verified, 'preimage extraction requires a verified source contract');
@@ -560,8 +589,11 @@ export function extractV3PreimageSource({ contract, preimageId, sourceBytes, art
   if (residual) throw new Error(`preimage ${preimageId} is unresolved: ${residual.blockingDecisions.join('; ')}`);
   const entry = verified.entriesById.get(preimageId);
   assert(entry, `unknown v3 preimage source ${preimageId}`);
-  assert(sourceBytes instanceof Uint8Array, `preimage ${preimageId} source must be exact JSON bytes`);
-  const source = parseJsonBytesStrict(sourceBytes, {
+  const sourceSnapshot = snapshotUnsharedBytes(sourceBytes, `preimage ${preimageId} source`);
+  const artifactSnapshot = artifactBytes === undefined
+    ? undefined
+    : snapshotUnsharedBytes(artifactBytes, `preimage ${preimageId} artifact`);
+  const source = parseJsonBytesStrict(sourceSnapshot, {
     source: `preimage source ${preimageId}`,
     maxBytes: entry.source.maximumJsonBytes,
     maxDepth: 64,
@@ -572,8 +604,8 @@ export function extractV3PreimageSource({ contract, preimageId, sourceBytes, art
   const canonicalSourceBytes = assertCanonicalSize(source, entry.source.maximumJsonBytes, `preimage ${preimageId}`);
   SEMANTIC_VALIDATORS[entry.semanticValidator](source);
   const needsArtifact = entry.fields.some((field) => field.source.kind === 'external-artifact-bytes');
-  assert(needsArtifact || artifactBytes === undefined, `preimage ${preimageId} forbids hand-injected artifact bytes`);
-  const fields = entry.fields.map((field) => deriveField(field, source, canonicalSourceBytes, artifactBytes));
+  assert(needsArtifact || artifactSnapshot === undefined, `preimage ${preimageId} forbids hand-injected artifact bytes`);
+  const fields = entry.fields.map((field) => deriveField(field, source, canonicalSourceBytes, artifactSnapshot));
   const frameBytes = encodeV3PreimageKatFrame({ purpose: entry.purpose, fields });
   return {
     digestAlgorithm: 'QV-DIGEST-SHA3-512-v1',

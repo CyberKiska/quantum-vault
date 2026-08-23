@@ -6,6 +6,6 @@
   "additionalProperties": false,
   "required": ["artifactProfileId"],
   "properties": {
-    "artifactProfileId": { "$ref": "../common-types.schema.json#/$defs/asciiId" }
+    "artifactProfileId": { "const": "QV-BUILD-ARTIFACT-BYTES-v1" }
   }
 }

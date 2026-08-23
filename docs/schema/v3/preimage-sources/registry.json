@@ -10,7 +10,7 @@
     },
     {
       "bundlePath": "docs/schema/v3/release-evidence/common.schema.json",
-      "sha3_512": "502e51c0c3ab0b28d3ba85c298d65664b95960291d5964cbadc27bba9f45135ccf80fc534b47f27ded988e3493d346306e44df1c64b0aef303c0c5ebd516aef7"
+      "sha3_512": "ee2a31f76be2cab6f6021c03b2401dffbaa6c70a6fd00771f412c91b73aa86c2925753dc77ee4e278cff225971e52fb472b67335025c760c85986b6d7b7b750f"
     }
   ],
   "entries": [
@@ -22,12 +22,12 @@
         "kind": "fixed-schema",
         "maximumJsonBytes": 4096,
         "schemaBundlePath": "docs/schema/v3/preimage-sources/build-artifact-source.schema.json",
-        "schemaSha3_512": "0d89693ba479661dd8a9ebf84c1519866ef411920b26cf1b1ea468effda6aabd2bbb10fdc6b2c2abf662b0298a27381674a39691d82030e9d8394fcbaa41fe82"
+        "schemaSha3_512": "78294f7321c2bcc0f6e6f252e0188b6158a29547021c544979a3c4fdc59f4e9974ddaca5b16035103ebd94b2db135d29cb4572c9328c962ed4d9809b8ef242df"
       },
       "semanticValidator": "none",
       "fields": [
         { "id": 1, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "artifactProfileId" } },
-        { "id": 2, "type": "OCTETS", "source": { "kind": "external-artifact-bytes", "maximumBytes": 1000000, "minimumBytes": 0 } }
+        { "id": 2, "type": "OCTETS", "source": { "kind": "external-artifact-bytes", "maximumBytes": 16777216, "minimumBytes": 0 } }
       ]
     },
     {
@@ -120,15 +120,15 @@
         "kind": "object-type-dispatch",
         "maximumJsonBytes": 1048576,
         "schemas": [
-          { "objectType": "audit-scope", "schemaBundlePath": "docs/schema/v3/release-evidence/audit-scope.schema.json", "schemaSha3_512": "0174b895d156f7592f62510b301abf67cc2dc5923f65452f557ca706bf893ccd92b73eabc61be0dec08116a93bd72b17bb08bb57bfb2106462c49fa6468fe8d9" },
-          { "objectType": "implementation-manifest", "schemaBundlePath": "docs/schema/v3/release-evidence/implementation-manifest.schema.json", "schemaSha3_512": "f52626f1768edd2a43d505108e7f22aeb3eb623ff326f86b4b95b500879504b562434ef7ffde4944006d46770f0ff0cf04952e3f1471bac71488df7e6db01ef3" },
-          { "objectType": "offline-input-archive", "schemaBundlePath": "docs/schema/v3/release-evidence/offline-input-archive.schema.json", "schemaSha3_512": "ce58600561f88f20c20d16a077695fb84feb435b3c8a8873333a00164cda2fd10da58d64dab5046f1ba6774872b8e1799c82047cfffa83505a39229ec8f86880" },
-          { "objectType": "provenance", "schemaBundlePath": "docs/schema/v3/release-evidence/provenance.schema.json", "schemaSha3_512": "af0bd2900ea3408530d27d95a5bd386e2ed2726726ce5c60bfd16a044c45a9c39dc1af4f3f7f498b2a0d005e82b605e321079a30dd8f34d4a7fb11976c1f605c" },
+          { "objectType": "audit-scope", "schemaBundlePath": "docs/schema/v3/release-evidence/audit-scope.schema.json", "schemaSha3_512": "1adcf17debdcdd97d284869c87b0e7adc1f741ef10bc9b9f36e88f4afc81a077f9d25fc8cd4eda638e9409f5701dafce6c34efe11793b91fec15fcac05382830" },
+          { "objectType": "implementation-manifest", "schemaBundlePath": "docs/schema/v3/release-evidence/implementation-manifest.schema.json", "schemaSha3_512": "440b07e6575232fb868cf064426c6ebd39aedf7f1eb046dc49a64734d6050e492a2a0935975d2b8301200552aa3327004c3955c28eb7dde02deeaa5a23d78e8f" },
+          { "objectType": "offline-input-archive", "schemaBundlePath": "docs/schema/v3/release-evidence/offline-input-archive.schema.json", "schemaSha3_512": "dcc0bf28d986094b00cbec715034433d33eb90ad44a56d3ff99ca2485e99d584bf02bb97342f4c2e4266cc77944208794e9a3faddb992a1721acc98f64e10cc2" },
+          { "objectType": "provenance", "schemaBundlePath": "docs/schema/v3/release-evidence/provenance.schema.json", "schemaSha3_512": "9a60e1c41ba07ef4ba2cd75edfca0218d6a589889e679fea20e9024e8af343d949ddb03d0c1087e002e192ccb5923116916b2d07e3f3b8b6798f81a073ff0cfa" },
           { "objectType": "release-evidence-snapshot", "schemaBundlePath": "docs/schema/v3/release-evidence/release-evidence-snapshot.schema.json", "schemaSha3_512": "fc2825b6b4ddae2145659d12bc423a6a6275b9c206dce5ebc49e0c94582915a2b02279356854414b626ecab53c6e2aa24466666f45b1cae938cd3cbc511878ce" },
-          { "objectType": "release-preservation-inventory", "schemaBundlePath": "docs/schema/v3/release-evidence/release-preservation-inventory.schema.json", "schemaSha3_512": "a90ddbcec7758a05386638c7b6fb5728c51add412eb4e071f4ae782bb83e235d14e5b43dfd9ac87a431bca6201c40451eb049249be6cb3325b7283af0641a81d" },
-          { "objectType": "reproduction", "schemaBundlePath": "docs/schema/v3/release-evidence/reproduction.schema.json", "schemaSha3_512": "1478dce0090f413e3903b74b5597dafda65ad76d395356397e4c959fcaee555d1eae652ac7e4b21a2c7e7222b72df1e92e9e2a5965edbe57c45fe28c585ee371" },
-          { "objectType": "sbom-envelope", "schemaBundlePath": "docs/schema/v3/release-evidence/sbom-envelope.schema.json", "schemaSha3_512": "73742aa5f8ab4880b6b46b4ccf112a915cea88a2168f99fc797bec03c59d04a55729f2133b26c11aefd59231b4fd07989d6860b3462bd5f0af651afad78d5e1e" },
-          { "objectType": "test-evidence", "schemaBundlePath": "docs/schema/v3/release-evidence/test-evidence.schema.json", "schemaSha3_512": "4892de1cb3f931349dba5a26d9dd5104e7a3c5c4507430af03bfaad254327a34f8a2a48cb2a087cde6050167f87df3b7ee1ae3452b15227322cf0ddfc7eccc2e" },
+          { "objectType": "release-preservation-inventory", "schemaBundlePath": "docs/schema/v3/release-evidence/release-preservation-inventory.schema.json", "schemaSha3_512": "c986d6dbf4e179acf426ace947cfde2d04ac29927627f517cc1d7140214243f18dbdfe1f1d9a3065b382e1e01d8c19e351e5a8fd19b9d93892f5b35515408da2" },
+          { "objectType": "reproduction", "schemaBundlePath": "docs/schema/v3/release-evidence/reproduction.schema.json", "schemaSha3_512": "deab503940c9b4ad3c83afc31ea9c8d3dddf07d83832a5f4cf16746f09178644bbf9d4fb923ca5679b825cbc1a2138b6f5647f1fbb566249ee8ad64f2f141423" },
+          { "objectType": "sbom-envelope", "schemaBundlePath": "docs/schema/v3/release-evidence/sbom-envelope.schema.json", "schemaSha3_512": "75746a9466fdaa5da053e5a89291cecc8ba27f2c6486949a1ff7d1d65fabaa07aff4eb9e6792355845d7a953225da6191274c60a00b5fb3c8aa0e8e5dd594bd6" },
+          { "objectType": "test-evidence", "schemaBundlePath": "docs/schema/v3/release-evidence/test-evidence.schema.json", "schemaSha3_512": "1b78adb6b399fdcfa333e6cd2cd2670387277877a8d4fc22046620fdd95b7b4079c5cc9cc6ba0476febb7a787bd1630114adedaa75436e032f2b31ea0605caa7" },
           { "objectType": "vulnerability-snapshot", "schemaBundlePath": "docs/schema/v3/release-evidence/vulnerability-snapshot.schema.json", "schemaSha3_512": "06cc7f3ea377142c680f1542d3bf837f2d099355bfd892610e2af25d898cc967dedc2158d482c48bd71aadf3d04bb6b98fff67c80c2dcfdac7c2ad3e299e183a" }
         ]
       },

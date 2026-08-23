@@ -164,6 +164,7 @@ function testEvidence() {
     generation: 3,
     implementationManifestRef: ref('implementation-manifest', 'b2'),
     objectType: 'test-evidence',
+    providerQualificationRefs: [ref('build-artifact', 'b4')],
     result: 'succeeded',
     runnerRefs: [artifact],
     suites: [{ failed: 0, passed: 1, skipped: 0, suiteId: 'core', transcriptRef: ref('build-artifact', 'b3') }],
@@ -210,7 +211,7 @@ test('v3 preimage source contract is pinned and classifies the complete G0 set',
   ]);
 
   const mutatedRegistry = clone(contract.registry);
-  mutatedRegistry.entries.find((entry) => entry.preimageId === 'merkleNodeHash').fields.reverse();
+  mutatedRegistry.entries.find((entry) => entry.preimageId === 'merkleNodeHash').purpose = 'cohort-merkle-node/v2';
   assert.throws(
     () => verifyV3PreimageSourceContract({
       registry: mutatedRegistry,
@@ -219,6 +220,33 @@ test('v3 preimage source contract is pinned and classifies the complete G0 set',
       objectTypes: { objectTypes: [] },
     }),
     /transition-invariant registry contract digest mismatch/,
+  );
+});
+
+test('package-object source dispatch remains the exact ten-role one-of contract', () => {
+  const missing = clone(contract.registry);
+  missing.entries.find((entry) => entry.preimageId === 'packageObjectId').source.schemas.pop();
+  assert.throws(
+    () => verifyV3PreimageSourceContract({
+      registry: missing,
+      schemaDocumentsByPath: contract.schemaDocumentsByPath,
+      preimages: clone(corePreimages),
+      objectTypes: clone(coreObjectTypes),
+    }),
+    /must dispatch exactly the ten release-evidence object types/,
+  );
+
+  const duplicate = clone(contract.registry);
+  const dispatch = duplicate.entries.find((entry) => entry.preimageId === 'packageObjectId').source.schemas;
+  dispatch.splice(1, 0, clone(dispatch[0]));
+  assert.throws(
+    () => verifyV3PreimageSourceContract({
+      registry: duplicate,
+      schemaDocumentsByPath: contract.schemaDocumentsByPath,
+      preimages: clone(corePreimages),
+      objectTypes: clone(coreObjectTypes),
+    }),
+    /schemas has duplicate keys/,
   );
 });
 
@@ -360,6 +388,28 @@ test('ArchiveState extraction validates the closed authoritative schema before c
   assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'stateId', sourceBytes: duplicate }), /Duplicate object key/);
   assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'archive-state-id/v1', sourceBytes: jsonBytes(source) }), /unknown v3 preimage source/);
   assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'stateId', sourceBytes: jsonBytes(source), artifactBytes: Buffer.alloc(0) }), /forbids hand-injected artifact bytes/);
+});
+
+test('preimage extraction rejects shared backing stores before validation or hashing', () => {
+  const sourceBytes = jsonBytes(personalState());
+  const sharedSource = new Uint8Array(new SharedArrayBuffer(sourceBytes.byteLength));
+  sharedSource.set(sourceBytes);
+  assert.throws(
+    () => extractV3PreimageSource({ contract, preimageId: 'stateId', sourceBytes: sharedSource }),
+    /source must not be backed by SharedArrayBuffer/,
+  );
+
+  const buildSourceBytes = jsonBytes({ artifactProfileId: 'QV-BUILD-ARTIFACT-BYTES-v1' });
+  const sharedArtifact = new Uint8Array(new SharedArrayBuffer(1));
+  assert.throws(
+    () => extractV3PreimageSource({
+      artifactBytes: sharedArtifact,
+      contract,
+      preimageId: 'buildArtifactId',
+      sourceBytes: buildSourceBytes,
+    }),
+    /artifact must not be backed by SharedArrayBuffer/,
+  );
 });
 
 test('public-key extraction binds generation, suite, encoding, and whole-octet canonical bytes', () => {
@@ -504,14 +554,21 @@ test('RecoveryRoute extraction is closed and alias-free', () => {
 });
 
 test('build-artifact extraction requires the separate bounded artifact input exactly once', () => {
-  const source = { artifactProfileId: 'QV-BUILD-ARTIFACT-v1-candidate' };
+  const source = { artifactProfileId: 'QV-BUILD-ARTIFACT-BYTES-v1' };
   const empty = extractV3PreimageSource({ contract, preimageId: 'buildArtifactId', sourceBytes: jsonBytes(source), artifactBytes: Buffer.alloc(0) });
   const one = extractV3PreimageSource({ contract, preimageId: 'buildArtifactId', sourceBytes: jsonBytes(source), artifactBytes: Buffer.from([0]) });
   assert.notEqual(empty.digestValue, one.digestValue);
   assert.equal(empty.fields[1].encodedValueHex, '');
+  const maximum = extractV3PreimageSource({
+    artifactBytes: Buffer.alloc(16777216),
+    contract,
+    preimageId: 'buildArtifactId',
+    sourceBytes: jsonBytes(source),
+  });
+  assert.equal(maximum.fields[1].encodedValueHex.length, 33554432);
   assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'buildArtifactId', sourceBytes: jsonBytes(source) }), /requires artifact bytes/);
   assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'buildArtifactId', sourceBytes: jsonBytes({ ...source, artifactBytes: '00' }), artifactBytes: Buffer.from([0]) }), /additional property/);
-  assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'buildArtifactId', sourceBytes: jsonBytes(source), artifactBytes: Buffer.alloc(1000001) }), /outside the implementation bound/);
+  assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'buildArtifactId', sourceBytes: jsonBytes(source), artifactBytes: Buffer.alloc(16777217) }), /outside the implementation bound/);
 });
 
 test('package-object dispatch validates the exact role schema before deriving either field', () => {

@@ -25,7 +25,7 @@
         "additionalProperties": false,
         "required": ["environmentRef", "mutableCacheShared", "networking", "outputRefs", "result", "runId"],
         "properties": {
-          "environmentRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+          "environmentRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
           "mutableCacheShared": { "const": false },
           "networking": { "const": "denied" },
           "outputRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
@@ -59,8 +59,8 @@
         "additionalProperties": false,
         "required": ["envelopeRef", "innerSubjectRef", "reason", "role"],
         "properties": {
-          "envelopeRef": { "$ref": "common.schema.json#/$defs/typedReference" },
-          "innerSubjectRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+          "envelopeRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
+          "innerSubjectRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
           "reason": { "type": "string", "minLength": 1, "maxLength": 1024 },
           "role": { "enum": ["platform-notarization-envelope", "platform-signing-envelope"] }
         }

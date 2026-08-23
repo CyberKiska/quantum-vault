@@ -24,14 +24,14 @@
   ],
   "properties": {
     "auditScopeProfile": { "const": "QV-AUDIT-SCOPE-CANDIDATE-v1" },
-    "dependencyRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
+    "dependencyRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
     "excludedPaths": {
       "type": "array",
       "maxItems": 4096,
       "uniqueItems": true,
       "items": { "$ref": "common.schema.json#/$defs/portablePath" }
     },
-    "findingLedgerRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+    "findingLedgerRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
     "findings": {
       "type": "array",
       "maxItems": 4096,
@@ -63,7 +63,7 @@
       "items": { "type": "string", "minLength": 9, "maxLength": 128, "pattern": "^INV-[A-Z]+(?:-[A-Z]+)*-[0-9]{3}$" }
     },
     "implementationManifestRef": { "$ref": "common.schema.json#/$defs/implementationManifestReference" },
-    "normativeInputRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
+    "normativeInputRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
     "objectType": { "const": "audit-scope" },
     "reproductionReportRef": { "$ref": "common.schema.json#/$defs/reproductionReference" },
     "result": { "enum": ["blocked", "covered", "incomplete"] },
@@ -83,7 +83,7 @@
         }
       }
     },
-    "runtimeProviderRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
-    "sourceRef": { "$ref": "common.schema.json#/$defs/typedReference" }
+    "runtimeProviderRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
+    "sourceRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" }
   }
 }

@@ -26,7 +26,7 @@
       "properties": {
         "arguments": { "$ref": "common.schema.json#/$defs/stringArray" },
         "buildMode": { "$ref": "common.schema.json#/$defs/asciiId" },
-        "configurationRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
+        "configurationRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
         "entryPoint": { "$ref": "common.schema.json#/$defs/portablePath" },
         "features": { "$ref": "common.schema.json#/$defs/stringArray" },
         "target": { "$ref": "common.schema.json#/$defs/asciiId" },
@@ -35,24 +35,24 @@
     },
     "cryptoProviders": {
       "type": "array",
+      "minItems": 1,
       "maxItems": 255,
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["binaryRef", "configurationRef", "implementationVersion", "operationId", "providerId", "qualificationReportRef", "sourceRef", "target"],
+        "required": ["binaryRef", "configurationRef", "implementationVersion", "operationId", "providerId", "sourceRef", "target"],
         "properties": {
-          "binaryRef": { "$ref": "common.schema.json#/$defs/nullableTypedReference" },
-          "configurationRef": { "$ref": "common.schema.json#/$defs/nullableTypedReference" },
+          "binaryRef": { "$ref": "common.schema.json#/$defs/nullableBuildArtifactReference" },
+          "configurationRef": { "$ref": "common.schema.json#/$defs/nullableBuildArtifactReference" },
           "implementationVersion": { "$ref": "common.schema.json#/$defs/exactVersion" },
           "operationId": { "$ref": "common.schema.json#/$defs/asciiId" },
           "providerId": { "$ref": "common.schema.json#/$defs/asciiId" },
-          "qualificationReportRef": { "$ref": "common.schema.json#/$defs/typedReference" },
-          "sourceRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+          "sourceRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
           "target": { "$ref": "common.schema.json#/$defs/asciiId" }
         }
       }
     },
-    "dependencyGraphs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
+    "dependencyGraphs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
     "environmentProfile": {
       "type": "object",
       "additionalProperties": false,
@@ -82,7 +82,7 @@
     },
     "generation": { "const": 3 },
     "manifestProfile": { "const": "QV-IMPLEMENTATION-MANIFEST-CANDIDATE-v1" },
-    "normativeInputs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
+    "normativeInputs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
     "objectType": { "const": "implementation-manifest" },
     "offlineInputArchiveRef": { "$ref": "common.schema.json#/$defs/offlineInputArchiveReference" },
     "outputs": {
@@ -100,7 +100,7 @@
         "additionalProperties": false,
         "required": ["distributionRef", "kind", "name", "target", "version"],
         "properties": {
-          "distributionRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+          "distributionRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
           "kind": { "enum": ["browser", "build-tool", "native", "node", "npm", "rust"] },
           "name": { "$ref": "common.schema.json#/$defs/asciiId" },
           "target": { "$ref": "common.schema.json#/$defs/asciiId" },
@@ -113,10 +113,10 @@
       "additionalProperties": false,
       "required": ["byteLength", "generatedSourceRefs", "patchRefs", "sourceTreeRef", "vcsRevision"],
       "properties": {
-        "byteLength": { "type": "integer", "minimum": 1, "maximum": 1073741824 },
-        "generatedSourceRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
-        "patchRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
-        "sourceTreeRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+        "byteLength": { "type": "integer", "minimum": 1, "maximum": 16777216 },
+        "generatedSourceRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
+        "patchRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
+        "sourceTreeRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
         "vcsRevision": { "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1, "maxLength": 128 }] }
       }
     }

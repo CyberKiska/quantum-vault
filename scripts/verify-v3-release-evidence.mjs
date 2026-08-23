@@ -5,6 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
 import { readJsonStrict } from './lib/strict-json.mjs';
 import { readV3ReviewPhase } from './lib/v3-phase.mjs';
+import {
+  V3_RELEASE_BUILD_ARTIFACT_MAX_BYTES,
+  V3_RELEASE_EVIDENCE_ORDERING_RULES,
+  V3_RELEASE_PACKAGE_OBJECT_MAX_BYTES,
+} from './lib/v3-release-evidence-graph.mjs';
 
 const SCHEMA_FILES = [
   'audit-scope.schema.json',
@@ -21,17 +26,17 @@ const SCHEMA_FILES = [
   'vulnerability-snapshot.schema.json',
 ];
 const AUTHORITATIVE_RELEASE_SCHEMA_SHA3_512 = Object.freeze({
-  'audit-scope.schema.json': '0174b895d156f7592f62510b301abf67cc2dc5923f65452f557ca706bf893ccd92b73eabc61be0dec08116a93bd72b17bb08bb57bfb2106462c49fa6468fe8d9',
-  'common.schema.json': '502e51c0c3ab0b28d3ba85c298d65664b95960291d5964cbadc27bba9f45135ccf80fc534b47f27ded988e3493d346306e44df1c64b0aef303c0c5ebd516aef7',
-  'implementation-manifest.schema.json': 'f52626f1768edd2a43d505108e7f22aeb3eb623ff326f86b4b95b500879504b562434ef7ffde4944006d46770f0ff0cf04952e3f1471bac71488df7e6db01ef3',
+  'audit-scope.schema.json': '1adcf17debdcdd97d284869c87b0e7adc1f741ef10bc9b9f36e88f4afc81a077f9d25fc8cd4eda638e9409f5701dafce6c34efe11793b91fec15fcac05382830',
+  'common.schema.json': 'ee2a31f76be2cab6f6021c03b2401dffbaa6c70a6fd00771f412c91b73aa86c2925753dc77ee4e278cff225971e52fb472b67335025c760c85986b6d7b7b750f',
+  'implementation-manifest.schema.json': '440b07e6575232fb868cf064426c6ebd39aedf7f1eb046dc49a64734d6050e492a2a0935975d2b8301200552aa3327004c3955c28eb7dde02deeaa5a23d78e8f',
   'local-capability-report.schema.json': 'e51722303f70294835d31a9f677a916ebf87057c0ad177afb4e73e9dcd8ec430c676f2f0ae99fa738328b8f65b251c6c9e737de66439830b46f116402b999a12',
-  'offline-input-archive.schema.json': 'ce58600561f88f20c20d16a077695fb84feb435b3c8a8873333a00164cda2fd10da58d64dab5046f1ba6774872b8e1799c82047cfffa83505a39229ec8f86880',
-  'provenance.schema.json': 'af0bd2900ea3408530d27d95a5bd386e2ed2726726ce5c60bfd16a044c45a9c39dc1af4f3f7f498b2a0d005e82b605e321079a30dd8f34d4a7fb11976c1f605c',
+  'offline-input-archive.schema.json': 'dcc0bf28d986094b00cbec715034433d33eb90ad44a56d3ff99ca2485e99d584bf02bb97342f4c2e4266cc77944208794e9a3faddb992a1721acc98f64e10cc2',
+  'provenance.schema.json': '9a60e1c41ba07ef4ba2cd75edfca0218d6a589889e679fea20e9024e8af343d949ddb03d0c1087e002e192ccb5923116916b2d07e3f3b8b6798f81a073ff0cfa',
   'release-evidence-snapshot.schema.json': 'fc2825b6b4ddae2145659d12bc423a6a6275b9c206dce5ebc49e0c94582915a2b02279356854414b626ecab53c6e2aa24466666f45b1cae938cd3cbc511878ce',
-  'release-preservation-inventory.schema.json': 'a90ddbcec7758a05386638c7b6fb5728c51add412eb4e071f4ae782bb83e235d14e5b43dfd9ac87a431bca6201c40451eb049249be6cb3325b7283af0641a81d',
-  'reproduction.schema.json': '1478dce0090f413e3903b74b5597dafda65ad76d395356397e4c959fcaee555d1eae652ac7e4b21a2c7e7222b72df1e92e9e2a5965edbe57c45fe28c585ee371',
-  'sbom-envelope.schema.json': '73742aa5f8ab4880b6b46b4ccf112a915cea88a2168f99fc797bec03c59d04a55729f2133b26c11aefd59231b4fd07989d6860b3462bd5f0af651afad78d5e1e',
-  'test-evidence.schema.json': '4892de1cb3f931349dba5a26d9dd5104e7a3c5c4507430af03bfaad254327a34f8a2a48cb2a087cde6050167f87df3b7ee1ae3452b15227322cf0ddfc7eccc2e',
+  'release-preservation-inventory.schema.json': 'c986d6dbf4e179acf426ace947cfde2d04ac29927627f517cc1d7140214243f18dbdfe1f1d9a3065b382e1e01d8c19e351e5a8fd19b9d93892f5b35515408da2',
+  'reproduction.schema.json': 'deab503940c9b4ad3c83afc31ea9c8d3dddf07d83832a5f4cf16746f09178644bbf9d4fb923ca5679b825cbc1a2138b6f5647f1fbb566249ee8ad64f2f141423',
+  'sbom-envelope.schema.json': '75746a9466fdaa5da053e5a89291cecc8ba27f2c6486949a1ff7d1d65fabaa07aff4eb9e6792355845d7a953225da6191274c60a00b5fb3c8aa0e8e5dd594bd6',
+  'test-evidence.schema.json': '1b78adb6b399fdcfa333e6cd2cd2670387277877a8d4fc22046620fdd95b7b4079c5cc9cc6ba0476febb7a787bd1630114adedaa75436e032f2b31ea0605caa7',
   'vulnerability-snapshot.schema.json': '06cc7f3ea377142c680f1542d3bf837f2d099355bfd892610e2af25d898cc967dedc2158d482c48bd71aadf3d04bb6b98fff67c80c2dcfdac7c2ad3e299e183a',
 });
 const ROLE_SCHEMA_CONTRACTS = new Map(Object.entries({
@@ -44,7 +49,7 @@ const ROLE_SCHEMA_CONTRACTS = new Map(Object.entries({
   'release-preservation-inventory': { id: 'QV-RELEASE-PRESERVATION-INVENTORY-CANDIDATE-v1', profileField: 'preservationInventoryProfile', schema: 'release-preservation-inventory.schema.json', required: ['carrierExcluded', 'generation', 'inventoryEntries', 'objectType', 'preservationInventoryProfile', 'snapshotExcluded', 'verificationResult'] },
   reproduction: { id: 'QV-REPRODUCTION-TWICE-CANDIDATE-v1', profileField: 'reproductionProfile', schema: 'reproduction.schema.json', required: ['builderRuns', 'candidateSubjectRefs', 'comparisons', 'exclusions', 'finalResult', 'generation', 'implementationManifestRef', 'objectType', 'reproductionProfile'] },
   'sbom-envelope': { id: 'QV-SBOM-ENVELOPE-CANDIDATE-v1', profileField: 'sbomEnvelopeProfile', schema: 'sbom-envelope.schema.json', required: ['closureComparisonResult', 'componentCount', 'dependencyEdgeCount', 'generation', 'implementationManifestRef', 'objectType', 'sbomDocumentProfile', 'sbomDocumentRef', 'sbomEnvelopeProfile', 'subjectRefs'] },
-  'test-evidence': { id: 'QV-TEST-EVIDENCE-CANDIDATE-v1', profileField: 'testEvidenceProfile', schema: 'test-evidence.schema.json', required: ['corpusIndexRef', 'generation', 'implementationManifestRef', 'objectType', 'result', 'runnerRefs', 'suites', 'testEvidenceProfile'] },
+  'test-evidence': { id: 'QV-TEST-EVIDENCE-CANDIDATE-v1', profileField: 'testEvidenceProfile', schema: 'test-evidence.schema.json', required: ['corpusIndexRef', 'generation', 'implementationManifestRef', 'objectType', 'providerQualificationRefs', 'result', 'runnerRefs', 'suites', 'testEvidenceProfile'] },
   'vulnerability-snapshot': { id: 'QV-VULNERABILITY-SNAPSHOT-CANDIDATE-v1', profileField: 'vulnerabilitySnapshotProfile', schema: 'vulnerability-snapshot.schema.json', required: ['advisoryDataCutoff', 'advisoryDatabaseRefs', 'assessmentResult', 'findings', 'generation', 'implementationManifestRef', 'objectType', 'scannerExecutionNetworking', 'scannerRefs', 'subjectRefs', 'vulnerabilitySnapshotProfile'] },
 }));
 const COMPLETE_REFERENCE_DAG_NODES = [
@@ -59,36 +64,38 @@ const COMPLETE_REFERENCE_DAG_NODES = [
   'test-evidence',
   'vulnerability-snapshot',
 ];
-const REFERENCE_DAG_NODES = [
-  'audit-scope',
-  'implementation-manifest',
-  'provenance',
-  'release-evidence-snapshot',
-  'reproduction',
-  'sbom-envelope',
-];
-const OMITTED_REFERENCE_DAG_OBJECT_TYPES = [
-  'offline-input-archive',
-  'release-preservation-inventory',
-  'test-evidence',
-  'vulnerability-snapshot',
-];
 const MAX_REFERENCE_SEMANTIC_ALTERNATIVES = 256;
+export const V3_RELEASE_EVIDENCE_COMPLETE_ROLE_GRAPH_STATE = 'complete-package-object-role-graph-transitive-resources-blocked';
+const COMPLETE_ROLE_GRAPH_STATE = V3_RELEASE_EVIDENCE_COMPLETE_ROLE_GRAPH_STATE;
 const PORTABLE_PATH_PATTERN = '^(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*(?:^|/)[^/]*\\.(?:/|$))(?!.*(?:^|/)(?:[Cc][Oo][Nn]|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|[Cc][Oo][Mm][1-9]|[Ll][Pp][Tt][1-9])(?:\\.[^/]*)?(?:/|$))[A-Za-z0-9_@+.-]+(?:/[A-Za-z0-9_@+.-]+)*$';
-const RELEASE_REGISTRY_INVARIANT_SHA3_512 = '71fa980328032e31e694ba33312387a420a8b38899cc6335435ed84dcce61d626a8c3a7538b0e906f0d8ccb6df2e22fefb548f9266368c28fba7489a94dc820e';
+const RELEASE_REGISTRY_INVARIANT_SHA3_512 = '1f99bdc102227cc842ac4197223f6a8c404ccd795afcd27406e13ec2a59fe6220de2af11a59ef0347931392afad44f00fc3196839f3adb70250b14e59bfd0587';
 const OFFLINE_INPUT_INVENTORY_SHA3_512 = '42b2c0f85eb687bdbe08cacf97f9427a7da6397731d4354dc39d0122ecfb108dfc2a0cceb3a3734c94ecea9f727a52863e369940739600cb7dd6457bd70657ae';
 const REPRODUCIBILITY_PLAN_SHA3_512 = '387f9002cf988eb54d1b4194087a0f65ae8bcabcae78ad3344c86a14f00d8ca5917e8d43949f61a6b17bd3b7caa3075ad4abe6152563ef53855ef4d57b9ac4b0';
 const REFERENCE_DAG_EDGES = [
   { from: 'audit-scope', to: 'implementation-manifest', field: 'implementationManifestRef' },
   { from: 'audit-scope', to: 'reproduction', field: 'reproductionReportRef' },
+  { from: 'implementation-manifest', to: 'offline-input-archive', field: 'offlineInputArchiveRef' },
   { from: 'provenance', to: 'implementation-manifest', field: 'implementationManifestRef' },
   { from: 'release-evidence-snapshot', to: 'audit-scope', field: 'auditScopeRefs' },
   { from: 'release-evidence-snapshot', to: 'implementation-manifest', field: 'implementationManifestRef' },
   { from: 'release-evidence-snapshot', to: 'provenance', field: 'provenanceRefs' },
+  { from: 'release-evidence-snapshot', to: 'release-preservation-inventory', field: 'preservationInventoryRef' },
   { from: 'release-evidence-snapshot', to: 'reproduction', field: 'reproductionReportRefs' },
   { from: 'release-evidence-snapshot', to: 'sbom-envelope', field: 'sbomRefs' },
+  { from: 'release-evidence-snapshot', to: 'test-evidence', field: 'testEvidenceRefs' },
+  { from: 'release-evidence-snapshot', to: 'vulnerability-snapshot', field: 'vulnerabilitySnapshotRefs' },
+  { from: 'release-preservation-inventory', to: 'audit-scope', field: 'inventoryEntries' },
+  { from: 'release-preservation-inventory', to: 'implementation-manifest', field: 'inventoryEntries' },
+  { from: 'release-preservation-inventory', to: 'offline-input-archive', field: 'inventoryEntries' },
+  { from: 'release-preservation-inventory', to: 'provenance', field: 'inventoryEntries' },
+  { from: 'release-preservation-inventory', to: 'reproduction', field: 'inventoryEntries' },
+  { from: 'release-preservation-inventory', to: 'sbom-envelope', field: 'inventoryEntries' },
+  { from: 'release-preservation-inventory', to: 'test-evidence', field: 'inventoryEntries' },
+  { from: 'release-preservation-inventory', to: 'vulnerability-snapshot', field: 'inventoryEntries' },
   { from: 'reproduction', to: 'implementation-manifest', field: 'implementationManifestRef' },
   { from: 'sbom-envelope', to: 'implementation-manifest', field: 'implementationManifestRef' },
+  { from: 'test-evidence', to: 'implementation-manifest', field: 'implementationManifestRef' },
+  { from: 'vulnerability-snapshot', to: 'implementation-manifest', field: 'implementationManifestRef' },
 ];
 const REPRODUCTION_STEPS = [
   'verify-inventory-without-execution',
@@ -121,9 +128,31 @@ function assertSortedUnique(values, label) {
   assert(sameJson(values, [...values].sort(compareText)), `${label} must be sorted`);
 }
 
+const RELEASE_IDENTITY_CONTRACTS = Object.freeze({
+  buildArtifact: Object.freeze({
+    artifactProfileId: 'QV-BUILD-ARTIFACT-BYTES-v1',
+    digestAlgorithm: 'QV-DIGEST-SHA3-512-v1',
+    objectType: 'build-artifact',
+    preimageId: 'buildArtifactId',
+    preimageProfile: 'qv-hash-frame-v1',
+    purpose: 'build-artifact-id/v1',
+  }),
+  packageObject: Object.freeze({
+    digestAlgorithm: 'QV-DIGEST-SHA3-512-v1',
+    identityFamily: 'package-object',
+    preimageId: 'packageObjectId',
+    preimageProfile: 'qv-hash-frame-v1',
+    purpose: 'package-object-id/v1',
+  }),
+});
+
+function verifyReleaseIdentityContracts(identityContracts) {
+  assert(sameJson(identityContracts, RELEASE_IDENTITY_CONTRACTS), 'release-evidence identity contracts differ from the exact candidate SHA3-512 preimage contract');
+}
+
 function verifyReleaseRegistryInvariants(registry) {
   assert(sameJson(Object.keys(registry || {}).sort(compareText), [
-    'claimLimits', 'developmentCaps', 'format', 'orderingRules', 'ownerAdr', 'profiles',
+    'claimLimits', 'developmentCaps', 'format', 'identityContracts', 'orderingRules', 'ownerAdr', 'profiles',
     'referenceDag', 'resultLanes', 'sbomDocumentProfiles', 'status',
   ]), 'release-evidence registry has an invalid top-level member set');
   assert(sameJson(Object.keys(registry.referenceDag || {}).sort(compareText), [
@@ -139,10 +168,15 @@ function verifyReleaseRegistryInvariants(registry) {
   for (const edge of registry.referenceDag.edges || []) {
     assert(sameJson(Object.keys(edge || {}).sort(compareText), ['field', 'from', 'to']), 'release-evidence DAG edge has an invalid member set');
   }
+  verifyReleaseIdentityContracts(registry.identityContracts);
+  assert(sameJson(registry.orderingRules, V3_RELEASE_EVIDENCE_ORDERING_RULES), 'release-evidence ordering rules differ from the executable semantic-order contract');
+  assert(registry.developmentCaps?.artifactBytes === V3_RELEASE_BUILD_ARTIFACT_MAX_BYTES, 'release-evidence artifact byte cap differs from the executable identity bound');
+  assert(registry.developmentCaps?.packageObjectBytes === V3_RELEASE_PACKAGE_OBJECT_MAX_BYTES, 'release-evidence package-object byte cap differs from the executable identity bound');
   const invariantProjection = {
     claimLimits: registry.claimLimits,
     developmentCaps: registry.developmentCaps,
     format: registry.format,
+    identityContracts: registry.identityContracts,
     orderingRules: registry.orderingRules,
     ownerAdr: registry.ownerAdr,
     referenceDag: {
@@ -217,11 +251,12 @@ function assertClosedSchemaNode(node, path, constraintOverlay = false) {
   }
 }
 
-function verifyCommonSchemaContract(common, pathBytes) {
+function verifyCommonSchemaContract(common, pathBytes, artifactBytes) {
   const portablePath = common?.$defs?.portablePath;
   assert(portablePath?.type === 'string', 'portable path must have string type');
   assert(portablePath.minLength === 1 && portablePath.maxLength === pathBytes, 'portable path development bounds differ from registry');
   assert(portablePath.pattern === PORTABLE_PATH_PATTERN, 'portable path canonical grammar mismatch');
+  assert(common?.$defs?.subject?.properties?.byteLength?.maximum === artifactBytes, 'subject byte-length bound differs from the executable artifact cap');
 }
 
 export function verifyPortablePathCollection(paths, label = 'portable path collection') {
@@ -288,14 +323,14 @@ function verifyRoleSchemaContract(objectType, schema) {
   if (objectType === 'offline-input-archive') {
     assert(schema.properties.networkRequiredForRestore?.const === false, `${contract.schema} must deny a restore-time network dependency`);
     assert(schema.properties.archiveEntries?.minItems === 1 && schema.properties.archiveEntries?.maxItems === 65535, `${contract.schema} archive-entry bounds mismatch`);
-    assert(sameJson(schema.properties.archiveEntries?.items?.required, ['artifactRef', 'byteLength', 'inputClass', 'path', 'sourceIntegrity']), `${contract.schema} archive-entry contract mismatch`);
+    assert(sameJson(schema.properties.archiveEntries?.items?.required, ['artifactRef', 'byteLength', 'inputClass', 'path', 'upstreamIntegrity']), `${contract.schema} archive-entry contract mismatch`);
     assert(schema.properties.archiveEntries?.items?.properties?.artifactRef?.$ref?.endsWith('/buildArtifactReference'), `${contract.schema} must type every preserved input artifact`);
-    const sourceIntegrity = schema.properties.archiveEntries?.items?.properties?.sourceIntegrity;
-    assert(sourceIntegrity?.oneOf?.length === 2, `${contract.schema} must bind source-integrity encoding to its algorithm`);
-    assert(sourceIntegrity.oneOf[0]?.properties?.algorithm?.const === 'SHA-512'
-      && sourceIntegrity.oneOf[0]?.properties?.value?.pattern === '^[0-9a-f]{128}$', `${contract.schema} SHA-512 source-integrity encoding mismatch`);
-    assert(sourceIntegrity.oneOf[1]?.properties?.algorithm?.const === 'SRI-SHA-512'
-      && sourceIntegrity.oneOf[1]?.properties?.value?.pattern === '^sha512-[A-Za-z0-9+/]{86}==$', `${contract.schema} SRI source-integrity encoding mismatch`);
+    assert(schema.properties.archiveEntries?.items?.properties?.byteLength?.maximum === V3_RELEASE_BUILD_ARTIFACT_MAX_BYTES, `${contract.schema} artifact byte-length bound mismatch`);
+    const upstreamIntegrity = schema.properties.archiveEntries?.items?.properties?.upstreamIntegrity;
+    assert(upstreamIntegrity?.type === 'array' && upstreamIntegrity.maxItems === 16, `${contract.schema} must bound upstream integrity evidence independently of QV identity`);
+    assert(upstreamIntegrity.items?.oneOf?.length === 5, `${contract.schema} must bind every upstream integrity encoding to its algorithm`);
+    assert(sameJson(upstreamIntegrity.items?.properties?.algorithm?.enum, ['SHA-256', 'SHA-512', 'SRI-SHA-256', 'SRI-SHA-384', 'SRI-SHA-512']), `${contract.schema} upstream integrity algorithm set mismatch`);
+    assert(upstreamIntegrity.items?.properties?.originProfile?.$ref?.endsWith('/asciiId'), `${contract.schema} upstream integrity must identify its origin profile`);
     assert(schema.oneOf?.length === 2, `${contract.schema} must condition a complete closure claim`);
     assert(schema.oneOf[0]?.properties?.closureResult?.const === 'complete', `${contract.schema} complete closure branch mismatch`);
     assert(schema.oneOf[0]?.properties?.restoreVerificationResult?.const === 'succeeded', `${contract.schema} complete closure must require successful restore verification`);
@@ -303,10 +338,12 @@ function verifyRoleSchemaContract(objectType, schema) {
   } else if (objectType === 'release-preservation-inventory') {
     assert(schema.properties.carrierExcluded?.const === true && schema.properties.snapshotExcluded?.const === true, `${contract.schema} must break carrier/snapshot identity cycles`);
     assert(schema.properties.inventoryEntries?.minItems === 1 && schema.properties.inventoryEntries?.maxItems === 65535, `${contract.schema} inventory-entry bounds mismatch`);
+    assert(schema.properties.inventoryEntries?.items?.properties?.byteLength?.maximum === V3_RELEASE_PACKAGE_OBJECT_MAX_BYTES, `${contract.schema} package-object byte-length bound mismatch`);
     assert(schema.properties.inventoryEntries?.items?.properties?.objectRef?.oneOf?.length === 8, `${contract.schema} must enumerate every preservable evidence role exactly`);
   } else if (objectType === 'test-evidence') {
     assert(schema.properties.implementationManifestRef?.$ref?.endsWith('/implementationManifestReference'), `${contract.schema} must bind the implementation under test`);
-    assert(schema.properties.runnerRefs?.minItems === 1 && schema.properties.suites?.minItems === 1, `${contract.schema} must require runner and suite evidence`);
+    assert(schema.properties.providerQualificationRefs?.minItems === 1
+      && schema.properties.runnerRefs?.minItems === 1 && schema.properties.suites?.minItems === 1, `${contract.schema} must require provider, runner, and suite evidence`);
     assert(schema.oneOf?.length === 2, `${contract.schema} must condition a succeeded result`);
     assert(schema.oneOf[0]?.properties?.result?.const === 'succeeded', `${contract.schema} succeeded result branch mismatch`);
     assert(schema.oneOf[0]?.properties?.suites?.items?.properties?.failed?.const === 0, `${contract.schema} succeeded result must forbid failed tests`);
@@ -325,6 +362,9 @@ function verifyRoleSchemaContract(objectType, schema) {
   } else if (objectType === 'implementation-manifest') {
     assert(schema.properties.environmentProfile?.properties?.deterministicEpoch?.format === 'date-time'
       && schema.properties.environmentProfile?.properties?.deterministicEpoch?.maxLength === 64, `${contract.schema} deterministic epoch must be bounded RFC 3339 date-time`);
+    assert(schema.properties.cryptoProviders?.minItems === 1, `${contract.schema} must identify at least one runtime crypto provider tuple`);
+    assert(!Object.hasOwn(schema.properties.cryptoProviders?.items?.properties || {}, 'qualificationReportRef'), `${contract.schema} must not place descendant qualification reports in the ancestor manifest`);
+    assert(schema.properties.source?.properties?.byteLength?.maximum === V3_RELEASE_BUILD_ARTIFACT_MAX_BYTES, `${contract.schema} source byte-length bound mismatch`);
   } else if (objectType === 'local-capability-report') {
     assert(schema.properties.generatedAt?.format === 'date-time'
       && schema.properties.generatedAt?.maxLength === 64, `${contract.schema} generation time must be bounded RFC 3339 date-time`);
@@ -562,7 +602,11 @@ export function verifyReproducedClaim(record) {
     assert(comparison.result === 'identical', `reproduced comparison ${comparison.subjectPath} is not identical`);
     assert(firstOutputs.has(referenceKey(comparison.firstBuildRef)), `comparison ${comparison.subjectPath} firstBuildRef is not an output of the first builder run`);
     assert(secondOutputs.has(referenceKey(comparison.secondBuildRef)), `comparison ${comparison.subjectPath} secondBuildRef is not an output of the second builder run`);
+    assert(referenceKey(comparison.candidateRef) === referenceKey(comparison.firstBuildRef)
+      && referenceKey(comparison.candidateRef) === referenceKey(comparison.secondBuildRef), `comparison ${comparison.subjectPath} does not reproduce the exact candidate identity`);
   }
+  assert(sameJson([...firstOutputs].sort(compareText), [...comparisonCandidates].sort(compareText)), 'first builder outputs include artifacts outside the reproduced candidate closure');
+  assert(sameJson([...secondOutputs].sort(compareText), [...comparisonCandidates].sort(compareText)), 'second builder outputs include artifacts outside the reproduced candidate closure');
 }
 
 export function verifyV3ReleasePreparationDocuments({ inventory, plan, lockfile }) {
@@ -615,18 +659,19 @@ export function verifyV3ReleaseEvidenceDocuments({ registry, schemas, inventory,
   verifyReleaseRegistryInvariants(registry);
   verifyAuthoritativeReleaseSchemas(schemas);
   assert(registry.format === 'quantum-vault-v3-release-evidence-registry/v1', 'release-evidence registry format mismatch');
-  assert(registry.status === 'proposed-disabled', 'release-evidence registry must remain disabled');
+  assert(registry.status === 'proposed-disabled', 'groundwork release-evidence registry must remain proposed-disabled');
   assert(registry.ownerAdr === '015', 'release-evidence registry must be owned by ADR 015');
   const profileIds = registry.profiles.map((entry) => entry.id);
   assertSortedUnique(profileIds, 'release-evidence profile IDs');
-  assert(registry.profiles.every((entry) => entry.eligibility === 'proposed-disabled'), 'release-evidence profiles must remain disabled');
+  assert(registry.profiles.every((entry) => entry.eligibility === 'proposed-disabled'), 'groundwork release-evidence profiles must remain proposed-disabled');
   const objectTypes = registry.profiles.map((entry) => entry.objectType);
   assertSortedUnique([...objectTypes].sort(compareText), 'release-evidence object types');
-  const sbomIds = registry.sbomDocumentProfiles.map((entry) => entry.id);
+  const primarySbomCandidates = registry.sbomDocumentProfiles
+    .filter((entry) => entry.role === 'primary-candidate');
 
-  assert(registry.referenceDag?.completeness === 'partial-blocking', 'release-evidence DAG must remain explicitly partial until every role schema is closed');
-  assert(sameJson(registry.referenceDag?.omittedObjectTypes, OMITTED_REFERENCE_DAG_OBJECT_TYPES), 'release-evidence DAG must enumerate every omitted referenced object type');
-  assert(sameJson(registry.referenceDag?.nodes, REFERENCE_DAG_NODES), 'release-evidence DAG node set mismatch');
+  assert(registry.referenceDag?.completeness === COMPLETE_ROLE_GRAPH_STATE, 'release-evidence package-object role DAG must be complete while transitive resource closure remains explicitly blocked');
+  assert(sameJson(registry.referenceDag?.omittedObjectTypes, []), 'complete release-evidence package-object role DAG must omit no role');
+  assert(sameJson(registry.referenceDag?.nodes, COMPLETE_REFERENCE_DAG_NODES), 'release-evidence DAG node set mismatch');
   const edgeKeys = registry.referenceDag.edges.map((edge) => `${edge.from}\u0000${edge.to}\u0000${edge.field}`);
   assert(new Set(edgeKeys).size === edgeKeys.length, 'release-evidence DAG edges contain duplicates');
   for (const edge of registry.referenceDag.edges) {
@@ -664,7 +709,7 @@ export function verifyV3ReleaseEvidenceDocuments({ registry, schemas, inventory,
   }
   assert(implementation.properties.outputs.maxItems === registry.developmentCaps.outputCount, 'output development cap differs from registry');
   const common = schemas['common.schema.json'];
-  verifyCommonSchemaContract(common, registry.developmentCaps.pathBytes);
+  verifyCommonSchemaContract(common, registry.developmentCaps.pathBytes, registry.developmentCaps.artifactBytes);
   for (const [definition, objectType] of [
     ['auditScopeReference', 'audit-scope'],
     ['buildArtifactReference', 'build-artifact'],
@@ -679,7 +724,10 @@ export function verifyV3ReleaseEvidenceDocuments({ registry, schemas, inventory,
   ]) {
     assert(exactTypedReferenceObjectType(definition, schemas) === objectType, `${definition} must constrain objectType to ${objectType}`);
   }
-  assert(sameJson(schemas['sbom-envelope.schema.json'].properties.sbomDocumentProfile.enum, sbomIds), 'SBOM schema alternatives differ from registry');
+  assert(primarySbomCandidates.length === 1
+    && primarySbomCandidates[0].id === 'cyclonedx-json-1.7'
+    && primarySbomCandidates[0].eligibility === 'proposed-disabled', 'release-evidence registry must retain exactly one proposed-disabled primary SBOM document candidate');
+  assert(schemas['sbom-envelope.schema.json'].properties.sbomDocumentProfile.const === primarySbomCandidates[0].id, 'SBOM envelope schema profile differs from the exact primary candidate');
 
   const snapshot = schemas['release-evidence-snapshot.schema.json'];
   assert(snapshot.properties.implementationManifestRef.$ref.endsWith('/implementationManifestReference'), 'ReleaseEvidenceSnapshot must reference the ancestor manifest by exact type');
@@ -753,7 +801,10 @@ export function verifyV3ReleaseEvidenceDocuments({ registry, schemas, inventory,
     for (const term of forbiddenWireTerms) assert(!serialized.includes(term), `${name} contains release-evidence term ${term}`);
   }
 
+  const graph = verifyV3ReleaseEvidenceSemanticGraph({ registry, schemas });
+
   return {
+    nodes: graph.nodes,
     schemas: SCHEMA_FILES.length,
     profiles: registry.profiles.length,
     resultLanes: registry.resultLanes.length,
@@ -764,24 +815,26 @@ export function verifyV3ReleaseEvidenceDocuments({ registry, schemas, inventory,
 }
 
 /**
- * Transition-neutral structural validation for incremental ADR 015 review.
- * It permits an honest partial graph, but a complete mode requires every
- * registered content-addressed role and accepted-disabled profile.
+ * Transition-neutral structural validation for ADR 015 review. Synthetic
+ * partial graphs remain testable, while complete mode requires every exact
+ * content-addressed role and accepted-disabled profile without enabling a
+ * creator or a release claim.
  */
 export function verifyV3ReleaseEvidenceSemanticGraph({ registry, schemas, requireComplete = false }) {
   assert(registry.format === 'quantum-vault-v3-release-evidence-registry/v1', 'release-evidence registry format mismatch');
   assert(['proposed-disabled', 'accepted-disabled'].includes(registry.status), 'release-evidence progress status is invalid');
   assert(registry.ownerAdr === '015', 'release-evidence registry owner mismatch');
+  verifyReleaseIdentityContracts(registry.identityContracts);
   const completeness = registry.referenceDag?.completeness;
-  assert(['partial-blocking', 'complete'].includes(completeness), 'release-evidence reference DAG completeness is invalid');
+  assert(['partial-blocking', COMPLETE_ROLE_GRAPH_STATE].includes(completeness), 'release-evidence reference DAG completeness is invalid');
   if (requireComplete) {
-    assert(registry.status === 'accepted-disabled', 'M1 requires an accepted-disabled release-evidence registry');
-    assert(completeness === 'complete', 'M1 requires a complete release-evidence reference DAG');
+    assert(registry.status === 'accepted-disabled', 'complete semantics require an accepted-disabled release-evidence registry');
+    assert(completeness === COMPLETE_ROLE_GRAPH_STATE, 'complete role-graph mechanics require the exact transitive-resources-blocked state');
   }
   const omitted = registry.referenceDag?.omittedObjectTypes;
   assertSortedUnique(omitted, 'release-evidence omitted object types');
   assert(omitted.every((type) => COMPLETE_REFERENCE_DAG_NODES.includes(type)), 'release-evidence DAG omits an unknown object type');
-  assert((completeness === 'complete') === (omitted.length === 0), 'complete release-evidence DAG must have no omissions');
+  assert((completeness === COMPLETE_ROLE_GRAPH_STATE) === (omitted.length === 0), 'complete release-evidence package-object role DAG must have no role omissions');
   const expectedNodes = COMPLETE_REFERENCE_DAG_NODES.filter((type) => !omitted.includes(type));
   assert(sameJson(registry.referenceDag?.nodes, expectedNodes), 'release-evidence DAG nodes must exactly equal the complete role set minus explicit omissions');
   const profileTypes = registry.profiles.map((entry) => entry.objectType);
@@ -794,7 +847,7 @@ export function verifyV3ReleaseEvidenceSemanticGraph({ registry, schemas, requir
   for (const [objectType, contract] of ROLE_SCHEMA_CONTRACTS) verifyRoleSchemaContract(objectType, schemas[contract.schema]);
   for (const profile of registry.profiles) {
     assert(['proposed-disabled', 'accepted-disabled'].includes(profile.eligibility), `${profile.id} eligibility is invalid`);
-    if (requireComplete) assert(profile.eligibility === 'accepted-disabled', `${profile.id} must be accepted-disabled before M1`);
+    if (requireComplete) assert(profile.eligibility === 'accepted-disabled', `${profile.id} must be accepted-disabled`);
     const contract = ROLE_SCHEMA_CONTRACTS.get(profile.objectType);
     assert(contract && profile.schema === contract.schema && profile.id === contract.id, `${profile.objectType} registry profile differs from its closed schema contract`);
   }
@@ -802,7 +855,7 @@ export function verifyV3ReleaseEvidenceSemanticGraph({ registry, schemas, requir
     assertClosedSchemaNode(schema, name);
     validateSchemaReferenceTargets(schema, name, schemas);
   }
-  verifyCommonSchemaContract(schemas['common.schema.json'], registry.developmentCaps.pathBytes);
+  verifyCommonSchemaContract(schemas['common.schema.json'], registry.developmentCaps.pathBytes, registry.developmentCaps.artifactBytes);
   const edgeKeys = registry.referenceDag.edges.map((edge) => `${edge.from}\u0000${edge.to}\u0000${edge.field}`);
   assertSortedUnique(edgeKeys, 'release-evidence DAG edges');
   for (const edge of registry.referenceDag.edges) {
@@ -813,7 +866,7 @@ export function verifyV3ReleaseEvidenceSemanticGraph({ registry, schemas, requir
   }
   const cycle = findReferenceCycle(expectedNodes, registry.referenceDag.edges);
   assert(!cycle, `release-evidence dependency cycle: ${cycle?.join(' -> ')}`);
-  if (requireComplete) {
+  if (completeness === COMPLETE_ROLE_GRAPH_STATE) {
     const roles = [];
     const profilesByType = new Map(registry.profiles.map((entry) => [entry.objectType, entry]));
     for (const from of COMPLETE_REFERENCE_DAG_NODES) {
@@ -837,7 +890,7 @@ export function verifyV3ReleaseEvidenceSemanticGraph({ registry, schemas, requir
     assert(sameJson(edgeKeys, derivedEdgeKeys), 'declared release-evidence DAG edges differ from schema-constrained reference roles');
   }
   return {
-    phase: requireComplete ? 'm1-accepted' : 'g0-review',
+    phase: requireComplete ? 'candidate-complete-role-graph' : 'g0-review',
     schemas: Object.keys(schemas).length,
     profiles: registry.profiles.length,
     nodes: expectedNodes.length,
@@ -854,7 +907,23 @@ export function verifyV3ReleaseEvidenceProgress(inputs) {
   verifyReleaseRegistryInvariants(inputs?.registry);
   verifyAuthoritativeReleaseSchemas(inputs?.schemas);
   verifyV3ReleasePreparationDocuments(inputs);
+  assert(inputs.registry.status === 'proposed-disabled', 'public release-evidence progress validation is restricted to proposed-disabled groundwork');
+  assert(inputs.registry.profiles.every((profile) => profile.eligibility === 'proposed-disabled'), 'public release-evidence progress validation requires every profile to remain proposed-disabled');
+  assert(inputs?.requireComplete !== true, 'accepted-disabled release-evidence transition must pass the phase-aware G0 readiness and authorization gate');
   return verifyV3ReleaseEvidenceSemanticGraph(inputs);
+}
+
+/**
+ * Exact-bound candidate check used only while G0 recomputes its own readiness.
+ * Passing this function proves that an already accepted-disabled registry has
+ * complete package-object role mechanics; it neither changes status nor proves
+ * authorization, portable-carrier closure, or transitive resource closure.
+ */
+export function verifyV3ReleaseEvidenceG0AcceptedDisabledCandidate(inputs) {
+  verifyReleaseRegistryInvariants(inputs?.registry);
+  verifyAuthoritativeReleaseSchemas(inputs?.schemas);
+  verifyV3ReleasePreparationDocuments(inputs);
+  return verifyV3ReleaseEvidenceSemanticGraph({ ...inputs, requireComplete: true });
 }
 
 export async function runV3ReleaseEvidenceCheck({ evidenceDir, rootDir, phase } = {}) {
@@ -873,19 +942,24 @@ export async function runV3ReleaseEvidenceCheck({ evidenceDir, rootDir, phase } 
     const inventory = await readJson(resolve(resolvedEvidenceDir, 'offline-input-inventory.json'));
     const plan = await readJson(resolve(resolvedEvidenceDir, 'reproducibility-plan.json'));
     const lockfile = await readJson(resolve(resolvedRoot, 'package-lock.json'));
-    if (resolvedPhase === 'm1-implementation') {
-      const { runV3G0ReadinessCheck } = await import('./verify-v3-g0-readiness.mjs');
-      const readiness = await runV3G0ReadinessCheck({ rootDir: resolvedRoot });
-      assert(readiness.result === 'verified-ready', `M1 release-evidence validation is blocked by G0: ${readiness.blockers.map((blocker) => blocker.code).join(', ')}`);
-    }
-    return verifyV3ReleaseEvidenceProgress({
+    const progressInputs = {
       registry,
       schemas,
       inventory,
       plan,
       lockfile,
       requireComplete: resolvedPhase === 'm1-implementation',
-    });
+    };
+    if (resolvedPhase === 'm1-implementation') {
+      const { runV3G0ReadinessCheck } = await import('./verify-v3-g0-readiness.mjs');
+      const readiness = await runV3G0ReadinessCheck({ rootDir: resolvedRoot });
+      assert(readiness.result === 'verified-ready', `M1 release-evidence validation is blocked by G0: ${readiness.blockers.map((blocker) => blocker.code).join(', ')}`);
+      return {
+        ...verifyV3ReleaseEvidenceG0AcceptedDisabledCandidate(progressInputs),
+        phase: 'm1-accepted',
+      };
+    }
+    return verifyV3ReleaseEvidenceProgress(progressInputs);
   }
   const schemas = {};
   for (const name of SCHEMA_FILES) schemas[name] = await readJson(resolve(resolvedEvidenceDir, name));

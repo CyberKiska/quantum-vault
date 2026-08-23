@@ -72,3 +72,20 @@ test('dependency verification rejects a prose layer that differs from the manife
   assert.equal(report.ok, false);
   assert.match(report.issues.join('\n'), /README layer table mismatch/);
 });
+
+test('ADR 015 cannot accept package-object identities without its owning ADR 006', () => {
+  const records = {
+    '000': [],
+    '001': ['000'],
+    '006': ['001'],
+    '015': ['001'],
+  };
+  const report = verifyDecisionDependencyModel({
+    records,
+    layers: [['000'], ['001'], ['006'], ['015']],
+    headerRecords: structuredClone(records),
+    documentedLayers: [['000'], ['001'], ['006'], ['015']],
+  });
+  assert.equal(report.ok, false);
+  assert.match(report.issues.join('\n'), /ADR 015 must explicitly depend on ADR 006/);
+});
