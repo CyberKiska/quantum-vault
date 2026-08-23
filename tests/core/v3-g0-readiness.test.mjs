@@ -47,6 +47,20 @@ function clone(value) {
   return structuredClone(value);
 }
 
+test('v3 hash-frame v1 rejects the unregistered recursive NESTED_FRAME type', () => {
+  assert.throws(
+    () => encodeV3PreimageKatFrame({
+      purpose: 'test-only/v1',
+      fields: [{
+        encodedValueHex: Buffer.from('QVHF\x00\x01', 'binary').toString('hex'),
+        id: 1,
+        type: 'NESTED_FRAME',
+      }],
+    }),
+    /type is unknown/,
+  );
+});
+
 const FIXTURE_OWNER = 'principal:automation-g0-a-owner';
 const FIXTURE_REVIEWER = 'principal:automation-g0-b-independent-reviewer';
 const FIXTURE_OWNER_KEYS = generateKeyPairSync('ml-dsa-87');

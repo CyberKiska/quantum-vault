@@ -9,7 +9,6 @@ const TYPE_CODES = new Map([
   ['BOOLEAN', 0x04],
   ['NULL', 0x05],
   ['CANONICAL_JCS', 0x06],
-  ['NESTED_FRAME', 0x07],
 ]);
 const ASCII_ID = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
 const HEX_OCTETS = /^(?:[0-9a-f]{2})*$/;
@@ -56,8 +55,6 @@ function validateEncodedValue(field, bytes) {
   } else if (field.type === 'CANONICAL_JCS') {
     const value = parseJsonBytesStrict(bytes, { source: `preimage KAT field ${field.id}`, maxBytes: MAX_FRAME_BYTES, maxDepth: 64 });
     assert(Buffer.from(canonicalizeJsonToBytes(value)).equals(bytes), `preimage KAT field ${field.id} is not exact RFC 8785 bytes`);
-  } else if (field.type === 'NESTED_FRAME') {
-    assert(bytes.byteLength >= 6 && bytes.subarray(0, 4).equals(Buffer.from('QVHF', 'ascii')), `preimage KAT field ${field.id} is not a nested QV hash frame`);
   }
 }
 
