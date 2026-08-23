@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/public-key-reference-source.schema.json",
+  "title": "Quantum Vault v3 canonical public-key reference source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "canonicalPublicKeyBytes",
+    "keyObjectGeneration",
+    "publicKeyEncodingId",
+    "publicKeySuiteId"
+  ],
+  "properties": {
+    "canonicalPublicKeyBytes": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 2097152,
+      "pattern": "^(?:[0-9a-f]{2})+$"
+    },
+    "keyObjectGeneration": { "$ref": "../common-types.schema.json#/$defs/asciiId" },
+    "publicKeyEncodingId": { "$ref": "../common-types.schema.json#/$defs/asciiId" },
+    "publicKeySuiteId": { "$ref": "../common-types.schema.json#/$defs/asciiId" }
+  }
+}

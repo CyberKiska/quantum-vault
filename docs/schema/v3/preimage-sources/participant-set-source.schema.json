@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/participant-set-source.schema.json",
+  "title": "Quantum Vault v3 candidate ParticipantSet preimage source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["archiveId", "participantSetProfileId", "participants", "schema", "version"],
+  "properties": {
+    "archiveId": { "$ref": "../common-types.schema.json#/$defs/hex32" },
+    "participantSetProfileId": { "const": "QV-PARTICIPANT-SET-v1" },
+    "participants": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 255,
+      "items": { "$ref": "#/$defs/participant" }
+    },
+    "schema": { "const": "quantum-vault-participant-set/v3" },
+    "version": { "const": 3 }
+  },
+  "$defs": {
+    "participant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["authenticationKeyRef", "participantId", "role"],
+      "properties": {
+        "authenticationKeyRef": { "$ref": "#/$defs/publicKeyRef" },
+        "participantId": { "$ref": "../common-types.schema.json#/$defs/hex32" },
+        "role": { "const": "custodian" }
+      }
+    },
+    "publicKeyRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "public-key" } } }
+      ]
+    }
+  }
+}

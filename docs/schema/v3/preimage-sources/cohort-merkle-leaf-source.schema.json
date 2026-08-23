@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/cohort-merkle-leaf-source.schema.json",
+  "title": "Quantum Vault v3 cohort Merkle leaf entry source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "capsuleIndex",
+    "distributionNonce",
+    "fragmentDigest",
+    "fragmentIndex",
+    "fragmentLength",
+    "holderKind",
+    "leafProfileId",
+    "participantAuthenticationKeyRef",
+    "participantId",
+    "participantSetRef",
+    "shareCoordinate",
+    "shareDigest",
+    "shareLength",
+    "stateRef"
+  ],
+  "properties": {
+    "capsuleIndex": { "type": "integer", "minimum": 0, "maximum": 254 },
+    "distributionNonce": { "$ref": "../common-types.schema.json#/$defs/hex32" },
+    "fragmentDigest": { "$ref": "#/$defs/fragmentRef" },
+    "fragmentIndex": { "type": "integer", "minimum": 0, "maximum": 254 },
+    "fragmentLength": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "holderKind": { "enum": ["participant", "personal"] },
+    "leafProfileId": { "const": "QV-STATIC-BINARY-MERKLE-SHA3-512-v1" },
+    "participantAuthenticationKeyRef": {
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/publicKeyRef" }]
+    },
+    "participantId": {
+      "oneOf": [{ "type": "null" }, { "$ref": "../common-types.schema.json#/$defs/hex32" }]
+    },
+    "participantSetRef": {
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/participantSetRef" }]
+    },
+    "shareCoordinate": { "type": "integer", "minimum": 1, "maximum": 255 },
+    "shareDigest": { "$ref": "#/$defs/shareRef" },
+    "shareLength": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "stateRef": { "$ref": "#/$defs/stateRef" }
+  },
+  "allOf": [
+    {
+      "oneOf": [
+        {
+          "required": ["holderKind", "participantAuthenticationKeyRef", "participantId", "participantSetRef"],
+          "properties": {
+            "holderKind": { "const": "personal" },
+            "participantAuthenticationKeyRef": { "type": "null" },
+            "participantId": { "type": "null" },
+            "participantSetRef": { "type": "null" }
+          }
+        },
+        {
+          "required": ["holderKind", "participantAuthenticationKeyRef", "participantId", "participantSetRef"],
+          "properties": {
+            "holderKind": { "const": "participant" },
+            "participantAuthenticationKeyRef": { "$ref": "#/$defs/publicKeyRef" },
+            "participantId": { "$ref": "../common-types.schema.json#/$defs/hex32" },
+            "participantSetRef": { "$ref": "#/$defs/participantSetRef" }
+          }
+        }
+      ]
+    }
+  ],
+  "$defs": {
+    "fragmentRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "payload-fragment" } } }
+      ]
+    },
+    "participantSetRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "participant-set" } } }
+      ]
+    },
+    "publicKeyRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "public-key" } } }
+      ]
+    },
+    "shareRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "recovery-share" } } }
+      ]
+    },
+    "stateRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "archive-state" } } }
+      ]
+    }
+  }
+}

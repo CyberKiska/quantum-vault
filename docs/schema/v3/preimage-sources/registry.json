@@ -1,0 +1,216 @@
+{
+  "format": "quantum-vault-v3-preimage-source-registry/v1",
+  "status": "proposed-disabled",
+  "digestAlgorithm": "QV-DIGEST-SHA3-512-v1",
+  "preimageProfile": "qv-hash-frame-v1",
+  "supportSchemas": [
+    {
+      "bundlePath": "docs/schema/v3/common-types.schema.json",
+      "sha3_512": "d4f76d1348249ade2cf2396cbe300d1c2ad4877471307b420f3a5fc605713af6d1a3640fd7b79c4a24dd3a2dd9c22e539912a6ad8254eb63cf54177854d60994"
+    },
+    {
+      "bundlePath": "docs/schema/v3/release-evidence/common.schema.json",
+      "sha3_512": "502e51c0c3ab0b28d3ba85c298d65664b95960291d5964cbadc27bba9f45135ccf80fc534b47f27ded988e3493d346306e44df1c64b0aef303c0c5ebd516aef7"
+    }
+  ],
+  "entries": [
+    {
+      "preimageId": "buildArtifactId",
+      "objectType": "build-artifact",
+      "purpose": "build-artifact-id/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 4096,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/build-artifact-source.schema.json",
+        "schemaSha3_512": "0d89693ba479661dd8a9ebf84c1519866ef411920b26cf1b1ea468effda6aabd2bbb10fdc6b2c2abf662b0298a27381674a39691d82030e9d8394fcbaa41fe82"
+      },
+      "semanticValidator": "none",
+      "fields": [
+        { "id": 1, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "artifactProfileId" } },
+        { "id": 2, "type": "OCTETS", "source": { "kind": "external-artifact-bytes", "maximumBytes": 1000000, "minimumBytes": 0 } }
+      ]
+    },
+    {
+      "preimageId": "ceremonyResultId",
+      "objectType": "custody-ceremony-result",
+      "purpose": "custody-ceremony-result-id/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 16384,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/ceremony-result-source.schema.json",
+        "schemaSha3_512": "edd5e22c31f72160d3a919799f32989439c786eca55e5a7822b3a0a377114ebc1830a1833b4f3fb76df0e6aedece780faf14aee521c4f0ac92e881f7b9227ed8"
+      },
+      "semanticValidator": "ceremony-result-v1",
+      "fields": [
+        { "id": 1, "type": "CANONICAL_JCS", "source": { "kind": "canonical-source-object" } }
+      ]
+    },
+    {
+      "preimageId": "cohortId",
+      "objectType": "custody-cohort",
+      "purpose": "custody-cohort-id/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 16384,
+        "schemaBundlePath": "docs/schema/v3/custody-cohort.schema.json",
+        "schemaSha3_512": "c59c278ca084e23b38e6931507ae126108bdb1355d1aa6ae5e5bd4914af3ea766dbc0dbd6b978cd8c8510e3cc155b0471d433c6acecb3b2af6c499897872cc61"
+      },
+      "semanticValidator": "custody-cohort-v1",
+      "fields": [
+        { "id": 1, "type": "CANONICAL_JCS", "source": { "kind": "canonical-source-object" } }
+      ]
+    },
+    {
+      "preimageId": "merkleLeafHash",
+      "objectType": "cohort-merkle-leaf",
+      "purpose": "cohort-merkle-leaf/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 1048576,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/cohort-merkle-leaf-source.schema.json",
+        "schemaSha3_512": "45cae1669e43533a82224572b8452347f76ebee65a4ea61d56b2e8ab1c189d5a84ae0ac4e8bc22e8fd8d3e79896d544a4a87933f46eaeae01a52ce04ef217d98"
+      },
+      "semanticValidator": "cohort-merkle-leaf-v1",
+      "fields": [
+        { "id": 1, "type": "OCTETS", "source": { "hex": "00", "kind": "literal-hex" } },
+        { "id": 2, "type": "CANONICAL_JCS", "source": { "kind": "canonical-source-object" } }
+      ]
+    },
+    {
+      "preimageId": "merkleNodeHash",
+      "objectType": "cohort-merkle-node",
+      "purpose": "cohort-merkle-node/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 4096,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/cohort-merkle-node-source.schema.json",
+        "schemaSha3_512": "fed3a961876c1d333cd25122693cdfcde7e82378ec3383b2fe873bad9861629ed6d090c38fc2d3b239bd82f6aa9e9eb30c3dfdbe51eb5883b32979d680f1bcb4"
+      },
+      "semanticValidator": "none",
+      "fields": [
+        { "id": 1, "type": "OCTETS", "source": { "hex": "01", "kind": "literal-hex" } },
+        { "id": 2, "type": "OCTETS", "source": { "kind": "member-hex-octets", "member": "leftChildHash" } },
+        { "id": 3, "type": "OCTETS", "source": { "kind": "member-hex-octets", "member": "rightChildHash" } }
+      ]
+    },
+    {
+      "preimageId": "merkleRoot",
+      "objectType": "cohort-merkle-root",
+      "purpose": "cohort-merkle-root/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 4096,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/cohort-merkle-root-source.schema.json",
+        "schemaSha3_512": "cda2f51cf60265b9eeb9c87bab18c4cf4d0552aedd46fb45de65b45703611b51d6f1d2300281ab877546ba4f43970dc1698423494ad28f6f759e235f93eadad5"
+      },
+      "semanticValidator": "none",
+      "fields": [
+        { "id": 1, "type": "ASCII_ID", "source": { "kind": "literal-ascii", "value": "QV-STATIC-BINARY-MERKLE-SHA3-512-v1" } },
+        { "id": 2, "type": "ASCII_ID", "source": { "kind": "literal-ascii", "value": "QV-DIGEST-SHA3-512-v1" } },
+        { "id": 3, "type": "UINT64", "source": { "kind": "member-uint64", "member": "leafCount" } },
+        { "id": 4, "type": "OCTETS", "source": { "kind": "member-hex-octets", "member": "root" } }
+      ]
+    },
+    {
+      "preimageId": "packageObjectId",
+      "objectType": "package-object",
+      "purpose": "package-object-id/v1",
+      "source": {
+        "discriminatorMember": "objectType",
+        "kind": "object-type-dispatch",
+        "maximumJsonBytes": 1048576,
+        "schemas": [
+          { "objectType": "audit-scope", "schemaBundlePath": "docs/schema/v3/release-evidence/audit-scope.schema.json", "schemaSha3_512": "0174b895d156f7592f62510b301abf67cc2dc5923f65452f557ca706bf893ccd92b73eabc61be0dec08116a93bd72b17bb08bb57bfb2106462c49fa6468fe8d9" },
+          { "objectType": "implementation-manifest", "schemaBundlePath": "docs/schema/v3/release-evidence/implementation-manifest.schema.json", "schemaSha3_512": "f52626f1768edd2a43d505108e7f22aeb3eb623ff326f86b4b95b500879504b562434ef7ffde4944006d46770f0ff0cf04952e3f1471bac71488df7e6db01ef3" },
+          { "objectType": "offline-input-archive", "schemaBundlePath": "docs/schema/v3/release-evidence/offline-input-archive.schema.json", "schemaSha3_512": "ce58600561f88f20c20d16a077695fb84feb435b3c8a8873333a00164cda2fd10da58d64dab5046f1ba6774872b8e1799c82047cfffa83505a39229ec8f86880" },
+          { "objectType": "provenance", "schemaBundlePath": "docs/schema/v3/release-evidence/provenance.schema.json", "schemaSha3_512": "af0bd2900ea3408530d27d95a5bd386e2ed2726726ce5c60bfd16a044c45a9c39dc1af4f3f7f498b2a0d005e82b605e321079a30dd8f34d4a7fb11976c1f605c" },
+          { "objectType": "release-evidence-snapshot", "schemaBundlePath": "docs/schema/v3/release-evidence/release-evidence-snapshot.schema.json", "schemaSha3_512": "fc2825b6b4ddae2145659d12bc423a6a6275b9c206dce5ebc49e0c94582915a2b02279356854414b626ecab53c6e2aa24466666f45b1cae938cd3cbc511878ce" },
+          { "objectType": "release-preservation-inventory", "schemaBundlePath": "docs/schema/v3/release-evidence/release-preservation-inventory.schema.json", "schemaSha3_512": "a90ddbcec7758a05386638c7b6fb5728c51add412eb4e071f4ae782bb83e235d14e5b43dfd9ac87a431bca6201c40451eb049249be6cb3325b7283af0641a81d" },
+          { "objectType": "reproduction", "schemaBundlePath": "docs/schema/v3/release-evidence/reproduction.schema.json", "schemaSha3_512": "1478dce0090f413e3903b74b5597dafda65ad76d395356397e4c959fcaee555d1eae652ac7e4b21a2c7e7222b72df1e92e9e2a5965edbe57c45fe28c585ee371" },
+          { "objectType": "sbom-envelope", "schemaBundlePath": "docs/schema/v3/release-evidence/sbom-envelope.schema.json", "schemaSha3_512": "73742aa5f8ab4880b6b46b4ccf112a915cea88a2168f99fc797bec03c59d04a55729f2133b26c11aefd59231b4fd07989d6860b3462bd5f0af651afad78d5e1e" },
+          { "objectType": "test-evidence", "schemaBundlePath": "docs/schema/v3/release-evidence/test-evidence.schema.json", "schemaSha3_512": "4892de1cb3f931349dba5a26d9dd5104e7a3c5c4507430af03bfaad254327a34f8a2a48cb2a087cde6050167f87df3b7ee1ae3452b15227322cf0ddfc7eccc2e" },
+          { "objectType": "vulnerability-snapshot", "schemaBundlePath": "docs/schema/v3/release-evidence/vulnerability-snapshot.schema.json", "schemaSha3_512": "06cc7f3ea377142c680f1542d3bf837f2d099355bfd892610e2af25d898cc967dedc2158d482c48bd71aadf3d04bb6b98fff67c80c2dcfdac7c2ad3e299e183a" }
+        ]
+      },
+      "semanticValidator": "none",
+      "fields": [
+        { "id": 1, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "objectType" } },
+        { "id": 2, "type": "CANONICAL_JCS", "source": { "kind": "canonical-source-object" } }
+      ]
+    },
+    {
+      "preimageId": "participantSetId",
+      "objectType": "participant-set",
+      "purpose": "participant-set-id/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 1048576,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/participant-set-source.schema.json",
+        "schemaSha3_512": "512d8c915be01660bf071e137405a262eb9430819a3b689efeb3342b1bf43c9704c0ac51496e79278c308de4159a6fd04a9bd08b8c227803687f95dc13b5b035"
+      },
+      "semanticValidator": "participant-set-v1",
+      "fields": [
+        { "id": 1, "type": "CANONICAL_JCS", "source": { "kind": "canonical-source-object" } }
+      ]
+    },
+    {
+      "preimageId": "publicKeyRef",
+      "objectType": "public-key",
+      "purpose": "public-key-reference/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 2097152,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/public-key-reference-source.schema.json",
+        "schemaSha3_512": "c9d84ae4d2652e5d85dfe85231dab3575360a59ff45ca74195cd57acd6c9e4cd31961102e11f8922b5aad3df96df678351b9f75760ef8ed00f639a1ed9531ecd"
+      },
+      "semanticValidator": "none",
+      "fields": [
+        { "id": 1, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "keyObjectGeneration" } },
+        { "id": 2, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "publicKeySuiteId" } },
+        { "id": 3, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "publicKeyEncodingId" } },
+        { "id": 4, "type": "OCTETS", "source": { "kind": "member-hex-octets", "member": "canonicalPublicKeyBytes" } }
+      ]
+    },
+    {
+      "preimageId": "recoveryRouteId",
+      "objectType": "recovery-route",
+      "purpose": "recovery-route-id/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 16384,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/recovery-route-source.schema.json",
+        "schemaSha3_512": "5448386afb26591ce43e22c3d9899d8439ea854ee2aa26b5d2daef9b230b82b87761847cedb669fb66fc97a91d0e12a0937a194de113127c34283e88e1cb0621"
+      },
+      "semanticValidator": "none",
+      "fields": [
+        { "id": 1, "type": "CANONICAL_JCS", "source": { "kind": "canonical-source-object" } }
+      ]
+    },
+    {
+      "preimageId": "stateId",
+      "objectType": "archive-state",
+      "purpose": "archive-state-id/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 16384,
+        "schemaBundlePath": "docs/schema/v3/archive-state.schema.json",
+        "schemaSha3_512": "46e113f412e2d2dec469524461b268afdc5729aedeb473dfef04399d8321bf4d67f4f2fb975ca68e1b274542dc61c2015cf5010c587c0c489162d066f27772a5"
+      },
+      "semanticValidator": "none",
+      "fields": [
+        { "id": 1, "type": "CANONICAL_JCS", "source": { "kind": "canonical-source-object" } }
+      ]
+    }
+  ],
+  "residuals": [
+    { "preimageId": "closureCommitment", "ownerAdr": "011", "blockingDecisions": ["exact closed RecoveryClosure schema", "exact numeric field table"] },
+    { "preimageId": "envelopeId", "ownerAdr": "009", "blockingDecisions": ["exact envelope binary grammar", "exact numeric field table"] },
+    { "preimageId": "fragmentCommitment", "ownerAdr": "011", "blockingDecisions": ["accepted fragment profile and codec", "exact numeric field table"] },
+    { "preimageId": "packageSnapshotId", "ownerAdr": "006", "blockingDecisions": ["exact snapshot stage and critical-root profiles", "exact closed manifest schema", "exact numeric field table"] },
+    { "preimageId": "payloadId", "ownerAdr": "009", "blockingDecisions": ["exact payload binary grammar", "exact numeric field table"] },
+    { "preimageId": "publicDescriptionRef", "ownerAdr": "007", "blockingDecisions": ["exact closed PublicDescription schema", "exact numeric field table"] },
+    { "preimageId": "representationManifestRef", "ownerAdr": "007", "blockingDecisions": ["exact logical-name normalization profile", "exact numeric field table"] },
+    { "preimageId": "shareCommitment", "ownerAdr": "011", "blockingDecisions": ["exact GF(256) share profile and encoding", "exact numeric field table"] },
+    { "preimageId": "signatureRequestMatchingDigest", "ownerAdr": "010", "blockingDecisions": ["exact request profile", "exact numeric field table"] }
+  ]
+}

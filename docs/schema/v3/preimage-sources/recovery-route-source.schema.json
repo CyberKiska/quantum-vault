@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/recovery-route-source.schema.json",
+  "title": "Quantum Vault v3 candidate RecoveryRouteDescriptor preimage source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "archiveId",
+    "recoverySecretProfileId",
+    "routeNonce",
+    "schema",
+    "thresholdSlotSuiteId",
+    "version"
+  ],
+  "properties": {
+    "archiveId": { "$ref": "../common-types.schema.json#/$defs/hex32" },
+    "recoverySecretProfileId": { "const": "QV-RECOVERY-SECRET-32-v1" },
+    "routeNonce": { "$ref": "../common-types.schema.json#/$defs/hex32" },
+    "schema": { "const": "quantum-vault-recovery-route/v3" },
+    "thresholdSlotSuiteId": { "const": "QV-SLOT-THRESHOLD-32-KMAC256-AES-256-KW-v1" },
+    "version": { "const": 3 }
+  }
+}

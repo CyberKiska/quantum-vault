@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/ceremony-result-source.schema.json",
+  "title": "Quantum Vault v3 candidate CeremonyResult preimage source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "actorAuthenticationKeyRef",
+    "archiveId",
+    "ceremonyKind",
+    "ceremonyResultProfileId",
+    "custodySchemeId",
+    "distributionNonce",
+    "fragmentCount",
+    "fragmentProfileId",
+    "fragmentRecoveryCount",
+    "indexProfileId",
+    "outputCardinality",
+    "participantSetRef",
+    "predecessorCohortRef",
+    "predecessorShareEpoch",
+    "recoveryRouteRef",
+    "rootDescriptor",
+    "schema",
+    "sessionNonce",
+    "shareCount",
+    "shareEpoch",
+    "shareProfileId",
+    "shareThreshold",
+    "stateRef",
+    "version"
+  ],
+  "properties": {
+    "actorAuthenticationKeyRef": { "$ref": "#/$defs/publicKeyRef" },
+    "archiveId": { "$ref": "../common-types.schema.json#/$defs/hex32" },
+    "ceremonyKind": { "enum": ["dealer-genesis", "state-rebind"] },
+    "ceremonyResultProfileId": { "const": "QV-CUSTODY-CEREMONY-RESULT-v1" },
+    "custodySchemeId": { "$ref": "../common-types.schema.json#/$defs/asciiId" },
+    "distributionNonce": { "$ref": "../common-types.schema.json#/$defs/hex32" },
+    "fragmentCount": { "type": "integer", "minimum": 1, "maximum": 255 },
+    "fragmentProfileId": { "$ref": "../common-types.schema.json#/$defs/asciiId" },
+    "fragmentRecoveryCount": { "type": "integer", "minimum": 1, "maximum": 255 },
+    "indexProfileId": { "const": "QV-CONTIGUOUS-CAPSULE-INDEX-v1" },
+    "outputCardinality": { "type": "integer", "minimum": 1, "maximum": 255 },
+    "participantSetRef": { "$ref": "#/$defs/participantSetRef" },
+    "predecessorCohortRef": {
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/cohortRef" }]
+    },
+    "predecessorShareEpoch": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+      ]
+    },
+    "recoveryRouteRef": { "$ref": "#/$defs/recoveryRouteRef" },
+    "rootDescriptor": { "$ref": "../common-types.schema.json#/$defs/merkleRootDescriptor" },
+    "schema": { "const": "quantum-vault-custody-ceremony-result/v3" },
+    "sessionNonce": { "$ref": "../common-types.schema.json#/$defs/hex32" },
+    "shareCount": { "type": "integer", "minimum": 1, "maximum": 255 },
+    "shareEpoch": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "shareProfileId": { "$ref": "../common-types.schema.json#/$defs/asciiId" },
+    "shareThreshold": { "type": "integer", "minimum": 1, "maximum": 255 },
+    "stateRef": { "$ref": "#/$defs/stateRef" },
+    "version": { "const": 3 }
+  },
+  "allOf": [
+    {
+      "oneOf": [
+        {
+          "required": ["ceremonyKind", "predecessorCohortRef", "predecessorShareEpoch", "shareEpoch"],
+          "properties": {
+            "ceremonyKind": { "const": "dealer-genesis" },
+            "predecessorCohortRef": { "type": "null" },
+            "predecessorShareEpoch": { "type": "null" },
+            "shareEpoch": { "const": 0 }
+          }
+        },
+        {
+          "required": ["ceremonyKind", "predecessorCohortRef", "predecessorShareEpoch", "shareEpoch"],
+          "properties": {
+            "ceremonyKind": { "const": "state-rebind" },
+            "predecessorCohortRef": { "$ref": "#/$defs/cohortRef" },
+            "predecessorShareEpoch": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+            "shareEpoch": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+          }
+        }
+      ]
+    }
+  ],
+  "$defs": {
+    "cohortRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "custody-cohort" } } }
+      ]
+    },
+    "participantSetRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "participant-set" } } }
+      ]
+    },
+    "publicKeyRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "public-key" } } }
+      ]
+    },
+    "recoveryRouteRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "recovery-route" } } }
+      ]
+    },
+    "stateRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "archive-state" } } }
+      ]
+    }
+  }
+}
