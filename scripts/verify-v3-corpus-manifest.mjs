@@ -1,6 +1,8 @@
-import { readFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { readFile, readdir } from 'node:fs/promises';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readJsonStrict } from './lib/strict-json.mjs';
+import { readV3ReviewPhase, validationModeForV3Phase } from './lib/v3-phase.mjs';
 
 const REQUIRED_LANES = ['positive', 'boundary', 'negative'];
 const REQUIRED_CRITICAL_COVERAGE = [
@@ -36,7 +38,23 @@ function assert(condition, message) {
 }
 
 export function extractReviewInvariantIds(markdown) {
-  return [...new Set(markdown.match(/INV-[A-Z]+(?:-[A-Z]+)*-\d{3}/g) || [])].sort(compareText);
+  const rowIds = [...markdown.matchAll(/^\|\s*`(INV-[A-Z]+(?:-[A-Z]+)*-\d{3})`\s*\|/gm)]
+    .map((match) => match[1]);
+  assert(rowIds.length > 0, 'review brief contains no invariant ledger rows');
+  const duplicates = [...new Set(rowIds.filter((id, index) => rowIds.indexOf(id) !== index))].sort(compareText);
+  assert(duplicates.length === 0, `review brief contains duplicate invariant ledger IDs: ${duplicates.join(',')}`);
+  return rowIds.sort(compareText);
+}
+
+async function listRelativeFiles(directory, root = directory) {
+  const files = [];
+  const entries = await readdir(directory, { withFileTypes: true });
+  for (const entry of entries.sort((left, right) => compareText(left.name, right.name))) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) files.push(...await listRelativeFiles(path, root));
+    else if (entry.isFile()) files.push(relative(root, path));
+  }
+  return files;
 }
 
 export function verifyV3CorpusManifest(index, reviewInvariantIds) {
@@ -100,23 +118,37 @@ export function verifyV3CorpusManifest(index, reviewInvariantIds) {
 }
 
 export async function runV3CorpusManifestCheck({
+  rootDir,
+  phase,
   indexPath,
   invariantRegistryPath,
   internalReviewBriefPath,
 } = {}) {
   const scriptDir = dirname(fileURLToPath(import.meta.url));
-  const rootDir = resolve(scriptDir, '..');
-  const resolvedIndexPath = indexPath || resolve(rootDir, 'docs/schema/corpus/v3/index.json');
-  const resolvedRegistryPath = invariantRegistryPath || resolve(rootDir, 'docs/schema/v3/registry/review-invariants.json');
-  const index = JSON.parse(await readFile(resolvedIndexPath, 'utf8'));
-  const registry = JSON.parse(await readFile(resolvedRegistryPath, 'utf8'));
+  const resolvedRoot = rootDir || resolve(scriptDir, '..');
+  const resolvedPhase = await readV3ReviewPhase({ rootDir: resolvedRoot, phase });
+  const validationMode = validationModeForV3Phase(resolvedPhase);
+  const resolvedIndexPath = indexPath || resolve(resolvedRoot, 'docs/schema/corpus/v3/index.json');
+  const resolvedRegistryPath = invariantRegistryPath || resolve(resolvedRoot, 'docs/schema/v3/registry/review-invariants.json');
+  const index = await readJsonStrict(resolvedIndexPath);
+  const registry = await readJsonStrict(resolvedRegistryPath);
   assert(registry.format === 'quantum-vault-v3-review-invariant-registry/v1', 'review invariant registry format mismatch');
-  assert(registry.status === 'proposed', 'review invariant registry must remain proposed');
+  const allowedInvariantStatuses = validationMode === 'groundwork'
+    ? ['proposed']
+    : validationMode === 'progress'
+      ? ['accepted-review-input', 'proposed']
+      : ['accepted-review-input'];
+  assert(allowedInvariantStatuses.includes(registry.status), `review invariant registry status is invalid for ${resolvedPhase}`);
   assert(Array.isArray(registry.invariants), 'review invariant registry must contain an invariants array');
   assert(new Set(registry.invariants).size === registry.invariants.length, 'review invariant registry contains duplicate IDs');
   assert(sameJson(registry.invariants, [...registry.invariants].sort(compareText)), 'review invariant registry must be sorted by ID');
 
   const report = verifyV3CorpusManifest(index, registry.invariants);
+  const corpusFiles = await listRelativeFiles(dirname(resolvedIndexPath));
+  assert(
+    sameJson(corpusFiles, ['README.md', 'index.json']),
+    `planned v3 corpus contains undeclared vector files: ${corpusFiles.join(',')}`,
+  );
   report.internalVerified = false;
   if (internalReviewBriefPath) {
     const reviewBrief = await readFile(internalReviewBriefPath, 'utf8');
@@ -137,7 +169,7 @@ async function main() {
   const report = await runV3CorpusManifestCheck(verifyInternal ? {
     internalReviewBriefPath: resolve(rootDir, 'docs/internal/rework-v3/review-brief.md'),
   } : undefined);
-  console.log(`V3 corpus manifest: PASS (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; vectors remain planned; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
+  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; vectors remain planned; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

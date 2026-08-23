@@ -1,6 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readJsonStrict } from './lib/strict-json.mjs';
 
 const EXPECTED_ADRS = Array.from({ length: 16 }, (_, index) => String(index).padStart(3, '0'));
 const REQUIRED_HEADERS = [
@@ -8,6 +9,7 @@ const REQUIRED_HEADERS = [
   'blocks',
   'decisionOwner',
   'generation',
+  'grammarPreimageApplicability',
   'implementationOwner',
   'independentReviewers',
   'lastUpdated',
@@ -23,6 +25,11 @@ const REQUIRED_AREAS = [
   'primarySources',
   'vectors',
 ];
+const GRAMMAR_PREIMAGE_RATIONALE_BY_ADR = new Map(EXPECTED_ADRS.map((adr) => [adr, null]));
+GRAMMAR_PREIMAGE_RATIONALE_BY_ADR.set('000', 'this ADR defines threat, trust, result, and release-boundary semantics; it owns no artifact grammar or identity preimage');
+GRAMMAR_PREIMAGE_RATIONALE_BY_ADR.set('003', 'this ADR defines disclosure threats, policy results, and nonclaims; ADRs 004 and 006 own the carrier grammar and identity preimages');
+GRAMMAR_PREIMAGE_RATIONALE_BY_ADR.set('008', 'this ADR defines parser and operational ceilings consumed by other grammars; it owns no artifact grammar or identity preimage');
+GRAMMAR_PREIMAGE_RATIONALE_BY_ADR.set('014', 'this ADR defines provider, runtime, and qualification behavior outside normative artifact bytes; ADR 015 owns release-evidence object grammars');
 
 function compareText(left, right) {
   if (left < right) return -1;
@@ -59,7 +66,11 @@ function parseHeaderLines(markdown) {
   for (const line of lines.slice(1)) {
     if (line.startsWith('## ')) break;
     const match = /^([^:]+):\s*(.*)$/.exec(line);
-    if (match) header[match[1].trim().toLowerCase()] = match[2].trim();
+    if (match) {
+      const name = match[1].trim().toLowerCase();
+      assert(!Object.hasOwn(header, name), `duplicate ADR metadata header ${JSON.stringify(name)}`);
+      header[name] = match[2].trim();
+    }
   }
   return header;
 }
@@ -69,11 +80,41 @@ function headingMatches(headings, expression) {
 }
 
 function ownerState(value) {
-  if (value === null) return 'missing';
-  return /\bunassigned\b/i.test(value) ? 'unassigned' : 'named';
+  if (value === null || value.trim().length === 0) return 'missing';
+  const normalized = value.trim();
+  return /^(?:missing\b|none\b|null\b|tbd\b|to be assigned\b|unassigned\b)/i.test(normalized)
+    || /\bnamed owner required\b/i.test(normalized)
+    ? 'unassigned'
+    : 'named';
 }
 
-export function inspectAdrMarkdown(markdown, { adr, grammarPreimageApplicable }) {
+export function parseAdrPrincipalList(value, label = 'ADR principal list') {
+  if (value === null || ownerState(value) !== 'named') return [];
+  const principals = value.split(',').map((entry) => entry.trim());
+  assert(principals.every((entry) => entry.length > 0), `${label} contains an empty principal`);
+  assert(value === principals.join(', '), `${label} must use canonical comma-space separation`);
+  assertSortedUnique(principals, label);
+  return principals;
+}
+
+function parseGrammarPreimageApplicability(value, adr) {
+  assert(typeof value === 'string' && value.length > 0, `ADR ${adr} grammar/preimage applicability header is missing`);
+  const parsed = value === 'applicable'
+    ? { applicable: true, rationale: null }
+    : (() => {
+      const match = /^not-applicable — (.{20,1024})$/.exec(value);
+      assert(match, `ADR ${adr} grammar/preimage applicability must be "applicable" or "not-applicable — <specific rationale>"`);
+      return { applicable: false, rationale: match[1] };
+    })();
+  if (GRAMMAR_PREIMAGE_RATIONALE_BY_ADR.has(adr)) {
+    const expectedRationale = GRAMMAR_PREIMAGE_RATIONALE_BY_ADR.get(adr);
+    assert(parsed.applicable === (expectedRationale === null)
+      && parsed.rationale === expectedRationale, `ADR ${adr} grammar/preimage applicability differs from the verifier-owned G0 classification`);
+  }
+  return parsed;
+}
+
+export function inspectAdrMarkdown(markdown, { adr }) {
   const header = parseHeaderLines(markdown);
   const headings = markdown
     .split(/\r?\n/)
@@ -83,11 +124,13 @@ export function inspectAdrMarkdown(markdown, { adr, grammarPreimageApplicable })
   const decisionOwner = header['decision owner'] || null;
   const implementationOwner = header['implementation owner'] || null;
   const independentReviewers = header['independent reviewers'] || null;
+  const grammarPreimage = parseGrammarPreimageApplicability(header['grammar/preimage applicability'], adr);
   const headerPresence = {
     acceptanceDependencies: Boolean(header['acceptance dependencies'] || header['depends on']),
     blocks: Boolean(header.blocks),
     decisionOwner: Boolean(decisionOwner),
     generation: Boolean(header['format/profile generation'] || header['format generation']),
+    grammarPreimageApplicability: Boolean(header['grammar/preimage applicability']),
     implementationOwner: Boolean(implementationOwner),
     independentReviewers: Boolean(independentReviewers),
     lastUpdated: Boolean(header['last updated']),
@@ -99,7 +142,7 @@ export function inspectAdrMarkdown(markdown, { adr, grammarPreimageApplicable })
   const nonclaimsPresent = headingMatches(headings, /(^| )non ?claims?( |$)/);
   const areaPresence = {
     claimsNonclaims: claimsPresent && nonclaimsPresent,
-    grammarPreimage: grammarPreimageApplicable
+    grammarPreimage: grammarPreimage.applicable
       ? headingMatches(headings, /(grammar|preimage|canonical|manifest|object|state machine|stream|carrier)/)
       : true,
     limits: headingMatches(headings, /(limit|resource|ceiling|bound|cardinality|padding and length|parser|cancellation)/),
@@ -120,7 +163,14 @@ export function inspectAdrMarkdown(markdown, { adr, grammarPreimageApplicable })
       implementationOwner: implementationOwnerState,
       independentReviewers: reviewerState,
     },
-    grammarPreimageApplicable,
+    sourceHeaders: {
+      acceptanceDependencies: header['acceptance dependencies'] || header['depends on'] || null,
+      decisionOwner,
+      implementationOwner,
+      independentReviewers,
+    },
+    grammarPreimageApplicable: grammarPreimage.applicable,
+    grammarPreimageNotApplicableRationale: grammarPreimage.rationale,
     missingHeaders,
     missingAreas,
     semanticCompleteness: 'not-independently-reviewed',
@@ -128,21 +178,28 @@ export function inspectAdrMarkdown(markdown, { adr, grammarPreimageApplicable })
   };
 }
 
-export async function scanInternalAdrDirectory(internalDecisionDir, applicabilityByAdr) {
+export function scanInternalAdrMarkdownRecords(entries) {
+  assert(Array.isArray(entries), 'internal ADR markdown entries must be an array');
+  const records = [];
+  for (const entry of [...entries].sort((left, right) => compareText(left.name, right.name))) {
+    const match = /^(\d{3})-.*\.md$/.exec(entry.name);
+    if (!match) continue;
+    const adr = match[1];
+    records.push(inspectAdrMarkdown(entry.markdown, { adr }));
+  }
+  return records;
+}
+
+export async function scanInternalAdrDirectory(internalDecisionDir) {
   const names = (await readdir(internalDecisionDir))
     .filter((name) => /^\d{3}-.*\.md$/.test(name))
     .sort(compareText);
-  const records = [];
+  const entries = [];
   for (const name of names) {
-    const adr = name.slice(0, 3);
-    assert(Object.hasOwn(applicabilityByAdr, adr), `missing grammar/preimage applicability for ADR ${adr}`);
     const markdown = await readFile(resolve(internalDecisionDir, name), 'utf8');
-    records.push(inspectAdrMarkdown(markdown, {
-      adr,
-      grammarPreimageApplicable: applicabilityByAdr[adr],
-    }));
+    entries.push({ name, markdown });
   }
-  return records;
+  return scanInternalAdrMarkdownRecords(entries);
 }
 
 export function verifyV3AdrCompleteness({ ledger, dependencies, reviewDispositions, internalRecords = null }) {
@@ -186,7 +243,11 @@ export function verifyV3AdrCompleteness({ ledger, dependencies, reviewDispositio
   }
 
   if (internalRecords) {
-    assert(sameJson(internalRecords, ledger.records), 'private ADR sources differ from the checked-in completeness snapshot');
+    assert(sameJson(internalRecords.map(mechanicalAdrFacts), ledger.records.map(mechanicalAdrFacts)), 'private ADR sources differ from the checked-in completeness snapshot');
+    const sourceRationales = Object.fromEntries(internalRecords
+      .filter((record) => !record.grammarPreimageApplicable)
+      .map((record) => [record.adr, record.grammarPreimageNotApplicableRationale]));
+    assert(sameJson(sourceRationales, ledger.grammarPreimageNotApplicableRationales), 'private ADR applicability rationales differ from the checked-in completeness snapshot');
   }
 
   const recordsWithMissingHeaders = ledger.records.filter((record) => record.missingHeaders.length > 0);
@@ -204,19 +265,103 @@ export function verifyV3AdrCompleteness({ ledger, dependencies, reviewDispositio
   };
 }
 
+function mechanicalAdrFacts(record) {
+  return {
+    adr: record.adr,
+    sourceStatus: record.sourceStatus,
+    ownerStates: record.ownerStates,
+    grammarPreimageApplicable: record.grammarPreimageApplicable,
+    missingHeaders: record.missingHeaders,
+    missingAreas: record.missingAreas,
+  };
+}
+
+/** Validate a truthful, partially completed G0 review without granting readiness. */
+export function verifyV3AdrProgress({ ledger, dependencies, reviewDispositions, internalRecords }) {
+  assert(ledger.format === 'quantum-vault-v3-adr-completeness-registry/v1', 'ADR completeness registry format mismatch');
+  assert(['proposed-incomplete', 'g0-review-in-progress', 'g0-accepted'].includes(ledger.status), 'ADR completeness progress status is invalid');
+  assert(sameJson(ledger.requiredHeaders, REQUIRED_HEADERS), 'required ADR header set mismatch');
+  assert(sameJson(ledger.requiredAreas, REQUIRED_AREAS), 'required ADR completeness area set mismatch');
+  assert(sameJson(Object.keys(dependencies.records).sort(compareText), EXPECTED_ADRS), 'dependency registry ADR set mismatch');
+  assert(sameJson(ledger.records.map((record) => record.adr), EXPECTED_ADRS), 'ADR completeness record set mismatch');
+  assert(Array.isArray(internalRecords), 'G0 progress validation requires private ADR sources');
+  assert(sameJson(internalRecords.map((record) => record.adr), EXPECTED_ADRS), 'private ADR source set mismatch');
+  const sourcesByAdr = new Map(internalRecords.map((record) => [record.adr, record]));
+  const dispositionsByAdr = new Map(reviewDispositions.decisionDispositions.map((entry) => [entry.adr, entry]));
+  assert(dispositionsByAdr.size === EXPECTED_ADRS.length, 'ADR disposition set mismatch');
+  const sourceRationales = Object.fromEntries(internalRecords
+    .filter((record) => !record.grammarPreimageApplicable)
+    .map((record) => [record.adr, record.grammarPreimageNotApplicableRationale]));
+  assert(sameJson(sourceRationales, ledger.grammarPreimageNotApplicableRationales), 'private ADR applicability rationales differ from the checked-in completeness snapshot');
+
+  for (const record of ledger.records) {
+    const disposition = dispositionsByAdr.get(record.adr);
+    assert(disposition, `ADR ${record.adr} has no review disposition`);
+    assert(['proposed', 'accepted', 'frozen'].includes(record.sourceStatus), `ADR ${record.adr} source status is invalid during G0 review`);
+    assert(disposition.status === record.sourceStatus, `ADR ${record.adr} source and disposition statuses differ`);
+    assert(disposition.conformingBytesEnabled === false, `ADR ${record.adr} cannot enable conforming bytes during G0 review`);
+    assert(typeof disposition.g0DecisionFindingsDispositioned === 'boolean', `ADR ${record.adr} G0 disposition flag must be explicit`);
+    assert(typeof record.grammarPreimageApplicable === 'boolean', `ADR ${record.adr} grammar/preimage applicability must be explicit`);
+    assertSortedUnique(record.missingHeaders, `ADR ${record.adr}.missingHeaders`);
+    assertSortedUnique(record.missingAreas, `ADR ${record.adr}.missingAreas`);
+    assert(record.missingHeaders.every((field) => REQUIRED_HEADERS.includes(field)), `ADR ${record.adr} cites an unknown missing header`);
+    assert(record.missingAreas.every((field) => REQUIRED_AREAS.includes(field)), `ADR ${record.adr} cites an unknown missing area`);
+    assert(['not-independently-reviewed', 'independently-reviewed'].includes(record.semanticCompleteness), `ADR ${record.adr} semantic completeness state is invalid`);
+    assert(typeof record.acceptanceEligible === 'boolean', `ADR ${record.adr} acceptance eligibility must be explicit`);
+    assert((disposition.accountableOwner === null) === (record.ownerStates.decisionOwner !== 'named'), `ADR ${record.adr} owner state differs from its disposition`);
+    assert((disposition.independentReviewers.length === 0) === (record.ownerStates.independentReviewers !== 'named'), `ADR ${record.adr} reviewer state differs from its disposition`);
+    if (record.acceptanceEligible || ['accepted', 'frozen'].includes(record.sourceStatus)) {
+      assert(record.missingHeaders.length === 0 && record.missingAreas.length === 0, `ADR ${record.adr} cannot be eligible or accepted with missing structure`);
+      assert(record.ownerStates.decisionOwner === 'named' && record.ownerStates.implementationOwner === 'named', `ADR ${record.adr} cannot be eligible or accepted without named owners`);
+      assert(record.ownerStates.independentReviewers === 'named', `ADR ${record.adr} cannot be eligible or accepted without independent reviewers`);
+      assert(record.semanticCompleteness === 'independently-reviewed', `ADR ${record.adr} cannot be eligible or accepted without independent semantic review`);
+      const source = sourcesByAdr.get(record.adr);
+      assert(source.sourceHeaders.decisionOwner === disposition.accountableOwner, `ADR ${record.adr} decision-owner header differs from its disposition principal`);
+      assert(sameJson(
+        parseAdrPrincipalList(source.sourceHeaders.independentReviewers, `ADR ${record.adr} independent-reviewer header`),
+        disposition.independentReviewers,
+      ), `ADR ${record.adr} independent-reviewer header differs from its disposition principals`);
+    }
+    if (['accepted', 'frozen'].includes(record.sourceStatus)) {
+      assert(record.acceptanceEligible === true, `ADR ${record.adr} accepted status requires acceptanceEligible=true`);
+      assert(disposition.g0DecisionFindingsDispositioned === true, `ADR ${record.adr} accepted status requires its G0 decision findings dispositioned`);
+    }
+    assert(sameJson(mechanicalAdrFacts(sourcesByAdr.get(record.adr)), mechanicalAdrFacts(record)), `private ADR ${record.adr} differs from its mechanical completeness facts`);
+  }
+
+  return {
+    adrs: ledger.records.length,
+    accepted: ledger.records.filter((record) => ['accepted', 'frozen'].includes(record.sourceStatus)).length,
+    acceptanceEligible: ledger.records.filter((record) => record.acceptanceEligible).length,
+  };
+}
+
 export async function runV3AdrCompletenessCheck({ registryDir, internalDecisionDir } = {}) {
   const scriptDir = dirname(fileURLToPath(import.meta.url));
   const rootDir = resolve(scriptDir, '..');
   const resolvedRegistryDir = registryDir || resolve(rootDir, 'docs/schema/v3/registry');
-  const ledger = JSON.parse(await readFile(resolve(resolvedRegistryDir, 'adr-completeness.json'), 'utf8'));
-  const dependencies = JSON.parse(await readFile(resolve(resolvedRegistryDir, 'adr-dependencies.json'), 'utf8'));
-  const reviewDispositions = JSON.parse(await readFile(resolve(resolvedRegistryDir, 'review-dispositions.json'), 'utf8'));
+  const ledger = await readJsonStrict(resolve(resolvedRegistryDir, 'adr-completeness.json'));
+  const dependencies = await readJsonStrict(resolve(resolvedRegistryDir, 'adr-dependencies.json'));
+  const reviewDispositions = await readJsonStrict(resolve(resolvedRegistryDir, 'review-dispositions.json'));
   let internalRecords = null;
   if (internalDecisionDir) {
-    const applicabilityByAdr = Object.fromEntries(ledger.records.map((record) => [record.adr, record.grammarPreimageApplicable]));
-    internalRecords = await scanInternalAdrDirectory(internalDecisionDir, applicabilityByAdr);
+    internalRecords = await scanInternalAdrDirectory(internalDecisionDir);
   }
   return verifyV3AdrCompleteness({ ledger, dependencies, reviewDispositions, internalRecords });
+}
+
+export async function runV3AdrProgressCheck({ registryDir, internalDecisionDir } = {}) {
+  const scriptDir = dirname(fileURLToPath(import.meta.url));
+  const rootDir = resolve(scriptDir, '..');
+  const resolvedRegistryDir = registryDir || resolve(rootDir, 'docs/schema/v3/registry');
+  const resolvedInternalDecisionDir = internalDecisionDir || resolve(rootDir, 'docs/internal/rework-v3/decisions');
+  const ledger = await readJsonStrict(resolve(resolvedRegistryDir, 'adr-completeness.json'));
+  return verifyV3AdrProgress({
+    ledger,
+    dependencies: await readJsonStrict(resolve(resolvedRegistryDir, 'adr-dependencies.json')),
+    reviewDispositions: await readJsonStrict(resolve(resolvedRegistryDir, 'review-dispositions.json')),
+    internalRecords: await scanInternalAdrDirectory(resolvedInternalDecisionDir),
+  });
 }
 
 async function main() {
@@ -224,8 +369,7 @@ async function main() {
   const scriptDir = dirname(fileURLToPath(import.meta.url));
   const rootDir = resolve(scriptDir, '..');
   if (args.includes('--scan-internal')) {
-    const applicabilityByAdr = JSON.parse(args[args.indexOf('--scan-internal') + 1]);
-    const records = await scanInternalAdrDirectory(resolve(rootDir, 'docs/internal/rework-v3/decisions'), applicabilityByAdr);
+    const records = await scanInternalAdrDirectory(resolve(rootDir, 'docs/internal/rework-v3/decisions'));
     console.log(JSON.stringify(records, null, 2));
     return;
   }
@@ -233,7 +377,7 @@ async function main() {
   const report = await runV3AdrCompletenessCheck(verifyInternal ? {
     internalDecisionDir: resolve(rootDir, 'docs/internal/rework-v3/decisions'),
   } : undefined);
-  console.log(`V3 ADR completeness: PASS (${report.adrs} proposed ADRs, ${report.recordsWithMissingHeaders} with missing headers, ${report.recordsWithMissingAreas} with missing areas, ${report.unassignedOrMissingDecisionOwners} without assigned decision owners, ${report.unassignedOrMissingReviewers} without assigned reviewers, ${report.acceptanceEligible} acceptance-eligible; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
+  console.log(`V3 ADR completeness: VALID BLOCKED SNAPSHOT (${report.adrs} proposed ADRs, ${report.recordsWithMissingHeaders} with missing headers, ${report.recordsWithMissingAreas} with missing areas, ${report.unassignedOrMissingDecisionOwners} without assigned decision owners, ${report.unassignedOrMissingReviewers} without assigned reviewers, ${report.acceptanceEligible} acceptance-eligible; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

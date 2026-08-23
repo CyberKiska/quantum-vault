@@ -30,9 +30,9 @@
         "architecture": { "type": "string", "minLength": 1, "maxLength": 64 },
         "browserFamily": { "type": "string", "minLength": 1, "maxLength": 64 },
         "browserVersion": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "bundleRef": { "$ref": "../release-evidence/common.schema.json#/$defs/typedReference" },
+        "bundleRef": { "$ref": "../release-evidence/common.schema.json#/$defs/buildArtifactReference" },
         "distributionMode": { "enum": ["local-packaged-application", "local-pwa", "loopback-static"] },
-        "implementationManifestRef": { "$ref": "../release-evidence/common.schema.json#/$defs/typedReference" },
+        "implementationManifestRef": { "$ref": "../release-evidence/common.schema.json#/$defs/implementationManifestReference" },
         "osName": { "type": "string", "minLength": 1, "maxLength": 64 },
         "osVersion": { "type": "string", "minLength": 1, "maxLength": 128 },
         "runtimeName": { "type": "string", "minLength": 1, "maxLength": 64 },
@@ -77,6 +77,7 @@
     "surfaces": {
       "type": "array",
       "minItems": 1,
+      "maxItems": 10,
       "uniqueItems": true,
       "items": {
         "type": "object",
@@ -85,7 +86,20 @@
         "properties": {
           "classified": { "const": true },
           "crashRestartScanCovered": { "const": true },
-          "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "id": {
+            "enum": [
+              "browser-session-restore",
+              "cache-storage-service-worker",
+              "cookies",
+              "file-system-access",
+              "form-state-restoration",
+              "indexeddb",
+              "local-storage",
+              "opfs",
+              "session-storage",
+              "storage-buckets"
+            ]
+          },
           "scannable": { "const": true },
           "secretMatches": { "const": 0 },
           "unauthorizedWrites": { "const": 0 },
@@ -111,7 +125,7 @@
         "additionalProperties": false,
         "required": ["artifactRef", "explicitUserAuthorization", "finalEncryptedArtifactOnly", "privateOrIntermediateSecretPresent"],
         "properties": {
-          "artifactRef": { "$ref": "../release-evidence/common.schema.json#/$defs/typedReference" },
+          "artifactRef": { "$ref": "../release-evidence/common.schema.json#/$defs/buildArtifactReference" },
           "explicitUserAuthorization": { "const": true },
           "finalEncryptedArtifactOnly": { "const": true },
           "privateOrIntermediateSecretPresent": { "const": false }
@@ -131,5 +145,44 @@
     },
     "resultReasons": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 1024 } },
     "qualified": { "type": "boolean" }
-  }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "qualified": { "const": true },
+        "resultReasons": { "maxItems": 0 },
+        "status": { "const": "qualified" },
+        "surfaces": {
+          "minItems": 10,
+          "maxItems": 10,
+          "prefixItems": [
+            { "properties": { "id": { "const": "browser-session-restore" } } },
+            { "properties": { "id": { "const": "cache-storage-service-worker" } } },
+            { "properties": { "id": { "const": "cookies" } } },
+            { "properties": { "id": { "const": "file-system-access" } } },
+            { "properties": { "id": { "const": "form-state-restoration" } } },
+            { "properties": { "id": { "const": "indexeddb" } } },
+            { "properties": { "id": { "const": "local-storage" } } },
+            { "properties": { "id": { "const": "opfs" } } },
+            { "properties": { "id": { "const": "session-storage" } } },
+            { "properties": { "id": { "const": "storage-buckets" } } }
+          ],
+          "items": false
+        },
+        "workflow": {
+          "properties": {
+            "coldCreateResult": { "const": "passed" },
+            "coldRestoreResult": { "const": "passed" },
+            "crashRestartCompleted": { "const": true }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "qualified": { "const": false },
+        "status": { "enum": ["failed", "not-run", "unsupported"] }
+      }
+    }
+  ]
 }

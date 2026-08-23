@@ -18,9 +18,67 @@ async function loadInputs() {
   };
 }
 
+function promoteAcceptedDisabled(inputs) {
+  inputs.gateRegistry.status = 'accepted-disabled';
+  for (const entry of inputs.algorithms.algorithms) {
+    if (entry.eligibility === 'proposed-disabled') entry.eligibility = 'accepted-disabled';
+  }
+  for (const entry of inputs.signaturePurposes.purposes) {
+    if (entry.eligibility === 'proposed-disabled') entry.eligibility = 'accepted-disabled';
+  }
+  for (const entry of inputs.providerOperations.operations) {
+    if (entry.status === 'proposed-disabled') entry.status = 'accepted-disabled';
+  }
+  return inputs;
+}
+
 test('v3 construction gates record blockers without enabling bytes', async () => {
   const report = await runV3ConstructionGateCheck();
   assert.deepEqual(report, { gates: 5, open: 4, partial: 1, enabledBytes: 0 });
+});
+
+test('accepted-disabled construction mode preserves later qualification blockers', async () => {
+  const inputs = promoteAcceptedDisabled(await loadInputs());
+  const report = verifyV3ConstructionGates(inputs, { validationMode: 'accepted-disabled' });
+  assert.equal(report.enabledBytes, 0);
+});
+
+test('progress construction mode accepts only the status transition over the exact groundwork contract', async () => {
+  const inputs = await loadInputs();
+  inputs.gateRegistry.status = 'accepted-disabled';
+  inputs.algorithms.algorithms.find((entry) => entry.eligibility === 'proposed-disabled').eligibility = 'accepted-disabled';
+  inputs.signaturePurposes.purposes.find((entry) => entry.eligibility === 'proposed-disabled').eligibility = 'accepted-disabled';
+  inputs.providerOperations.operations.find((entry) => entry.status === 'proposed-disabled').status = 'accepted-disabled';
+  const report = verifyV3ConstructionGates(inputs, { validationMode: 'progress' });
+  assert.equal(report.enabledBytes, 0);
+});
+
+test('accepted-disabled construction mode rejects a changed claim under an unchanged decision status', async () => {
+  const inputs = promoteAcceptedDisabled(await loadInputs());
+  inputs.gateRegistry.claimLimits[0] = 'prototype success accepts a construction';
+  assert.throws(
+    () => verifyV3ConstructionGates(inputs, { validationMode: 'accepted-disabled' }),
+    /construction-gates transition-invariant registry contract digest mismatch/,
+  );
+});
+
+test('construction gate verification fails closed on an unknown validation mode', async () => {
+  const inputs = promoteAcceptedDisabled(await loadInputs());
+  assert.throws(
+    () => verifyV3ConstructionGates(inputs, { validationMode: 'acceptedish' }),
+    /unknown construction-gate validation mode acceptedish/,
+  );
+});
+
+test('groundwork construction mode rejects accepted-looking dependent decision rows', async () => {
+  const inputs = await loadInputs();
+  inputs.algorithms.algorithms.find(
+    (entry) => entry.id === 'QV-SLOT-ML-KEM-1024-KMAC256-AES-256-KW-v1',
+  ).eligibility = 'accepted-disabled';
+  assert.throws(
+    () => verifyV3ConstructionGates(inputs, { validationMode: 'groundwork' }),
+    /phase-consistent decision status while AES-KW is gated/,
+  );
 });
 
 test('construction gate verification rejects public AES-KW success as final authentication', async () => {

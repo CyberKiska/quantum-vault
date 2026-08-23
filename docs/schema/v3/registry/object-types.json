@@ -24,6 +24,7 @@
         "representationManifestRef", "representationProfileId", "schema", "version"
       ]
     },
+    { "id": "audit-scope", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1", "identityFamily": "package-object" },
     { "id": "build-artifact", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "build-artifact-id/v1" },
     { "id": "cohort-merkle-leaf", "ownerAdr": "002", "eligibility": "proposed-disabled", "identityPurpose": "cohort-merkle-leaf/v1" },
     { "id": "cohort-merkle-node", "ownerAdr": "002", "eligibility": "proposed-disabled", "identityPurpose": "cohort-merkle-node/v1" },
@@ -58,21 +59,30 @@
     { "id": "governance-root", "ownerAdr": "100", "eligibility": "reserved-disabled" },
     { "id": "governance-statement", "ownerAdr": "100", "eligibility": "reserved-disabled" },
     { "id": "immutable-payload", "ownerAdr": "009", "eligibility": "proposed-disabled", "identityPurpose": "payload-id/v1" },
+    { "id": "implementation-manifest", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1", "identityFamily": "package-object" },
+    { "id": "offline-input-archive", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1", "identityFamily": "package-object" },
     { "id": "package-object", "ownerAdr": "006", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1" },
     { "id": "participant-set", "ownerAdr": "006", "eligibility": "proposed-disabled", "identityPurpose": "participant-set-id/v1" },
     { "id": "payload-fragment", "ownerAdr": "011", "eligibility": "proposed-disabled", "identityPurpose": "payload-fragment-commitment/v1" },
+    { "id": "provenance", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1", "identityFamily": "package-object" },
     { "id": "public-description", "ownerAdr": "007", "eligibility": "proposed-disabled", "identityPurpose": "public-description-id/v1" },
     { "id": "public-key", "ownerAdr": "001", "eligibility": "proposed-disabled", "identityPurpose": "public-key-reference/v1" },
     { "id": "recipient-route-acceptance", "ownerAdr": "110", "eligibility": "reserved-disabled" },
     { "id": "recovery-closure", "ownerAdr": "011", "eligibility": "proposed-disabled", "identityPurpose": "recovery-closure-id/v1" },
     { "id": "recovery-route", "ownerAdr": "009", "eligibility": "proposed-disabled", "identityPurpose": "recovery-route-id/v1" },
     { "id": "recovery-share", "ownerAdr": "011", "eligibility": "proposed-disabled", "identityPurpose": "recovery-share-commitment/v1" },
+    { "id": "release-evidence-snapshot", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1", "identityFamily": "package-object" },
+    { "id": "release-preservation-inventory", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1", "identityFamily": "package-object" },
     { "id": "representation-manifest", "ownerAdr": "007", "eligibility": "proposed-disabled", "identityPurpose": "representation-manifest-commitment/v1" },
+    { "id": "reproduction", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1", "identityFamily": "package-object" },
+    { "id": "sbom-envelope", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1", "identityFamily": "package-object" },
     { "id": "signature-request-match", "ownerAdr": "010", "eligibility": "proposed-disabled", "identityPurpose": "signature-request-match/v1" },
     { "id": "source-evidence", "ownerAdr": "001", "eligibility": "reserved-disabled", "identityPurpose": "source-evidence-id/v1" },
     { "id": "stewardship-decision", "ownerAdr": "110", "eligibility": "reserved-disabled" },
     { "id": "stewardship-policy", "ownerAdr": "110", "eligibility": "reserved-disabled" },
+    { "id": "test-evidence", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1", "identityFamily": "package-object" },
     { "id": "transformation-attestation", "ownerAdr": "110", "eligibility": "reserved-disabled" },
-    { "id": "transformation-plan", "ownerAdr": "110", "eligibility": "reserved-disabled" }
+    { "id": "transformation-plan", "ownerAdr": "110", "eligibility": "reserved-disabled" },
+    { "id": "vulnerability-snapshot", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1", "identityFamily": "package-object" }
   ]
 }

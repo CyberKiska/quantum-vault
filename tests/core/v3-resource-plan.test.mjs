@@ -39,6 +39,15 @@ test('v3 resource plan rejects undeclared acceptance thresholds', async () => {
   );
 });
 
+test('v3 resource plan rejects mutation of a claim limit', async () => {
+  const plan = await loadPlan();
+  plan.claimLimits[0] = 'fixture sizes are accepted release maxima';
+  assert.throws(
+    () => verifyV3ResourceMeasurementPlan(plan),
+    /authoritative G0 candidate contract/,
+  );
+});
+
 test('v3 resource plan rejects an allocation expectation that could allocate before its cap check', async () => {
   const plan = await loadPlan();
   const fixture = plan.allocationFixtures.find((entry) => entry.id === 'allocation-one-over-control-cap');

@@ -15,15 +15,22 @@ async function loadInputs() {
 
 test('v3 corpus manifest covers every review invariant and all three lanes', async () => {
   const report = await runV3CorpusManifestCheck();
-  assert.equal(report.invariants, 58);
-  assert.equal(report.plannedCases, 174);
+  assert.equal(report.invariants, 62);
+  assert.equal(report.plannedCases, 186);
   assert.equal(report.criticalCases, 16);
 });
 
 test('review invariant extraction preserves compound identifiers', () => {
   assert.deepEqual(
-    extractReviewInvariantIds('`INV-CAP-001` `INV-PROVIDER-AUDIT-001` `INV-BROWSER-EXEC-001`'),
+    extractReviewInvariantIds('| `INV-CAP-001` | a |\n| `INV-PROVIDER-AUDIT-001` | b |\n| `INV-BROWSER-EXEC-001` | c |'),
     ['INV-BROWSER-EXEC-001', 'INV-CAP-001', 'INV-PROVIDER-AUDIT-001'],
+  );
+});
+
+test('review invariant extraction rejects a recycled ledger-row identifier', () => {
+  assert.throws(
+    () => extractReviewInvariantIds('| `INV-SLOT-001` | first |\n| `INV-SLOT-001` | different |'),
+    /duplicate invariant ledger IDs: INV-SLOT-001/,
   );
 });
 

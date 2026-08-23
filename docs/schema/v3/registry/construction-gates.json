@@ -14,7 +14,7 @@
         "wrappedBytes": 40,
         "aesKwpAllowed": false
       },
-      "availableEvidence": ["aes-256-kw-rfc3394-public-kat", "chromium-webcrypto-raw-roundtrip", "node-webcrypto-raw-roundtrip"],
+      "availableEvidence": ["aes-256-kw-rfc3394-public-kat"],
       "requiredEvidence": [
         "exact-browser-node-rust-parity",
         "exact-temporary-dek-algorithm-usages-extractability",
@@ -25,6 +25,7 @@
       "blockers": [
         "firefox-webkit-real-safari-and-rust-evidence-absent",
         "kw-success-is-not-final-dek-authentication",
+        "no-preserved-exact-browser-or-node-roundtrip-report",
         "temporary-key-lifecycle-contract-not-frozen"
       ]
     },

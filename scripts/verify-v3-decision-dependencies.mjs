@@ -1,6 +1,8 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readJsonStrict } from './lib/strict-json.mjs';
+import { readV3ReviewPhase, validationModeForV3Phase } from './lib/v3-phase.mjs';
 
 const ADR_ID = /^\d{3}$/;
 const ADR_FILE = /^(\d{3})-[a-z0-9-]+\.md$/;
@@ -207,19 +209,28 @@ export function verifyDecisionDependencyModel({ records, layers, headerRecords, 
 }
 
 export async function runDecisionDependencyCheck({
+  rootDir,
+  phase,
   registryPath,
   internalDecisionsDir,
   internalReadmePath,
 } = {}) {
   const scriptDir = dirname(fileURLToPath(import.meta.url));
-  const rootDir = resolve(scriptDir, '..');
-  const resolvedRegistryPath = registryPath || resolve(rootDir, 'docs/schema/v3/registry/adr-dependencies.json');
-  const registry = JSON.parse(await readFile(resolvedRegistryPath, 'utf8'));
+  const resolvedRoot = rootDir || resolve(scriptDir, '..');
+  const resolvedPhase = await readV3ReviewPhase({ rootDir: resolvedRoot, phase });
+  const validationMode = validationModeForV3Phase(resolvedPhase);
+  const resolvedRegistryPath = registryPath || resolve(resolvedRoot, 'docs/schema/v3/registry/adr-dependencies.json');
+  const registry = await readJsonStrict(resolvedRegistryPath);
   if (registry.format !== 'quantum-vault-v3-adr-dependency-registry/v1') {
     throw new Error(`unsupported dependency registry format ${JSON.stringify(registry.format)}`);
   }
-  if (registry.status !== 'proposed') {
-    throw new Error(`dependency registry must remain proposed; found ${JSON.stringify(registry.status)}`);
+  const allowedStatuses = validationMode === 'groundwork'
+    ? ['proposed']
+    : validationMode === 'progress'
+      ? ['accepted', 'proposed']
+      : ['accepted'];
+  if (!allowedStatuses.includes(registry.status)) {
+    throw new Error(`dependency registry status ${JSON.stringify(registry.status)} is invalid for ${resolvedPhase}`);
   }
 
   const report = verifyDecisionDependencyModel({
@@ -231,9 +242,12 @@ export async function runDecisionDependencyCheck({
   report.internalVerified = false;
 
   if (internalDecisionsDir) {
-    const manifest = JSON.parse(await readFile(resolve(internalDecisionsDir, 'dependencies.json'), 'utf8'));
+    const manifest = await readJsonStrict(resolve(internalDecisionsDir, 'dependencies.json'));
     if (manifest.format !== 'quantum-vault-v3-adr-dependencies/v1') {
       throw new Error(`unsupported internal dependency manifest format ${JSON.stringify(manifest.format)}`);
+    }
+    if (manifest.status !== registry.status) {
+      throw new Error('internal ADR dependency status differs from the checked-in registry');
     }
     const liveHeaderRecords = {};
     const entries = await readdir(internalDecisionsDir, { withFileTypes: true });
@@ -277,7 +291,7 @@ async function main() {
     return;
   }
 
-  console.log(`V3 ADR dependencies: PASS (${report.recordCount} ADRs, ${report.edgeCount} edges, ${report.layers.length} layers; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
+  console.log(`V3 ADR dependencies: VALID PHASE STATE (${report.recordCount} ADRs, ${report.edgeCount} edges, ${report.layers.length} layers; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
   report.layers.forEach((ids, index) => console.log(`  layer ${index}: ${ids.join(', ')}`));
 }
 

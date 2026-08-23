@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { runPortableResourceMeasurements } from './lib/v3-resource-measurement-core.mjs';
 import { verifyV3ResourceMeasurementPlan } from './verify-v3-resource-plan.mjs';
+import { readJsonStrictWithBytes } from './lib/strict-json.mjs';
 
 function parseArguments(args) {
   const options = { runtime: 'node', browser: 'chromium', out: null };
@@ -54,8 +55,9 @@ async function runBrowser(plan, browserName) {
 async function main() {
   const options = parseArguments(process.argv.slice(2));
   const planPath = resolve('docs/schema/v3/resource-measurements/plan.json');
-  const planBytes = await readFile(planPath);
-  const plan = JSON.parse(planBytes.toString('utf8'));
+  const { bytes: planBytes, value: plan } = await readJsonStrictWithBytes(planPath, {
+    maxBytes: 1024 * 1024,
+  });
   verifyV3ResourceMeasurementPlan(plan);
 
   const report = options.runtime === 'browser'

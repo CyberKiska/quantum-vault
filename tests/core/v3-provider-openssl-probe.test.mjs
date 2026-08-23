@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   OPENSSL_PUBLIC_VECTORS,
+  OPENSSL_PUBLIC_VECTOR_PROVENANCE,
   parseArguments,
   runOpenSslPublicProbes,
 } from '../../scripts/probe-v3-provider-candidates.mjs';
 
-function successfulRunner({ corruptSize = null } = {}) {
-  return (_command, args) => {
+function successfulRunner({ corruptSize = null, forceShortPrefix = false, observedOptions = [] } = {}) {
+  return (_command, args, options) => {
+    observedOptions.push(options);
     if (args[0] === 'version') {
       return { status: 0, stdout: 'OpenSSL 3.6.3 9 Jun 2026\n', stderr: '' };
     }
@@ -17,7 +19,9 @@ function successfulRunner({ corruptSize = null } = {}) {
     const sizeOptionIndex = args.indexOf('-macopt', args.indexOf('-macopt') + 1);
     const macOptions = args.filter((value, index) => args[index - 1] === '-macopt');
     const size = Number(macOptions.find((value) => value.startsWith('size:'))?.slice(5));
-    const expected = size === 8
+    const expected = size === 8 && forceShortPrefix
+      ? OPENSSL_PUBLIC_VECTORS.kmacL256.slice(0, 16)
+      : size === 8
       ? OPENSSL_PUBLIC_VECTORS.kmacL64
       : size === 32
         ? OPENSSL_PUBLIC_VECTORS.kmacL256
@@ -30,7 +34,8 @@ function successfulRunner({ corruptSize = null } = {}) {
 }
 
 test('OpenSSL public probes cover SHA3 and exact fixed-output KMAC without qualification', () => {
-  const report = runOpenSslPublicProbes(successfulRunner());
+  const observedOptions = [];
+  const report = runOpenSslPublicProbes(successfulRunner({ observedOptions }));
   assert.equal(report.runtime.kind, 'openssl');
   assert.equal(report.runtime.version, '3.6.3');
   assert.equal(report.publicProbes.length, 5);
@@ -38,6 +43,16 @@ test('OpenSSL public probes cover SHA3 and exact fixed-output KMAC without quali
   assert.equal(report.qualification.result, 'unsupported-for-release');
   assert(report.qualification.reasons.includes('openssl-runtime-candidate-is-unpinned-and-unselected'));
   assert(report.qualification.reasons.includes('complete-openssl-operation-and-cross-provider-corpus-absent'));
+  assert.equal(report.publicVectorProvenance, OPENSSL_PUBLIC_VECTOR_PROVENANCE);
+  assert(observedOptions.every((options) => options.timeout === 10_000 && options.killSignal === 'SIGKILL'));
+});
+
+test('OpenSSL probe checks short KMAC outputs against one another, not only the long sample', () => {
+  const report = runOpenSslPublicProbes(successfulRunner({ forceShortPrefix: true }));
+  assert.equal(
+    report.publicProbes.find((probe) => probe.id === 'openssl-kmac256-public-non-prefix').result,
+    'fail',
+  );
 });
 
 test('OpenSSL probe reports a fixed-output mismatch without promoting partial evidence', () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import {
-  resolveCandidateProviderPlan,
+  evaluateDisabledCandidateProviderPlan,
   runV3ProviderMatrixCheck,
   verifyV3ProviderMatrix,
 } from '../../scripts/verify-v3-provider-matrix.mjs';
@@ -16,6 +16,17 @@ async function loadRegistries() {
     readFile(`${directory}/provider-audit-scopes.json`, 'utf8').then(JSON.parse),
   ]);
   return { operationsRegistry, candidatesRegistry, probesRegistry, auditRegistry };
+}
+
+function promoteAcceptedDisabled(registries) {
+  registries.operationsRegistry.status = 'accepted-disabled';
+  for (const operation of registries.operationsRegistry.operations) {
+    if (operation.status === 'proposed-disabled') operation.status = 'accepted-disabled';
+  }
+  registries.candidatesRegistry.status = 'accepted-candidate-set-no-qualified-providers';
+  registries.probesRegistry.status = 'accepted-qualification-plan-no-production-qualification';
+  registries.auditRegistry.status = 'accepted-blocker-ledger';
+  return registries;
 }
 
 test('v3 provider matrix is closed and leaves every production operation disabled', async () => {
@@ -39,6 +50,67 @@ test('v3 provider matrix is closed and leaves every production operation disable
   ]);
 });
 
+test('accepted-disabled provider mode composes the candidate, probe, and audit ledgers without qualification', async () => {
+  const registries = promoteAcceptedDisabled(await loadRegistries());
+  const report = verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' });
+  assert.equal(report.providers, 8);
+  assert.equal(registries.candidatesRegistry.providers.every((entry) => entry.releaseDisposition === 'unsupported-for-release'), true);
+});
+
+test('progress provider mode permits only partial phase-state promotion over exact registry semantics', async () => {
+  const registries = await loadRegistries();
+  registries.operationsRegistry.status = 'accepted-disabled';
+  registries.operationsRegistry.operations.find((entry) => entry.status === 'proposed-disabled').status = 'accepted-disabled';
+  registries.probesRegistry.status = 'accepted-qualification-plan-no-production-qualification';
+  const report = verifyV3ProviderMatrix(registries, { validationMode: 'progress' });
+  assert.equal(report.providers, 8);
+});
+
+test('accepted-disabled provider mode cannot retain a proposed operation behind the normalized pin', async () => {
+  const registries = promoteAcceptedDisabled(await loadRegistries());
+  registries.operationsRegistry.operations.find(
+    (entry) => entry.id === 'aes-256-gcm-decrypt',
+  ).status = 'proposed-disabled';
+  assert.throws(
+    () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
+    /is not disabled with a phase-consistent decision status/,
+  );
+});
+
+test('accepted-disabled provider mode rejects replacement of a closed KMAC domain string', async () => {
+  const registries = promoteAcceptedDisabled(await loadRegistries());
+  const operation = registries.operationsRegistry.operations.find((entry) => entry.id === 'kmac256-l256');
+  operation.registeredCustomizations[0] = 'QV-v3 payload encryption keys';
+  assert.throws(
+    () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
+    /kmac256-l256 customization set mismatch/,
+  );
+});
+
+test('accepted-disabled provider mode rejects reversed or widened AES-KW geometry', async () => {
+  for (const mutate of [
+    (operation) => { operation.inputBytes = 40; operation.outputBytes = 32; },
+    (operation) => { operation.outputBytes = 48; },
+  ]) {
+    const registries = promoteAcceptedDisabled(await loadRegistries());
+    const operation = registries.operationsRegistry.operations.find((entry) => entry.id === 'aes-256-kw-wrap-32');
+    mutate(operation);
+    assert.throws(
+      () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
+      /aes-256-kw-wrap-32 must bind exact 32-to-40-byte geometry/,
+    );
+  }
+});
+
+test('accepted-disabled provider mode rejects a changed audit outcome that remains superficially blocked', async () => {
+  const registries = promoteAcceptedDisabled(await loadRegistries());
+  registries.auditRegistry.records[0].independentAuditStatus = 'fail-no-independent-audit';
+  assert.throws(
+    () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
+    /audit transition-invariant provider registry contract digest mismatch/,
+  );
+});
+
 test('groundwork registry cannot claim qualification while the hard audit predicate is open', async () => {
   const registries = await loadRegistries();
   const provider = registries.candidatesRegistry.providers.find((entry) => entry.id === 'browser-noble-hashes-kmac-2.3.0');
@@ -49,54 +121,161 @@ test('groundwork registry cannot claim qualification while the hard audit predic
   );
 });
 
-test('plan selection cannot risk-accept a failed bundled-browser audit', async () => {
-  const { candidatesRegistry, auditRegistry } = await loadRegistries();
+test('disabled-candidate evaluation cannot risk-accept a failed bundled-browser audit', async () => {
+  const { operationsRegistry, candidatesRegistry, auditRegistry } = await loadRegistries();
   const providers = structuredClone(candidatesRegistry.providers);
   const provider = providers.find((entry) => entry.id === 'browser-noble-hashes-kmac-2.3.0');
   provider.qualification = 'qualified';
   provider.releaseDisposition = 'supported-for-release';
-  const plan = resolveCandidateProviderPlan({
+  const evaluation = evaluateDisabledCandidateProviderPlan({
     runtimeKind: 'browser',
     operationIds: ['kmac256-l256'],
+    operations: operationsRegistry.operations,
     providers,
     auditRecords: auditRegistry.records,
   });
-  assert.equal(plan.supported, false);
-  assert.deepEqual(plan.assignments, []);
-  assert.match(plan.issues.join('\n'), /fails the hard audit-scope predicate/);
+  assert.equal(evaluation.candidateViable, false);
+  assert.deepEqual(evaluation.candidateAssignments, []);
+  assert.match(evaluation.issues.join('\n'), /fails its audit\/release-disposition predicate/);
 });
 
-test('provider plan selection returns no partial assignments when one operation is unqualified', async () => {
-  const { candidatesRegistry, auditRegistry } = await loadRegistries();
-  const plan = resolveCandidateProviderPlan({
+test('disabled-candidate evaluation rejects the forged bundled-browser reserved-operation bypass', async () => {
+  const { operationsRegistry, candidatesRegistry, auditRegistry } = await loadRegistries();
+  const providers = structuredClone(candidatesRegistry.providers);
+  const provider = providers.find((entry) => entry.id === 'browser-noble-pq-0.7.0');
+  provider.qualification = 'qualified';
+  provider.releaseDisposition = 'supported-for-release';
+  const auditRecords = structuredClone(auditRegistry.records);
+  const audit = auditRecords.find((entry) => entry.providerId === provider.id);
+  audit.hardPredicateApplies = false;
+  audit.findingDispositionStatus = 'complete';
+  audit.releaseDisposition = 'supported-for-release';
+
+  const reserved = evaluateDisabledCandidateProviderPlan({
     runtimeKind: 'browser',
-    operationIds: ['aes-256-gcm-encrypt', 'kmac256-l256'],
+    operationIds: ['ml-dsa-sign'],
+    operations: operationsRegistry.operations,
+    providers,
+    auditRecords,
+  });
+  assert.equal(reserved.candidateViable, false);
+  assert.deepEqual(reserved.candidateAssignments, []);
+  assert.match(reserved.issues.join('\n'), /not an eligible proposed\/accepted-disabled candidate operation/);
+
+  const forgedAuditApplicability = evaluateDisabledCandidateProviderPlan({
+    runtimeKind: 'browser',
+    operationIds: ['ml-kem-1024-keygen'],
+    operations: operationsRegistry.operations,
+    providers,
+    auditRecords,
+  });
+  assert.equal(forgedAuditApplicability.candidateViable, false);
+  assert.deepEqual(forgedAuditApplicability.candidateAssignments, []);
+  assert.match(forgedAuditApplicability.issues.join('\n'), /hard-predicate applicability conflicts with provider kind\/runtime/);
+});
+
+test('disabled-candidate evaluation cannot ignore an unsupported platform-provider disposition', async () => {
+  const { operationsRegistry, candidatesRegistry, auditRegistry } = await loadRegistries();
+  const providers = structuredClone(candidatesRegistry.providers);
+  const provider = providers.find((entry) => entry.id === 'browser-webcrypto');
+  provider.qualification = 'qualified';
+  provider.releaseDisposition = 'supported-for-release';
+  const evaluation = evaluateDisabledCandidateProviderPlan({
+    runtimeKind: 'browser',
+    operationIds: ['aes-256-gcm-encrypt'],
+    operations: operationsRegistry.operations,
+    providers,
+    auditRecords: auditRegistry.records,
+  });
+  assert.equal(evaluation.candidateViable, false);
+  assert.deepEqual(evaluation.candidateAssignments, []);
+  assert.match(evaluation.issues.join('\n'), /fails its audit\/release-disposition predicate/);
+});
+
+test('disabled-candidate evaluation rejects an empty operation set and duplicate audit records', async () => {
+  const { operationsRegistry, candidatesRegistry, auditRegistry } = await loadRegistries();
+  const empty = evaluateDisabledCandidateProviderPlan({
+    runtimeKind: 'browser',
+    operationIds: [],
+    operations: operationsRegistry.operations,
     providers: candidatesRegistry.providers,
     auditRecords: auditRegistry.records,
   });
-  assert.equal(plan.supported, false);
-  assert.deepEqual(plan.assignments, []);
-  assert.match(plan.issues.join('\n'), /not qualified/);
+  assert.equal(empty.candidateViable, false);
+  assert.match(empty.issues.join('\n'), /at least one operation/);
+
+  const duplicateAudit = evaluateDisabledCandidateProviderPlan({
+    runtimeKind: 'browser',
+    operationIds: ['aes-256-gcm-encrypt'],
+    operations: operationsRegistry.operations,
+    providers: candidatesRegistry.providers,
+    auditRecords: [...auditRegistry.records, structuredClone(auditRegistry.records[3])],
+  });
+  assert.equal(duplicateAudit.candidateViable, false);
+  assert.match(duplicateAudit.issues.join('\n'), /more than one audit\/disposition record/);
 });
 
-test('provider plan selection can resolve one immutable prequalified platform assignment set', async () => {
-  const { candidatesRegistry, auditRegistry } = await loadRegistries();
+test('disabled-candidate evaluation returns no partial assignments when one operation is unqualified', async () => {
+  const { operationsRegistry, candidatesRegistry, auditRegistry } = await loadRegistries();
+  const evaluation = evaluateDisabledCandidateProviderPlan({
+    runtimeKind: 'browser',
+    operationIds: ['aes-256-gcm-encrypt', 'kmac256-l256'],
+    operations: operationsRegistry.operations,
+    providers: candidatesRegistry.providers,
+    auditRecords: auditRegistry.records,
+  });
+  assert.equal(evaluation.candidateViable, false);
+  assert.deepEqual(evaluation.candidateAssignments, []);
+  assert.match(evaluation.issues.join('\n'), /not qualified/);
+});
+
+test('disabled-candidate evaluation can identify one immutable prequalified platform candidate set', async () => {
+  const { operationsRegistry, candidatesRegistry, auditRegistry } = await loadRegistries();
   const providers = structuredClone(candidatesRegistry.providers);
   const provider = providers.find((entry) => entry.id === 'browser-webcrypto');
   provider.qualification = 'qualified';
   provider.releaseDisposition = 'supported-for-release';
   const auditRecords = structuredClone(auditRegistry.records);
-  auditRecords.find((entry) => entry.providerId === provider.id).releaseDisposition = 'supported-for-release';
-  const plan = resolveCandidateProviderPlan({
+  const audit = auditRecords.find((entry) => entry.providerId === provider.id);
+  audit.findingDispositionStatus = 'complete';
+  audit.releaseDisposition = 'supported-for-release';
+  const evaluation = evaluateDisabledCandidateProviderPlan({
     runtimeKind: 'browser',
     operationIds: ['aes-256-gcm-encrypt', 'csprng'],
+    operations: operationsRegistry.operations,
     providers,
     auditRecords,
   });
-  assert.equal(plan.supported, true);
-  assert.deepEqual(plan.assignments, [
+  assert.equal(evaluation.candidateViable, true);
+  assert.deepEqual(evaluation.candidateAssignments, [
     { operationId: 'aes-256-gcm-encrypt', providerId: 'browser-webcrypto' },
     { operationId: 'csprng', providerId: 'browser-webcrypto' },
   ]);
-  assert.equal(Object.isFrozen(plan.assignments), true);
+  assert.equal(Object.isFrozen(evaluation.candidateAssignments), true);
+  assert.equal(Object.isFrozen(evaluation), true);
+  assert.equal(Object.isFrozen(evaluation.issues), true);
+});
+
+test('disabled-candidate evaluation rejects an operation absent from the closed operation registry', async () => {
+  const { operationsRegistry, candidatesRegistry, auditRegistry } = await loadRegistries();
+  const providers = structuredClone(candidatesRegistry.providers);
+  const provider = providers.find((entry) => entry.id === 'browser-webcrypto');
+  provider.operationIds.push('invented-operation');
+  provider.operationIds.sort();
+  provider.qualification = 'qualified';
+  provider.releaseDisposition = 'supported-for-release';
+  const auditRecords = structuredClone(auditRegistry.records);
+  const audit = auditRecords.find((entry) => entry.providerId === provider.id);
+  audit.findingDispositionStatus = 'complete';
+  audit.releaseDisposition = 'supported-for-release';
+  const evaluation = evaluateDisabledCandidateProviderPlan({
+    runtimeKind: 'browser',
+    operationIds: ['invented-operation'],
+    operations: operationsRegistry.operations,
+    providers,
+    auditRecords,
+  });
+  assert.equal(evaluation.candidateViable, false);
+  assert.deepEqual(evaluation.candidateAssignments, []);
+  assert.match(evaluation.issues.join('\n'), /not registered as a provider operation/);
 });

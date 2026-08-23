@@ -55,6 +55,20 @@
       "compatibleTreeProfileId": "QV-STATIC-BINARY-MERKLE-SHA3-512-v1"
     },
     {
+      "id": "QV-STATIC-BINARY-MERKLE-SHA3-512-v1",
+      "kind": "merkle-tree-profile",
+      "ownerAdr": "002",
+      "eligibility": "proposed-disabled",
+      "digestAlgorithmId": "QV-DIGEST-SHA3-512-v1",
+      "leafCountMinimum": 1,
+      "leafCountMaximum": 255,
+      "maximumProofSiblings": 8,
+      "splitRule": "largest-power-of-two-strictly-less-than-leaf-count",
+      "singletonProofSiblingCount": 0,
+      "emptyTreeAllowed": false,
+      "duplicateLastLeafAllowed": false
+    },
+    {
       "id": "ml-kem-recipient",
       "kind": "slot-variant",
       "ownerAdr": "009",

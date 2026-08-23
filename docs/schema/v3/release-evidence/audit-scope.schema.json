@@ -11,9 +11,9 @@
     "findingLedgerRef",
     "findings",
     "generation",
+    "implementationManifestRef",
     "includedPaths",
     "invariantIds",
-    "manifestRef",
     "normativeInputRefs",
     "objectType",
     "reproductionReportRef",
@@ -60,12 +60,12 @@
       "minItems": 1,
       "maxItems": 4096,
       "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^INV-[A-Z]+-[0-9]{3}$" }
+      "items": { "type": "string", "minLength": 9, "maxLength": 128, "pattern": "^INV-[A-Z]+(?:-[A-Z]+)*-[0-9]{3}$" }
     },
-    "manifestRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+    "implementationManifestRef": { "$ref": "common.schema.json#/$defs/implementationManifestReference" },
     "normativeInputRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
     "objectType": { "const": "audit-scope" },
-    "reproductionReportRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+    "reproductionReportRef": { "$ref": "common.schema.json#/$defs/reproductionReference" },
     "result": { "enum": ["blocked", "covered", "incomplete"] },
     "reviewerClaims": {
       "type": "array",

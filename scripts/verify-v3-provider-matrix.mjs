@@ -1,9 +1,13 @@
-import { access, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { access } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
+import { readJsonStrict } from './lib/strict-json.mjs';
+import { readV3ReviewPhase, validationModeForV3Phase } from './lib/v3-phase.mjs';
 
 const ID = /^[a-z0-9][a-z0-9.-]*$/;
-const DISABLED_OPERATION_STATUSES = new Set(['proposed-disabled', 'reserved-disabled']);
+const DISABLED_CANDIDATE_OPERATION_STATUSES = new Set(['accepted-disabled', 'proposed-disabled']);
 const BASE_EXECUTABLE_PROBES = [
   'boundary-lengths',
   'cancellation-cleanup',
@@ -12,6 +16,19 @@ const BASE_EXECUTABLE_PROBES = [
   'offline-production-bundle',
   'resource-concurrency',
 ];
+const KMAC256_L256_CUSTOMIZATIONS = Object.freeze([
+  'QV-v3 payload encryption key',
+  'QV-v3 payload IV key',
+  'QV-v3 slot KEK',
+  'QV-v3 slot-set tag',
+  'QV-v3 slot-set tag key',
+]);
+const AUTHORITATIVE_PROVIDER_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
+  audit: '0e4243312195e24647fde7702eacbdea9a739784113ee8dfd5995e137596d307ddc251ed6b292bf24e7fa1e823cbdba4dddc2e183ac1ccc17ba47cdef8fb548a',
+  candidates: 'd261f803d821719a3b297f8873e02888c1c1cf9a361b35896eae3118d01700068c426b43463948ec71eb1fbb4930a78dc91205c5c57b6ee5fd68e870417a856c',
+  operations: 'ea23126d67b9e2c120d7fadd118305ff8394b782bd7678ec74cf20a0b919db63b44bfb8321571f5669b83cf7cbde2c0150a41bf683e74cb3c30dde246aa1b082',
+  probes: '73f38fa8b4b64285d9f157f8e14b6ead007c0956cab88b8735da80f4be67030502c8ab592607ddc383ac9ea220c0381fb9a33e5ca037652f331d4fa25a332109',
+});
 
 function compareText(left, right) {
   if (left < right) return -1;
@@ -41,32 +58,98 @@ function assertSortedUniqueRecords(records, label) {
   assertSortedUnique(ids, `${label} IDs`);
 }
 
+function providerRegistryTransitionProjection(registryName, document) {
+  const projection = structuredClone(document);
+  // Only the registry decision state, and the proposed -> accepted decision
+  // state of non-reserved operations, may change at G0. Candidate
+  // qualifications, audit outcomes, probe semantics, and every other field are
+  // deliberately preserved in the authoritative projection.
+  projection.status = 'phase-transition-status';
+  if (registryName === 'operations') {
+    for (const operation of projection.operations) {
+      if (operation.status === 'proposed-disabled' || operation.status === 'accepted-disabled') {
+        operation.status = 'candidate-disabled';
+      }
+    }
+  }
+  return projection;
+}
+
+function assertAuthoritativeProviderRegistryTransitionContracts(registries) {
+  for (const [registryName, expectedDigest] of Object.entries(AUTHORITATIVE_PROVIDER_REGISTRY_TRANSITION_SHA3_512)) {
+    const actualDigest = createHash('sha3-512')
+      .update(canonicalizeJsonToBytes(providerRegistryTransitionProjection(registryName, registries[registryName])))
+      .digest('hex');
+    assert(actualDigest === expectedDigest, `${registryName} transition-invariant provider registry contract digest mismatch`);
+  }
+}
+
 function auditPredicatePasses(record) {
   if (!record) return false;
-  if (!record?.hardPredicateApplies) return true;
+  if (record.findingDispositionStatus !== 'complete'
+    || record.releaseDisposition !== 'supported-for-release') {
+    return false;
+  }
+  if (!record.hardPredicateApplies) return true;
   const exactAudit = record.independentAuditStatus === 'pass-exact-scope';
   const reviewedDelta = record.independentAuditStatus === 'base-revision-covered'
     && record.deltaReviewStatus === 'independent-review-accepted';
-  return (exactAudit || reviewedDelta)
-    && record.findingDispositionStatus === 'complete'
-    && record.releaseDisposition === 'supported-for-release';
+  return exactAudit || reviewedDelta;
 }
 
-export function resolveCandidateProviderPlan({
+function nonviableCandidateEvaluation(issues) {
+  return Object.freeze({
+    candidateViable: false,
+    candidateAssignments: Object.freeze([]),
+    issues: Object.freeze([...issues]),
+  });
+}
+
+// This evaluates disabled groundwork candidates only. It is deliberately not a
+// production provider-plan resolver and grants no operation or release use.
+export function evaluateDisabledCandidateProviderPlan({
   runtimeKind,
   operationIds,
+  operations,
   providers,
   auditRecords,
 }) {
   const issues = [];
   const assignments = [];
-  const auditByProvider = new Map(auditRecords.map((record) => [record.providerId, record]));
+  const operationById = new Map();
+  for (const operation of operations || []) {
+    if (operationById.has(operation.id)) {
+      issues.push(`${operation.id} has more than one operation-registry record`);
+      continue;
+    }
+    operationById.set(operation.id, operation);
+  }
+  const auditByProvider = new Map();
+  for (const record of auditRecords) {
+    if (auditByProvider.has(record.providerId)) {
+      issues.push(`${record.providerId} has more than one audit/disposition record`);
+      continue;
+    }
+    auditByProvider.set(record.providerId, record);
+  }
 
+  if (operationIds.length === 0) {
+    issues.push('disabled-candidate evaluation must contain at least one operation ID');
+  }
   if (new Set(operationIds).size !== operationIds.length) {
-    return { supported: false, assignments: [], issues: ['provider plan contains duplicate operation IDs'] };
+    issues.push('disabled-candidate evaluation contains duplicate operation IDs');
   }
 
   for (const operationId of operationIds) {
+    const operation = operationById.get(operationId);
+    if (!operation) {
+      issues.push(`${operationId} is not registered as a provider operation`);
+      continue;
+    }
+    if (!DISABLED_CANDIDATE_OPERATION_STATUSES.has(operation.status)) {
+      issues.push(`${operationId} is not an eligible proposed/accepted-disabled candidate operation`);
+      continue;
+    }
     const candidates = providers.filter((provider) => provider.runtimeKind === runtimeKind
       && provider.role === 'production-primary-candidate'
       && provider.operationIds.includes(operationId));
@@ -76,6 +159,12 @@ export function resolveCandidateProviderPlan({
     }
     const provider = candidates[0];
     const audit = auditByProvider.get(provider.id);
+    const hardPredicateRequired = provider.runtimeKind === 'browser'
+      && provider.providerKind === 'bundled-library';
+    if (audit?.hardPredicateApplies !== hardPredicateRequired) {
+      issues.push(`${provider.id} audit hard-predicate applicability conflicts with provider kind/runtime`);
+      continue;
+    }
     if (provider.qualification !== 'qualified') {
       issues.push(`${provider.id} is not qualified`);
       continue;
@@ -85,25 +174,54 @@ export function resolveCandidateProviderPlan({
       continue;
     }
     if (!auditPredicatePasses(audit)) {
-      issues.push(`${provider.id} fails the hard audit-scope predicate`);
+      issues.push(`${provider.id} fails its audit/release-disposition predicate`);
       continue;
     }
     assignments.push(Object.freeze({ operationId, providerId: provider.id }));
   }
 
   if (issues.length > 0) {
-    return { supported: false, assignments: [], issues };
+    return nonviableCandidateEvaluation(issues);
   }
-  return { supported: true, assignments: Object.freeze(assignments), issues: [] };
+  return Object.freeze({
+    candidateViable: true,
+    candidateAssignments: Object.freeze(assignments),
+    issues: Object.freeze([]),
+  });
 }
 
-export function verifyV3ProviderMatrix({ operationsRegistry, candidatesRegistry, probesRegistry, auditRegistry }) {
+export function verifyV3ProviderMatrix(
+  { operationsRegistry, candidatesRegistry, probesRegistry, auditRegistry },
+  { validationMode = 'groundwork' } = {},
+) {
   assert(operationsRegistry.format === 'quantum-vault-v3-provider-operation-registry/v1', 'provider operation registry format mismatch');
-  assert(operationsRegistry.status === 'proposed-disabled', 'provider operation registry must remain disabled');
+  const statusProfiles = {
+    groundwork: {
+      audit: ['proposed-blocker-ledger'],
+      candidates: ['proposed-disabled'],
+      operations: ['proposed-disabled'],
+      probes: ['planned-no-production-qualification'],
+    },
+    progress: {
+      audit: ['accepted-blocker-ledger', 'proposed-blocker-ledger'],
+      candidates: ['accepted-candidate-set-no-qualified-providers', 'proposed-disabled'],
+      operations: ['accepted-disabled', 'proposed-disabled'],
+      probes: ['accepted-qualification-plan-no-production-qualification', 'planned-no-production-qualification'],
+    },
+    'accepted-disabled': {
+      audit: ['accepted-blocker-ledger'],
+      candidates: ['accepted-candidate-set-no-qualified-providers'],
+      operations: ['accepted-disabled'],
+      probes: ['accepted-qualification-plan-no-production-qualification'],
+    },
+  };
+  const allowedStatuses = statusProfiles[validationMode];
+  assert(allowedStatuses, `unknown provider validation mode ${validationMode}`);
+  assert(allowedStatuses.operations.includes(operationsRegistry.status), `provider operation registry status is invalid for ${validationMode}`);
   assertSortedUniqueRecords(operationsRegistry.operations, 'provider operations');
 
   assert(probesRegistry.format === 'quantum-vault-v3-provider-probe-registry/v1', 'provider probe registry format mismatch');
-  assert(probesRegistry.status === 'planned-no-production-qualification', 'provider probes must remain planned');
+  assert(allowedStatuses.probes.includes(probesRegistry.status), `provider probe registry status is invalid for ${validationMode}`);
   assertSortedUniqueRecords(probesRegistry.probes, 'provider probes');
   const probeIds = new Set(probesRegistry.probes.map((probe) => probe.id));
   const executableProbeIds = new Set(probesRegistry.probes
@@ -126,21 +244,46 @@ export function verifyV3ProviderMatrix({ operationsRegistry, candidatesRegistry,
 
   const operationIds = new Set(operationsRegistry.operations.map((operation) => operation.id));
   for (const operation of operationsRegistry.operations) {
-    assert(DISABLED_OPERATION_STATUSES.has(operation.status), `${operation.id} is not disabled`);
+    const allowedOperationStatuses = validationMode === 'groundwork'
+      ? ['proposed-disabled', 'reserved-disabled']
+      : validationMode === 'progress'
+        ? ['accepted-disabled', 'proposed-disabled', 'reserved-disabled']
+        : ['accepted-disabled', 'reserved-disabled'];
+    assert(allowedOperationStatuses.includes(operation.status), `${operation.id} is not disabled with a phase-consistent decision status`);
     assert(/^\d{3}$/.test(operation.ownerAdr), `${operation.id} has an invalid owner ADR`);
     assert(typeof operation.secretBearing === 'boolean', `${operation.id} lacks secret-bearing classification`);
-    assert(typeof operation.randomized === 'boolean', `${operation.id} lacks randomness classification`);
+    assert(typeof operation.deterministicForCompleteInputs === 'boolean', `${operation.id} lacks complete-input determinism classification`);
+    assert(['none', 'provider-required-production-randomness'].includes(operation.randomnessOwnership), `${operation.id} has an invalid randomness ownership`);
+    assert(
+      operation.deterministicForCompleteInputs === (operation.randomnessOwnership === 'none'),
+      `${operation.id} determinism and randomness ownership conflict`,
+    );
     assert(probesRegistry.profiles[operation.probeProfile], `${operation.id} references unknown probe profile`);
   }
   const kmac64 = operationsRegistry.operations.find((operation) => operation.id === 'kmac256-l64');
   const kmac256 = operationsRegistry.operations.find((operation) => operation.id === 'kmac256-l256');
+  for (const [operation, outputBits, outputBytes] of [[kmac64, 64, 8], [kmac256, 256, 32]]) {
+    assert(operation?.keyBytes === 32, `${operation?.id || 'KMAC operation'} must use an exact 32-byte key`);
+    assert(operation?.outputBits === outputBits, `${operation?.id || 'KMAC operation'} SP 800-185 L mismatch`);
+    assert(operation?.outputBytes === outputBytes, `${operation?.id || 'KMAC operation'} output length mismatch`);
+    assert(operation?.customizationEncoding === 'exact-ascii-octets', `${operation?.id || 'KMAC operation'} customization encoding mismatch`);
+    assert(operation?.inputLimitProfile === 'ADR-008-accepted-kmac-control-input', `${operation?.id || 'KMAC operation'} input-limit profile mismatch`);
+    assert(operation?.xof === false, `${operation?.id || 'KMAC operation'} must prohibit XOF mode`);
+  }
   assert(kmac64?.outputBytes === 8, 'kmac256-l64 must have an exact 8-byte result');
   assert(kmac256?.outputBytes === 32, 'kmac256-l256 must have an exact 32-byte result');
   assert(sameJson(kmac64.registeredCustomizations, ['QV-v3 payload nonce prefix']), 'kmac256-l64 customization set mismatch');
-  assert(kmac256.registeredCustomizations.length === 5, 'kmac256-l256 must have five closed customizations');
+  assert(sameJson(kmac256.registeredCustomizations, KMAC256_L256_CUSTOMIZATIONS), 'kmac256-l256 customization set mismatch');
+  const aesKwWrap = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-kw-wrap-32');
+  const aesKwUnwrap = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-kw-unwrap-32');
+  assert(aesKwWrap?.inputBytes === 32 && aesKwWrap?.outputBytes === 40, 'aes-256-kw-wrap-32 must bind exact 32-to-40-byte geometry');
+  assert(aesKwUnwrap?.inputBytes === 40 && aesKwUnwrap?.outputBytes === 32, 'aes-256-kw-unwrap-32 must bind exact 40-to-32-byte geometry');
+  const aesGcmEncrypt = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-gcm-encrypt');
+  assert(aesGcmEncrypt?.deterministicForCompleteInputs === true, 'AES-GCM encryption must be deterministic for complete key/nonce/AAD/plaintext inputs');
+  assert(aesGcmEncrypt?.randomnessOwnership === 'none', 'AES-GCM provider operation must not own nonce generation');
 
   assert(candidatesRegistry.format === 'quantum-vault-v3-provider-candidate-registry/v1', 'provider candidate registry format mismatch');
-  assert(candidatesRegistry.status === 'proposed-disabled', 'provider candidates must remain disabled');
+  assert(allowedStatuses.candidates.includes(candidatesRegistry.status), `provider candidate registry status is invalid for ${validationMode}`);
   assertSortedUniqueRecords(candidatesRegistry.providers, 'provider candidates');
   const providerIds = new Set(candidatesRegistry.providers.map((provider) => provider.id));
   for (const provider of candidatesRegistry.providers) {
@@ -161,7 +304,13 @@ export function verifyV3ProviderMatrix({ operationsRegistry, candidatesRegistry,
   }
 
   assert(auditRegistry.format === 'quantum-vault-v3-provider-audit-scope-registry/v1', 'provider audit registry format mismatch');
-  assert(auditRegistry.status === 'proposed-blocker-ledger', 'provider audit records must remain a blocker ledger');
+  assert(allowedStatuses.audit.includes(auditRegistry.status), `provider audit registry status is invalid for ${validationMode}`);
+  assertAuthoritativeProviderRegistryTransitionContracts({
+    audit: auditRegistry,
+    candidates: candidatesRegistry,
+    operations: operationsRegistry,
+    probes: probesRegistry,
+  });
   assertSortedUniqueRecords(auditRegistry.records, 'provider audit records');
   const auditProviderIds = auditRegistry.records.map((record) => record.providerId).sort(compareText);
   assert(sameJson(auditProviderIds, [...providerIds].sort(compareText)), 'every provider candidate must have exactly one audit-scope record');
@@ -195,18 +344,23 @@ export function verifyV3ProviderMatrix({ operationsRegistry, candidatesRegistry,
   };
 }
 
-export async function runV3ProviderMatrixCheck({ registryDir, rootDir } = {}) {
+export async function runV3ProviderMatrixCheck({ registryDir, rootDir, phase } = {}) {
   const scriptDir = dirname(fileURLToPath(import.meta.url));
   const resolvedRootDir = rootDir || resolve(scriptDir, '..');
   const resolvedRegistryDir = registryDir || resolve(resolvedRootDir, 'docs/schema/v3/registry');
+  const resolvedPhase = await readV3ReviewPhase({ rootDir: resolvedRootDir, phase });
+  const validationMode = validationModeForV3Phase(resolvedPhase);
   const [operationsRegistry, candidatesRegistry, probesRegistry, auditRegistry, lockfile] = await Promise.all([
-    readFile(resolve(resolvedRegistryDir, 'provider-operations.json'), 'utf8').then(JSON.parse),
-    readFile(resolve(resolvedRegistryDir, 'provider-candidates.json'), 'utf8').then(JSON.parse),
-    readFile(resolve(resolvedRegistryDir, 'provider-probes.json'), 'utf8').then(JSON.parse),
-    readFile(resolve(resolvedRegistryDir, 'provider-audit-scopes.json'), 'utf8').then(JSON.parse),
-    readFile(resolve(resolvedRootDir, 'package-lock.json'), 'utf8').then(JSON.parse),
+    readJsonStrict(resolve(resolvedRegistryDir, 'provider-operations.json')),
+    readJsonStrict(resolve(resolvedRegistryDir, 'provider-candidates.json')),
+    readJsonStrict(resolve(resolvedRegistryDir, 'provider-probes.json')),
+    readJsonStrict(resolve(resolvedRegistryDir, 'provider-audit-scopes.json')),
+    readJsonStrict(resolve(resolvedRootDir, 'package-lock.json')),
   ]);
-  const report = verifyV3ProviderMatrix({ operationsRegistry, candidatesRegistry, probesRegistry, auditRegistry });
+  const report = verifyV3ProviderMatrix(
+    { operationsRegistry, candidatesRegistry, probesRegistry, auditRegistry },
+    { validationMode },
+  );
 
   const expectedPackages = new Map([
     ['@noble/hashes', '2.3.0'],
@@ -227,7 +381,7 @@ export async function runV3ProviderMatrixCheck({ registryDir, rootDir } = {}) {
 
 async function main() {
   const report = await runV3ProviderMatrixCheck();
-  console.log(`V3 provider matrix: PASS (${report.operations} disabled operations, ${report.providers} unqualified candidates, ${report.probes} probes, ${report.auditRecords} audit records; ${report.blockedBrowserOperations.length} bundled-browser operations blocked)`);
+  console.log(`V3 provider matrix: VALID BLOCKED SNAPSHOT (${report.operations} disabled operations, ${report.providers} unqualified candidates, ${report.probes} probes, ${report.auditRecords} audit records; ${report.blockedBrowserOperations.length} bundled-browser operations blocked)`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

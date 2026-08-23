@@ -11,7 +11,7 @@
     "exclusions",
     "finalResult",
     "generation",
-    "manifestRef",
+    "implementationManifestRef",
     "objectType",
     "reproductionProfile"
   ],
@@ -28,13 +28,13 @@
           "environmentRef": { "$ref": "common.schema.json#/$defs/typedReference" },
           "mutableCacheShared": { "const": false },
           "networking": { "const": "denied" },
-          "outputRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
+          "outputRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
           "result": { "enum": ["failed", "incomplete", "succeeded"] },
           "runId": { "$ref": "common.schema.json#/$defs/asciiId" }
         }
       }
     },
-    "candidateSubjectRefs": { "$ref": "common.schema.json#/$defs/typedReferenceArray" },
+    "candidateSubjectRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
     "comparisons": {
       "type": "array",
       "maxItems": 4096,
@@ -43,10 +43,10 @@
         "additionalProperties": false,
         "required": ["candidateRef", "firstBuildRef", "result", "secondBuildRef", "subjectPath"],
         "properties": {
-          "candidateRef": { "$ref": "common.schema.json#/$defs/typedReference" },
-          "firstBuildRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+          "candidateRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
+          "firstBuildRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
           "result": { "enum": ["different", "identical", "not-compared"] },
-          "secondBuildRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+          "secondBuildRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
           "subjectPath": { "$ref": "common.schema.json#/$defs/portablePath" }
         }
       }
@@ -68,8 +68,33 @@
     },
     "finalResult": { "enum": ["failed", "incomplete", "reproduced"] },
     "generation": { "const": 3 },
-    "manifestRef": { "$ref": "common.schema.json#/$defs/typedReference" },
+    "implementationManifestRef": { "$ref": "common.schema.json#/$defs/implementationManifestReference" },
     "objectType": { "const": "reproduction" },
     "reproductionProfile": { "const": "QV-REPRODUCTION-TWICE-CANDIDATE-v1" }
-  }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "builderRuns": {
+          "items": {
+            "properties": {
+              "outputRefs": { "minItems": 1 },
+              "result": { "const": "succeeded" }
+            }
+          }
+        },
+        "candidateSubjectRefs": { "minItems": 1 },
+        "comparisons": {
+          "minItems": 1,
+          "items": { "properties": { "result": { "const": "identical" } } }
+        },
+        "finalResult": { "const": "reproduced" }
+      }
+    },
+    {
+      "properties": {
+        "finalResult": { "enum": ["failed", "incomplete"] }
+      }
+    }
+  ]
 }

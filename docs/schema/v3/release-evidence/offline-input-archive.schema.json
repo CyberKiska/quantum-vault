@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/release-evidence/offline-input-archive.schema.json",
+  "title": "Quantum Vault v3 candidate offline input archive evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "archiveEntries",
+    "closureResult",
+    "generation",
+    "inputClassCoverage",
+    "lockfileRef",
+    "networkRequiredForRestore",
+    "objectType",
+    "offlineInputArchiveProfile",
+    "restoreVerificationResult"
+  ],
+  "properties": {
+    "archiveEntries": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 65535,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["artifactRef", "byteLength", "inputClass", "path", "sourceIntegrity"],
+        "properties": {
+          "artifactRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
+          "byteLength": { "type": "integer", "minimum": 1, "maximum": 1099511627776 },
+          "inputClass": { "$ref": "common.schema.json#/$defs/asciiId" },
+          "path": { "$ref": "common.schema.json#/$defs/portablePath" },
+          "sourceIntegrity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["algorithm", "value"],
+            "properties": {
+              "algorithm": { "enum": ["SHA-512", "SRI-SHA-512"] },
+              "value": { "type": "string", "minLength": 88, "maxLength": 135, "pattern": "^(?:[0-9a-f]{128}|sha512-[A-Za-z0-9+/]{86}==)$" }
+            },
+            "oneOf": [
+              {
+                "properties": {
+                  "algorithm": { "const": "SHA-512" },
+                  "value": { "pattern": "^[0-9a-f]{128}$" }
+                }
+              },
+              {
+                "properties": {
+                  "algorithm": { "const": "SRI-SHA-512" },
+                  "value": { "pattern": "^sha512-[A-Za-z0-9+/]{86}==$" }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "closureResult": { "enum": ["complete", "failed", "incomplete", "not-established"] },
+    "generation": { "const": 3 },
+    "inputClassCoverage": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["inputClass", "result"],
+        "properties": {
+          "inputClass": { "$ref": "common.schema.json#/$defs/asciiId" },
+          "result": { "enum": ["complete", "incomplete", "not-applicable"] }
+        }
+      }
+    },
+    "lockfileRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
+    "networkRequiredForRestore": { "const": false },
+    "objectType": { "const": "offline-input-archive" },
+    "offlineInputArchiveProfile": { "const": "QV-OFFLINE-INPUT-ARCHIVE-CANDIDATE-v1" },
+    "restoreVerificationResult": { "enum": ["failed", "incomplete", "not-run", "succeeded"] }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "closureResult": { "const": "complete" },
+        "inputClassCoverage": {
+          "items": {
+            "properties": {
+              "result": { "const": "complete" }
+            }
+          }
+        },
+        "restoreVerificationResult": { "const": "succeeded" }
+      }
+    },
+    {
+      "properties": {
+        "closureResult": { "enum": ["failed", "incomplete", "not-established"] }
+      }
+    }
+  ]
+}

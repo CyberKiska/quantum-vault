@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/release-evidence/test-evidence.schema.json",
+  "title": "Quantum Vault v3 candidate test evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "corpusIndexRef",
+    "generation",
+    "implementationManifestRef",
+    "objectType",
+    "result",
+    "runnerRefs",
+    "suites",
+    "testEvidenceProfile"
+  ],
+  "properties": {
+    "corpusIndexRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
+    "generation": { "const": 3 },
+    "implementationManifestRef": { "$ref": "common.schema.json#/$defs/implementationManifestReference" },
+    "objectType": { "const": "test-evidence" },
+    "result": { "enum": ["failed", "incomplete", "succeeded"] },
+    "runnerRefs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": { "$ref": "common.schema.json#/$defs/buildArtifactReference" }
+    },
+    "suites": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4096,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["failed", "passed", "skipped", "suiteId", "transcriptRef"],
+        "properties": {
+          "failed": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+          "passed": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+          "skipped": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+          "suiteId": { "$ref": "common.schema.json#/$defs/asciiId" },
+          "transcriptRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" }
+        }
+      }
+    },
+    "testEvidenceProfile": { "const": "QV-TEST-EVIDENCE-CANDIDATE-v1" }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "result": { "const": "succeeded" },
+        "suites": {
+          "items": {
+            "properties": {
+              "failed": { "const": 0 },
+              "passed": { "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "result": { "enum": ["failed", "incomplete"] }
+      }
+    }
+  ]
+}

@@ -82,8 +82,8 @@ jobs:
       - name: Binary corpus
         run: npm run corpus:verify
 
-      - name: V3 ADR completeness
-        run: npm run v3:adr-completeness
+      - name: V3 review phase and G0 gate
+        run: npm run v3:review-state
 
       - name: V3 decision dependencies
         run: npm run v3:dependencies
@@ -96,9 +96,6 @@ jobs:
 
       - name: V3 construction gates
         run: npm run v3:construction-gates
-
-      - name: V3 review dispositions
-        run: npm run v3:review-dispositions
 
       - name: V3 browser execution and persistence contract
         run: npm run v3:browser-contract

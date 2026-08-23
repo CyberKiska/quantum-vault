@@ -8,7 +8,8 @@
       "status": "proposed-disabled",
       "probeProfile": "aead",
       "secretBearing": true,
-      "randomized": false
+      "deterministicForCompleteInputs": true,
+      "randomnessOwnership": "none"
     },
     {
       "id": "aes-256-gcm-encrypt",
@@ -16,7 +17,8 @@
       "status": "proposed-disabled",
       "probeProfile": "aead",
       "secretBearing": true,
-      "randomized": true
+      "deterministicForCompleteInputs": true,
+      "randomnessOwnership": "none"
     },
     {
       "id": "aes-256-kw-unwrap-32",
@@ -24,7 +26,8 @@
       "status": "proposed-disabled",
       "probeProfile": "key-wrap",
       "secretBearing": true,
-      "randomized": false,
+      "deterministicForCompleteInputs": true,
+      "randomnessOwnership": "none",
       "inputBytes": 40,
       "outputBytes": 32
     },
@@ -34,7 +37,8 @@
       "status": "proposed-disabled",
       "probeProfile": "key-wrap",
       "secretBearing": true,
-      "randomized": false,
+      "deterministicForCompleteInputs": true,
+      "randomnessOwnership": "none",
       "inputBytes": 32,
       "outputBytes": 40
     },
@@ -44,7 +48,8 @@
       "status": "proposed-disabled",
       "probeProfile": "randomness",
       "secretBearing": true,
-      "randomized": true
+      "deterministicForCompleteInputs": false,
+      "randomnessOwnership": "provider-required-production-randomness"
     },
     {
       "id": "kmac256-l256",
@@ -52,8 +57,14 @@
       "status": "proposed-disabled",
       "probeProfile": "kmac-fixed-output",
       "secretBearing": true,
-      "randomized": false,
+      "deterministicForCompleteInputs": true,
+      "randomnessOwnership": "none",
+      "customizationEncoding": "exact-ascii-octets",
+      "inputLimitProfile": "ADR-008-accepted-kmac-control-input",
+      "keyBytes": 32,
+      "outputBits": 256,
       "outputBytes": 32,
+      "xof": false,
       "registeredCustomizations": [
         "QV-v3 payload encryption key",
         "QV-v3 payload IV key",
@@ -68,8 +79,14 @@
       "status": "proposed-disabled",
       "probeProfile": "kmac-fixed-output",
       "secretBearing": true,
-      "randomized": false,
+      "deterministicForCompleteInputs": true,
+      "randomnessOwnership": "none",
+      "customizationEncoding": "exact-ascii-octets",
+      "inputLimitProfile": "ADR-008-accepted-kmac-control-input",
+      "keyBytes": 32,
+      "outputBits": 64,
       "outputBytes": 8,
+      "xof": false,
       "registeredCustomizations": ["QV-v3 payload nonce prefix"]
     },
     {
@@ -78,7 +95,8 @@
       "status": "reserved-disabled",
       "probeProfile": "signature",
       "secretBearing": true,
-      "randomized": true
+      "deterministicForCompleteInputs": false,
+      "randomnessOwnership": "provider-required-production-randomness"
     },
     {
       "id": "ml-dsa-verify",
@@ -86,7 +104,8 @@
       "status": "reserved-disabled",
       "probeProfile": "signature",
       "secretBearing": false,
-      "randomized": false
+      "deterministicForCompleteInputs": true,
+      "randomnessOwnership": "none"
     },
     {
       "id": "ml-kem-1024-decapsulate",
@@ -94,7 +113,8 @@
       "status": "proposed-disabled",
       "probeProfile": "kem",
       "secretBearing": true,
-      "randomized": false
+      "deterministicForCompleteInputs": true,
+      "randomnessOwnership": "none"
     },
     {
       "id": "ml-kem-1024-encapsulate",
@@ -102,7 +122,8 @@
       "status": "proposed-disabled",
       "probeProfile": "kem",
       "secretBearing": true,
-      "randomized": true
+      "deterministicForCompleteInputs": false,
+      "randomnessOwnership": "provider-required-production-randomness"
     },
     {
       "id": "ml-kem-1024-keygen",
@@ -110,7 +131,8 @@
       "status": "proposed-disabled",
       "probeProfile": "kem",
       "secretBearing": true,
-      "randomized": true
+      "deterministicForCompleteInputs": false,
+      "randomnessOwnership": "provider-required-production-randomness"
     },
     {
       "id": "sha3-512-one-shot",
@@ -118,7 +140,8 @@
       "status": "proposed-disabled",
       "probeProfile": "digest",
       "secretBearing": false,
-      "randomized": false,
+      "deterministicForCompleteInputs": true,
+      "randomnessOwnership": "none",
       "outputBytes": 64
     },
     {
@@ -127,7 +150,8 @@
       "status": "proposed-disabled",
       "probeProfile": "digest-stream",
       "secretBearing": false,
-      "randomized": false,
+      "deterministicForCompleteInputs": true,
+      "randomnessOwnership": "none",
       "outputBytes": 64
     },
     {
@@ -136,7 +160,8 @@
       "status": "reserved-disabled",
       "probeProfile": "signature",
       "secretBearing": true,
-      "randomized": true
+      "deterministicForCompleteInputs": false,
+      "randomnessOwnership": "provider-required-production-randomness"
     },
     {
       "id": "slh-dsa-verify",
@@ -144,7 +169,8 @@
       "status": "reserved-disabled",
       "probeProfile": "signature",
       "secretBearing": false,
-      "randomized": false
+      "deterministicForCompleteInputs": true,
+      "randomnessOwnership": "none"
     }
   ]
 }

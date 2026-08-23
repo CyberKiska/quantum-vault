@@ -16,6 +16,14 @@ export const OPENSSL_PUBLIC_VECTORS = Object.freeze({
   kmacNistL512: '20c570c31346f703c9ac36c61c03cb64c3970d0cfc787e9b79599d273a68d2f7f69d4cc3de9d104a351689f27cf6f5951f0103f33f4f24871024d9c27773a8dd',
 });
 
+export const OPENSSL_PUBLIC_VECTOR_PROVENANCE = Object.freeze({
+  kmacNistL512: 'NIST SP 800-185 KMAC256 sample 4',
+  kmacL64: 'QV-derived fixed-output fixture independently reproduced with OpenSSL and @noble/hashes; not an official NIST vector',
+  kmacL256: 'QV-derived fixed-output fixture independently reproduced with OpenSSL and @noble/hashes; not an official NIST vector',
+});
+
+const OPENSSL_PROBE_TIMEOUT_MS = 10_000;
+
 export function parseArguments(args) {
   const options = { runtime: 'node', browser: 'chromium', out: null };
   for (const argument of args) {
@@ -64,6 +72,8 @@ function runOpenSslCommand(args, input, runner) {
     input,
     encoding: null,
     maxBuffer: 1024 * 1024,
+    timeout: OPENSSL_PROBE_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
   });
   if (result.error) return { ok: false, reason: 'openssl-command-unavailable', bytes: new Uint8Array() };
   if (result.status !== 0) return { ok: false, reason: 'openssl-command-failed', bytes: new Uint8Array() };
@@ -83,6 +93,8 @@ export function runOpenSslPublicProbes(runner = spawnSync) {
   const versionResult = runner('openssl', ['version'], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024,
+    timeout: OPENSSL_PROBE_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
   });
   const versionOutput = !versionResult.error && versionResult.status === 0
     ? String(versionResult.stdout || '').trim()
@@ -110,6 +122,7 @@ export function runOpenSslPublicProbes(runner = spawnSync) {
       result: kmac64.ok && kmac256.ok && kmac512.ok
         && !kmac512Hex.startsWith(kmac64Hex)
         && !kmac512Hex.startsWith(kmac256Hex)
+        && !kmac256Hex.startsWith(kmac64Hex)
         ? 'pass'
         : 'fail',
     },
@@ -127,6 +140,7 @@ export function runOpenSslPublicProbes(runner = spawnSync) {
     },
     unexpectedPageNetworkRequests: null,
     publicProbes,
+    publicVectorProvenance: OPENSSL_PUBLIC_VECTOR_PROVENANCE,
     qualification: qualificationSummary({ kind: 'openssl', publicProbes }),
   };
 }

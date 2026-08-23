@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/release-evidence/release-preservation-inventory.schema.json",
+  "title": "Quantum Vault v3 candidate release preservation inventory",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "carrierExcluded",
+    "generation",
+    "inventoryEntries",
+    "objectType",
+    "preservationInventoryProfile",
+    "snapshotExcluded",
+    "verificationResult"
+  ],
+  "properties": {
+    "carrierExcluded": { "const": true },
+    "generation": { "const": 3 },
+    "inventoryEntries": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 65535,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["byteLength", "mediaType", "objectRef", "path"],
+        "properties": {
+          "byteLength": { "type": "integer", "minimum": 1, "maximum": 1099511627776 },
+          "mediaType": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$" },
+          "objectRef": {
+            "oneOf": [
+              { "$ref": "common.schema.json#/$defs/auditScopeReference" },
+              { "$ref": "common.schema.json#/$defs/implementationManifestReference" },
+              { "$ref": "common.schema.json#/$defs/offlineInputArchiveReference" },
+              { "$ref": "common.schema.json#/$defs/provenanceReference" },
+              { "$ref": "common.schema.json#/$defs/reproductionReference" },
+              { "$ref": "common.schema.json#/$defs/sbomEnvelopeReference" },
+              { "$ref": "common.schema.json#/$defs/testEvidenceReference" },
+              { "$ref": "common.schema.json#/$defs/vulnerabilitySnapshotReference" }
+            ]
+          },
+          "path": { "$ref": "common.schema.json#/$defs/portablePath" }
+        }
+      }
+    },
+    "objectType": { "const": "release-preservation-inventory" },
+    "preservationInventoryProfile": { "const": "QV-RELEASE-PRESERVATION-INVENTORY-CANDIDATE-v1" },
+    "snapshotExcluded": { "const": true },
+    "verificationResult": { "enum": ["failed", "incomplete", "succeeded"] }
+  }
+}

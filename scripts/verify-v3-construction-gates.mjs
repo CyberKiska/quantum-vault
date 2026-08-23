@@ -1,6 +1,9 @@
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
+import { readJsonStrict } from './lib/strict-json.mjs';
+import { readV3ReviewPhase, validationModeForV3Phase } from './lib/v3-phase.mjs';
 
 const EXPECTED_GATES = [
   'aes-kw-fixed-dek',
@@ -16,6 +19,8 @@ const OPEN_STATUSES = new Set([
   'deferred-owner-decisions-absent',
   'partial-public-probe-only',
 ]);
+const AUTHORITATIVE_CONSTRUCTION_GATE_TRANSITION_SHA3_512 =
+  'fb87237e1dd60064a5d776049f5de5738a310fa84836712c7398054961e01fd114c6a7a46688d368a140532af3034cd72c7c9d36c1585354208fa85f52ad1779';
 
 function compareText(left, right) {
   if (left < right) return -1;
@@ -37,9 +42,34 @@ function assertSortedUnique(values, label) {
   assert(sameJson(values, [...values].sort(compareText)), `${label} must be sorted`);
 }
 
-export function verifyV3ConstructionGates({ gateRegistry, algorithms, signaturePurposes, providerOperations, providerCandidates }) {
+function assertAuthoritativeConstructionGateTransitionContract(gateRegistry) {
+  const projection = structuredClone(gateRegistry);
+  // The registry-level decision status is the only field permitted to change at
+  // the G0 phase transition. Gate semantics and blocker/evidence claims remain
+  // byte-for-byte JCS-bound by this projection.
+  projection.status = 'phase-transition-status';
+  const actualDigest = createHash('sha3-512')
+    .update(canonicalizeJsonToBytes(projection))
+    .digest('hex');
+  assert(
+    actualDigest === AUTHORITATIVE_CONSTRUCTION_GATE_TRANSITION_SHA3_512,
+    'construction-gates transition-invariant registry contract digest mismatch',
+  );
+}
+
+export function verifyV3ConstructionGates(
+  { gateRegistry, algorithms, signaturePurposes, providerOperations, providerCandidates },
+  { validationMode = 'groundwork' } = {},
+) {
   assert(gateRegistry.format === 'quantum-vault-v3-construction-gate-registry/v1', 'construction gate registry format mismatch');
-  assert(gateRegistry.status === 'prototype-gates-open', 'construction gates must remain open');
+  const registryStatusesByMode = {
+    groundwork: ['prototype-gates-open'],
+    progress: ['accepted-disabled', 'prototype-gates-open'],
+    'accepted-disabled': ['accepted-disabled'],
+  };
+  const allowedRegistryStatuses = registryStatusesByMode[validationMode];
+  assert(allowedRegistryStatuses, `unknown construction-gate validation mode ${validationMode}`);
+  assert(allowedRegistryStatuses.includes(gateRegistry.status), `construction gate registry status is invalid for ${validationMode}`);
   const gateIds = gateRegistry.gates.map((gate) => gate.id);
   assert(sameJson(gateIds, EXPECTED_GATES), 'construction gate set mismatch');
   for (const gate of gateRegistry.gates) {
@@ -62,18 +92,31 @@ export function verifyV3ConstructionGates({ gateRegistry, algorithms, signatureP
   assert(aesKw.requiredEvidence.includes('slot-set-tag-and-payload-authentication-vectors'), 'AES-KW gate must not treat KW integrity as final DEK authentication');
 
   const algorithmEntries = new Map(algorithms.algorithms.map((entry) => [entry.id, entry]));
+  const candidateDecisionStatuses = validationMode === 'groundwork'
+    ? ['proposed-disabled']
+    : validationMode === 'progress'
+      ? ['accepted-disabled', 'proposed-disabled']
+      : ['accepted-disabled'];
   for (const id of [
     'QV-SLOT-ML-KEM-1024-KMAC256-AES-256-KW-v1',
     'QV-SLOT-THRESHOLD-32-KMAC256-AES-256-KW-v1',
   ]) {
-    assert(algorithmEntries.get(id)?.eligibility === 'proposed-disabled', `${id} must remain disabled while AES-KW is gated`);
+    assert(
+      candidateDecisionStatuses.includes(algorithmEntries.get(id)?.eligibility),
+      `${id} must remain disabled with a phase-consistent decision status while AES-KW is gated`,
+    );
   }
   assert(!algorithms.algorithms.some((entry) => /(?:ML|SLH)-DSA/.test(entry.id)), 'signature algorithms must not be registered before suite selection');
-  assert(signaturePurposes.purposes.every((entry) => ['proposed-disabled', 'reserved-disabled'].includes(entry.eligibility)), 'signature purpose row became enabled before suite acceptance');
+  const allowedPurposeEligibility = [...candidateDecisionStatuses, 'reserved-disabled'];
+  assert(signaturePurposes.purposes.every((entry) => allowedPurposeEligibility.includes(entry.eligibility)), 'signature purpose row became enabled or retained a phase-inconsistent decision status before suite acceptance');
 
   const operationIndex = new Map(providerOperations.operations.map((entry) => [entry.id, entry]));
-  assert(operationIndex.get('aes-256-kw-wrap-32')?.status === 'proposed-disabled', 'AES-KW wrap operation must remain disabled');
-  assert(operationIndex.get('aes-256-kw-unwrap-32')?.status === 'proposed-disabled', 'AES-KW unwrap operation must remain disabled');
+  for (const id of ['aes-256-kw-wrap-32', 'aes-256-kw-unwrap-32']) {
+    assert(
+      candidateDecisionStatuses.includes(operationIndex.get(id)?.status),
+      `${id} must remain disabled with a phase-consistent decision status`,
+    );
+  }
   for (const id of ['ml-dsa-sign', 'ml-dsa-verify', 'slh-dsa-sign', 'slh-dsa-verify']) {
     assert(operationIndex.get(id)?.status === 'reserved-disabled', `${id} must remain reserved-disabled`);
   }
@@ -91,6 +134,8 @@ export function verifyV3ConstructionGates({ gateRegistry, algorithms, signatureP
   assert(controlClosure.ownerAdrs.includes('110') && controlClosure.ownerAdrs.includes('120'), 'later control/evidence carriers must retain future owner gates');
   assert(controlClosure.candidate === null, 'future control-closure carrier bytes must remain unselected');
 
+  assertAuthoritativeConstructionGateTransitionContract(gateRegistry);
+
   return {
     gates: gateIds.length,
     open: gateRegistry.gates.filter((gate) => gate.status !== 'partial-public-probe-only').length,
@@ -99,22 +144,25 @@ export function verifyV3ConstructionGates({ gateRegistry, algorithms, signatureP
   };
 }
 
-export async function runV3ConstructionGateCheck({ registryDir } = {}) {
+export async function runV3ConstructionGateCheck({ registryDir, rootDir, phase } = {}) {
   const scriptDir = dirname(fileURLToPath(import.meta.url));
-  const resolvedRegistryDir = registryDir || resolve(scriptDir, '../docs/schema/v3/registry');
-  const readJson = async (name) => JSON.parse(await readFile(resolve(resolvedRegistryDir, name), 'utf8'));
+  const resolvedRoot = rootDir || resolve(scriptDir, '..');
+  const resolvedRegistryDir = registryDir || resolve(resolvedRoot, 'docs/schema/v3/registry');
+  const resolvedPhase = await readV3ReviewPhase({ rootDir: resolvedRoot, phase });
+  const validationMode = validationModeForV3Phase(resolvedPhase);
+  const readJson = async (name) => readJsonStrict(resolve(resolvedRegistryDir, name));
   return verifyV3ConstructionGates({
     gateRegistry: await readJson('construction-gates.json'),
     algorithms: await readJson('algorithms.json'),
     signaturePurposes: await readJson('signature-purposes.json'),
     providerOperations: await readJson('provider-operations.json'),
     providerCandidates: await readJson('provider-candidates.json'),
-  });
+  }, { validationMode });
 }
 
 async function main() {
   const report = await runV3ConstructionGateCheck();
-  console.log(`V3 construction gates: PASS (${report.gates} gates: ${report.open} blocked/deferred, ${report.partial} partial public probe, ${report.enabledBytes} byte paths enabled)`);
+  console.log(`V3 construction gates: VALID PHASE STATE (${report.gates} gates: ${report.open} blocked/deferred, ${report.partial} partial public probe, ${report.enabledBytes} byte paths enabled)`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

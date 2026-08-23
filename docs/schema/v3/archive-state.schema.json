@@ -4,6 +4,33 @@
   "title": "Quantum Vault v3 candidate ArchiveState",
   "type": "object",
   "additionalProperties": false,
+  "allOf": [
+    {
+      "oneOf": [
+        {
+          "required": ["archiveApprovalPolicyRef", "governanceRootRef", "operatingProfileId"],
+          "properties": {
+            "archiveApprovalPolicyRef": { "type": "null" },
+            "governanceRootRef": { "type": "null" },
+            "operatingProfileId": { "const": "QV-OPERATING-PERSONAL-BACKUP-v1" }
+          }
+        },
+        {
+          "required": ["archiveApprovalPolicyRef", "governanceRootRef", "operatingProfileId"],
+          "properties": {
+            "archiveApprovalPolicyRef": { "$ref": "#/$defs/archiveApprovalPolicyRef" },
+            "governanceRootRef": { "$ref": "#/$defs/governanceRootRef" },
+            "operatingProfileId": {
+              "enum": [
+                "QV-OPERATING-AUDITED-ARCHIVE-v1",
+                "QV-OPERATING-LONG-TERM-ARCHIVE-v1"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
   "required": [
     "archiveApprovalPolicyRef",
     "archiveId",
@@ -24,7 +51,12 @@
     "version"
   ],
   "properties": {
-    "archiveApprovalPolicyRef": { "type": "null" },
+    "archiveApprovalPolicyRef": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/archiveApprovalPolicyRef" }
+      ]
+    },
     "archiveId": { "$ref": "common-types.schema.json#/$defs/hex32" },
     "archiveStateProfileId": { "const": "QV-ARCHIVE-STATE-v1" },
     "canonicalizationProfileId": { "const": "QV-JSON-RFC8785-v1" },
@@ -32,14 +64,25 @@
     "disclosurePolicyId": { "const": "QV-DISCLOSURE-FLOOR-SUCCESSOR-ONLY-EXPLICIT-EXPORT-v1" },
     "envelopeRef": { "$ref": "#/$defs/envelopeRef" },
     "formatGeneration": { "const": 3 },
-    "governanceRootRef": { "type": "null" },
+    "governanceRootRef": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/governanceRootRef" }
+      ]
+    },
     "minimumDisclosureProfileId": {
       "enum": [
         "QV-DISCLOSURE-SEALED-METADATA-MINIMIZED-v1",
         "QV-DISCLOSURE-TRANSPARENT-AUDIT-v1"
       ]
     },
-    "operatingProfileId": { "const": "QV-OPERATING-PERSONAL-BACKUP-v1" },
+    "operatingProfileId": {
+      "enum": [
+        "QV-OPERATING-AUDITED-ARCHIVE-v1",
+        "QV-OPERATING-LONG-TERM-ARCHIVE-v1",
+        "QV-OPERATING-PERSONAL-BACKUP-v1"
+      ]
+    },
     "payloadRef": { "$ref": "#/$defs/payloadRef" },
     "publicDescriptionRef": {
       "oneOf": [
@@ -53,10 +96,22 @@
     "version": { "const": 3 }
   },
   "$defs": {
+    "archiveApprovalPolicyRef": {
+      "allOf": [
+        { "$ref": "common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "archive-approval-policy" } } }
+      ]
+    },
     "envelopeRef": {
       "allOf": [
         { "$ref": "common-types.schema.json#/$defs/typedReference" },
         { "properties": { "objectType": { "const": "envelope" } } }
+      ]
+    },
+    "governanceRootRef": {
+      "allOf": [
+        { "$ref": "common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "governance-root" } } }
       ]
     },
     "payloadRef": {

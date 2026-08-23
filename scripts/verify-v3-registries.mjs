@@ -1,10 +1,39 @@
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
+import { readJsonStrict } from './lib/strict-json.mjs';
+import { readV3ReviewPhase, validationModeForV3Phase } from './lib/v3-phase.mjs';
 
-const ELIGIBILITY = new Set(['proposed-disabled', 'reserved-disabled']);
+const ENTRY_ELIGIBILITY_BY_MODE = Object.freeze({
+  groundwork: new Set(['proposed-disabled', 'reserved-disabled']),
+  progress: new Set(['accepted-disabled', 'proposed-disabled', 'reserved-disabled']),
+  'accepted-disabled': new Set(['accepted-disabled', 'reserved-disabled']),
+});
 const VALUE_TYPES = new Set(['ASCII_ID', 'BOOLEAN', 'CANONICAL_JCS', 'NESTED_FRAME', 'NULL', 'OCTETS', 'UINT64']);
 const OWNER_ADR = /^\d{3}$/;
+const SHA3_512_HEX = /^[0-9a-f]{128}$/;
+const PREIMAGE_VECTOR_PATH = /^docs\/schema\/corpus\/v3\/preimages\/[A-Za-z0-9._-]+\.json$/;
+const AUTHORITATIVE_CONTROL_SCHEMA_SHA3_512 = Object.freeze({
+  archiveState: '46e113f412e2d2dec469524461b268afdc5729aedeb473dfef04399d8321bf4d67f4f2fb975ca68e1b274542dc61c2015cf5010c587c0c489162d066f27772a5',
+  commonTypes: 'd4f76d1348249ade2cf2396cbe300d1c2ad4877471307b420f3a5fc605713af6d1a3640fd7b79c4a24dd3a2dd9c22e539912a6ad8254eb63cf54177854d60994',
+  custodyCohort: 'c59c278ca084e23b38e6931507ae126108bdb1355d1aa6ae5e5bd4914af3ea766dbc0dbd6b978cd8c8510e3cc155b0471d433c6acecb3b2af6c499897872cc61',
+});
+const AUTHORITATIVE_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
+  algorithms: '5ce146f7429a151d928a13338299c6f87ab6591876f1bed248a9ffd55b04dc5652b4d4b8843c95f302d0d96b40cd8cf04eb4427c128aa6d074a21b556b679902',
+  errorCodes: '6762e62e9e549dba883124f3763334f594e0fed92571d5c55b520f82109e71cc49dae714053f7411e38944b8d8d63b1a7ebd55309ca81fa9bee395923adcebaf',
+  objectTypes: '4e11c6865012279110fcc825c57fbe3a750e45c07fb9a42322278f53ed99034a5eaeedd2126ee2db5bc04d7988e5a629f3a420120ec10f18f31f232709a9985b',
+  preimages: '81c265e387a653ed5abc984585146ae3ae976bae311f553ec3f41668b350f93fb0968e13dc31a73f15a0d1e0514aace2f4f2b71d1a851569c95369c98633958e',
+  signaturePurposes: 'ea760240d5324b21ff7bea0dc204c30e090758700dd40de785bb889a63bbfe06de46b84b2e293e4712b90ce825740a0ecbe2f88a52a6a0e334500c09dd49ce6e',
+});
+
+const REGISTRY_ELIGIBILITY_ARRAYS = Object.freeze({
+  algorithms: Object.freeze(['algorithms', 'profiles']),
+  errorCodes: Object.freeze([]),
+  objectTypes: Object.freeze(['objectTypes']),
+  preimages: Object.freeze(['entries']),
+  signaturePurposes: Object.freeze(['purposes']),
+});
 
 function compareText(left, right) {
   if (left < right) return -1;
@@ -20,6 +49,32 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+function registryTransitionProjection(registryName, document) {
+  const projection = structuredClone(document);
+  // These are the only phase-controlled fields excluded from the semantic pin.
+  // Reserved rows remain distinct: only candidate proposed -> accepted promotion
+  // is transition-invariant.
+  projection.status = 'phase-transition-status';
+  for (const arrayName of REGISTRY_ELIGIBILITY_ARRAYS[registryName]) {
+    for (const entry of projection[arrayName]) {
+      if (entry.eligibility === 'proposed-disabled' || entry.eligibility === 'accepted-disabled') {
+        entry.eligibility = 'candidate-disabled';
+      }
+    }
+  }
+  return projection;
+}
+
+function assertAuthoritativeRegistryTransitionContracts(documents) {
+  for (const [registryName, expectedDigest] of Object.entries(AUTHORITATIVE_REGISTRY_TRANSITION_SHA3_512)) {
+    const projection = registryTransitionProjection(registryName, documents[registryName]);
+    const actualDigest = createHash('sha3-512')
+      .update(canonicalizeJsonToBytes(projection))
+      .digest('hex');
+    assert(actualDigest === expectedDigest, `${registryName} transition-invariant registry contract digest mismatch`);
+  }
+}
+
 function indexUniqueSorted(entries, keyFor, label) {
   assert(Array.isArray(entries), `${label} must be an array`);
   const keys = entries.map(keyFor);
@@ -29,10 +84,10 @@ function indexUniqueSorted(entries, keyFor, label) {
   return new Map(entries.map((entry, index) => [keys[index], entry]));
 }
 
-function validateOwnedEntries(entries, label) {
+function validateOwnedEntries(entries, label, allowedEligibility) {
   for (const entry of entries) {
     assert(OWNER_ADR.test(entry.ownerAdr), `${label} ${entry.id || entry.purpose} has invalid ownerAdr`);
-    assert(ELIGIBILITY.has(entry.eligibility), `${label} ${entry.id || entry.purpose} has invalid eligibility`);
+    assert(allowedEligibility.has(entry.eligibility), `${label} ${entry.id || entry.purpose} has invalid eligibility for the review phase`);
   }
 }
 
@@ -41,6 +96,168 @@ function validateClosedMembers(entry, label) {
   assert(Array.isArray(entry.requiredMembers) && entry.requiredMembers.length > 0, `${label} requiredMembers must be nonempty`);
   assert(new Set(entry.requiredMembers).size === entry.requiredMembers.length, `${label} requiredMembers contain duplicates`);
   assert(sameJson(entry.requiredMembers, [...entry.requiredMembers].sort(compareText)), `${label} requiredMembers must use canonical JCS order`);
+}
+
+function assertExactKeys(value, expected, label) {
+  assert(value && typeof value === 'object' && !Array.isArray(value), `${label} must be an object`);
+  assert(sameJson(Object.keys(value).sort(compareText), [...expected].sort(compareText)), `${label} has an invalid member set`);
+}
+
+function assertExactTypedReferenceDefinition(definition, expectedObjectType, label) {
+  assertExactKeys(definition, ['allOf'], label);
+  assert(Array.isArray(definition.allOf) && definition.allOf.length === 2, `${label} must contain exactly two allOf branches`);
+  assertExactKeys(definition.allOf[0], ['$ref'], `${label}.allOf[0]`);
+  assert(definition.allOf[0].$ref === 'common-types.schema.json#/$defs/typedReference', `${label} must compose the canonical TypedReference schema`);
+  assertExactKeys(definition.allOf[1], ['properties'], `${label}.allOf[1]`);
+  assertExactKeys(definition.allOf[1].properties, ['objectType'], `${label}.allOf[1].properties`);
+  assertExactKeys(definition.allOf[1].properties.objectType, ['const'], `${label}.allOf[1].properties.objectType`);
+  assert(definition.allOf[1].properties.objectType.const === expectedObjectType, `${label} must constrain objectType to ${expectedObjectType}`);
+}
+
+function assertExactNullableReference(property, expectedReference, label) {
+  assertExactKeys(property, ['oneOf'], label);
+  assert(Array.isArray(property.oneOf) && property.oneOf.length === 2, `${label} must contain exactly null and typed-reference branches`);
+  assertExactKeys(property.oneOf[0], ['type'], `${label}.oneOf[0]`);
+  assert(property.oneOf[0].type === 'null', `${label}.oneOf[0] must be null`);
+  assertExactKeys(property.oneOf[1], ['$ref'], `${label}.oneOf[1]`);
+  assert(property.oneOf[1].$ref === expectedReference, `${label}.oneOf[1] must use ${expectedReference}`);
+}
+
+function assertExactProfileBranch(branch, expectedProfile, expectedReferenceMode, label) {
+  assertExactKeys(branch, ['properties', 'required'], label);
+  assert(sameJson(branch.required, ['archiveApprovalPolicyRef', 'governanceRootRef', 'operatingProfileId']), `${label}.required mismatch`);
+  assertExactKeys(branch.properties, ['archiveApprovalPolicyRef', 'governanceRootRef', 'operatingProfileId'], `${label}.properties`);
+  if (expectedReferenceMode === 'null') {
+    for (const field of ['archiveApprovalPolicyRef', 'governanceRootRef']) {
+      assertExactKeys(branch.properties[field], ['type'], `${label}.properties.${field}`);
+      assert(branch.properties[field].type === 'null', `${label}.properties.${field} must be null`);
+    }
+    assertExactKeys(branch.properties.operatingProfileId, ['const'], `${label}.properties.operatingProfileId`);
+    assert(branch.properties.operatingProfileId.const === expectedProfile, `${label} operating profile mismatch`);
+    return;
+  }
+  assertExactKeys(branch.properties.archiveApprovalPolicyRef, ['$ref'], `${label}.properties.archiveApprovalPolicyRef`);
+  assert(branch.properties.archiveApprovalPolicyRef.$ref === '#/$defs/archiveApprovalPolicyRef', `${label} approval-policy reference mismatch`);
+  assertExactKeys(branch.properties.governanceRootRef, ['$ref'], `${label}.properties.governanceRootRef`);
+  assert(branch.properties.governanceRootRef.$ref === '#/$defs/governanceRootRef', `${label} governance-root reference mismatch`);
+  assertExactKeys(branch.properties.operatingProfileId, ['enum'], `${label}.properties.operatingProfileId`);
+  assert(sameJson(branch.properties.operatingProfileId.enum, expectedProfile), `${label} governed operating-profile set mismatch`);
+}
+
+function assertExactCohortReferenceBranch(branch, expectedReferenceMode, label) {
+  assertExactKeys(branch, ['properties'], label);
+  assertExactKeys(branch.properties, ['ceremonyResultRef', 'participantSetRef'], `${label}.properties`);
+  for (const [field, reference] of [
+    ['ceremonyResultRef', '#/$defs/ceremonyResultRef'],
+    ['participantSetRef', '#/$defs/participantSetRef'],
+  ]) {
+    if (expectedReferenceMode === 'null') {
+      assertExactKeys(branch.properties[field], ['type'], `${label}.properties.${field}`);
+      assert(branch.properties[field].type === 'null', `${label}.properties.${field} must be null`);
+    } else {
+      assertExactKeys(branch.properties[field], ['$ref'], `${label}.properties.${field}`);
+      assert(branch.properties[field].$ref === reference, `${label}.properties.${field} reference mismatch`);
+    }
+  }
+}
+
+function validateAcceptedPreimageField(field, label) {
+  assertExactKeys(field, ['encoding', 'id', 'semantic', 'source', 'type'], label);
+  assert(Number.isSafeInteger(field.id) && field.id > 0, `${label}.id must be a positive safe integer`);
+  assert(VALUE_TYPES.has(field.type), `${label}.type is unknown`);
+  assert(typeof field.semantic === 'string' && field.semantic.trim().length >= 8 && field.semantic.length <= 1024, `${label}.semantic must be exact and bounded`);
+  const source = field.source;
+  switch (field.type) {
+    case 'ASCII_ID':
+      assert(field.encoding === 'ASCII', `${label}.encoding must be ASCII`);
+      if (source?.kind === 'literal-ascii') {
+        assertExactKeys(source, ['kind', 'value'], `${label}.source`);
+        assert(typeof source.value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/.test(source.value), `${label}.source.value must be an exact ASCII_ID`);
+      } else {
+        assertExactKeys(source, ['kind', 'member', 'schemaBundlePath'], `${label}.source`);
+        assert(source.kind === 'object-member', `${label}.source.kind is invalid`);
+        assert(typeof source.member === 'string' && /^[A-Za-z][A-Za-z0-9]{0,127}$/.test(source.member), `${label}.source.member is invalid`);
+        assert(/^docs\/schema\/v3\/[A-Za-z0-9._/-]+\.schema\.json$/.test(source.schemaBundlePath) && !source.schemaBundlePath.split('/').includes('..'), `${label}.source.schemaBundlePath is invalid`);
+      }
+      break;
+    case 'CANONICAL_JCS':
+      assert(field.encoding === 'RFC8785', `${label}.encoding must be RFC8785`);
+      assertExactKeys(source, ['excludedMembers', 'kind', 'schemaBundlePath'], `${label}.source`);
+      assert(source.kind === 'closed-schema-object', `${label}.source.kind must be closed-schema-object`);
+      assert(/^docs\/schema\/v3\/[A-Za-z0-9._/-]+\.schema\.json$/.test(source.schemaBundlePath) && !source.schemaBundlePath.split('/').includes('..'), `${label}.source.schemaBundlePath is invalid`);
+      assert(Array.isArray(source.excludedMembers), `${label}.source.excludedMembers must be an array`);
+      assert(new Set(source.excludedMembers).size === source.excludedMembers.length, `${label}.source.excludedMembers contains duplicates`);
+      assert(sameJson(source.excludedMembers, [...source.excludedMembers].sort(compareText)), `${label}.source.excludedMembers must be sorted`);
+      assert(source.excludedMembers.every((member) => typeof member === 'string' && member.length > 0 && member.length <= 128), `${label}.source.excludedMembers is invalid`);
+      break;
+    case 'OCTETS':
+      assert(field.encoding === 'RAW-OCTETS', `${label}.encoding must be RAW-OCTETS`);
+      if (source?.kind === 'literal-hex') {
+        assertExactKeys(source, ['hex', 'kind'], `${label}.source`);
+        assert(typeof source.hex === 'string' && /^(?:[0-9a-f]{2})+$/.test(source.hex) && source.hex.length <= 8192, `${label}.source.hex must be nonempty lowercase whole octets`);
+      } else if (source?.kind === 'object-member-bytes') {
+        assertExactKeys(source, ['decoding', 'kind', 'maximumBytes', 'member', 'minimumBytes', 'schemaBundlePath'], `${label}.source`);
+        assert(source.decoding === 'lowercase-base16', `${label}.source.decoding is invalid`);
+        assert(Number.isSafeInteger(source.minimumBytes) && source.minimumBytes >= 0, `${label}.source.minimumBytes is invalid`);
+        assert(Number.isSafeInteger(source.maximumBytes) && source.maximumBytes >= source.minimumBytes && source.maximumBytes <= 1073741824, `${label}.source.maximumBytes is invalid`);
+        assert(typeof source.member === 'string' && /^[A-Za-z][A-Za-z0-9]{0,127}$/.test(source.member), `${label}.source.member is invalid`);
+        assert(/^docs\/schema\/v3\/[A-Za-z0-9._/-]+\.schema\.json$/.test(source.schemaBundlePath) && !source.schemaBundlePath.split('/').includes('..'), `${label}.source.schemaBundlePath is invalid`);
+      } else if (source?.kind === 'preimage-digest') {
+        assertExactKeys(source, ['kind', 'outputBytes', 'preimageId'], `${label}.source`);
+        assert(source.outputBytes === 64, `${label}.source.outputBytes must bind full SHA3-512 output`);
+        assert(typeof source.preimageId === 'string' && source.preimageId.length > 0 && source.preimageId.length <= 128, `${label}.source.preimageId is invalid`);
+      } else {
+        assertExactKeys(source, ['kind', 'maximumBytes', 'objectType'], `${label}.source`);
+        assert(source.kind === 'artifact-bytes', `${label}.source.kind is invalid`);
+        assert(Number.isSafeInteger(source.maximumBytes) && source.maximumBytes > 0 && source.maximumBytes <= 1099511627776, `${label}.source.maximumBytes is invalid`);
+        assert(typeof source.objectType === 'string' && source.objectType.length > 0 && source.objectType.length <= 128, `${label}.source.objectType is invalid`);
+      }
+      break;
+    case 'UINT64': {
+      assert(field.encoding === 'UINT64-BE', `${label}.encoding must be UINT64-BE`);
+      assertExactKeys(source, ['kind', 'maximum', 'minimum', 'semanticSource'], `${label}.source`);
+      assert(source.kind === 'bounded-unsigned-integer', `${label}.source.kind must be bounded-unsigned-integer`);
+      assert(/^(?:0|[1-9][0-9]{0,19})$/.test(source.minimum) && /^(?:0|[1-9][0-9]{0,19})$/.test(source.maximum), `${label}.source bounds must be canonical decimal strings`);
+      const minimum = BigInt(source.minimum);
+      const maximum = BigInt(source.maximum);
+      assert(minimum <= maximum && maximum <= 0xffffffffffffffffn, `${label}.source bounds exceed UINT64`);
+      assert(typeof source.semanticSource === 'string' && source.semanticSource.length > 0 && source.semanticSource.length <= 256, `${label}.source.semanticSource is invalid`);
+      break;
+    }
+    default:
+      throw new Error(`${label}.type ${field.type} has no accepted-disabled descriptor contract`);
+  }
+}
+
+export function verifyAcceptedV3PreimageVectorRecord(entry) {
+  const label = `preimage ${entry.id}.conformanceVector`;
+  assertExactKeys(entry.conformanceVector, [
+    'bundlePath', 'bundleSha3_512', 'expectedDigestValue', 'vectorProfile',
+  ], label);
+  assert(entry.conformanceVector.vectorProfile === 'QV-PREIMAGE-KAT-v1', `${label}.vectorProfile mismatch`);
+  assert(PREIMAGE_VECTOR_PATH.test(entry.conformanceVector.bundlePath)
+    && !entry.conformanceVector.bundlePath.split('/').includes('..'), `${label}.bundlePath is invalid`);
+  assert(SHA3_512_HEX.test(entry.conformanceVector.bundleSha3_512), `${label}.bundleSha3_512 is invalid`);
+  assert(SHA3_512_HEX.test(entry.conformanceVector.expectedDigestValue), `${label}.expectedDigestValue is invalid`);
+}
+
+export function verifyAcceptedV3PreimageGrammar(entry) {
+  assert(entry?.eligibility === 'accepted-disabled', `preimage ${entry?.id || '<unknown>'} must be accepted-disabled`);
+  assert(Array.isArray(entry.fields) && entry.fields.length > 0, `preimage ${entry.id} must freeze a nonempty field grammar before M1`);
+  entry.fields.forEach((field, index) => {
+    validateAcceptedPreimageField(field, `preimage ${entry.id}.fields[${index}]`);
+    assert(field.id === index + 1, `preimage ${entry.id} field IDs must be contiguous from one`);
+    if (field.source?.kind === 'preimage-digest') {
+      assert(entry.dependsOn.includes(field.source.preimageId), `preimage ${entry.id} field ${field.id} cites an undeclared preimage dependency`);
+    }
+  });
+  return true;
+}
+
+export function verifyAcceptedV3PreimageEntry(entry) {
+  verifyAcceptedV3PreimageGrammar(entry);
+  verifyAcceptedV3PreimageVectorRecord(entry);
+  return true;
 }
 
 function findCycle(entries) {
@@ -75,20 +292,30 @@ function findCycle(entries) {
   return null;
 }
 
-export function verifyV3RegistryDocuments({ algorithms, objectTypes, preimages, errorCodes, signaturePurposes, schemas }) {
+export function verifyV3RegistryDocuments(
+  { algorithms, objectTypes, preimages, errorCodes, signaturePurposes, schemas },
+  { validationMode = 'groundwork' } = {},
+) {
+  const allowedEligibility = ENTRY_ELIGIBILITY_BY_MODE[validationMode];
+  assert(allowedEligibility, `unknown registry validation mode ${validationMode}`);
   assert(algorithms.format === 'quantum-vault-v3-algorithm-registry/v1', 'algorithm registry format mismatch');
   assert(objectTypes.format === 'quantum-vault-v3-object-type-registry/v1', 'object-type registry format mismatch');
   assert(preimages.format === 'quantum-vault-v3-preimage-registry/v1', 'preimage registry format mismatch');
   assert(errorCodes.format === 'quantum-vault-v3-error-code-registry/v1', 'error-code registry format mismatch');
   assert(signaturePurposes.format === 'quantum-vault-v3-signature-purpose-registry/v1', 'signature-purpose registry format mismatch');
+  const allowedDocumentStatuses = validationMode === 'groundwork'
+    ? ['proposed']
+    : validationMode === 'progress'
+      ? ['accepted-disabled', 'proposed']
+      : ['accepted-disabled'];
   for (const document of [algorithms, objectTypes, preimages, errorCodes, signaturePurposes]) {
-    assert(document.status === 'proposed', `${document.format} must remain proposed`);
+    assert(allowedDocumentStatuses.includes(document.status), `${document.format} status is invalid for ${validationMode}`);
   }
 
   const algorithmIndex = indexUniqueSorted(algorithms.algorithms, (entry) => entry.id, 'algorithms');
   const profileIndex = indexUniqueSorted(algorithms.profiles, (entry) => entry.id, 'profiles');
-  validateOwnedEntries(algorithms.algorithms, 'algorithm');
-  validateOwnedEntries(algorithms.profiles, 'profile');
+  validateOwnedEntries(algorithms.algorithms, 'algorithm', allowedEligibility);
+  validateOwnedEntries(algorithms.profiles, 'profile', allowedEligibility);
   for (const profile of algorithms.profiles) validateClosedMembers(profile, `profile ${profile.id}`);
   assert(algorithmIndex.get('QV-DIGEST-SHA3-512-v1')?.outputBytes === 64, 'core digest must be the exact 64-byte SHA3-512 profile');
 
@@ -101,9 +328,15 @@ export function verifyV3RegistryDocuments({ algorithms, objectTypes, preimages, 
   assert(thresholdSlot?.requiredMembers.includes('recoveryRouteRef'), 'threshold slot must bind recoveryRouteRef');
   assert(thresholdSlot.forbiddenMembers.includes('recipientAcceptanceKeyRef'), 'threshold slot must reject recipientAcceptanceKeyRef');
   assert(profileIndex.get('QV-CONTIGUOUS-CAPSULE-INDEX-v1')?.ownerAdr === '006', 'index profile must have ADR 006 as its single owner');
+  const merkleProfile = profileIndex.get('QV-STATIC-BINARY-MERKLE-SHA3-512-v1');
+  assert(merkleProfile?.ownerAdr === '002', 'Merkle tree profile must have ADR 002 as its single owner');
+  assert(merkleProfile?.digestAlgorithmId === 'QV-DIGEST-SHA3-512-v1', 'Merkle tree profile digest mismatch');
+  assert(merkleProfile?.leafCountMinimum === 1 && merkleProfile?.leafCountMaximum === 255, 'Merkle tree leaf-count bounds mismatch');
+  assert(merkleProfile?.maximumProofSiblings === 8 && merkleProfile?.singletonProofSiblingCount === 0, 'Merkle proof bounds mismatch');
+  assert(merkleProfile?.emptyTreeAllowed === false && merkleProfile?.duplicateLastLeafAllowed === false, 'Merkle tree must reject empty and duplicate-last shapes');
 
   const objectTypeIndex = indexUniqueSorted(objectTypes.objectTypes, (entry) => entry.id, 'objectTypes');
-  validateOwnedEntries(objectTypes.objectTypes, 'object type');
+  validateOwnedEntries(objectTypes.objectTypes, 'object type', allowedEligibility);
   for (const objectType of objectTypes.objectTypes) validateClosedMembers(objectType, `object type ${objectType.id}`);
   assert(objectTypes.objectBagPolicy?.isObjectType === false, 'ObjectBag must not be an object type');
   assert(objectTypes.objectBagPolicy?.identityPurpose === null, 'ObjectBag must have no identity purpose');
@@ -117,8 +350,17 @@ export function verifyV3RegistryDocuments({ algorithms, objectTypes, preimages, 
   const stateSchema = schemas.archiveState;
   const cohortSchema = schemas.custodyCohort;
   const commonSchema = schemas.commonTypes;
-  assert(commonSchema?.$defs?.typedReference?.additionalProperties === false, 'TypedReference schema must be closed');
-  assert(sameJson(commonSchema?.$defs?.typedReference?.required, ['digestAlgorithm', 'digestValue', 'objectType']), 'TypedReference must contain exactly three required members');
+  const typedReference = commonSchema?.$defs?.typedReference;
+  assertExactKeys(typedReference, ['additionalProperties', 'properties', 'required', 'type'], 'TypedReference schema');
+  assert(typedReference.type === 'object' && typedReference.additionalProperties === false, 'TypedReference schema must be a closed object');
+  assert(sameJson(typedReference.required, ['digestAlgorithm', 'digestValue', 'objectType']), 'TypedReference must contain exactly three required members');
+  assertExactKeys(typedReference.properties, ['digestAlgorithm', 'digestValue', 'objectType'], 'TypedReference properties');
+  assertExactKeys(typedReference.properties.digestAlgorithm, ['const'], 'TypedReference.digestAlgorithm');
+  assert(typedReference.properties.digestAlgorithm.const === 'QV-DIGEST-SHA3-512-v1', 'TypedReference must bind SHA3-512');
+  assertExactKeys(typedReference.properties.digestValue, ['$ref'], 'TypedReference.digestValue');
+  assert(typedReference.properties.digestValue.$ref === '#/$defs/hex64', 'TypedReference digestValue must use the 64-byte digest type');
+  assertExactKeys(typedReference.properties.objectType, ['$ref'], 'TypedReference.objectType');
+  assert(typedReference.properties.objectType.$ref === '#/$defs/asciiId', 'TypedReference objectType must use the canonical ASCII identifier type');
   for (const [schema, objectTypeId, label] of [
     [stateSchema, 'archive-state', 'ArchiveState'],
     [cohortSchema, 'custody-cohort', 'CustodyCohort'],
@@ -130,19 +372,86 @@ export function verifyV3RegistryDocuments({ algorithms, objectTypes, preimages, 
   }
   assert(stateSchema.properties.schema.const === 'quantum-vault-archive-state/v3', 'ArchiveState schema identifier mismatch');
   assert(stateSchema.properties.formatGeneration.const === 3 && stateSchema.properties.version.const === 3, 'ArchiveState generation/version must both be 3');
+  assert(sameJson(stateSchema.properties.operatingProfileId.enum, [
+    'QV-OPERATING-AUDITED-ARCHIVE-v1',
+    'QV-OPERATING-LONG-TERM-ARCHIVE-v1',
+    'QV-OPERATING-PERSONAL-BACKUP-v1',
+  ]), 'ArchiveState must keep one syntactic base for the three operating profiles');
+  for (const [definition, objectType] of [
+    ['archiveApprovalPolicyRef', 'archive-approval-policy'],
+    ['envelopeRef', 'envelope'],
+    ['governanceRootRef', 'governance-root'],
+    ['payloadRef', 'immutable-payload'],
+    ['publicDescriptionRef', 'public-description'],
+    ['representationManifestRef', 'representation-manifest'],
+  ]) {
+    assertExactTypedReferenceDefinition(stateSchema.$defs?.[definition], objectType, `ArchiveState.$defs.${definition}`);
+  }
+  assertExactNullableReference(stateSchema.properties.archiveApprovalPolicyRef, '#/$defs/archiveApprovalPolicyRef', 'ArchiveState.archiveApprovalPolicyRef');
+  assertExactNullableReference(stateSchema.properties.governanceRootRef, '#/$defs/governanceRootRef', 'ArchiveState.governanceRootRef');
+  assertExactNullableReference(stateSchema.properties.publicDescriptionRef, '#/$defs/publicDescriptionRef', 'ArchiveState.publicDescriptionRef');
+  for (const [field, reference] of [
+    ['envelopeRef', '#/$defs/envelopeRef'],
+    ['payloadRef', '#/$defs/payloadRef'],
+    ['representationManifestRef', '#/$defs/representationManifestRef'],
+  ]) {
+    assertExactKeys(stateSchema.properties[field], ['$ref'], `ArchiveState.${field}`);
+    assert(stateSchema.properties[field].$ref === reference, `ArchiveState.${field} binding mismatch`);
+  }
+  assertExactKeys(stateSchema.allOf?.[0], ['oneOf'], 'ArchiveState.allOf[0]');
+  assert(Array.isArray(stateSchema.allOf) && stateSchema.allOf.length === 1 && stateSchema.allOf[0].oneOf.length === 2, 'ArchiveState must enforce exactly two personal-null versus governed-reference profile branches');
+  assertExactProfileBranch(
+    stateSchema.allOf[0].oneOf[0],
+    'QV-OPERATING-PERSONAL-BACKUP-v1',
+    'null',
+    'ArchiveState personal profile branch',
+  );
+  assertExactProfileBranch(
+    stateSchema.allOf[0].oneOf[1],
+    ['QV-OPERATING-AUDITED-ARCHIVE-v1', 'QV-OPERATING-LONG-TERM-ARCHIVE-v1'],
+    'typed',
+    'ArchiveState governed profile branch',
+  );
   assert(cohortSchema.properties.schema.const === 'quantum-vault-custody-cohort/v3', 'CustodyCohort schema identifier mismatch');
   assert(cohortSchema.properties.indexProfileId.const === 'QV-CONTIGUOUS-CAPSULE-INDEX-v1', 'CustodyCohort schema must freeze the index profile');
+  for (const [definition, objectType] of [
+    ['ceremonyResultRef', 'custody-ceremony-result'],
+    ['participantSetRef', 'participant-set'],
+    ['recoveryRouteRef', 'recovery-route'],
+    ['stateRef', 'archive-state'],
+  ]) {
+    assertExactTypedReferenceDefinition(cohortSchema.$defs?.[definition], objectType, `CustodyCohort.$defs.${definition}`);
+  }
+  assertExactNullableReference(cohortSchema.properties.ceremonyResultRef, '#/$defs/ceremonyResultRef', 'CustodyCohort.ceremonyResultRef');
+  assertExactNullableReference(cohortSchema.properties.participantSetRef, '#/$defs/participantSetRef', 'CustodyCohort.participantSetRef');
+  for (const [field, reference] of [
+    ['recoveryRouteRef', '#/$defs/recoveryRouteRef'],
+    ['stateRef', '#/$defs/stateRef'],
+  ]) {
+    assertExactKeys(cohortSchema.properties[field], ['$ref'], `CustodyCohort.${field}`);
+    assert(cohortSchema.properties[field].$ref === reference, `CustodyCohort ${field} binding mismatch`);
+  }
+  assertExactKeys(cohortSchema.allOf?.[0], ['oneOf'], 'CustodyCohort.allOf[0]');
+  assert(Array.isArray(cohortSchema.allOf) && cohortSchema.allOf.length === 1 && cohortSchema.allOf[0].oneOf.length === 2, 'CustodyCohort must enforce exactly two null-versus-typed ceremony branches');
+  assertExactCohortReferenceBranch(cohortSchema.allOf[0].oneOf[0], 'null', 'CustodyCohort null ceremony branch');
+  assertExactCohortReferenceBranch(cohortSchema.allOf[0].oneOf[1], 'typed', 'CustodyCohort typed ceremony branch');
+  for (const [schemaName, expectedDigest] of Object.entries(AUTHORITATIVE_CONTROL_SCHEMA_SHA3_512)) {
+    const actualDigest = createHash('sha3-512')
+      .update(canonicalizeJsonToBytes(schemas[schemaName]))
+      .digest('hex');
+    assert(actualDigest === expectedDigest, `${schemaName} authoritative schema contract digest mismatch`);
+  }
 
   const preimageIndex = indexUniqueSorted(preimages.entries, (entry) => entry.id, 'preimages');
-  validateOwnedEntries(preimages.entries, 'preimage');
+  validateOwnedEntries(preimages.entries, 'preimage', allowedEligibility);
   assert(preimages.digestAlgorithm === 'QV-DIGEST-SHA3-512-v1', 'preimages must use the core SHA3-512 digest identifier');
   assert(preimages.preimageProfile === 'qv-hash-frame-v1', 'preimages must name the candidate hash-frame profile');
   assert(algorithmIndex.has(preimages.digestAlgorithm), 'preimage digest algorithm is not registered');
-  const purposeToObjectType = new Map();
+  const purposeToPreimageObjectType = new Map();
   for (const entry of preimages.entries) {
     assert(objectTypeIndex.has(entry.objectType), `preimage ${entry.id} references unknown object type ${entry.objectType}`);
-    assert(!purposeToObjectType.has(entry.purpose), `duplicate preimage purpose ${entry.purpose}`);
-    purposeToObjectType.set(entry.purpose, entry.objectType);
+    assert(!purposeToPreimageObjectType.has(entry.purpose), `duplicate preimage purpose ${entry.purpose}`);
+    purposeToPreimageObjectType.set(entry.purpose, entry.objectType);
     assert(Array.isArray(entry.dependsOn), `preimage ${entry.id} dependsOn must be an array`);
     assert(new Set(entry.dependsOn).size === entry.dependsOn.length, `preimage ${entry.id} has duplicate dependencies`);
     assert(sameJson(entry.dependsOn, [...entry.dependsOn].sort(compareText)), `preimage ${entry.id} dependencies must be sorted`);
@@ -159,20 +468,38 @@ export function verifyV3RegistryDocuments({ algorithms, objectTypes, preimages, 
         previous = field.id;
       }
     }
+    if (validationMode === 'accepted-disabled' && entry.eligibility === 'accepted-disabled') {
+      verifyAcceptedV3PreimageEntry(entry);
+    }
   }
   const cycle = findCycle(preimages.entries);
   assert(!cycle, `preimage dependency cycle: ${cycle?.join(' -> ')}`);
 
   for (const objectType of objectTypes.objectTypes) {
     if (objectType.identityPurpose == null) continue;
-    assert(purposeToObjectType.get(objectType.identityPurpose) === objectType.id, `object type ${objectType.id} identity purpose is missing or mapped to another type`);
+    const preimageObjectType = purposeToPreimageObjectType.get(objectType.identityPurpose);
+    if (objectType.identityFamily != null) {
+      const family = objectTypeIndex.get(objectType.identityFamily);
+      assert(family, `object type ${objectType.id} has unknown identity family ${objectType.identityFamily}`);
+      assert(family.identityPurpose === objectType.identityPurpose, `object type ${objectType.id} identity family purpose mismatch`);
+      assert(preimageObjectType === objectType.identityFamily, `object type ${objectType.id} identity purpose is not owned by its family`);
+    } else {
+      assert(preimageObjectType === objectType.id, `object type ${objectType.id} identity purpose is missing or mapped to another type`);
+    }
+  }
+  for (const id of [
+    'audit-scope', 'implementation-manifest', 'offline-input-archive', 'provenance',
+    'release-evidence-snapshot', 'release-preservation-inventory', 'reproduction', 'sbom-envelope',
+    'test-evidence', 'vulnerability-snapshot',
+  ]) {
+    const objectType = objectTypeIndex.get(id);
+    assert(objectType?.ownerAdr === '015', `release-evidence object type ${id} must be owned by ADR 015`);
+    assert(objectType?.identityFamily === 'package-object', `release-evidence object type ${id} must use the package-object identity family`);
+    assert(objectType?.identityPurpose === 'package-object-id/v1', `release-evidence object type ${id} must bind package-object-id/v1`);
   }
   for (const id of ['stateId', 'cohortId', 'participantSetId', 'ceremonyResultId', 'recoveryRouteId']) {
-    assert(sameJson(preimageIndex.get(id)?.fields, [{
-      id: 1,
-      type: 'CANONICAL_JCS',
-      semantic: preimageIndex.get(id)?.fields?.[0]?.semantic,
-    }]), `${id} must have one CANONICAL_JCS field`);
+    const fields = preimageIndex.get(id)?.fields;
+    assert(Array.isArray(fields) && fields.length === 1 && fields[0]?.id === 1 && fields[0]?.type === 'CANONICAL_JCS', `${id} must have one CANONICAL_JCS field`);
   }
   const packageSnapshot = preimageIndex.get('packageSnapshotId');
   assert(sameJson(packageSnapshot?.canonicalManifestMembers, [
@@ -180,6 +507,11 @@ export function verifyV3RegistryDocuments({ algorithms, objectTypes, preimages, 
   ]), 'package snapshot identity must cover the complete canonical base manifest');
   assert(packageSnapshot?.forbiddenIdentity === 'inventory-only', 'inventory-only package identity must be forbidden');
   assert(packageSnapshot?.excludesOwnReference === true, 'package snapshot must exclude its own reference');
+  assert(preimageIndex.get('merkleLeafHash')?.fields?.length === 2, 'Merkle leaf frame must have two exact fields');
+  assert(preimageIndex.get('merkleNodeHash')?.fields?.length === 3, 'Merkle node frame must have three exact fields');
+  assert(preimageIndex.get('merkleRoot')?.fields?.length === 4, 'Merkle root frame must have four exact fields');
+  assert(preimageIndex.get('packageObjectId')?.fields?.length === 2, 'package object identity must bind type and canonical bytes');
+  assert(preimageIndex.get('buildArtifactId')?.fields?.length === 2, 'build artifact identity must bind profile and exact bytes');
 
   const errorCodeIndex = indexUniqueSorted(errorCodes.errorCodes, (entry) => entry.id, 'errorCodes');
   for (const entry of errorCodes.errorCodes) {
@@ -197,7 +529,7 @@ export function verifyV3RegistryDocuments({ algorithms, objectTypes, preimages, 
     'signature purposes',
   );
   for (const entry of signaturePurposes.purposes) {
-    assert(ELIGIBILITY.has(entry.eligibility), `signature purpose ${entry.purpose}/${entry.contextMode} has invalid eligibility`);
+    assert(allowedEligibility.has(entry.eligibility), `signature purpose ${entry.purpose}/${entry.contextMode} has invalid eligibility for the review phase`);
     assert(objectTypeIndex.has(entry.targetObjectType), `signature purpose ${entry.purpose}/${entry.contextMode} has unknown target type`);
     for (const field of ['actionContextRef', 'policyRef', 'governanceRootRef']) {
       const value = entry[field];
@@ -206,6 +538,14 @@ export function verifyV3RegistryDocuments({ algorithms, objectTypes, preimages, 
     assert(Array.isArray(entry.enablementAdrs) && entry.enablementAdrs.every((id) => OWNER_ADR.test(id)), `signature purpose ${entry.purpose}/${entry.contextMode} has invalid enablement ADRs`);
   }
   assert(purposeIndex.size === 18, 'signature purpose registry must contain all 18 ADR 010 context rows');
+
+  assertAuthoritativeRegistryTransitionContracts({
+    algorithms,
+    errorCodes,
+    objectTypes,
+    preimages,
+    signaturePurposes,
+  });
 
   return {
     algorithms: algorithmIndex.size,
@@ -218,10 +558,13 @@ export function verifyV3RegistryDocuments({ algorithms, objectTypes, preimages, 
   };
 }
 
-export async function runV3RegistryCheck({ registryDir } = {}) {
+export async function runV3RegistryCheck({ registryDir, rootDir, phase } = {}) {
   const scriptDir = dirname(fileURLToPath(import.meta.url));
-  const resolvedRegistryDir = registryDir || resolve(scriptDir, '../docs/schema/v3/registry');
-  const readJson = async (name) => JSON.parse(await readFile(resolve(resolvedRegistryDir, name), 'utf8'));
+  const resolvedRoot = rootDir || resolve(scriptDir, '..');
+  const resolvedRegistryDir = registryDir || resolve(resolvedRoot, 'docs/schema/v3/registry');
+  const resolvedPhase = await readV3ReviewPhase({ rootDir: resolvedRoot, phase });
+  const validationMode = validationModeForV3Phase(resolvedPhase);
+  const readJson = async (name) => readJsonStrict(resolve(resolvedRegistryDir, name));
   return verifyV3RegistryDocuments({
     algorithms: await readJson('algorithms.json'),
     objectTypes: await readJson('object-types.json'),
@@ -233,12 +576,12 @@ export async function runV3RegistryCheck({ registryDir } = {}) {
       custodyCohort: await readJson('../custody-cohort.schema.json'),
       commonTypes: await readJson('../common-types.schema.json'),
     },
-  });
+  }, { validationMode });
 }
 
 async function main() {
   const report = await runV3RegistryCheck();
-  console.log(`V3 registries: PASS (${report.algorithms} algorithms, ${report.profiles} profiles, ${report.objectTypes} object types, ${report.preimages} preimages/${report.preimageEdges} edges, ${report.errorCodes} errors, ${report.signatureRows} signature rows)`);
+  console.log(`V3 registries: VALID PHASE STATE (${report.algorithms} algorithms, ${report.profiles} profiles, ${report.objectTypes} object types, ${report.preimages} preimages/${report.preimageEdges} edges, ${report.errorCodes} errors, ${report.signatureRows} signature rows)`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

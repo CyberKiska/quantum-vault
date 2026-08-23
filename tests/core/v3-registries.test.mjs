@@ -29,8 +29,71 @@ async function loadDocuments() {
 test('v3 candidate registries are closed and cross-consistent', async () => {
   const report = await runV3RegistryCheck();
   assert.equal(report.algorithms, 6);
+  assert.equal(report.profiles, 5);
+  assert.equal(report.objectTypes, 51);
   assert.equal(report.preimages, 22);
   assert.equal(report.signatureRows, 18);
+});
+
+test('registry pins preserve candidate promotion while accepted-disabled mode rejects residual proposed entries', async () => {
+  const documents = await loadDocuments();
+  for (const registry of [documents.algorithms, documents.objectTypes, documents.preimages, documents.errorCodes, documents.signaturePurposes]) {
+    registry.status = 'accepted-disabled';
+  }
+  for (const entry of [
+    ...documents.algorithms.algorithms,
+    ...documents.algorithms.profiles,
+    ...documents.objectTypes.objectTypes,
+    ...documents.preimages.entries,
+    ...documents.signaturePurposes.purposes,
+  ]) {
+    if (entry.eligibility === 'proposed-disabled') entry.eligibility = 'accepted-disabled';
+  }
+  verifyV3RegistryDocuments(documents, { validationMode: 'progress' });
+  documents.algorithms.algorithms[0].eligibility = 'proposed-disabled';
+  assert.throws(
+    () => verifyV3RegistryDocuments(documents, { validationMode: 'accepted-disabled' }),
+    /phase/,
+  );
+
+  const reservationMutation = await loadDocuments();
+  reservationMutation.algorithms.algorithms[0].eligibility = 'reserved-disabled';
+  assert.throws(
+    () => verifyV3RegistryDocuments(reservationMutation, { validationMode: 'progress' }),
+    /algorithms transition-invariant registry contract digest mismatch/,
+  );
+});
+
+test('v3 registry gives release-evidence roles one typed package-object identity family', async () => {
+  const documents = await loadDocuments();
+  const evidenceType = documents.objectTypes.objectTypes.find(
+    (entry) => entry.id === 'implementation-manifest',
+  );
+  evidenceType.identityFamily = 'build-artifact';
+  assert.throws(
+    () => verifyV3RegistryDocuments(documents),
+    /identity family purpose mismatch|identity purpose is not owned by its family/,
+  );
+
+  const missing = await loadDocuments();
+  missing.objectTypes.objectTypes = missing.objectTypes.objectTypes.filter(
+    (entry) => entry.id !== 'release-evidence-snapshot',
+  );
+  assert.throws(
+    () => verifyV3RegistryDocuments(missing),
+    /release-evidence object type release-evidence-snapshot must be owned by ADR 015/,
+  );
+});
+
+test('v3 registry closes the Merkle profile and frame references', async () => {
+  const documents = await loadDocuments();
+  documents.algorithms.profiles = documents.algorithms.profiles.filter(
+    (entry) => entry.id !== 'QV-STATIC-BINARY-MERKLE-SHA3-512-v1',
+  );
+  assert.throws(
+    () => verifyV3RegistryDocuments(documents),
+    /Merkle tree profile must have ADR 002 as its single owner/,
+  );
 });
 
 test('v3 registry rejects removal of the ML-KEM acceptance-key commitment', async () => {
@@ -41,6 +104,86 @@ test('v3 registry rejects removal of the ML-KEM acceptance-key commitment', asyn
     () => verifyV3RegistryDocuments(documents),
     /ML-KEM slot must bind recipientAcceptanceKeyRef/,
   );
+});
+
+test('v3 registry pins Merkle splitting and contiguous capsule coordinates', async () => {
+  const mutations = [
+    {
+      expected: /algorithms transition-invariant registry contract digest mismatch/,
+      mutate(documents) {
+        documents.algorithms.profiles.find(
+          (entry) => entry.id === 'QV-STATIC-BINARY-MERKLE-SHA3-512-v1',
+        ).splitRule = 'duplicate-last-leaf';
+      },
+    },
+    {
+      expected: /algorithms transition-invariant registry contract digest mismatch/,
+      mutate(documents) {
+        documents.algorithms.profiles.find(
+          (entry) => entry.id === 'QV-CONTIGUOUS-CAPSULE-INDEX-v1',
+        ).mapping.shareCoordinate = 'capsuleIndex';
+      },
+    },
+  ];
+  for (const { expected, mutate } of mutations) {
+    const documents = await loadDocuments();
+    mutate(documents);
+    assert.throws(() => verifyV3RegistryDocuments(documents), expected);
+  }
+});
+
+test('v3 registry pins the complete ML-KEM slot member contract', async () => {
+  for (const mutateMembers of [
+    (members) => members.filter((member) => member !== 'wrappedDEK'),
+    (members) => members.map((member) => (member === 'wrappedDEK' ? 'wrappedKey' : member)).sort(),
+  ]) {
+    const documents = await loadDocuments();
+    const slot = documents.algorithms.profiles.find((entry) => entry.id === 'ml-kem-recipient');
+    slot.requiredMembers = mutateMembers(slot.requiredMembers);
+    assert.throws(
+      () => verifyV3RegistryDocuments(documents),
+      /algorithms transition-invariant registry contract digest mismatch/,
+    );
+  }
+});
+
+test('v3 registry pins nested object-type, preimage, signature-purpose, and error semantics', async () => {
+  const mutations = [
+    {
+      expected: /objectTypes transition-invariant registry contract digest mismatch/,
+      mutate(documents) {
+        documents.objectTypes.objectTypes.find((entry) => entry.id === 'public-description')
+          .ownerAdr = '006';
+      },
+    },
+    {
+      expected: /preimages transition-invariant registry contract digest mismatch/,
+      mutate(documents) {
+        documents.preimages.entries.find((entry) => entry.id === 'merkleRoot')
+          .fields[3].semantic = 'exact 32-byte recursive tree hash';
+      },
+    },
+    {
+      expected: /signaturePurposes transition-invariant registry contract digest mismatch/,
+      mutate(documents) {
+        documents.signaturePurposes.purposes.find(
+          (entry) => entry.purpose === 'archive-state-approval',
+        ).enablementAdrs = ['100'];
+      },
+    },
+    {
+      expected: /errorCodes transition-invariant registry contract digest mismatch/,
+      mutate(documents) {
+        documents.errorCodes.errorCodes.find((entry) => entry.id === 'context-mismatch')
+          .ownerAdr = '010';
+      },
+    },
+  ];
+  for (const { expected, mutate } of mutations) {
+    const documents = await loadDocuments();
+    mutate(documents);
+    assert.throws(() => verifyV3RegistryDocuments(documents), expected);
+  }
 });
 
 test('v3 registry rejects inventory-only snapshot identity and ObjectBag promotion', async () => {
@@ -129,13 +272,72 @@ test('v3 candidate schemas accept exact personal state/cohort shapes and reject 
   };
 
   schemaRegistry.validate(schemas.archiveState.$id, state);
+  schemaRegistry.validate(schemas.archiveState.$id, {
+    ...state,
+    archiveApprovalPolicyRef: ref('archive-approval-policy'),
+    governanceRootRef: ref('governance-root'),
+    operatingProfileId: 'QV-OPERATING-AUDITED-ARCHIVE-v1',
+  });
   schemaRegistry.validate(schemas.custodyCohort.$id, cohort);
   assert.throws(
     () => schemaRegistry.validate(schemas.archiveState.$id, { ...state, predecessorRef: null }),
     /additional property predecessorRef/,
   );
   assert.throws(
+    () => schemaRegistry.validate(schemas.archiveState.$id, {
+      ...state,
+      governanceRootRef: ref('governance-root'),
+    }),
+    /expected exactly one matching branch/,
+  );
+  assert.throws(
     () => schemaRegistry.validate(schemas.custodyCohort.$id, { ...cohort, participantSetRef: ref('participant-set') }),
     /expected exactly one matching branch/,
   );
+});
+
+test('v3 registry rejects widening the personal profile to permit null governance for long-term archives', async () => {
+  const documents = await loadDocuments();
+  documents.schemas.archiveState.allOf[0].oneOf[0].properties.operatingProfileId = {
+    enum: [
+      'QV-OPERATING-LONG-TERM-ARCHIVE-v1',
+      'QV-OPERATING-PERSONAL-BACKUP-v1',
+    ],
+  };
+  assert.throws(
+    () => verifyV3RegistryDocuments(documents),
+    /personal profile branch.*operatingProfileId|operating profile mismatch/,
+  );
+});
+
+test('v3 registry rejects a mis-typed custody reference definition', async () => {
+  const documents = await loadDocuments();
+  documents.schemas.custodyCohort.$defs.ceremonyResultRef
+    .allOf[1].properties.objectType.const = 'participant-set';
+  assert.throws(
+    () => verifyV3RegistryDocuments(documents),
+    /ceremonyResultRef must constrain objectType to custody-ceremony-result/,
+  );
+});
+
+test('v3 registry pins the complete authoritative control-schema contract and resource bounds', async () => {
+  const mutations = [
+    (documents) => {
+      documents.schemas.archiveState.properties.archiveId.$ref = 'common-types.schema.json#/$defs/asciiId';
+    },
+    (documents) => {
+      documents.schemas.custodyCohort.properties.shareThreshold.minimum = 0;
+    },
+    (documents) => {
+      documents.schemas.commonTypes.$defs.asciiId.maxLength = 1024;
+    },
+  ];
+  for (const mutate of mutations) {
+    const documents = await loadDocuments();
+    mutate(documents);
+    assert.throws(
+      () => verifyV3RegistryDocuments(documents),
+      /authoritative schema contract digest mismatch/,
+    );
+  }
 });

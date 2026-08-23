@@ -1,6 +1,8 @@
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
+import { readJsonStrict } from './lib/strict-json.mjs';
 
 const REQUIRED_RUNTIME_KINDS = ['browser', 'node'];
 const REQUIRED_MEASUREMENTS = [
@@ -15,6 +17,7 @@ const REQUIRED_MEASUREMENTS = [
   'runtime-identity',
 ];
 const MAX_BENCHMARK_BYTES = 64 * 1024 * 1024;
+const AUTHORITATIVE_RESOURCE_PLAN_SHA3_512 = 'ac2a5b528db5d4a9a2e0e03fa7b8d73023989fbba94ad440aacc25df8570cb53a9b451ba7773530bb127e35efd1b341aa60901d5e31513ed0309d880f6406ce4';
 
 function compareText(left, right) {
   if (left < right) return -1;
@@ -127,6 +130,9 @@ export function verifyV3ResourceMeasurementPlan(plan) {
   assert(Array.isArray(plan.claimLimits) && plan.claimLimits.length >= 6, 'claimLimits must preserve all measurement caveats');
   assert(plan.claimLimits.every((entry) => typeof entry === 'string' && entry.length > 0), 'claimLimits contains an invalid entry');
 
+  const digest = createHash('sha3-512').update(canonicalizeJsonToBytes(plan)).digest('hex');
+  assert(digest === AUTHORITATIVE_RESOURCE_PLAN_SHA3_512, 'resource plan differs from the authoritative G0 candidate contract');
+
   return {
     payloadFixtures: plan.payloadFixtures.length,
     allocationFixtures: plan.allocationFixtures.length,
@@ -139,13 +145,13 @@ export async function runV3ResourcePlanCheck({ planPath } = {}) {
   const scriptDir = dirname(fileURLToPath(import.meta.url));
   const rootDir = resolve(scriptDir, '..');
   const resolvedPlanPath = planPath || resolve(rootDir, 'docs/schema/v3/resource-measurements/plan.json');
-  const plan = JSON.parse(await readFile(resolvedPlanPath, 'utf8'));
+  const plan = await readJsonStrict(resolvedPlanPath);
   return verifyV3ResourceMeasurementPlan(plan);
 }
 
 async function main() {
   const report = await runV3ResourcePlanCheck();
-  console.log(`V3 resource plan: PASS (${report.payloadFixtures} payload, ${report.allocationFixtures} allocation, ${report.paddingExperiments} padding, ${report.cancellationFixtures} cancellation fixtures)`);
+  console.log(`V3 resource plan: VALID BLOCKED SNAPSHOT (${report.payloadFixtures} payload, ${report.allocationFixtures} allocation, ${report.paddingExperiments} padding, ${report.cancellationFixtures} cancellation fixtures)`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

@@ -14,7 +14,7 @@
     "status"
   ],
   "properties": {
-    "generatedAt": { "type": "string", "format": "date-time" },
+    "generatedAt": { "type": "string", "minLength": 20, "maxLength": 64, "format": "date-time" },
     "localCapabilityProfile": { "const": "QV-LOCAL-CAPABILITY-REPORT-CANDIDATE-v1" },
     "objectType": { "const": "local-capability-report" },
     "operationResults": {
@@ -29,7 +29,20 @@
           "providerId": { "$ref": "common.schema.json#/$defs/asciiId" },
           "result": { "enum": ["supported", "unsupported"] },
           "selfTestResult": { "enum": ["failed", "incomplete", "passed"] }
-        }
+        },
+        "oneOf": [
+          {
+            "properties": {
+              "result": { "const": "supported" },
+              "selfTestResult": { "const": "passed" }
+            }
+          },
+          {
+            "properties": {
+              "result": { "const": "unsupported" }
+            }
+          }
+        ]
       }
     },
     "persistencePolicy": {
@@ -53,5 +66,25 @@
       }
     },
     "status": { "enum": ["complete", "incomplete"] }
-  }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "operationResults": {
+          "minItems": 1,
+          "items": {
+            "properties": {
+              "selfTestResult": { "enum": ["failed", "passed"] }
+            }
+          }
+        },
+        "status": { "const": "complete" }
+      }
+    },
+    {
+      "properties": {
+        "status": { "const": "incomplete" }
+      }
+    }
+  ]
 }

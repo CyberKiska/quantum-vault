@@ -1,7 +1,14 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
+import { readJsonStrict } from './lib/strict-json.mjs';
+
+const AUTHORITATIVE_BROWSER_DOCUMENT_SHA3_512 = Object.freeze({
+  inventorySchema: '569db6172cc1ee353a7c1db9b35c5da0639f1f9559cf0631ec7d129dac81b1c81cacbcc5db77fe5786343728d97bf114b050929af560fa53054a882efdb135fe',
+  plan: '0353e9d8f4021b683a0b8a37f6605d99ab03e5ded7e60dd87c8e1da07c571afa20f30741e9ea3e59c87b6504e8357297021df517ad4916747946d86ebfcae8a3',
+  sentinels: '56440b53e9a4cfac62bddebc16ea96e5d0556ce625493b302f412a19be39a7f7ab081ffdce0c081bd4b25166d37b70f968d40938ec04b8b637651560e3bf3c6e',
+});
 
 const EXPECTED_MODES = ['local-packaged-application', 'local-pwa', 'loopback-static'];
 const EXPECTED_SURFACES = [
@@ -88,6 +95,11 @@ function assertSortedUnique(values, label) {
   assert(sameJson(values, [...values].sort(compareText)), `${label} must be sorted`);
 }
 
+function assertAuthoritativeBrowserDocument(name, value) {
+  const digest = createHash('sha3-512').update(canonicalizeJsonToBytes(value)).digest('hex');
+  assert(digest === AUTHORITATIVE_BROWSER_DOCUMENT_SHA3_512[name], `${name} differs from the authoritative G0 candidate contract`);
+}
+
 export function verifyV3BrowserContract({ plan, inventorySchema, sentinels, reviewInvariants, providerCandidates, localCapabilitySchema }) {
   assert(plan.format === 'quantum-vault-v3-browser-execution-qualification-plan/v1', 'browser qualification plan format mismatch');
   assert(plan.status === 'planned-no-qualified-tuples', 'browser plan must remain unqualified');
@@ -108,7 +120,22 @@ export function verifyV3BrowserContract({ plan, inventorySchema, sentinels, revi
   assert(inventorySchema.properties.surfaces.items.additionalProperties === false, 'surface records must be closed');
   assert(inventorySchema.properties.surfaces.items.properties.writeSpyInstalled.const === true, 'every inventory surface requires a write spy');
   assert(inventorySchema.properties.surfaces.items.properties.crashRestartScanCovered.const === true, 'every surface requires crash/restart scanning');
+  assert(sameJson(inventorySchema.properties.surfaces.items.properties.id.enum, EXPECTED_SURFACES), 'surface schema must use the exact registered ID set');
   assert(inventorySchema.properties.finalArtifactTransactions.items.properties.privateOrIntermediateSecretPresent.const === false, 'inventory cannot authorize secret output');
+  assert(inventorySchema.properties.tuple.properties.bundleRef.$ref.endsWith('/buildArtifactReference'), 'browser bundle must use an exact build-artifact reference');
+  assert(inventorySchema.properties.tuple.properties.implementationManifestRef.$ref.endsWith('/implementationManifestReference'), 'browser tuple must use an exact implementation-manifest reference');
+  const qualifiedBranch = inventorySchema.oneOf?.find((branch) => branch.properties?.qualified?.const === true);
+  assert(qualifiedBranch, 'inventory schema must define the qualified-result branch');
+  assert(qualifiedBranch.properties.status.const === 'qualified', 'qualified=true must require qualified status');
+  assert(qualifiedBranch.properties.surfaces.minItems === EXPECTED_SURFACES.length && qualifiedBranch.properties.surfaces.maxItems === EXPECTED_SURFACES.length, 'qualified inventory must cover the exact registered surface count');
+  assert(sameJson(
+    qualifiedBranch.properties.surfaces.prefixItems?.map((entry) => entry.properties?.id?.const),
+    EXPECTED_SURFACES,
+  ), 'qualified inventory must contain each registered persistence surface exactly once in canonical order');
+  assert(qualifiedBranch.properties.surfaces.items === false, 'qualified inventory must reject persistence surfaces beyond the closed set');
+  assert(qualifiedBranch.properties.workflow.properties.coldCreateResult.const === 'passed', 'qualified inventory must require cold creation');
+  assert(qualifiedBranch.properties.workflow.properties.coldRestoreResult.const === 'passed', 'qualified inventory must require cold restore');
+  assert(qualifiedBranch.properties.workflow.properties.crashRestartCompleted.const === true, 'qualified inventory must require crash/restart completion');
 
   assert(plan.buildIdentityContract.digestAlgorithm === 'QV-DIGEST-SHA3-512-v1', 'build identity digest profile mismatch');
   assert(plan.buildIdentityContract.verifiedBeforeSecretInput === true, 'build identity must verify before secret input');
@@ -185,6 +212,10 @@ export function verifyV3BrowserContract({ plan, inventorySchema, sentinels, revi
   assert(persistencePolicy.exportedByDefault.const === false, 'LocalCapabilityReport must not be exported by default');
   assert(persistencePolicy.persistedByDefault.const === false, 'LocalCapabilityReport must not be persisted by default');
 
+  assertAuthoritativeBrowserDocument('plan', plan);
+  assertAuthoritativeBrowserDocument('inventorySchema', inventorySchema);
+  assertAuthoritativeBrowserDocument('sentinels', sentinels);
+
   return {
     modes: modeIds.length,
     surfaces: plan.persistenceSurfaceIds.length,
@@ -200,7 +231,7 @@ export async function runV3BrowserContractCheck({ browserDir, registryDir, relea
   const resolvedBrowserDir = browserDir || resolve(scriptDir, '../docs/schema/v3/browser-execution');
   const resolvedRegistryDir = registryDir || resolve(scriptDir, '../docs/schema/v3/registry');
   const resolvedReleaseEvidenceDir = releaseEvidenceDir || resolve(scriptDir, '../docs/schema/v3/release-evidence');
-  const readJson = async (directory, name) => JSON.parse(await readFile(resolve(directory, name), 'utf8'));
+  const readJson = async (directory, name) => readJsonStrict(resolve(directory, name));
   return verifyV3BrowserContract({
     plan: await readJson(resolvedBrowserDir, 'qualification-plan.json'),
     inventorySchema: await readJson(resolvedBrowserDir, 'browser-persistence-surface-inventory.schema.json'),
@@ -213,7 +244,7 @@ export async function runV3BrowserContractCheck({ browserDir, registryDir, relea
 
 async function main() {
   const report = await runV3BrowserContractCheck();
-  console.log(`V3 browser contract: PASS (${report.modes} disabled modes, ${report.surfaces} persistence surfaces, ${report.negativeCases} negative cases, ${report.sentinels} fixed test sentinels, ${report.qualifiedTuples} qualified tuples)`);
+  console.log(`V3 browser contract: VALID BLOCKED SNAPSHOT (${report.modes} disabled modes, ${report.surfaces} persistence surfaces, ${report.negativeCases} negative cases, ${report.sentinels} fixed test sentinels, ${report.qualifiedTuples} qualified tuples)`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

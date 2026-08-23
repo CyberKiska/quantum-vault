@@ -54,6 +54,15 @@ test('browser contract verification rejects a network boundary established after
   assert.throws(() => verifyV3BrowserContract(inputs), /external networking must be denied before provisioning/);
 });
 
+test('browser contract verification rejects mutation of an otherwise advisory claim limit', async () => {
+  const inputs = await loadInputs();
+  inputs.plan.claimLimits[0] = 'this plan qualifies every browser tuple';
+  assert.throws(
+    () => verifyV3BrowserContract(inputs),
+    /authoritative G0 candidate contract/,
+  );
+});
+
 test('browser contract verification rejects changed fixed sentinel bytes', async () => {
   const inputs = await loadInputs();
   inputs.sentinels.sentinels[0].hex = `0${inputs.sentinels.sentinels[0].hex.slice(1)}`;
@@ -64,4 +73,22 @@ test('browser contract verification keeps LocalCapabilityReport ephemeral', asyn
   const inputs = await loadInputs();
   inputs.localCapabilitySchema.properties.persistencePolicy.properties.persistedByDefault.const = true;
   assert.throws(() => verifyV3BrowserContract(inputs), /must not be persisted by default/);
+});
+
+test('browser contract verification rejects a contradictory qualified-result schema', async () => {
+  const inputs = await loadInputs();
+  const branch = inputs.inventorySchema.oneOf.find((entry) => entry.properties?.qualified?.const === true);
+  branch.properties.workflow.properties.coldRestoreResult.const = 'failed';
+  assert.throws(() => verifyV3BrowserContract(inputs), /qualified inventory must require cold restore/);
+});
+
+test('browser contract verification requires the exact persistence-surface IDs in canonical order', async () => {
+  const inputs = await loadInputs();
+  inputs.inventorySchema.properties.surfaces.items.properties.id.enum[0] = 'invented-surface';
+  assert.throws(() => verifyV3BrowserContract(inputs), /exact registered ID set/);
+
+  const second = await loadInputs();
+  const branch = second.inventorySchema.oneOf.find((entry) => entry.properties?.qualified?.const === true);
+  branch.properties.surfaces.prefixItems[0].properties.id.const = 'cookies';
+  assert.throws(() => verifyV3BrowserContract(second), /exactly once in canonical order/);
 });
