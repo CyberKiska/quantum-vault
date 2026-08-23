@@ -82,6 +82,9 @@ jobs:
       - name: Binary corpus
         run: npm run corpus:verify
 
+      - name: V3 ADR completeness
+        run: npm run v3:adr-completeness
+
       - name: V3 decision dependencies
         run: npm run v3:dependencies
 
