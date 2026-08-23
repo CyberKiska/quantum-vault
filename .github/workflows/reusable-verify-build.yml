@@ -94,6 +94,9 @@ jobs:
       - name: V3 construction gates
         run: npm run v3:construction-gates
 
+      - name: V3 review dispositions
+        run: npm run v3:review-dispositions
+
       - name: V3 provider candidate matrix
         run: npm run v3:provider-matrix
 
