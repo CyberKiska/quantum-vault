@@ -1,57 +1,22 @@
 import { createHash } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
-import { lstat, open, readdir } from 'node:fs/promises';
+import { lstat, open, opendir, realpath } from 'node:fs/promises';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
 import { parseJsonBytesStrict } from './lib/strict-json.mjs';
-
-const BUNDLE_FORMAT = 'quantum-vault-v3-private-review-bundle-manifest/v1';
-const PREIMAGE_PROFILE = 'QV-PRIVATE-REVIEW-BUNDLE-JCS-v1';
-const MAX_FILE_BYTES = 16 * 1024 * 1024;
-const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
-const MAX_FILES = 8192;
-const MAX_DIRECTORY_DEPTH = 32;
-const EXCLUDED_RELATIVE_PATHS = Object.freeze([
-  'docs/schema/v3/registry/review-dispositions.json',
-]);
-const EXCLUDED_RELATIVE_PREFIXES = Object.freeze([
-  'docs/internal/rework-v3/approval-evidence/',
-]);
-const BUNDLED_SCRIPT_PATHS = Object.freeze([
-  'scripts/benchmark-v3-resources.mjs',
-  'scripts/build-v3-private-review-bundle.mjs',
-  'scripts/build.mjs',
-  'scripts/cli-selftest.mjs',
-  'scripts/corpus-verify.mjs',
-  'scripts/dev.mjs',
-  'scripts/lib/corpus-families.mjs',
-  'scripts/lib/json-schema-lite.mjs',
-  'scripts/lib/strict-json.mjs',
-  'scripts/lib/v3-phase.mjs',
-  'scripts/lib/v3-preimage-kat.mjs',
-  'scripts/lib/v3-provider-public-probes.mjs',
-  'scripts/lib/v3-resource-measurement-core.mjs',
-  'scripts/probe-v3-provider-candidates.mjs',
-  'scripts/schema-fixtures.mjs',
-  'scripts/selftest.mjs',
-  'scripts/serve-dist.mjs',
-  'scripts/test-browser.mjs',
-  'scripts/verify-build.mjs',
-  'scripts/verify-reproducible-build.mjs',
-  'scripts/verify-v3-adr-completeness.mjs',
-  'scripts/verify-v3-browser-contract.mjs',
-  'scripts/verify-v3-construction-gates.mjs',
-  'scripts/verify-v3-corpus-manifest.mjs',
-  'scripts/verify-v3-decision-dependencies.mjs',
-  'scripts/verify-v3-g0-readiness.mjs',
-  'scripts/verify-v3-provider-matrix.mjs',
-  'scripts/verify-v3-registries.mjs',
-  'scripts/verify-v3-release-evidence.mjs',
-  'scripts/verify-v3-resource-plan.mjs',
-  'scripts/verify-v3-review-dispositions.mjs',
-  'scripts/verify-v3-review-state.mjs',
-]);
+import {
+  assertV3PrivateReviewPacketPathSet,
+  V3_PRIVATE_REVIEW_BUNDLE_FORMAT as BUNDLE_FORMAT,
+  V3_PRIVATE_REVIEW_BUNDLE_PROFILE as PREIMAGE_PROFILE,
+  V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS as BUNDLED_SCRIPT_PATHS,
+  V3_PRIVATE_REVIEW_EXCLUDED_PATHS as EXCLUDED_RELATIVE_PATHS,
+  V3_PRIVATE_REVIEW_EXCLUDED_PREFIXES as EXCLUDED_RELATIVE_PREFIXES,
+  V3_PRIVATE_REVIEW_MAX_DIRECTORY_DEPTH as MAX_DIRECTORY_DEPTH,
+  V3_PRIVATE_REVIEW_MAX_FILES as MAX_FILES,
+  V3_PRIVATE_REVIEW_MAX_FILE_BYTES as MAX_FILE_BYTES,
+  V3_PRIVATE_REVIEW_MAX_TOTAL_BYTES as MAX_TOTAL_BYTES,
+} from './lib/v3-private-review-packet.mjs';
 
 function compareText(left, right) {
   if (left < right) return -1;
@@ -67,6 +32,113 @@ function digestHex(bytes) {
   return createHash('sha3-512').update(bytes).digest('hex');
 }
 
+function isEscapingRelativePath(path) {
+  return path === '..' || path.startsWith(`..${sep}`) || path.startsWith('../') || resolve(path) === path;
+}
+
+function snapshotFields(info) {
+  return Object.freeze({
+    ctimeNs: info.ctimeNs,
+    dev: info.dev,
+    ino: info.ino,
+    mode: info.mode,
+    mtimeNs: info.mtimeNs,
+    size: info.size,
+  });
+}
+
+// Node does not expose openat2(RESOLVE_BENEATH), directory-fd-relative openat,
+// or an atomic tree snapshot. The before/after component and realpath checks
+// below detect ordinary replacement and alias attacks but cannot prove that a
+// hostile parent was never swapped and restored between syscalls. Consequently
+// this live walk is a packet-generation lane; a digest-bound verified packet is
+// the authoritative input for a clean-checkout review.
+async function snapshotContainedPath(rootDir, path, expectedType, label) {
+  const resolvedRoot = resolve(rootDir);
+  const resolvedPath = resolve(path);
+  const lexicalRelative = relative(resolvedRoot, resolvedPath);
+  if (isEscapingRelativePath(lexicalRelative)) throw new Error(`review bundle path escapes repository root: ${label}`);
+  const relativeSegments = lexicalRelative === '' ? [] : lexicalRelative.split(sep);
+  const componentPaths = [resolvedRoot];
+  for (let index = 0; index < relativeSegments.length; index += 1) {
+    componentPaths.push(join(resolvedRoot, ...relativeSegments.slice(0, index + 1)));
+  }
+  const components = [];
+  for (const [index, componentPath] of componentPaths.entries()) {
+    const info = await lstat(componentPath, { bigint: true });
+    const isFinal = index === componentPaths.length - 1;
+    if (info.isSymbolicLink()) throw new Error(`review bundle forbids symbolic-link path components: ${label}`);
+    if (!isFinal && !info.isDirectory()) throw new Error(`review bundle path parent is not a directory: ${label}`);
+    if (isFinal && expectedType === 'directory' && !info.isDirectory()) throw new Error(`review bundle path must be a real directory: ${label}`);
+    if (isFinal && expectedType === 'file' && !info.isFile()) throw new Error(`review bundle path must be a real file: ${label}`);
+    components.push({ path: componentPath, fields: snapshotFields(info) });
+  }
+  const canonicalRoot = await realpath(resolvedRoot);
+  const canonicalPath = await realpath(resolvedPath);
+  const canonicalRelative = relative(canonicalRoot, canonicalPath);
+  if (isEscapingRelativePath(canonicalRelative)) throw new Error(`review bundle real path escapes repository root: ${label}`);
+  return { canonicalPath, canonicalRoot, components, expectedType, label };
+}
+
+async function assertPathSnapshotUnchanged(rootDir, path, snapshot) {
+  const current = await snapshotContainedPath(rootDir, path, snapshot.expectedType, snapshot.label);
+  if (current.canonicalRoot !== snapshot.canonicalRoot || current.canonicalPath !== snapshot.canonicalPath) {
+    throw new Error(`review bundle path changed while being collected: ${snapshot.label}`);
+  }
+  if (current.components.length !== snapshot.components.length) {
+    throw new Error(`review bundle path components changed while being collected: ${snapshot.label}`);
+  }
+  for (let index = 0; index < snapshot.components.length; index += 1) {
+    const before = snapshot.components[index];
+    const after = current.components[index];
+    if (before.path !== after.path) throw new Error(`review bundle path components changed while being collected: ${snapshot.label}`);
+    for (const field of ['dev', 'ino', 'mode', 'size', 'mtimeNs', 'ctimeNs']) {
+      if (before.fields[field] !== after.fields[field]) {
+        throw new Error(`review bundle path changed while being collected: ${snapshot.label}`);
+      }
+    }
+  }
+}
+
+function describeDirectoryEntries(entries) {
+  return entries
+    .map((entry) => `${entry.name}\0${entry.isFile() ? 'f' : entry.isDirectory() ? 'd' : entry.isSymbolicLink() ? 'l' : 'o'}`)
+    .sort(compareText);
+}
+
+async function readBoundedDirectoryEntries(directory, maxEntries, limitMessage) {
+  if (!Number.isSafeInteger(maxEntries) || maxEntries < 0) {
+    throw new RangeError('review bundle directory entry limit must be a non-negative safe integer');
+  }
+  const entries = [];
+  const handle = await opendir(directory);
+  try {
+    while (true) {
+      const entry = await handle.read();
+      if (entry === null) break;
+      if (entries.length >= maxEntries) throw new Error(limitMessage);
+      entries.push(entry);
+    }
+  } finally {
+    await handle.close();
+  }
+  return entries;
+}
+
+async function assertDirectorySnapshotUnchanged(rootDir, retained) {
+  const finalEntries = await readBoundedDirectoryEntries(
+    retained.path,
+    retained.entryDescriptions.length,
+    `${retained.label} changed while being collected`,
+  );
+  assertSameStringArray(
+    describeDirectoryEntries(finalEntries),
+    retained.entryDescriptions,
+    retained.label,
+  );
+  await assertPathSnapshotUnchanged(rootDir, retained.path, retained.snapshot);
+}
+
 export function isExcludedV3PrivateReviewBundlePath(path) {
   return EXCLUDED_RELATIVE_PATHS.includes(path)
     || EXCLUDED_RELATIVE_PREFIXES.some((prefix) => path === prefix.slice(0, -1) || path.startsWith(prefix));
@@ -76,18 +148,26 @@ async function collectFiles(directory, rootDir, allowedExtensions, out, state, d
   if (depth > MAX_DIRECTORY_DEPTH) throw new Error(`review bundle exceeds directory depth ${MAX_DIRECTORY_DEPTH}`);
   state.visitedEntries += 1;
   if (state.visitedEntries > MAX_FILES * 4) throw new Error('review bundle traversal exceeds its entry limit');
-  const directoryInfo = await lstat(directory);
-  if (directoryInfo.isSymbolicLink() || !directoryInfo.isDirectory()) {
-    throw new Error(`review bundle root must be a real directory: ${toPortablePath(relative(rootDir, directory))}`);
-  }
-  const entries = await readdir(directory, { withFileTypes: true });
+  const directoryLabel = toPortablePath(relative(rootDir, directory));
+  const directorySnapshot = await snapshotContainedPath(rootDir, directory, 'directory', directoryLabel);
+  const entries = await readBoundedDirectoryEntries(
+    directory,
+    (MAX_FILES * 4) - state.visitedEntries,
+    'review bundle traversal exceeds its entry limit',
+  );
+  state.visitedEntries += entries.length;
   for (const entry of entries.sort((left, right) => compareText(left.name, right.name))) {
-    state.visitedEntries += 1;
-    if (state.visitedEntries > MAX_FILES * 4) throw new Error('review bundle traversal exceeds its entry limit');
     const path = join(directory, entry.name);
     const portablePath = toPortablePath(relative(rootDir, path));
-    if (isExcludedV3PrivateReviewBundlePath(portablePath)) continue;
     if (entry.isSymbolicLink()) throw new Error(`review bundle forbids symbolic links: ${toPortablePath(relative(rootDir, path))}`);
+    if (isExcludedV3PrivateReviewBundlePath(portablePath)) {
+      if (!entry.isDirectory() && !entry.isFile()) throw new Error(`review bundle excluded path has an unsupported filesystem type: ${portablePath}`);
+      state.excludedSnapshots.push({
+        path,
+        snapshot: await snapshotContainedPath(rootDir, path, entry.isDirectory() ? 'directory' : 'file', portablePath),
+      });
+      continue;
+    }
     if (entry.isDirectory()) {
       await collectFiles(path, rootDir, allowedExtensions, out, state, depth + 1);
       continue;
@@ -99,9 +179,20 @@ async function collectFiles(directory, rootDir, allowedExtensions, out, state, d
     out.push(path);
     if (out.length > MAX_FILES) throw new Error(`review bundle exceeds ${MAX_FILES} files`);
   }
+  const retained = {
+    entryDescriptions: describeDirectoryEntries(entries),
+    label: `review bundle directory snapshot ${directoryLabel}`,
+    path: directory,
+    snapshot: directorySnapshot,
+  };
+  await assertDirectorySnapshotUnchanged(rootDir, retained);
+  state.directorySnapshots.push(retained);
 }
 
-export async function readBoundedV3ReviewFile(path, maxBytes, label) {
+export async function readBoundedV3ReviewFile(path, maxBytes, label, { rootDir = null } = {}) {
+  const containmentSnapshot = rootDir
+    ? await snapshotContainedPath(rootDir, path, 'file', label)
+    : null;
   const pathInfo = await lstat(path, { bigint: true });
   if (pathInfo.isSymbolicLink() || !pathInfo.isFile()) throw new Error(`review bundle path must be a real file: ${label}`);
   if (pathInfo.size > BigInt(maxBytes)) throw new Error(`review bundle file exceeds ${maxBytes} bytes: ${label}`);
@@ -124,6 +215,7 @@ export async function readBoundedV3ReviewFile(path, maxBytes, label) {
     for (const field of ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs']) {
       if (finalInfo[field] !== info[field]) throw new Error(`review bundle file changed while being read: ${label}`);
     }
+    if (containmentSnapshot) await assertPathSnapshotUnchanged(rootDir, path, containmentSnapshot);
     return bytes.subarray(0, offset);
   } finally {
     await handle.close();
@@ -133,13 +225,19 @@ export async function readBoundedV3ReviewFile(path, maxBytes, label) {
 async function assertClosedBundledScriptInventory(rootDir) {
   const actual = [];
   const directories = ['scripts'];
+  const retainedSnapshots = [];
   let visited = 0;
   while (directories.length > 0) {
     const relativeDirectory = directories.shift();
-    const entries = await readdir(resolve(rootDir, relativeDirectory), { withFileTypes: true });
+    const directory = resolve(rootDir, relativeDirectory);
+    const directorySnapshot = await snapshotContainedPath(rootDir, directory, 'directory', relativeDirectory);
+    const entries = await readBoundedDirectoryEntries(
+      directory,
+      (BUNDLED_SCRIPT_PATHS.length + 4) - visited,
+      'review bundle script inventory exceeds its closed limit',
+    );
+    visited += entries.length;
     for (const entry of entries.sort((left, right) => compareText(left.name, right.name))) {
-      visited += 1;
-      if (visited > BUNDLED_SCRIPT_PATHS.length + 4) throw new Error('review bundle script inventory exceeds its closed limit');
       if (entry.name === '.DS_Store') continue;
       const relativePath = `${relativeDirectory}/${entry.name}`;
       if (entry.isDirectory()) {
@@ -151,8 +249,17 @@ async function assertClosedBundledScriptInventory(rootDir) {
         throw new Error(`review bundle contains an unsupported script entry: ${relativePath}`);
       }
     }
+    const retained = {
+      entryDescriptions: describeDirectoryEntries(entries),
+      label: `review bundle script directory snapshot ${relativeDirectory}`,
+      path: directory,
+      snapshot: directorySnapshot,
+    };
+    await assertDirectorySnapshotUnchanged(rootDir, retained);
+    retainedSnapshots.push(retained);
   }
   assertSameStringArray(actual.sort(compareText), BUNDLED_SCRIPT_PATHS, 'review bundle script inventory');
+  return retainedSnapshots;
 }
 
 function assertSameStringArray(actual, expected, label) {
@@ -164,9 +271,9 @@ function assertSameStringArray(actual, expected, label) {
 export async function buildV3PrivateReviewBundle({ rootDir, includeFileBytes = false } = {}) {
   const scriptDir = dirname(fileURLToPath(import.meta.url));
   const resolvedRoot = rootDir || resolve(scriptDir, '..');
-  await assertClosedBundledScriptInventory(resolvedRoot);
+  const scriptDirectorySnapshots = await assertClosedBundledScriptInventory(resolvedRoot);
   const paths = [];
-  const traversalState = { visitedEntries: 0 };
+  const traversalState = { directorySnapshots: [], excludedSnapshots: [], visitedEntries: 0 };
   await collectFiles(resolve(resolvedRoot, 'docs/internal/rework-v3'), resolvedRoot, new Set(['.json', '.md']), paths, traversalState);
   await collectFiles(resolve(resolvedRoot, 'docs/schema/v3'), resolvedRoot, new Set(['.json', '.md']), paths, traversalState);
   await collectFiles(resolve(resolvedRoot, 'docs/schema/corpus/v3'), resolvedRoot, new Set(['.json', '.md']), paths, traversalState);
@@ -188,6 +295,7 @@ export async function buildV3PrivateReviewBundle({ rootDir, includeFileBytes = f
   const relativePaths = [...new Set(paths.map((path) => toPortablePath(relative(resolvedRoot, path))))]
     .filter((path) => !excluded.has(path) && !isExcludedV3PrivateReviewBundlePath(path))
     .sort(compareText);
+  assertV3PrivateReviewPacketPathSet(relativePaths);
   const files = [];
   const fileBytesByPath = includeFileBytes ? Object.create(null) : null;
   let totalBytes = 0;
@@ -199,6 +307,7 @@ export async function buildV3PrivateReviewBundle({ rootDir, includeFileBytes = f
       resolve(resolvedRoot, path),
       Math.min(MAX_FILE_BYTES, remainingBytes),
       path,
+      { rootDir: resolvedRoot },
     );
     totalBytes += bytes.byteLength;
     if (totalBytes > MAX_TOTAL_BYTES) throw new Error(`review bundle exceeds ${MAX_TOTAL_BYTES} total bytes`);
@@ -208,6 +317,15 @@ export async function buildV3PrivateReviewBundle({ rootDir, includeFileBytes = f
       sha3_512: digestHex(bytes),
     });
     if (fileBytesByPath) fileBytesByPath[path] = bytes;
+  }
+  for (const retained of traversalState.directorySnapshots) {
+    await assertDirectorySnapshotUnchanged(resolvedRoot, retained);
+  }
+  for (const retained of scriptDirectorySnapshots) {
+    await assertDirectorySnapshotUnchanged(resolvedRoot, retained);
+  }
+  for (const excluded of traversalState.excludedSnapshots) {
+    await assertPathSnapshotUnchanged(resolvedRoot, excluded.path, excluded.snapshot);
   }
   const manifest = {
     canonicalization: 'RFC8785',
@@ -235,10 +353,18 @@ export async function buildV3PrivateReviewBundle({ rootDir, includeFileBytes = f
 export async function verifyRecordedV3PrivateReviewBundle({ rootDir } = {}) {
   const scriptDir = dirname(fileURLToPath(import.meta.url));
   const resolvedRoot = rootDir || resolve(scriptDir, '..');
+  const rootSnapshot = await snapshotContainedPath(resolvedRoot, resolvedRoot, 'directory', '.');
   const bundle = await buildV3PrivateReviewBundle({ rootDir: resolvedRoot });
   const ledgerPath = resolve(resolvedRoot, 'docs/schema/v3/registry/review-dispositions.json');
+  const ledgerBytes = await readBoundedV3ReviewFile(
+    ledgerPath,
+    MAX_FILE_BYTES,
+    'docs/schema/v3/registry/review-dispositions.json',
+    { rootDir: resolvedRoot },
+  );
+  await assertPathSnapshotUnchanged(resolvedRoot, resolvedRoot, rootSnapshot);
   const ledger = parseJsonBytesStrict(
-    await readBoundedV3ReviewFile(ledgerPath, MAX_FILE_BYTES, 'docs/schema/v3/registry/review-dispositions.json'),
+    ledgerBytes,
     { source: 'docs/schema/v3/registry/review-dispositions.json', maxBytes: MAX_FILE_BYTES, maxDepth: 256 },
   );
   const recordedBytes = Buffer.from(canonicalizeJsonToBytes(ledger.reviewRevision));
