@@ -4,14 +4,17 @@ import { fileURLToPath } from 'node:url';
 
 const REQUIRED_LANES = ['positive', 'boundary', 'negative'];
 const REQUIRED_CRITICAL_COVERAGE = [
+  'browser-execution',
   'capsule-receipt-snapshot-join',
   'cohort-frame',
   'cohort-one-field-substitution',
   'cohort-route-join',
   'continuity-descendant-cycle',
+  'local-report-distinction',
   'package-cycle',
   'package-field-substitution',
   'package-objectbag-substitution',
+  'provider-audit-qualification',
   'route-receipt-snapshot-join',
   'signature-purpose-context-eligibility',
   'slot-acceptance-key-signer',
@@ -33,7 +36,7 @@ function assert(condition, message) {
 }
 
 export function extractReviewInvariantIds(markdown) {
-  return [...new Set(markdown.match(/INV-[A-Z]+-\d{3}/g) || [])].sort(compareText);
+  return [...new Set(markdown.match(/INV-[A-Z]+(?:-[A-Z]+)*-\d{3}/g) || [])].sort(compareText);
 }
 
 export function verifyV3CorpusManifest(index, reviewInvariantIds) {

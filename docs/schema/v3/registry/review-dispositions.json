@@ -118,14 +118,7 @@
       "requiredDispositionEvidence": ["committed-vector-manifests", "independent-rust-runner", "normalized-rejection-corpus"]
     }
   ],
-  "unregisteredInvariantReferences": [
-    {
-      "id": "INV-PROVIDER-AUDIT-001",
-      "findingIds": ["F-M0-003"],
-      "status": "blocking-registry-conflict",
-      "resolution": "register-and-review-the-invariant-or-correct-the-finding-reference"
-    }
-  ],
+  "unregisteredInvariantReferences": [],
   "gateSignoffs": [
     { "gate": "G0", "decisionOwner": null, "independentReviewers": [], "corpusBuildEvidenceAvailable": false, "findingsClosed": false, "status": "blocked", "conformingBytesEnabled": false },
     { "gate": "G1", "decisionOwner": null, "independentReviewers": [], "corpusBuildEvidenceAvailable": false, "findingsClosed": false, "status": "blocked", "conformingBytesEnabled": false },

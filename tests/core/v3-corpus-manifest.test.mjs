@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import {
+  extractReviewInvariantIds,
   runV3CorpusManifestCheck,
   verifyV3CorpusManifest,
 } from '../../scripts/verify-v3-corpus-manifest.mjs';
@@ -14,9 +15,16 @@ async function loadInputs() {
 
 test('v3 corpus manifest covers every review invariant and all three lanes', async () => {
   const report = await runV3CorpusManifestCheck();
-  assert.equal(report.invariants, 55);
-  assert.equal(report.plannedCases, 165);
-  assert.equal(report.criticalCases, 13);
+  assert.equal(report.invariants, 58);
+  assert.equal(report.plannedCases, 174);
+  assert.equal(report.criticalCases, 16);
+});
+
+test('review invariant extraction preserves compound identifiers', () => {
+  assert.deepEqual(
+    extractReviewInvariantIds('`INV-CAP-001` `INV-PROVIDER-AUDIT-001` `INV-BROWSER-EXEC-001`'),
+    ['INV-BROWSER-EXEC-001', 'INV-CAP-001', 'INV-PROVIDER-AUDIT-001'],
+  );
 });
 
 test('v3 corpus manifest rejects a missing language/lane expectation', async () => {

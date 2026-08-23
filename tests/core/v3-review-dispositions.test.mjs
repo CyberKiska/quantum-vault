@@ -24,7 +24,7 @@ test('v3 review disposition ledger reports all human and review blockers without
     findings: 6,
     openBlocking: 6,
     unassignedFindings: 6,
-    unregisteredInvariantReferences: 1,
+    unregisteredInvariantReferences: 0,
     signedOffGates: 0,
     enabledBytes: 0,
   });
@@ -38,7 +38,9 @@ test('review disposition verification rejects an omitted finding', async () => {
 
 test('review disposition verification requires exact disclosure of invariant registry conflicts', async () => {
   const inputs = await loadInputs();
-  inputs.ledger.unregisteredInvariantReferences = [];
+  inputs.reviewInvariants.invariants = inputs.reviewInvariants.invariants.filter(
+    (id) => id !== 'INV-PROVIDER-AUDIT-001',
+  );
   assert.throws(
     () => verifyV3ReviewDispositions(inputs),
     /must exactly report finding\/registry conflicts/,

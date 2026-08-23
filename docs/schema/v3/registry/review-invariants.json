@@ -4,6 +4,7 @@
   "invariants": [
     "INV-AEAD-001",
     "INV-AUTH-001",
+    "INV-BROWSER-EXEC-001",
     "INV-CANON-001",
     "INV-CAP-001",
     "INV-CLOSURE-001",
@@ -31,6 +32,7 @@
     "INV-KEY-001",
     "INV-KEY-002",
     "INV-KEYREF-001",
+    "INV-LOCAL-REPORT-001",
     "INV-MERKLE-001",
     "INV-MERKLE-002",
     "INV-OFFLINE-001",
@@ -39,6 +41,7 @@
     "INV-POLICY-001",
     "INV-PREIMAGE-001",
     "INV-PROVIDER-001",
+    "INV-PROVIDER-AUDIT-001",
     "INV-RECOVERY-001",
     "INV-RECOVERY-002",
     "INV-RELEASE-001",
