@@ -1,18 +1,200 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { createHash, generateKeyPairSync } from 'node:crypto';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import {
-  evaluateV3G0Readiness,
+  captureV3G0ReadinessEvidenceFromRawOptions,
   computeV3G0DispositionDigest,
-  loadV3G0ReadinessInputs,
+  parseV3G0ReadinessArguments,
+  parseV3G0PinnedCanonicalJsonBytes,
   runV3G0ReadinessCheck,
+  unsafeEvaluateV3G0PreauthorizationReadinessForTesting as evaluateV3G0PreauthorizationReadiness,
+  unsafeEvaluateV3G0ReadinessFromAssembledInputsForTesting as evaluateV3G0Readiness,
+  unsafeLoadV3G0ReadinessInputsForTesting as loadV3G0ReadinessInputs,
+  unsafeRecomputeV3G0ReadinessFromAssembledInputsForTesting as recomputeV3G0Readiness,
+  unsafeTryVerifyV3G0PinnedAuthorizationInputsForTesting as tryVerifyV3G0PinnedAuthorizationInputs,
+  verifyV3G0GroundworkBaselineSnapshot,
 } from '../../scripts/verify-v3-g0-readiness.mjs';
 import { encodeV3PreimageKatFrame } from '../../scripts/lib/v3-preimage-kat.mjs';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
+import {
+  V3_G0_APPROVAL_CLAIMS_FORMAT,
+  V3_G0_AUTHORITY_POLICY_FORMAT,
+  V3_G0_AUTHORITY_POLICY_PROFILE,
+  createV3G0ApprovalEnvelope,
+  v3G0AuthorityKeyRecord,
+} from '../../scripts/lib/v3-g0-approval.mjs';
+import {
+  V3_G0_SUCCESSOR_PHASE,
+  V3_M1_DELTA_POLICY_DIGEST,
+} from '../../scripts/lib/v3-g0-transition.mjs';
+import {
+  V3_G0_ACCEPTANCE_SNAPSHOT_FORMAT,
+  V3_G0_ACCEPTANCE_SNAPSHOT_PROFILE,
+  V3_G0_ACCEPTANCE_SNAPSHOT_STATE,
+  V3_G0_M1_IMPLEMENTATION_ROOTS,
+} from '../../scripts/lib/v3-g0-acceptance-snapshot.mjs';
+import {
+  digestV3G0PreauthorizationReadinessReport,
+} from '../../scripts/lib/v3-g0-readiness-core.mjs';
+import { buildV3GroundworkBaselineRecord } from '../../scripts/lib/v3-groundwork-baseline.mjs';
+import { buildV3PrivateReviewBundle } from '../../scripts/build-v3-private-review-bundle.mjs';
+import { createV3PrivateReviewPacket } from '../../scripts/lib/v3-private-review-packet.mjs';
 
 function clone(value) {
   return structuredClone(value);
+}
+
+const FIXTURE_OWNER = 'principal:automation-g0-a-owner';
+const FIXTURE_REVIEWER = 'principal:automation-g0-b-independent-reviewer';
+const FIXTURE_OWNER_KEYS = generateKeyPairSync('ml-dsa-87');
+const FIXTURE_REVIEWER_KEYS = generateKeyPairSync('ml-dsa-87');
+const FIXTURE_OWNER_KEY = v3G0AuthorityKeyRecord({ publicKey: FIXTURE_OWNER_KEYS.publicKey });
+const FIXTURE_REVIEWER_KEY = v3G0AuthorityKeyRecord({ publicKey: FIXTURE_REVIEWER_KEYS.publicKey });
+
+function canonicalDigest(value) {
+  return createHash('sha3-512').update(canonicalizeJsonToBytes(value)).digest('hex');
+}
+
+function fixtureAuthorityPolicy() {
+  return {
+    format: V3_G0_AUTHORITY_POLICY_FORMAT,
+    gate: 'G0',
+    policySequence: 0,
+    principals: [
+      { id: FIXTURE_OWNER, keys: [FIXTURE_OWNER_KEY], roles: ['decision-owner'] },
+      { id: FIXTURE_REVIEWER, keys: [FIXTURE_REVIEWER_KEY], roles: ['independent-reviewer'] },
+    ],
+    profile: V3_G0_AUTHORITY_POLICY_PROFILE,
+    quorum: { decisionOwners: 1, independentReviewers: 1 },
+    status: 'active',
+  };
+}
+
+function installFixtureVerifiedInputs(inputs) {
+  const baseline = fixtureBaselineRecord();
+  inputs.groundworkBaselineVerification = {
+    inputFileSha3_512: 'a'.repeat(128),
+    record: baseline,
+    recordDigestValue: baseline.digestValue,
+    status: 'verified-exact-current-protected-tree',
+  };
+  const subject = {
+    groundworkBaselineRef: {
+      digestAlgorithm: 'SHA3-512',
+      digestValue: baseline.digestValue,
+      preimageProfile: baseline.preimageProfile,
+    },
+    implementationRoots: V3_G0_M1_IMPLEMENTATION_ROOTS.map((path) => ({ path, state: 'absent' })),
+    repository: {
+      gitCommit: baseline.subject.source.gitCommit,
+      gitTree: baseline.subject.source.gitTree,
+    },
+    state: V3_G0_ACCEPTANCE_SNAPSHOT_STATE,
+  };
+  inputs.acceptanceSnapshotVerification = {
+    snapshot: {
+      digestAlgorithm: 'SHA3-512',
+      digestValue: canonicalDigest(subject),
+      format: V3_G0_ACCEPTANCE_SNAPSHOT_FORMAT,
+      preimageProfile: V3_G0_ACCEPTANCE_SNAPSHOT_PROFILE,
+      subject,
+    },
+    status: 'verified-live-acceptance-snapshot',
+  };
+  const packetDigestValue = 'd'.repeat(128);
+  inputs.reviewInputVerification = {
+    packetDigestValue,
+    status: 'verified-whole-packet-runtime-closure',
+  };
+  inputs.computedReviewBundle.packetIdentity = {
+    digestAlgorithm: 'SHA3-512',
+    digestValue: packetDigestValue,
+    preimageProfile: 'QV-PRIVATE-REVIEW-PACKET-BYTES-v1',
+  };
+  inputs.reviewPhaseVerification = {
+    liveFileSha3_512: 'e'.repeat(128),
+    packetFileSha3_512: 'e'.repeat(128),
+    phaseRecord: { phase: 'g0-review' },
+    status: 'verified-packet-live-g0-review',
+  };
+}
+
+function installFixtureApprovals(inputs) {
+  const signoff = inputs.reviewDispositions.gateSignoffs.find((entry) => entry.gate === 'G0');
+  if (signoff?.decisionOwner !== FIXTURE_OWNER
+    || JSON.stringify(signoff.independentReviewers) !== JSON.stringify([FIXTURE_REVIEWER])) return;
+  installFixtureVerifiedInputs(inputs);
+  const policy = fixtureAuthorityPolicy();
+  const authorityPolicySha3_512 = canonicalDigest(policy);
+  const preauthorization = evaluateV3G0PreauthorizationReadiness(inputs);
+  const transitionContext = {
+    acceptanceSnapshotDigest: inputs.acceptanceSnapshotVerification.snapshot.digestValue,
+    groundworkBaselineDigest: inputs.groundworkBaselineVerification.recordDigestValue,
+    m1DeltaPolicyDigest: V3_M1_DELTA_POLICY_DIGEST,
+    preauthorizationReadinessDigest: digestV3G0PreauthorizationReadinessReport(preauthorization),
+    privateReviewPacketDigest: inputs.reviewInputVerification.packetDigestValue,
+    successorPhase: V3_G0_SUCCESSOR_PHASE,
+  };
+  const claimsFor = (principal, role) => ({
+    authorityPolicySha3_512,
+    decision: 'accept-g0-disabled',
+    dispositionDigest: signoff.dispositionDigest,
+    format: V3_G0_APPROVAL_CLAIMS_FORMAT,
+    gate: 'G0',
+    policySequence: 0,
+    principal,
+    purpose: 'Quantum Vault v3 G0 technical authorization',
+    role,
+    subjectReviewRevisionDigest: signoff.subjectReviewRevisionDigest,
+    transitionContext,
+  });
+  const envelopes = [
+    createV3G0ApprovalEnvelope({
+      claims: claimsFor(FIXTURE_OWNER, 'decision-owner'),
+      keyId: FIXTURE_OWNER_KEY.keyId,
+      privateKey: FIXTURE_OWNER_KEYS.privateKey,
+    }),
+    createV3G0ApprovalEnvelope({
+      claims: claimsFor(FIXTURE_REVIEWER, 'independent-reviewer'),
+      keyId: FIXTURE_REVIEWER_KEY.keyId,
+      privateKey: FIXTURE_REVIEWER_KEYS.privateKey,
+    }),
+  ];
+  const envelopeDigests = envelopes.map(canonicalDigest);
+  signoff.approvalEvidence = [
+    {
+      decision: 'accept-g0-disabled',
+      dispositionDigest: signoff.dispositionDigest,
+      principal: FIXTURE_OWNER,
+      role: 'decision-owner',
+      signatureEnvelopePath: 'docs/internal/rework-v3/approval-evidence/owner.json',
+      signatureEnvelopeSha3_512: envelopeDigests[0],
+      subjectReviewRevisionDigest: signoff.subjectReviewRevisionDigest,
+    },
+    {
+      decision: 'accept-g0-disabled',
+      dispositionDigest: signoff.dispositionDigest,
+      principal: FIXTURE_REVIEWER,
+      role: 'independent-reviewer',
+      signatureEnvelopePath: 'docs/internal/rework-v3/approval-evidence/reviewer.json',
+      signatureEnvelopeSha3_512: envelopeDigests[1],
+      subjectReviewRevisionDigest: signoff.subjectReviewRevisionDigest,
+    },
+  ];
+  inputs.approvalVerification = {
+    authorityInputSha3_512: authorityPolicySha3_512,
+    envelopeInputPaths: [
+      'docs/internal/rework-v3/approval-evidence/owner.json',
+      'docs/internal/rework-v3/approval-evidence/reviewer.json',
+    ],
+    envelopeInputSha3_512: envelopeDigests,
+    envelopes,
+    policy,
+    status: 'loaded-pinned-local-inputs',
+  };
 }
 
 function implementedBlockerCodes(report, { includeCoreRegistryFailure = false } = {}) {
@@ -28,6 +210,7 @@ function implementedBlockerCodes(report, { includeCoreRegistryFailure = false } 
     'G0_RELEASE_EVIDENCE_GRAPH_INCOMPLETE',
     'G0_RELEASE_EVIDENCE_INSTANCE_VERIFIER_UNAVAILABLE',
     'G0_PREIMAGE_EXTRACTION_VERIFIER_UNAVAILABLE',
+    'G0_PREAUTHORIZATION_BINDING_UNAVAILABLE',
   ]);
   if (includeCoreRegistryFailure) {
     intentionallyUnavailableMechanisms.delete('G0_CORE_REGISTRIES_INVALID');
@@ -41,22 +224,19 @@ function refreshSignoffBinding(inputs) {
   const signoff = inputs.reviewDispositions.gateSignoffs.find((entry) => entry.gate === 'G0');
   signoff.subjectReviewRevisionDigest = inputs.computedReviewRevision.digestValue;
   signoff.dispositionDigest = computeV3G0DispositionDigest(inputs.reviewDispositions);
-  for (const evidence of signoff.approvalEvidence || []) {
-    evidence.subjectReviewRevisionDigest = signoff.subjectReviewRevisionDigest;
-    evidence.dispositionDigest = signoff.dispositionDigest;
-  }
-  if (inputs.approvalVerification?.status === 'verified-authorized-signatures') {
-    for (const receipt of inputs.approvalVerification.verifiedReceipts) {
-      const evidence = signoff.approvalEvidence.find((entry) => entry.signatureEnvelopePath === receipt.envelopePath);
-      if (!evidence) continue;
-      receipt.envelopeSha3_512 = evidence.signatureEnvelopeSha3_512;
-      receipt.verifiedClaims.decision = evidence.decision;
-      receipt.verifiedClaims.dispositionDigest = evidence.dispositionDigest;
-      receipt.verifiedClaims.principal = evidence.principal;
-      receipt.verifiedClaims.role = evidence.role;
-      receipt.verifiedClaims.subjectReviewRevisionDigest = evidence.subjectReviewRevisionDigest;
-    }
-  }
+  installFixtureApprovals(inputs);
+}
+
+function fixtureTransitionContext(inputs) {
+  const preauthorization = evaluateV3G0PreauthorizationReadiness(inputs);
+  return {
+    acceptanceSnapshotDigest: preauthorization.evidenceRefs.acceptanceSnapshot.digestValue,
+    groundworkBaselineDigest: preauthorization.evidenceRefs.groundworkBaseline.digestValue,
+    m1DeltaPolicyDigest: V3_M1_DELTA_POLICY_DIGEST,
+    preauthorizationReadinessDigest: digestV3G0PreauthorizationReadinessReport(preauthorization),
+    privateReviewPacketDigest: preauthorization.evidenceRefs.privateReviewPacket.digestValue,
+    successorPhase: V3_G0_SUCCESSOR_PHASE,
+  };
 }
 
 function replaceUnsafeGenericReferences(node) {
@@ -154,8 +334,8 @@ function makeReady(inputs) {
   }
   const signoff = ready.reviewDispositions.gateSignoffs.find((entry) => entry.gate === 'G0');
   signoff.status = 'accepted';
-  signoff.decisionOwner = 'principal:fixture-g0-owner';
-  signoff.independentReviewers = ['principal:fixture-g0-reviewer'];
+  signoff.decisionOwner = FIXTURE_OWNER;
+  signoff.independentReviewers = [FIXTURE_REVIEWER];
   signoff.findingsClosed = true;
   for (const entry of ready.preimages.entries) {
     if (['continuityId', 'sourceEvidenceId'].includes(entry.id)) continue;
@@ -296,50 +476,6 @@ function makeReady(inputs) {
     if (name !== 'common.schema.json') replaceUnsafeGenericReferences(schema);
   }
   refreshSignoffBinding(ready);
-  signoff.approvalEvidence = [
-    {
-      decision: 'accept-g0-disabled',
-      dispositionDigest: signoff.dispositionDigest,
-      principal: signoff.decisionOwner,
-      role: 'decision-owner',
-      signatureEnvelopePath: 'docs/internal/rework-v3/approval-evidence/owner.qsig',
-      signatureEnvelopeSha3_512: '2'.repeat(128),
-      subjectReviewRevisionDigest: signoff.subjectReviewRevisionDigest,
-    },
-    {
-      decision: 'accept-g0-disabled',
-      dispositionDigest: signoff.dispositionDigest,
-      principal: signoff.independentReviewers[0],
-      role: 'independent-reviewer',
-      signatureEnvelopePath: 'docs/internal/rework-v3/approval-evidence/reviewer.qsig',
-      signatureEnvelopeSha3_512: '3'.repeat(128),
-      subjectReviewRevisionDigest: signoff.subjectReviewRevisionDigest,
-    },
-  ];
-  ready.approvalVerification = {
-    authorityInputPath: 'docs/internal/rework-v3/approval-evidence/local-authority.json',
-    authorityInputSha3_512: '4'.repeat(128),
-    authorityPolicyProfile: 'QV-G0-LOCAL-AUTHORITY-POLICY-v1',
-    profile: 'QV-G0-AUTHORIZED-APPROVAL-RECEIPTS-v1',
-    status: 'verified-authorized-signatures',
-    verifiedReceipts: signoff.approvalEvidence.map((entry, index) => ({
-      envelopePath: entry.signatureEnvelopePath,
-      envelopeSha3_512: entry.signatureEnvelopeSha3_512,
-      verifiedClaims: {
-        authorizationKeyId: `QV-KEYID-SHA3-512:${String(index + 5).repeat(128)}`,
-        authorityRecordSha3_512: String(index + 7).repeat(128),
-        decision: entry.decision,
-        dispositionDigest: entry.dispositionDigest,
-        principal: entry.principal,
-        role: entry.role,
-        subjectReviewRevisionDigest: entry.subjectReviewRevisionDigest,
-      },
-    })),
-    verifierBundlePath: 'scripts/verify-v3-g0-readiness.mjs',
-    verifierSha3_512: ready.computedReviewBundle.manifest.files.find(
-      (entry) => entry.path === 'scripts/verify-v3-g0-readiness.mjs',
-    ).sha3_512,
-  };
   return ready;
 }
 
@@ -348,27 +484,27 @@ test('live G0 readiness result is consistent with the declared review phase', as
   const report = await runV3G0ReadinessCheck();
   assert.equal(report.gate, 'G0');
   if (phase === 'm1-implementation') {
-    assert.equal(report.ready, true);
+    assert.equal(report.result, 'verified-ready');
     assert.deepEqual(report.blockers, []);
     return;
   }
   if (phase === 'g0-review') {
-    assert.equal(report.ready, report.blockers.length === 0);
+    assert.equal(report.result === 'verified-ready', report.blockers.length === 0);
     return;
   }
-  assert.equal(report.ready, false);
+  assert.equal(report.result, 'blocked');
   const codes = new Set(report.blockers.map((blocker) => blocker.code));
   for (const code of [
     'ADR_STATUS_NOT_ACCEPTED',
     'G0_REGISTRY_STATE_INCONSISTENT',
-    'G0_LEDGER_STATE_INCONSISTENT',
     'ADR_ACCOUNTABILITY_INCOMPLETE',
     'ADR_INDEPENDENT_REVIEW_INCOMPLETE',
     'REVIEW_REVISION_UNBOUND',
     'G0_FINDINGS_NOT_DISPOSITIONED',
     'G0_PREIMAGES_INCOMPLETE',
     'G0_RELEASE_EVIDENCE_GRAPH_INCOMPLETE',
-    'G0_SIGNOFF_ABSENT',
+    'G0_REVIEW_PHASE_NOT_BOUND',
+    'G0_ACCEPTANCE_SNAPSHOT_UNAVAILABLE',
   ]) {
     assert(codes.has(code), `missing expected blocker ${code}`);
   }
@@ -379,16 +515,25 @@ test('G0 remains fail-closed after structural completion until every unavailable
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   const report = evaluateV3G0Readiness(inputs);
   assert.deepEqual(report.blockers.map((blocker) => blocker.code), [
-    'G0_PRIVATE_REVIEW_LANE_UNAVAILABLE',
-    'G0_PROTECTED_BASELINE_MANIFEST_UNAVAILABLE',
-    'G0_PRIVATE_BUNDLE_CONTAINMENT_UNAVAILABLE',
     'G0_CORE_REGISTRIES_INVALID',
     'G0_IMPLEMENTATION_PRINCIPAL_BINDING_UNAVAILABLE',
     'G0_PREIMAGE_EXTRACTION_VERIFIER_UNAVAILABLE',
     'G0_RELEASE_EVIDENCE_GRAPH_INCOMPLETE',
     'G0_RELEASE_EVIDENCE_INSTANCE_VERIFIER_UNAVAILABLE',
   ]);
-  assert.equal(report.ready, false);
+  assert.equal(report.result, 'blocked');
+});
+
+test('approval receipts cannot substitute for successful recomputable preauthorization', async () => {
+  const inputs = makeReady(await loadV3G0ReadinessInputs());
+  const recomputed = recomputeV3G0Readiness(inputs);
+  assert.equal(recomputed.preauthorizationReport.result, 'blocked');
+  assert.equal(recomputed.authorizationReport, null);
+  assert.equal(recomputed.transitionContext, null);
+  assert.equal(recomputed.finalReport.result, 'blocked');
+  assert(recomputed.preauthorizationReport.blockers.some(
+    (entry) => entry.code === 'G0_IMPLEMENTATION_PRINCIPAL_BINDING_UNAVAILABLE',
+  ));
 });
 
 test('G0 readiness rejects a closed finding whose required evidence is not in the reviewed bundle', async () => {
@@ -402,47 +547,57 @@ test('G0 readiness rejects a closed finding whose required evidence is not in th
   ]);
 });
 
-test('G0 readiness cannot treat unauthenticated names and booleans as approval', async () => {
+test('G0 authorization verification rejects names without pinned cryptographic inputs', async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.approvalVerification = {
-    authorityInputPath: null,
     authorityInputSha3_512: null,
-    authorityPolicyProfile: 'QV-G0-LOCAL-AUTHORITY-POLICY-v1',
-    profile: 'QV-G0-AUTHORIZED-APPROVAL-RECEIPTS-v1',
-    status: 'unsupported-no-production-verifier',
-    verifiedReceipts: [],
-    verifierBundlePath: null,
-    verifierSha3_512: null,
+    envelopeInputPaths: [],
+    envelopeInputSha3_512: [],
+    envelopes: [],
+    policy: null,
+    status: 'not-supplied',
   };
-  const report = evaluateV3G0Readiness(inputs);
-  assert.deepEqual(implementedBlockerCodes(report), [
-    'G0_AUTHENTICATED_APPROVAL_UNAVAILABLE',
-  ]);
+  assert.equal(tryVerifyV3G0PinnedAuthorizationInputs({
+    expectedTransitionContext: fixtureTransitionContext(inputs),
+    gateSignoff: inputs.reviewDispositions.gateSignoffs[0],
+    verification: inputs.approvalVerification,
+  }), null);
 });
 
-test('G0 approval verification rejects receipt, key, and authority-record replay across roles', async () => {
+test('G0 approval verification rejects envelope replay across roles', async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
-  const [owner, reviewer] = inputs.approvalVerification.verifiedReceipts;
-  reviewer.envelopeSha3_512 = owner.envelopeSha3_512;
-  reviewer.verifiedClaims.authorizationKeyId = owner.verifiedClaims.authorizationKeyId;
-  reviewer.verifiedClaims.authorityRecordSha3_512 = owner.verifiedClaims.authorityRecordSha3_512;
-  const report = evaluateV3G0Readiness(inputs);
-  assert.deepEqual(implementedBlockerCodes(report), ['G0_AUTHENTICATED_APPROVAL_UNAVAILABLE']);
+  assert(tryVerifyV3G0PinnedAuthorizationInputs({
+    expectedTransitionContext: fixtureTransitionContext(inputs),
+    gateSignoff: inputs.reviewDispositions.gateSignoffs[0],
+    verification: inputs.approvalVerification,
+  }));
+  inputs.approvalVerification.envelopes[1] = clone(inputs.approvalVerification.envelopes[0]);
+  inputs.approvalVerification.envelopeInputSha3_512[1]
+    = inputs.approvalVerification.envelopeInputSha3_512[0];
+  assert.equal(tryVerifyV3G0PinnedAuthorizationInputs({
+    expectedTransitionContext: fixtureTransitionContext(inputs),
+    gateSignoff: inputs.reviewDispositions.gateSignoffs[0],
+    verification: inputs.approvalVerification,
+  }), null);
 });
 
-test('G0 approval verification rejects shape extension and noncanonical envelope paths', async () => {
+test('G0 approval verification rejects shape extension and envelope path substitution', async () => {
   const extended = makeReady(await loadV3G0ReadinessInputs());
   extended.reviewDispositions.gateSignoffs[0].approvalEvidence[0].unreviewedClaim = true;
-  let report = evaluateV3G0Readiness(extended);
-  assert.deepEqual(implementedBlockerCodes(report), ['G0_AUTHENTICATED_APPROVAL_UNAVAILABLE']);
+  assert.equal(tryVerifyV3G0PinnedAuthorizationInputs({
+    expectedTransitionContext: fixtureTransitionContext(extended),
+    gateSignoff: extended.reviewDispositions.gateSignoffs[0],
+    verification: extended.approvalVerification,
+  }), null);
 
-  const aliased = makeReady(await loadV3G0ReadinessInputs());
-  const evidence = aliased.reviewDispositions.gateSignoffs[0].approvalEvidence[0];
-  const receipt = aliased.approvalVerification.verifiedReceipts[0];
-  evidence.signatureEnvelopePath = 'docs/internal/rework-v3/approval-evidence//owner.qsig';
-  receipt.envelopePath = evidence.signatureEnvelopePath;
-  report = evaluateV3G0Readiness(aliased);
-  assert.deepEqual(implementedBlockerCodes(report), ['G0_AUTHENTICATED_APPROVAL_UNAVAILABLE']);
+  const substituted = makeReady(await loadV3G0ReadinessInputs());
+  substituted.approvalVerification.envelopeInputPaths[0]
+    = 'docs/internal/rework-v3/approval-evidence/substituted.json';
+  assert.equal(tryVerifyV3G0PinnedAuthorizationInputs({
+    expectedTransitionContext: fixtureTransitionContext(substituted),
+    gateSignoff: substituted.reviewDispositions.gateSignoffs[0],
+    verification: substituted.approvalVerification,
+  }), null);
 });
 
 test('G0 readiness requires an exact closed SHA3-512 private review revision binding', async () => {
@@ -452,7 +607,7 @@ test('G0 readiness requires an exact closed SHA3-512 private review revision bin
   const report = evaluateV3G0Readiness(inputs);
   assert.deepEqual(
     implementedBlockerCodes(report),
-    ['REVIEW_REVISION_UNBOUND', 'G0_SIGNOFF_ABSENT'],
+    ['G0_DISPOSITION_SNAPSHOT_INVALID', 'REVIEW_REVISION_UNBOUND'],
   );
 });
 
@@ -465,16 +620,16 @@ test('G0 readiness aggregates independent failures instead of stopping at the fi
   inputs.preimages.entries.find((entry) => entry.id === 'stateId').fields = null;
   refreshSignoffBinding(inputs);
   const report = evaluateV3G0Readiness(inputs);
-  assert.equal(report.ready, false);
+  assert.equal(report.result, 'blocked');
   assert.deepEqual(implementedBlockerCodes(report, { includeCoreRegistryFailure: true }), [
-    'G0_CORE_REGISTRIES_INVALID',
-    'ADR_STATUS_NOT_ACCEPTED',
     'ADR_ACCOUNTABILITY_INCOMPLETE',
     'ADR_PRINCIPAL_BINDING_MISMATCH',
+    'ADR_STATUS_NOT_ACCEPTED',
+    'G0_CORE_REGISTRIES_INVALID',
     'G0_FINDINGS_NOT_DISPOSITIONED',
     'G0_PREIMAGES_INCOMPLETE',
-    'G0_PREIMAGE_VECTORS_INCOMPLETE',
     'G0_PREIMAGE_SOURCES_UNRESOLVED',
+    'G0_PREIMAGE_VECTORS_INCOMPLETE',
   ]);
 });
 
@@ -507,11 +662,11 @@ test('G0 readiness fails closed on duplicate decision and active-preimage record
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.reviewDispositions.decisionDispositions.push(clone(inputs.reviewDispositions.decisionDispositions[0]));
   inputs.preimages.entries.push(clone(inputs.preimages.entries.find((entry) => entry.id === 'stateId')));
-  refreshSignoffBinding(inputs);
   const report = evaluateV3G0Readiness(inputs);
   assert.deepEqual(implementedBlockerCodes(report, { includeCoreRegistryFailure: true }), [
-    'G0_CORE_REGISTRIES_INVALID',
     'ADR_RECORD_SET_MISMATCH',
+    'G0_CORE_REGISTRIES_INVALID',
+    'G0_DISPOSITION_SNAPSHOT_INVALID',
     'G0_PREIMAGE_SET_MISMATCH',
   ]);
 });
@@ -524,13 +679,13 @@ test('G0 readiness cannot be bypassed by deleting an ADR, finding, or incomplete
   refreshSignoffBinding(inputs);
   const report = evaluateV3G0Readiness(inputs);
   assert.deepEqual(implementedBlockerCodes(report, { includeCoreRegistryFailure: true }), [
-    'G0_DEPENDENCY_MODEL_INVALID',
-    'G0_CORE_REGISTRIES_INVALID',
     'ADR_DEPENDENCY_SET_MISMATCH',
-    'REVIEW_FINDING_SET_MISMATCH',
-    'REVIEW_FINDING_DEFINITION_MISMATCH',
+    'G0_CORE_REGISTRIES_INVALID',
+    'G0_DEPENDENCY_MODEL_INVALID',
     'G0_FINDING_SET_MISMATCH',
     'G0_PREIMAGE_SET_MISMATCH',
+    'REVIEW_FINDING_DEFINITION_MISMATCH',
+    'REVIEW_FINDING_SET_MISMATCH',
   ]);
 });
 
@@ -594,11 +749,9 @@ test('G0 readiness rejects self-review and contradictory decision-disposition fl
   refreshSignoffBinding(inputs);
   const report = evaluateV3G0Readiness(inputs);
   assert.deepEqual(implementedBlockerCodes(report), [
+    'ADR_G0_DISPOSITION_FLAGS_INCOMPLETE',
     'ADR_INDEPENDENT_REVIEW_INCOMPLETE',
     'ADR_PRINCIPAL_BINDING_MISMATCH',
-    'ADR_G0_DISPOSITION_FLAGS_INCOMPLETE',
-    'G0_SIGNOFF_ABSENT',
-    'G0_AUTHENTICATED_APPROVAL_UNAVAILABLE',
   ]);
 });
 
@@ -622,14 +775,243 @@ test('G0 readiness rejects proposed top-level registries despite accepted-lookin
   assert(report.blockers.some((blocker) => blocker.code === 'G0_RELEASE_EVIDENCE_GRAPH_INCOMPLETE'));
 });
 
-test('G0 readiness rejects a missing or prematurely closed later gate', async () => {
+test('preauthorization binds every non-authorization later-gate semantic', async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
+  const before = evaluateV3G0PreauthorizationReadiness(inputs);
   inputs.reviewDispositions.gateSignoffs = inputs.reviewDispositions.gateSignoffs
     .filter((entry) => entry.gate !== 'G2');
   inputs.reviewDispositions.gateSignoffs.find((entry) => entry.gate === 'G3').status = 'accepted';
-  const report = evaluateV3G0Readiness(inputs);
-  assert.deepEqual(implementedBlockerCodes(report), [
-    'GATE_SIGNOFF_SET_MISMATCH',
-    'LATER_GATES_NOT_BLOCKED',
+  const after = evaluateV3G0PreauthorizationReadiness(inputs);
+  assert.notDeepEqual(after, before);
+  assert.notEqual(
+    after.evidenceRefs.dispositionSnapshot.digestValue,
+    before.evidenceRefs.dispositionSnapshot.digestValue,
+  );
+});
+
+test('preauthorization rejects review-phase byte divergence and non-review substitution', async () => {
+  const divergent = makeReady(await loadV3G0ReadinessInputs());
+  const acceptedDigest = digestV3G0PreauthorizationReadinessReport(
+    evaluateV3G0PreauthorizationReadiness(divergent),
+  );
+  divergent.reviewPhaseVerification.status = 'packet-live-phase-divergence';
+  let report = evaluateV3G0PreauthorizationReadiness(divergent);
+  assert(report.blockers.some((entry) => entry.code === 'G0_REVIEW_PHASE_NOT_BOUND'));
+  assert.notEqual(digestV3G0PreauthorizationReadinessReport(report), acceptedDigest);
+
+  const substituted = makeReady(await loadV3G0ReadinessInputs());
+  substituted.reviewPhaseVerification.phaseRecord.phase = 'g0-groundwork';
+  report = evaluateV3G0PreauthorizationReadiness(substituted);
+  assert(report.blockers.some((entry) => entry.code === 'G0_REVIEW_PHASE_NOT_BOUND'));
+});
+
+test('G0 CLI requires complete independently digest-pinned input groups', () => {
+  assert.throws(
+    () => parseV3G0ReadinessArguments(['--review-packet', 'review.qv3']),
+    /requires both reviewPacketPath and reviewPacketSha3_512/,
+  );
+  assert.throws(
+    () => parseV3G0ReadinessArguments(['--review-revision', '1'.repeat(128)]),
+    /unknown G0 readiness argument/,
+  );
+  assert.throws(
+    () => parseV3G0ReadinessArguments([
+      '--approval-envelope', 'docs/internal/rework-v3/approval-evidence/owner.json',
+      '--review-packet', 'review.qv3',
+      '--review-packet-sha3-512', '1'.repeat(128),
+    ]),
+    /each --approval-envelope requires one --approval-envelope-sha3-512/,
+  );
+  assert.throws(
+    () => parseV3G0ReadinessArguments([
+      '--authority-policy', 'policy.json',
+      '--authority-policy-sha3-512', '2'.repeat(128),
+    ]),
+    /requires a digest-pinned private review packet/,
+  );
+  assert.throws(
+    () => parseV3G0ReadinessArguments(['--checkpoint-sequence', '0']),
+    /unknown G0 readiness argument --checkpoint-sequence/,
+  );
+  const parsed = parseV3G0ReadinessArguments([
+    '--review-packet', 'review.qv3',
+    '--review-packet-sha3-512', '1'.repeat(128),
+    '--groundwork-baseline', 'baseline.json',
+    '--groundwork-baseline-sha3-512', '2'.repeat(128),
+    '--authority-policy', 'policy.json',
+    '--authority-policy-sha3-512', '3'.repeat(128),
+    '--approval-envelope', 'docs/internal/rework-v3/approval-evidence/owner.json',
+    '--approval-envelope-sha3-512', '4'.repeat(128),
   ]);
+  assert(Object.isFrozen(parsed));
+  assert(Object.isFrozen(parsed.approvalEnvelopes));
+  assert(Object.isFrozen(parsed.approvalEnvelopes[0]));
+});
+
+test('authoritative readiness API accepts only snapshotted raw file/digest options', async () => {
+  await assert.rejects(
+    captureV3G0ReadinessEvidenceFromRawOptions({
+      finalReport: { result: 'verified-ready' },
+    }),
+    /unknown member finalReport/,
+  );
+  await assert.rejects(
+    captureV3G0ReadinessEvidenceFromRawOptions(new Proxy({}, {})),
+    /structured-cloneable plain data/,
+  );
+});
+
+function fixtureBaselineRecord({ digest = 'c'.repeat(128), paths = ['scripts'] } = {}) {
+  return buildV3GroundworkBaselineRecord({
+    manifest: {
+      files: [{
+        byteLength: 1,
+        executable: false,
+        path: 'scripts/a.mjs',
+        sha3_512: digest,
+      }],
+      format: 'quantum-vault-v3-protected-tree-manifest/v2',
+      paths,
+      totalBytes: 1,
+    },
+    source: {
+      captureMode: 'clean-git-protected-tree',
+      gitCommit: '1'.repeat(40),
+      gitStatusPorcelainSha3_512: createHash('sha3-512').update(new Uint8Array()).digest('hex'),
+      gitTree: '2'.repeat(40),
+      protectedPathsClean: true,
+    },
+  });
+}
+
+test('G0 baseline input rejects external digest substitution and current-tree mismatch', () => {
+  const baseline = fixtureBaselineRecord();
+  const baselineBytes = Buffer.from(canonicalizeJsonToBytes(baseline));
+  const baselineFileDigest = createHash('sha3-512').update(baselineBytes).digest('hex');
+  assert.equal(verifyV3G0GroundworkBaselineSnapshot({
+    baselineBytes,
+    currentRecord: clone(baseline),
+    expectedBaselineFileSha3_512: baselineFileDigest,
+  }).status, 'verified-exact-current-protected-tree');
+  assert.throws(
+    () => verifyV3G0GroundworkBaselineSnapshot({
+      baselineBytes,
+      currentRecord: clone(baseline),
+      expectedBaselineFileSha3_512: '0'.repeat(128),
+    }),
+    /input file digest mismatch/,
+  );
+  assert.throws(
+    () => verifyV3G0GroundworkBaselineSnapshot({
+      baselineBytes,
+      currentRecord: fixtureBaselineRecord({ digest: 'd'.repeat(128) }),
+      expectedBaselineFileSha3_512: baselineFileDigest,
+    }),
+    /protected groundwork tree mismatch/,
+  );
+  assert.throws(
+    () => verifyV3G0GroundworkBaselineSnapshot({
+      baselineBytes,
+      currentRecord: fixtureBaselineRecord({ paths: ['scripts', 'src'] }),
+      expectedBaselineFileSha3_512: baselineFileDigest,
+    }),
+    /protected path set differs/,
+  );
+});
+
+test('G0 pinned control inputs enforce artifact-specific byte ceilings before parsing', () => {
+  assert.throws(
+    () => verifyV3G0GroundworkBaselineSnapshot({
+      baselineBytes: Buffer.alloc(128 * 1024 * 1024 + 1),
+      currentRecord: null,
+      expectedBaselineFileSha3_512: '0'.repeat(128),
+    }),
+    /groundwork baseline input exceeds 134217728 bytes/,
+  );
+  assert.throws(
+    () => parseV3G0PinnedCanonicalJsonBytes({
+      bytes: Buffer.alloc(16 * 1024 * 1024 + 1),
+      expectedSha3_512: '0'.repeat(128),
+      inputKind: 'authority-policy',
+    }),
+    /authority-policy input exceeds 16777216 bytes/,
+  );
+  assert.throws(
+    () => parseV3G0PinnedCanonicalJsonBytes({
+      bytes: Buffer.alloc(1024 * 1024 + 1),
+      expectedSha3_512: '0'.repeat(128),
+      inputKind: 'approval-envelope',
+    }),
+    /approval-envelope input exceeds 1048576 bytes/,
+  );
+});
+
+async function writePrivateReviewPacketFixture() {
+  const directory = await mkdtemp(join(tmpdir(), 'qv-g0-review-packet-'));
+  const bundle = await buildV3PrivateReviewBundle({ includeFileBytes: true });
+  const packet = createV3PrivateReviewPacket(bundle);
+  const path = join(directory, 'review.qv3');
+  await writeFile(path, packet.bytes, { mode: 0o600 });
+  return { directory, packet, path };
+}
+
+test('digest-pinned private packet clears only implemented offline mechanism blockers', async () => {
+  const { packet, path } = await writePrivateReviewPacketFixture();
+  const inputs = await loadV3G0ReadinessInputs({
+    reviewPacketPath: path,
+    reviewPacketSha3_512: packet.packetIdentity.digestValue,
+  });
+  assert.equal(inputs.reviewInputVerification.status, 'verified-whole-packet-runtime-closure');
+  assert.equal(inputs.preimageSourceVerification.status, 'verified-bundled-source-contract');
+  assert.equal(inputs.preimageSourceVerification.residualPreimages, 9);
+  assert.equal(inputs.releaseEvidenceVerifierVerification.status, 'verified-bundled-schema-relationship-contract');
+  const codes = new Set(evaluateV3G0Readiness(inputs).blockers.map((entry) => entry.code));
+  for (const implemented of [
+    'G0_PRIVATE_REVIEW_LANE_UNAVAILABLE',
+    'G0_PRIVATE_BUNDLE_CONTAINMENT_UNAVAILABLE',
+    'G0_PREIMAGE_EXTRACTION_VERIFIER_UNAVAILABLE',
+    'G0_RELEASE_EVIDENCE_INSTANCE_VERIFIER_UNAVAILABLE',
+  ]) assert(!codes.has(implemented), `${implemented} was not cleared`);
+  for (const unresolved of [
+    'G0_ACCEPTANCE_SNAPSHOT_UNAVAILABLE',
+    'G0_PROTECTED_BASELINE_MANIFEST_UNAVAILABLE',
+    'G0_PREIMAGES_INCOMPLETE',
+    'G0_RELEASE_EVIDENCE_GRAPH_INCOMPLETE',
+    'G0_REVIEW_PHASE_NOT_BOUND',
+  ]) assert(codes.has(unresolved), `${unresolved} was incorrectly cleared`);
+});
+
+test('private packet lane rejects digest substitution and payload tampering', async () => {
+  const { directory, packet, path } = await writePrivateReviewPacketFixture();
+  await assert.rejects(
+    loadV3G0ReadinessInputs({
+      reviewPacketPath: path,
+      reviewPacketSha3_512: '0'.repeat(128),
+    }),
+    /whole-packet digest mismatch/,
+  );
+  const tampered = Buffer.from(packet.bytes);
+  tampered[tampered.length - 1] ^= 1;
+  const tamperedPath = join(directory, 'tampered.qv3');
+  await writeFile(tamperedPath, tampered, { mode: 0o600 });
+  await assert.rejects(
+    loadV3G0ReadinessInputs({
+      reviewPacketPath: tamperedPath,
+      reviewPacketSha3_512: createHash('sha3-512').update(tampered).digest('hex'),
+    }),
+    /payload digest mismatch/,
+  );
+});
+
+test('G0 approval lane rejects a cryptographically obsolete v1 policy shape', async () => {
+  const inputs = makeReady(await loadV3G0ReadinessInputs());
+  inputs.approvalVerification.policy.format = 'quantum-vault-v3-g0-authority-policy/v1';
+  inputs.approvalVerification.policy.profile = 'QV-G0-LOCAL-AUTHORITY-POLICY-v1';
+  inputs.approvalVerification.authorityInputSha3_512
+    = canonicalDigest(inputs.approvalVerification.policy);
+  assert.equal(tryVerifyV3G0PinnedAuthorizationInputs({
+    expectedTransitionContext: fixtureTransitionContext(inputs),
+    gateSignoff: inputs.reviewDispositions.gateSignoffs[0],
+    verification: inputs.approvalVerification,
+  }), null);
 });

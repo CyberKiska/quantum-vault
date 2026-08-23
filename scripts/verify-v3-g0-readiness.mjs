@@ -22,6 +22,49 @@ import { extractReviewInvariantIds, verifyV3CorpusManifest } from './verify-v3-c
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
 import { verifyV3ReleaseEvidenceProgress } from './verify-v3-release-evidence.mjs';
 import { verifyV3PreimageKat } from './lib/v3-preimage-kat.mjs';
+import {
+  loadV3PrivateReviewPacketFile,
+  V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS,
+} from './lib/v3-private-review-packet.mjs';
+import { verifyV3PreimageSourceContract } from './lib/v3-preimage-source-extractor.mjs';
+import {
+  V3_RELEASE_EVIDENCE_RELATIONSHIPS,
+  V3ReleaseEvidenceGraphError,
+  verifyV3ReleaseEvidenceGraph,
+} from './lib/v3-release-evidence-graph.mjs';
+import {
+  V3_GROUNDWORK_BASELINE_MAX_RECORD_BYTES,
+  verifyV3GroundworkBaselineAgainstCurrent,
+  verifyV3GroundworkBaselineRecord,
+} from './lib/v3-groundwork-baseline.mjs';
+import { captureV3GroundworkBaseline } from './capture-v3-groundwork-baseline.mjs';
+import {
+  assertV3G0CryptographicallyVerifiedAuthorizationReport,
+  verifyV3G0ApprovalSet,
+} from './lib/v3-g0-approval.mjs';
+import {
+  V3_G0_SUCCESSOR_PHASE,
+  V3_M1_DELTA_POLICY_DIGEST,
+} from './lib/v3-g0-transition.mjs';
+import {
+  V3_G0_DISPOSITION_SNAPSHOT_PROFILE,
+  buildV3G0DispositionSnapshot,
+  computeV3G0DispositionDigest,
+} from './lib/v3-g0-disposition.mjs';
+import {
+  V3_G0_ACCEPTANCE_SNAPSHOT_PROFILE,
+  V3_G0_M1_IMPLEMENTATION_ROOTS,
+  assertV3G0AcceptanceSnapshotEqual,
+  captureV3G0AcceptanceSnapshot,
+  verifyV3G0AcceptanceSnapshot,
+} from './lib/v3-g0-acceptance-snapshot.mjs';
+import {
+  V3_G0_PREAUTHORIZATION_READINESS_PROFILE,
+  buildV3G0FinalReadinessReport,
+  buildV3G0PreauthorizationReadinessReport,
+  digestV3G0PreauthorizationReadinessReport,
+  v3G0ReadinessContentReference,
+} from './lib/v3-g0-readiness-core.mjs';
 
 const ACCEPTED_ADR_STATUSES = new Set(['accepted', 'frozen']);
 const EXPECTED_G0_ADRS = Array.from({ length: 16 }, (_, index) => String(index).padStart(3, '0'));
@@ -73,13 +116,34 @@ const REVIEW_REVISION_SOURCE_KIND = 'private-content-addressed-review-bundle';
 const REVIEW_REVISION_DIGEST_ALGORITHM = 'SHA3-512';
 const REVIEW_REVISION_PREIMAGE_PROFILE = 'QV-PRIVATE-REVIEW-BUNDLE-JCS-v1';
 const SHA3_512_HEX = /^[0-9a-f]{128}$/;
-const HUMAN_PRINCIPAL_ID = /^principal:[a-z0-9][a-z0-9._-]{2,63}$/;
+const PRINCIPAL_ID = /^principal:[a-z0-9][a-z0-9._-]{2,63}$/;
 const REVIEW_EVIDENCE_PATH = /^docs\/internal\/rework-v3\/review-evidence\/[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
-const APPROVAL_EVIDENCE_PROFILE = 'QV-G0-AUTHORIZED-APPROVAL-RECEIPTS-v1';
-const APPROVAL_AUTHORITY_PROFILE = 'QV-G0-LOCAL-AUTHORITY-POLICY-v1';
 const APPROVAL_EVIDENCE_PATH = /^docs\/internal\/rework-v3\/approval-evidence\/[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
-const APPROVAL_VERIFIER_PATH = /^scripts\/verify-v3-[A-Za-z0-9._-]+\.mjs$/;
-const KEY_ID = /^QV-KEYID-SHA3-512:[0-9a-f]{128}$/;
+const RELEASE_RELATIONSHIP_CONTRACT_SHA3_512 = 'ab208f1a0a6f7a55efdb6413ada9575ac444185db19c26bb5d8c129896a45f2ab313024e6dced551d1706a12039c3e7de0f3fc0f073eaf1f18d80ba414ece540';
+const MAX_AUTHORITY_POLICY_BYTES = 16 * 1024 * 1024;
+const MAX_APPROVAL_ENVELOPE_BYTES = 1024 * 1024;
+const RUNTIME_REVIEW_CLOSURE_PATHS = Object.freeze([...new Set([
+  ...V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS,
+  'scripts/lib/v3-g0-acceptance-snapshot.mjs',
+  'scripts/lib/v3-g0-disposition.mjs',
+  'scripts/lib/v3-g0-readiness-core.mjs',
+  'scripts/lib/v3-g0-transition.mjs',
+  'src/core/crypto/manifest/jcs.js',
+  'src/core/crypto/manifest/strict-json.js',
+])]);
+const RELEASE_INSTANCE_SCHEMA_FILES = Object.freeze([
+  'audit-scope.schema.json',
+  'common.schema.json',
+  'implementation-manifest.schema.json',
+  'offline-input-archive.schema.json',
+  'provenance.schema.json',
+  'release-evidence-snapshot.schema.json',
+  'release-preservation-inventory.schema.json',
+  'reproduction.schema.json',
+  'sbom-envelope.schema.json',
+  'test-evidence.schema.json',
+  'vulnerability-snapshot.schema.json',
+]);
 
 function compareText(left, right) {
   if (left < right) return -1;
@@ -91,8 +155,8 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-function isNamedHuman(value) {
-  return typeof value === 'string' && HUMAN_PRINCIPAL_ID.test(value);
+function isCanonicalPrincipal(value) {
+  return typeof value === 'string' && PRINCIPAL_ID.test(value);
 }
 
 function normalizedIdentity(value) {
@@ -104,7 +168,7 @@ function hasIndependentReviewers(value, disallowedIdentities = []) {
   return Array.isArray(value)
     && value.length > 0
     && new Set(value).size === value.length
-    && value.every(isNamedHuman)
+    && value.every(isCanonicalPrincipal)
     && value.every((reviewer) => !disallowed.has(normalizedIdentity(reviewer)));
 }
 
@@ -116,6 +180,7 @@ function addBlocker(blockers, code, subjects, message) {
 }
 
 function assertInputShape({
+  acceptanceSnapshotVerification,
   adrCompleteness,
   algorithms,
   approvalVerification,
@@ -131,11 +196,13 @@ function assertInputShape({
   dependencyHeaderRecords,
   documentedDependencyLayers,
   errorCodes,
+  groundworkBaselineVerification,
   internalAdrRecords,
   internalDependencyManifest,
   internalInvariantIds,
   objectTypes,
   preimages,
+  preimageSourceVerification,
   providerAuditScopes,
   providerCandidates,
   providerOperations,
@@ -146,12 +213,16 @@ function assertInputShape({
   releaseEvidenceSchemaFiles,
   releaseEvidenceSchemas,
   releaseEvidenceLockfile,
+  releaseEvidenceVerifierVerification,
+  reviewInputVerification,
   reviewDispositions,
   reviewFindings,
   reviewInvariants,
+  reviewPhaseVerification,
   resourcePlan,
   signaturePurposes,
 }) {
+  assert(acceptanceSnapshotVerification && typeof acceptanceSnapshotVerification === 'object', 'G0 acceptance-snapshot verification state is missing');
   assert(adrCompleteness && Array.isArray(adrCompleteness.records), 'ADR completeness records are missing');
   assert(dependencies && dependencies.records && typeof dependencies.records === 'object' && !Array.isArray(dependencies.records), 'ADR dependency records are missing');
   assert(reviewDispositions && Array.isArray(reviewDispositions.decisionDispositions), 'ADR review dispositions are missing');
@@ -166,8 +237,13 @@ function assertInputShape({
   assert(Array.isArray(releaseEvidenceSchemaFiles), 'release-evidence schema file inventory is missing');
   assert(releaseEvidenceSchemas && typeof releaseEvidenceSchemas === 'object' && !Array.isArray(releaseEvidenceSchemas), 'release-evidence schemas are missing');
   assert(preimages && Array.isArray(preimages.entries), 'preimage entries are missing');
+  assert(preimageSourceVerification && typeof preimageSourceVerification === 'object', 'preimage source-verifier state is missing');
   assert(computedReviewRevision && typeof computedReviewRevision === 'object', 'computed private review revision is missing');
   assert(computedReviewBundle?.manifest && Array.isArray(computedReviewBundle.manifest.files), 'computed private review bundle manifest is missing');
+  assert(reviewInputVerification && typeof reviewInputVerification === 'object', 'private review input-verification state is missing');
+  assert(reviewPhaseVerification && typeof reviewPhaseVerification === 'object', 'review-phase verification state is missing');
+  assert(groundworkBaselineVerification && typeof groundworkBaselineVerification === 'object', 'groundwork baseline-verification state is missing');
+  assert(releaseEvidenceVerifierVerification && typeof releaseEvidenceVerifierVerification === 'object', 'release-evidence verifier state is missing');
   assert(Array.isArray(internalAdrRecords), 'private ADR source records are missing');
   assert(algorithms && errorCodes && signaturePurposes, 'core registry inputs are missing');
   assert(constructionGates && corpusIndex && reviewInvariants, 'construction/corpus review inputs are missing');
@@ -194,24 +270,7 @@ function immutableFindingDefinition(finding) {
   };
 }
 
-export function computeV3G0DispositionDigest(reviewDispositions) {
-  const g0FindingDispositions = reviewDispositions.findings
-    .filter((finding) => Array.isArray(finding.gates) && finding.gates.includes('G0'))
-    .map((finding) => ({
-      assignedOwner: finding.assignedOwner,
-      dispositionEvidence: finding.dispositionEvidence,
-      id: finding.id,
-      ownerAssignmentStatus: finding.ownerAssignmentStatus,
-      status: finding.status,
-    }));
-  const snapshot = {
-    decisionDispositions: reviewDispositions.decisionDispositions,
-    format: 'quantum-vault-v3-g0-disposition-snapshot/v1',
-    g0FindingDispositions,
-    reviewRevision: reviewDispositions.reviewRevision,
-  };
-  return createHash('sha3-512').update(canonicalizeJsonToBytes(snapshot)).digest('hex');
-}
+export { computeV3G0DispositionDigest };
 
 function reviewRevisionIsBound(reviewRevision, computedReviewRevision) {
   if (!reviewRevision || typeof reviewRevision !== 'object' || Array.isArray(reviewRevision)) return false;
@@ -325,7 +384,7 @@ function exactFindingEvidenceIsBound(finding, bundleFilesByPath) {
 }
 
 function exactApprovalEvidenceIsStructurallyBound(gate) {
-  if (!Array.isArray(gate?.approvalEvidence)) return false;
+  if (!Array.isArray(gate?.approvalEvidence) || !Array.isArray(gate?.independentReviewers)) return false;
   const expected = [
     `decision-owner\u0000${gate.decisionOwner}`,
     ...gate.independentReviewers.map((principal) => `independent-reviewer\u0000${principal}`),
@@ -348,62 +407,74 @@ function exactApprovalEvidenceIsStructurallyBound(gate) {
       && SHA3_512_HEX.test(entry.signatureEnvelopeSha3_512));
 }
 
-function approvalVerificationIsBound(gate, verification, bundleFilesByPath) {
-  if (!gate || !exactApprovalEvidenceIsStructurallyBound(gate) || !verification || typeof verification !== 'object') return false;
-  if (JSON.stringify(Object.keys(verification).sort(compareText)) !== JSON.stringify([
-    'authorityInputPath', 'authorityInputSha3_512', 'authorityPolicyProfile', 'profile',
-    'status', 'verifiedReceipts', 'verifierBundlePath', 'verifierSha3_512',
-  ])) return false;
-  if (verification.profile !== APPROVAL_EVIDENCE_PROFILE
-    || verification.authorityPolicyProfile !== APPROVAL_AUTHORITY_PROFILE
-    || verification.status !== 'verified-authorized-signatures'
-    || !APPROVAL_EVIDENCE_PATH.test(verification.authorityInputPath)
-    || verification.authorityInputPath.split('/').includes('..')
-    || !SHA3_512_HEX.test(verification.authorityInputSha3_512)
-    || !APPROVAL_VERIFIER_PATH.test(verification.verifierBundlePath)
-    || !SHA3_512_HEX.test(verification.verifierSha3_512)
-    || bundleFilesByPath.get(verification.verifierBundlePath)?.sha3_512 !== verification.verifierSha3_512
-    || !Array.isArray(verification.verifiedReceipts)) return false;
-
-  const evidenceByPath = new Map(gate.approvalEvidence.map((entry) => [entry.signatureEnvelopePath, entry]));
-  if (evidenceByPath.size !== gate.approvalEvidence.length
-    || verification.verifiedReceipts.length !== gate.approvalEvidence.length) return false;
-  const seenPaths = new Set();
-  const seenDigests = new Set();
-  const seenPrincipals = new Set();
-  const seenKeyIds = new Set();
-  const seenAuthorityRecords = new Set();
-  for (const receipt of verification.verifiedReceipts) {
-    if (!receipt || JSON.stringify(Object.keys(receipt).sort(compareText)) !== JSON.stringify([
-      'envelopePath', 'envelopeSha3_512', 'verifiedClaims',
-    ])) return false;
-    const claims = receipt.verifiedClaims;
-    if (!claims || JSON.stringify(Object.keys(claims).sort(compareText)) !== JSON.stringify([
-      'authorityRecordSha3_512', 'authorizationKeyId', 'decision', 'dispositionDigest',
-      'principal', 'role', 'subjectReviewRevisionDigest',
-    ])) return false;
-    const evidence = evidenceByPath.get(receipt.envelopePath);
-    if (!evidence
-      || receipt.envelopeSha3_512 !== evidence.signatureEnvelopeSha3_512
-      || claims.decision !== evidence.decision
-      || claims.dispositionDigest !== evidence.dispositionDigest
-      || claims.principal !== evidence.principal
-      || claims.role !== evidence.role
-      || claims.subjectReviewRevisionDigest !== evidence.subjectReviewRevisionDigest
-      || !KEY_ID.test(claims.authorizationKeyId)
-      || !SHA3_512_HEX.test(claims.authorityRecordSha3_512)) return false;
-    if (seenPaths.has(receipt.envelopePath)
-      || seenDigests.has(receipt.envelopeSha3_512)
-      || seenPrincipals.has(normalizedIdentity(claims.principal))
-      || seenKeyIds.has(claims.authorizationKeyId)
-      || seenAuthorityRecords.has(claims.authorityRecordSha3_512)) return false;
-    seenPaths.add(receipt.envelopePath);
-    seenDigests.add(receipt.envelopeSha3_512);
-    seenPrincipals.add(normalizedIdentity(claims.principal));
-    seenKeyIds.add(claims.authorizationKeyId);
-    seenAuthorityRecords.add(claims.authorityRecordSha3_512);
+function verifiedAuthorizationReport(gate, verification, expectedTransitionContext) {
+  try {
+    if (!gate || !exactApprovalEvidenceIsStructurallyBound(gate)
+      || !verification || typeof verification !== 'object' || Array.isArray(verification)) return null;
+    if (JSON.stringify(Object.keys(verification).sort(compareText)) !== JSON.stringify([
+      'authorityInputSha3_512', 'envelopeInputPaths', 'envelopeInputSha3_512', 'envelopes',
+      'policy', 'status',
+    ])) return null;
+    if (verification.status !== 'loaded-pinned-local-inputs'
+      || !SHA3_512_HEX.test(verification.authorityInputSha3_512)
+      || !Array.isArray(verification.envelopeInputSha3_512)
+      || !Array.isArray(verification.envelopeInputPaths)
+      || !Array.isArray(verification.envelopes)
+      || verification.envelopeInputSha3_512.length !== verification.envelopes.length
+      || verification.envelopeInputPaths.length !== verification.envelopes.length
+      || new Set(verification.envelopeInputSha3_512).size !== verification.envelopeInputSha3_512.length) return null;
+    const authorityDigest = createHash('sha3-512')
+      .update(canonicalizeJsonToBytes(verification.policy)).digest('hex');
+    if (authorityDigest !== verification.authorityInputSha3_512) return null;
+    for (const [index, envelope] of verification.envelopes.entries()) {
+      const digest = createHash('sha3-512').update(canonicalizeJsonToBytes(envelope)).digest('hex');
+      if (digest !== verification.envelopeInputSha3_512[index]) return null;
+    }
+    const report = verifyV3G0ApprovalSet({
+      policy: verification.policy,
+      envelopes: verification.envelopes,
+      expectedAuthorityPolicyDigest: verification.authorityInputSha3_512,
+      subjectReviewRevisionDigest: gate.subjectReviewRevisionDigest,
+      dispositionDigest: gate.dispositionDigest,
+      expectedTransitionContext,
+    });
+    assertV3G0CryptographicallyVerifiedAuthorizationReport(report);
+    const evidenceByPrincipalRole = new Map(gate.approvalEvidence.map((entry) => [
+      `${entry.role}\u0000${entry.principal}`,
+      entry,
+    ]));
+    if (evidenceByPrincipalRole.size !== gate.approvalEvidence.length
+      || report.verifiedReceipts.length !== gate.approvalEvidence.length) return null;
+    const inputPathByDigest = new Map(verification.envelopeInputSha3_512.map((digest, index) => [
+      digest,
+      verification.envelopeInputPaths[index],
+    ]));
+    for (const receipt of report.verifiedReceipts) {
+      const evidence = evidenceByPrincipalRole.get(`${receipt.role}\u0000${receipt.principal}`);
+      if (!evidence
+        || receipt.envelopeSha3_512 !== evidence.signatureEnvelopeSha3_512
+        || inputPathByDigest.get(receipt.envelopeSha3_512) !== evidence.signatureEnvelopePath) return null;
+    }
+    return report.subjectReviewRevisionDigest === gate.subjectReviewRevisionDigest
+      && report.dispositionDigest === gate.dispositionDigest
+      ? report
+      : null;
+  } catch {
+    return null;
   }
-  return seenPaths.size === evidenceByPath.size;
+}
+
+function tryVerifyV3G0PinnedAuthorizationInputs(options) {
+  exactOptionKeys(
+    options,
+    new Set(['expectedTransitionContext', 'gateSignoff', 'verification']),
+    'pinned G0 authorization verification options',
+  );
+  return verifiedAuthorizationReport(
+    options.gateSignoff,
+    options.verification,
+    options.expectedTransitionContext,
+  );
 }
 
 function addValidationBlocker(blockers, code, subject, message, validate) {
@@ -419,18 +490,17 @@ function addValidationBlocker(blockers, code, subject, message, validate) {
 }
 
 /**
- * Evaluate whether the public machine ledgers authorize starting work behind G0.
- *
- * This intentionally does not reuse the blocked-snapshot validators: those prove
- * that today's proposed state is honestly recorded, while this predicate proves
- * that the state has actually advanced through accountable review and sign-off.
+ * Computes the authorization-independent G0 predicate. The resulting canonical
+ * report binds the exact non-circular disposition-ledger projection. The
+ * projection excludes only approval evidence and the two gate-level digests
+ * that are independently checked during final authorization verification.
  */
-export function evaluateV3G0Readiness(inputs) {
+function evaluateV3G0PreauthorizationReadiness(inputs) {
   assertInputShape(inputs);
   const {
+    acceptanceSnapshotVerification,
     adrCompleteness,
     algorithms,
-    approvalVerification,
     browserInventorySchema,
     browserPlan,
     browserSentinels,
@@ -442,6 +512,7 @@ export function evaluateV3G0Readiness(inputs) {
     dependencyHeaderRecords,
     documentedDependencyLayers,
     errorCodes,
+    groundworkBaselineVerification,
     internalAdrRecords,
     internalDependencyManifest,
     internalInvariantIds,
@@ -450,15 +521,19 @@ export function evaluateV3G0Readiness(inputs) {
     providerCandidates,
     providerOperations,
     providerProbes,
+    preimageSourceVerification,
     releaseEvidenceRegistry,
     releaseEvidenceInventory,
     releaseEvidencePlan,
     releaseEvidenceSchemaFiles,
     releaseEvidenceSchemas,
     releaseEvidenceLockfile,
+    releaseEvidenceVerifierVerification,
+    reviewInputVerification,
     reviewDispositions,
     reviewFindings,
     reviewInvariants,
+    reviewPhaseVerification,
     resourcePlan,
     signaturePurposes,
     preimages,
@@ -467,21 +542,49 @@ export function evaluateV3G0Readiness(inputs) {
   const bundleFilesByPath = new Map(
     computedReviewBundle.manifest.files.map((entry) => [entry.path, entry]),
   );
-  blockers.push({
-    code: 'G0_PRIVATE_REVIEW_LANE_UNAVAILABLE',
-    subjects: ['offline-private-review-input'],
-    message: 'G0 remains fail-closed until a clean checkout can consume the exact content-addressed private review packet through an explicit offline input lane without publishing it or depending on a live service.',
-  });
-  blockers.push({
-    code: 'G0_PROTECTED_BASELINE_MANIFEST_UNAVAILABLE',
-    subjects: ['groundwork-protected-baseline'],
-    message: 'G0 remains fail-closed until the protected groundwork baseline preserves a canonical per-file manifest, aggregate digest, source revision, dirty-state provenance, and the applicable filesystem-entry rules.',
-  });
-  blockers.push({
-    code: 'G0_PRIVATE_BUNDLE_CONTAINMENT_UNAVAILABLE',
-    subjects: ['private-review-bundle-filesystem'],
-    message: 'G0 remains fail-closed until private review-bundle collection is proven root-contained for every path component, applies one snapshot policy to included and excluded inputs, and passes adversarial alias, replacement, omission, and resource tests.',
-  });
+  if (reviewInputVerification.status !== 'verified-whole-packet-runtime-closure') {
+    blockers.push({
+      code: 'G0_PRIVATE_REVIEW_LANE_UNAVAILABLE',
+      subjects: ['offline-private-review-input'],
+      message: 'G0 requires an immutable private review packet authenticated by an independently supplied whole-packet SHA3-512 digest; a live-directory bundle or reviewRevision alone is diagnostic only.',
+    });
+    blockers.push({
+      code: 'G0_PRIVATE_BUNDLE_CONTAINMENT_UNAVAILABLE',
+      subjects: ['private-review-bundle-filesystem'],
+      message: 'G0 requires the bounded non-extracting packet parser and its exact bundled runtime closure; live userspace directory collection remains generation-only.',
+    });
+  }
+  if (groundworkBaselineVerification.status !== 'verified-exact-current-protected-tree') {
+    blockers.push({
+      code: 'G0_PROTECTED_BASELINE_MANIFEST_UNAVAILABLE',
+      subjects: ['groundwork-protected-baseline'],
+      message: 'G0 requires an externally file-digest-pinned v2 groundwork baseline record whose protected manifest exactly matches a fresh clean-tree capture.',
+    });
+  }
+  if (reviewPhaseVerification.status !== 'verified-packet-live-g0-review'
+    || reviewPhaseVerification.phaseRecord?.phase !== 'g0-review') {
+    blockers.push({
+      code: 'G0_REVIEW_PHASE_NOT_BOUND',
+      subjects: [reviewPhaseVerification.phaseRecord?.phase || 'unavailable-review-phase'],
+      message: 'G0 preauthorization requires the exact closed g0-review phase record to be byte-identical in the authenticated private packet and live Git-pinned control, and to bind the supplied v2 groundwork baseline.',
+    });
+  }
+  let acceptanceSnapshotBound = false;
+  try {
+    const snapshot = acceptanceSnapshotVerification.snapshot;
+    verifyV3G0AcceptanceSnapshot(snapshot);
+    assert(acceptanceSnapshotVerification.status === 'verified-live-acceptance-snapshot', 'acceptance snapshot was not verifier-captured');
+    assert(groundworkBaselineVerification.status === 'verified-exact-current-protected-tree', 'acceptance snapshot lacks a verified groundwork baseline');
+    assert(snapshot.subject.groundworkBaselineRef.digestValue
+      === groundworkBaselineVerification.recordDigestValue, 'acceptance snapshot binds a different groundwork baseline');
+    acceptanceSnapshotBound = true;
+  } catch {
+    blockers.push({
+      code: 'G0_ACCEPTANCE_SNAPSHOT_UNAVAILABLE',
+      subjects: ['verifier-owned-acceptance-snapshot'],
+      message: 'G0 requires a verifier-captured acceptance snapshot that re-establishes the exact protected baseline and absence of every fixed M1 implementation root.',
+    });
+  }
   addBlocker(
     blockers,
     'G0_REGISTRY_STATE_INCONSISTENT',
@@ -505,13 +608,6 @@ export function evaluateV3G0Readiness(inputs) {
     ],
     'Every G0-owned registry must explicitly record its accepted-but-disabled state; a proposed snapshot cannot authorize M1.',
   );
-  if (reviewDispositions.status !== 'g0-accepted-later-gates-blocked') {
-    blockers.push({
-      code: 'G0_LEDGER_STATE_INCONSISTENT',
-      subjects: ['review-dispositions.status'],
-      message: 'The review ledger must explicitly record G0 acceptance while preserving later gate blockers.',
-    });
-  }
   if (reviewFindings.format !== 'quantum-vault-v3-review-finding-registry/v1') {
     blockers.push({
       code: 'REVIEW_FINDING_REGISTRY_INVALID',
@@ -701,9 +797,9 @@ export function evaluateV3G0Readiness(inputs) {
         || completeness.ownerStates?.decisionOwner !== 'named'
         || completeness.ownerStates?.implementationOwner !== 'named'
         || !disposition
-        || !isNamedHuman(disposition.accountableOwner);
+        || !isCanonicalPrincipal(disposition.accountableOwner);
     }),
-    'Every ADR needs a named implementation owner and an accountable human decision owner.',
+    'Every ADR needs a named implementation owner and a canonical accountable decision principal.',
   );
 
   addBlocker(
@@ -844,9 +940,9 @@ export function evaluateV3G0Readiness(inputs) {
     g0Findings.filter((finding) => {
       return finding.status !== 'verified-fixed'
         || finding.ownerAssignmentStatus !== 'assigned'
-        || !isNamedHuman(finding.assignedOwner);
+        || !isCanonicalPrincipal(finding.assignedOwner);
     }).map((finding) => finding.id),
-    'Every G0 finding needs an assigned accountable human and a verified-fixed disposition; other closure modes remain disabled until they have a discriminated evidence contract.',
+    'Every G0 finding needs an assigned canonical accountable principal and a verified-fixed disposition; other closure modes remain disabled until they have a discriminated evidence contract.',
   );
   addBlocker(
     blockers,
@@ -924,11 +1020,13 @@ export function evaluateV3G0Readiness(inputs) {
       .map((entry) => entry.id),
     'Every dynamic preimage field source must resolve to an exact bundle-bound closed schema/member, registered dependency, or accepted artifact object type.',
   );
-  blockers.push({
-    code: 'G0_PREIMAGE_EXTRACTION_VERIFIER_UNAVAILABLE',
-    subjects: ['preimage-source-extraction'],
-    message: 'G0 remains fail-closed until a reviewed extractor validates a KAT source instance against the authoritative object-type/schema mapping and derives every framed field from that instance.',
-  });
+  if (preimageSourceVerification.status !== 'verified-bundled-source-contract') {
+    blockers.push({
+      code: 'G0_PREIMAGE_EXTRACTION_VERIFIER_UNAVAILABLE',
+      subjects: ['preimage-source-extraction'],
+      message: 'G0 requires the exact packet-bundled extractor runtime and a verified closed preimage source contract. This proves mechanism availability, not a source-instance KAT; vector and residual preimage requirements remain separate blockers.',
+    });
+  }
 
   const releaseObjectTypeIds = objectTypes.objectTypes.map((entry) => entry.id);
   const releaseObjectTypesById = new Map(objectTypes.objectTypes.map((entry) => [entry.id, entry]));
@@ -978,102 +1076,197 @@ export function evaluateV3G0Readiness(inputs) {
     releaseGraphSubjects,
     'ADR 015 needs a closed schema and a complete declared reference graph for every content-addressed release-evidence role.',
   );
-  blockers.push({
-    code: 'G0_RELEASE_EVIDENCE_INSTANCE_VERIFIER_UNAVAILABLE',
-    subjects: ['release-evidence-cross-object-joins'],
-    message: 'G0 remains fail-closed until ADR 015 defines and a verifier enforces exact digest/reference joins, implementation-subject agreement, coverage/count claims, and advisory-input closure across release-evidence instances.',
-  });
-
-  const g0Signoffs = reviewDispositions.gateSignoffs.filter((entry) => entry.gate === 'G0');
-  const g0Signoff = g0Signoffs.length === 1 ? g0Signoffs[0] : null;
-  const expectedDispositionDigest = computeV3G0DispositionDigest(reviewDispositions);
-  if (!g0Signoff
-    || JSON.stringify(Object.keys(g0Signoff).sort(compareText)) !== JSON.stringify([
-      'approvalEvidence', 'conformingBytesEnabled', 'corpusBuildEvidenceAvailable', 'decisionOwner',
-      'dispositionDigest', 'findingsClosed', 'gate', 'independentReviewers', 'status',
-      'subjectReviewRevisionDigest',
-    ])
-    || g0Signoff.status !== 'accepted'
-    || !isNamedHuman(g0Signoff.decisionOwner)
-    || !hasIndependentReviewers(g0Signoff.independentReviewers, [g0Signoff.decisionOwner])
-    || g0Signoff.findingsClosed !== true
-    || g0Signoff.conformingBytesEnabled !== false
-    || g0Signoff.subjectReviewRevisionDigest !== computedReviewRevision.digestValue
-    || g0Signoff.dispositionDigest !== expectedDispositionDigest) {
+  if (releaseEvidenceVerifierVerification.status !== 'verified-bundled-schema-relationship-contract') {
     blockers.push({
-      code: 'G0_SIGNOFF_ABSENT',
-      subjects: ['G0'],
-      message: 'G0 needs one accepted sign-off with a decision owner, independent reviewer(s), findingsClosed=true, and exact subject/disposition digest bindings.',
-    });
-  }
-  const approvalVerified = approvalVerificationIsBound(
-    g0Signoff,
-    approvalVerification,
-    bundleFilesByPath,
-  );
-  if (!approvalVerified) {
-    blockers.push({
-      code: 'G0_AUTHENTICATED_APPROVAL_UNAVAILABLE',
-      subjects: ['G0'],
-      message: 'Names and booleans are not approval. G0 requires independently verified signed approval receipts from the exact owner/reviewer principals over the subject and disposition digests; the production verifier is not yet implemented.',
-    });
-  }
-  const gateIds = reviewDispositions.gateSignoffs.map((entry) => entry.gate);
-  addBlocker(
-    blockers,
-    'GATE_SIGNOFF_SET_MISMATCH',
-    [
-      ...EXPECTED_GATES.filter((gate) => !gateIds.includes(gate)).map((gate) => `missing:${gate}`),
-      ...gateIds.filter((gate, index) => gateIds.indexOf(gate) !== index).map((gate) => `duplicate:${gate}`),
-      ...gateIds.filter((gate) => !EXPECTED_GATES.includes(gate)).map((gate) => `unexpected:${gate}`),
-    ],
-    'Every gate sign-off record must remain present exactly once.',
-  );
-  const laterGates = EXPECTED_GATES.slice(1).map(
-    (gate) => reviewDispositions.gateSignoffs.find((entry) => entry.gate === gate),
-  ).filter(Boolean);
-  addBlocker(
-    blockers,
-    'LATER_GATES_NOT_BLOCKED',
-    laterGates.filter((entry) => entry.status !== (entry.gate === 'G6' ? 'research-blocked' : 'blocked')
-      || entry.findingsClosed !== false
-      || entry.conformingBytesEnabled !== false
-      || entry.corpusBuildEvidenceAvailable !== false
-      || entry.decisionOwner !== null
-      || !Array.isArray(entry.independentReviewers)
-      || entry.independentReviewers.length !== 0
-      || !Array.isArray(entry.approvalEvidence)
-      || entry.approvalEvidence.length !== 0
-      || entry.subjectReviewRevisionDigest !== null
-      || entry.dispositionDigest !== null).map((entry) => entry.gate),
-    'G0 acceptance must leave every later gate blocked and must not enable conforming bytes.',
-  );
-  if (JSON.stringify(reviewDispositions.completionPredicate) !== JSON.stringify({
-    scope: 'all-gates-release',
-    met: false,
-    requiresAssignedOwnersAndIndependentReviewers: true,
-    requiresEveryFindingDispositioned: true,
-    requiresNoInvariantBreakingOpenFinding: true,
-    requiresNormallyNoHighSeverityOpenFinding: true,
-  })) {
-    blockers.push({
-      code: 'RELEASE_COMPLETION_STATE_INCONSISTENT',
-      subjects: ['review-dispositions.completionPredicate'],
-      message: 'G0 acceptance is not all-gates release completion.',
+      code: 'G0_RELEASE_EVIDENCE_INSTANCE_VERIFIER_UNAVAILABLE',
+      subjects: ['release-evidence-cross-object-joins'],
+      message: 'G0 requires the exact packet-bundled instance verifier plus its closed schema and relationship contracts. Verifier availability is not instance evidence and does not clear identity, graph, or later release-evidence requirements.',
     });
   }
 
-  return {
-    gate: 'G0',
-    ready: blockers.length === 0,
-    blockerCount: blockers.length,
+  let dispositionSnapshotRef = null;
+  try {
+    buildV3G0DispositionSnapshot(reviewDispositions);
+    dispositionSnapshotRef = v3G0ReadinessContentReference(
+      V3_G0_DISPOSITION_SNAPSHOT_PROFILE,
+      computeV3G0DispositionDigest(reviewDispositions),
+    );
+  } catch (error) {
+    blockers.push({
+      code: 'G0_DISPOSITION_SNAPSHOT_INVALID',
+      subjects: [`G0-disposition-snapshot:${error?.message || error}`],
+      message: 'G0 requires one exact authorization-independent disposition snapshot over every non-circular review-ledger semantic.',
+    });
+  }
+
+  return buildV3G0PreauthorizationReadinessReport({
     blockers,
     evaluated: {
+      activeCorePreimages: activeCorePreimages.length,
       adrs: expectedAdrs.length,
       g0Findings: g0Findings.length,
-      activeCorePreimages: activeCorePreimages.length,
     },
-  };
+    evidenceRefs: {
+      acceptanceSnapshot: acceptanceSnapshotBound
+        ? v3G0ReadinessContentReference(
+          V3_G0_ACCEPTANCE_SNAPSHOT_PROFILE,
+          acceptanceSnapshotVerification.snapshot.digestValue,
+        )
+        : null,
+      dispositionSnapshot: dispositionSnapshotRef,
+      groundworkBaseline: groundworkBaselineVerification.status === 'verified-exact-current-protected-tree'
+        ? v3G0ReadinessContentReference(
+          groundworkBaselineVerification.record.preimageProfile,
+          groundworkBaselineVerification.recordDigestValue,
+        )
+        : null,
+      privateReviewPacket: reviewInputVerification.status === 'verified-whole-packet-runtime-closure'
+        ? v3G0ReadinessContentReference(
+          computedReviewBundle.packetIdentity.preimageProfile,
+          reviewInputVerification.packetDigestValue,
+        )
+        : null,
+      reviewRevision: reviewInputVerification.status === 'verified-whole-packet-runtime-closure'
+        ? v3G0ReadinessContentReference(
+          computedReviewRevision.preimageProfile,
+          computedReviewRevision.digestValue,
+        )
+        : null,
+    },
+  });
+}
+
+/**
+ * Recomputes preauthorization from raw loaded evidence, then verifies the
+ * separate deployment-local sign-off and cryptographic approval receipts over
+ * that exact preauthorization digest. No caller-supplied readiness report is
+ * accepted by this API.
+ */
+function recomputeV3G0Readiness(inputs) {
+  const preauthorizationReport = evaluateV3G0PreauthorizationReadiness(inputs);
+  const blockers = preauthorizationReport.result === 'blocked'
+    ? structuredClone(preauthorizationReport.blockers)
+    : [];
+  let authorizationReport = null;
+  let transitionContext = null;
+
+  if (preauthorizationReport.result === 'preauthorized-pending-signatures') {
+    const { approvalVerification, computedReviewRevision, reviewDispositions } = inputs;
+    if (reviewDispositions.status !== 'g0-accepted-later-gates-blocked') {
+      blockers.push({
+        code: 'G0_LEDGER_STATE_INCONSISTENT',
+        subjects: ['review-dispositions.status'],
+        message: 'Final G0 readiness requires the ledger to record G0 acceptance while preserving every later gate blocker.',
+      });
+    }
+
+    const g0Signoffs = reviewDispositions.gateSignoffs.filter((entry) => entry.gate === 'G0');
+    const g0Signoff = g0Signoffs.length === 1 ? g0Signoffs[0] : null;
+    const expectedDispositionDigest = preauthorizationReport.evidenceRefs.dispositionSnapshot.digestValue;
+    if (!g0Signoff
+      || JSON.stringify(Object.keys(g0Signoff).sort(compareText)) !== JSON.stringify([
+        'approvalEvidence', 'conformingBytesEnabled', 'corpusBuildEvidenceAvailable', 'decisionOwner',
+        'dispositionDigest', 'findingsClosed', 'gate', 'independentReviewers', 'status',
+        'subjectReviewRevisionDigest',
+      ])
+      || g0Signoff.status !== 'accepted'
+      || !isCanonicalPrincipal(g0Signoff.decisionOwner)
+      || !hasIndependentReviewers(g0Signoff.independentReviewers, [g0Signoff.decisionOwner])
+      || g0Signoff.findingsClosed !== true
+      || g0Signoff.conformingBytesEnabled !== false
+      || g0Signoff.corpusBuildEvidenceAvailable !== false
+      || g0Signoff.subjectReviewRevisionDigest !== computedReviewRevision.digestValue
+      || g0Signoff.dispositionDigest !== expectedDispositionDigest) {
+      blockers.push({
+        code: 'G0_SIGNOFF_ABSENT',
+        subjects: ['G0'],
+        message: 'Final G0 readiness requires one exact accepted sign-off with a canonical decision owner, distinct independent reviewer(s), closed G0 findings, disabled conforming bytes, and the recomputed review/disposition bindings.',
+      });
+    }
+
+    const gateIds = reviewDispositions.gateSignoffs.map((entry) => entry.gate);
+    addBlocker(
+      blockers,
+      'GATE_SIGNOFF_SET_MISMATCH',
+      [
+        ...EXPECTED_GATES.filter((gate) => !gateIds.includes(gate)).map((gate) => `missing:${gate}`),
+        ...gateIds.filter((gate, index) => gateIds.indexOf(gate) !== index).map((gate) => `duplicate:${gate}`),
+        ...gateIds.filter((gate) => !EXPECTED_GATES.includes(gate)).map((gate) => `unexpected:${gate}`),
+      ],
+      'Final G0 readiness requires every gate record to remain present exactly once.',
+    );
+    const laterGates = EXPECTED_GATES.slice(1).map(
+      (gate) => reviewDispositions.gateSignoffs.find((entry) => entry.gate === gate),
+    ).filter(Boolean);
+    addBlocker(
+      blockers,
+      'LATER_GATES_NOT_BLOCKED',
+      laterGates.filter((entry) => entry.status !== (entry.gate === 'G6' ? 'research-blocked' : 'blocked')
+        || entry.findingsClosed !== false
+        || entry.conformingBytesEnabled !== false
+        || entry.corpusBuildEvidenceAvailable !== false
+        || entry.decisionOwner !== null
+        || !Array.isArray(entry.independentReviewers)
+        || entry.independentReviewers.length !== 0
+        || !Array.isArray(entry.approvalEvidence)
+        || entry.approvalEvidence.length !== 0
+        || entry.subjectReviewRevisionDigest !== null
+        || entry.dispositionDigest !== null).map((entry) => entry.gate),
+      'Final G0 readiness must leave every later gate blocked and must not enable conforming bytes.',
+    );
+    if (JSON.stringify(reviewDispositions.completionPredicate) !== JSON.stringify({
+      scope: 'all-gates-release',
+      met: false,
+      requiresAssignedOwnersAndIndependentReviewers: true,
+      requiresEveryFindingDispositioned: true,
+      requiresNoInvariantBreakingOpenFinding: true,
+      requiresNormallyNoHighSeverityOpenFinding: true,
+    })) {
+      blockers.push({
+        code: 'RELEASE_COMPLETION_STATE_INCONSISTENT',
+        subjects: ['review-dispositions.completionPredicate'],
+        message: 'G0 acceptance is not all-gates release completion.',
+      });
+    }
+
+    transitionContext = {
+      acceptanceSnapshotDigest: preauthorizationReport.evidenceRefs.acceptanceSnapshot.digestValue,
+      groundworkBaselineDigest: preauthorizationReport.evidenceRefs.groundworkBaseline.digestValue,
+      m1DeltaPolicyDigest: V3_M1_DELTA_POLICY_DIGEST,
+      preauthorizationReadinessDigest: digestV3G0PreauthorizationReadinessReport(preauthorizationReport),
+      privateReviewPacketDigest: preauthorizationReport.evidenceRefs.privateReviewPacket.digestValue,
+      successorPhase: V3_G0_SUCCESSOR_PHASE,
+    };
+    authorizationReport = verifiedAuthorizationReport(
+      g0Signoff,
+      approvalVerification,
+      transitionContext,
+    );
+    if (authorizationReport === null) {
+      blockers.push({
+        code: 'G0_AUTHENTICATED_APPROVAL_UNAVAILABLE',
+        subjects: ['G0'],
+        message: 'Final G0 readiness requires quorum-valid ML-DSA-87 receipts under an independently digest-pinned deployment-local authority policy over the exact review revision, disposition snapshot, private packet, baseline, acceptance snapshot, preauthorization report, M1 policy, and successor phase.',
+      });
+    }
+  }
+
+  if (blockers.length > 0) authorizationReport = null;
+  const finalReport = buildV3G0FinalReadinessReport({
+    authorizationReport,
+    blockers,
+    preauthorizationReport,
+  });
+  return structuredClone({
+    authorizationReport,
+    finalReport,
+    preauthorizationReport,
+    transitionContext,
+  });
+}
+
+function evaluateV3G0Readiness(inputs) {
+  return recomputeV3G0Readiness(inputs).finalReport;
 }
 
 function reviewBundleBytes(bundle, path) {
@@ -1098,14 +1291,352 @@ function reviewBundleText(bundle, path) {
   }
 }
 
-export async function loadV3G0ReadinessInputs({ registryDir, releaseEvidenceDir, rootDir } = {}) {
+function digestHex(bytes) {
+  return createHash('sha3-512').update(bytes).digest('hex');
+}
+
+function exactOptionKeys(options, allowedKeys, label) {
+  assert(options && typeof options === 'object' && !Array.isArray(options), `${label} must be an object`);
+  for (const key of Object.keys(options)) assert(allowedKeys.has(key), `${label} has unknown member ${key}`);
+}
+
+function optionPairIsComplete(options, pathMember, digestMember, label) {
+  const hasPath = options[pathMember] !== undefined;
+  const hasDigest = options[digestMember] !== undefined;
+  assert(hasPath === hasDigest, `${label} requires both ${pathMember} and ${digestMember}`);
+  if (!hasPath) return false;
+  assert(typeof options[pathMember] === 'string' && options[pathMember].length > 0, `${label} path must be nonempty`);
+  assert(typeof options[digestMember] === 'string' && SHA3_512_HEX.test(options[digestMember]), `${label} digest must be 128 lowercase hexadecimal characters`);
+  return true;
+}
+
+function normalizeV3G0ReadinessOptions(options = {}) {
+  exactOptionKeys(options, new Set([
+    'approvalEnvelopes',
+    'authorityPolicyPath',
+    'authorityPolicySha3_512',
+    'groundworkBaselinePath',
+    'groundworkBaselineSha3_512',
+    'registryDir',
+    'releaseEvidenceDir',
+    'reviewPacketPath',
+    'reviewPacketSha3_512',
+    'rootDir',
+  ]), 'G0 readiness options');
+  const normalized = {
+    ...options,
+    ...(Array.isArray(options.approvalEnvelopes) ? {
+      approvalEnvelopes: options.approvalEnvelopes.map((entry) => (
+        entry && typeof entry === 'object' && !Array.isArray(entry) ? { ...entry } : entry
+      )),
+    } : {}),
+  };
+  const hasPacket = optionPairIsComplete(normalized, 'reviewPacketPath', 'reviewPacketSha3_512', 'private review packet input');
+  const hasBaseline = optionPairIsComplete(normalized, 'groundworkBaselinePath', 'groundworkBaselineSha3_512', 'groundwork baseline input');
+  const hasAuthority = optionPairIsComplete(normalized, 'authorityPolicyPath', 'authorityPolicySha3_512', 'G0 authority policy input');
+  const hasEnvelopes = normalized.approvalEnvelopes !== undefined;
+  if (hasAuthority || hasEnvelopes) {
+    assert(hasAuthority, 'G0 approval input requires a digest-pinned authority policy');
+    assert(hasPacket, 'G0 approval input requires a digest-pinned private review packet');
+    assert(hasBaseline, 'G0 approval input requires a verified digest-pinned groundwork baseline');
+    assert(Array.isArray(normalized.approvalEnvelopes)
+      && normalized.approvalEnvelopes.length > 0
+      && normalized.approvalEnvelopes.length <= 64, 'G0 approval input requires one to 64 envelope inputs');
+    const paths = new Set();
+    const digests = new Set();
+    for (const [index, envelope] of normalized.approvalEnvelopes.entries()) {
+      exactOptionKeys(envelope, new Set(['path', 'sha3_512']), `G0 approval envelope input ${index}`);
+      assert(typeof envelope.path === 'string'
+        && APPROVAL_EVIDENCE_PATH.test(envelope.path)
+        && !envelope.path.split('/').includes('..'), `G0 approval envelope input ${index} path must be one canonical portable approval-evidence path`);
+      assert(typeof envelope.sha3_512 === 'string' && SHA3_512_HEX.test(envelope.sha3_512), `G0 approval envelope input ${index} digest is invalid`);
+      assert(!paths.has(envelope.path), `G0 approval envelope input repeats path ${envelope.path}`);
+      assert(!digests.has(envelope.sha3_512), `G0 approval envelope input repeats digest ${envelope.sha3_512}`);
+      paths.add(envelope.path);
+      digests.add(envelope.sha3_512);
+    }
+  } else {
+    assert(!hasAuthority && !hasEnvelopes, 'G0 approval inputs are incomplete');
+    normalized.approvalEnvelopes = [];
+  }
+  if (Array.isArray(normalized.approvalEnvelopes)) {
+    normalized.approvalEnvelopes = Object.freeze(normalized.approvalEnvelopes.map((entry) => Object.freeze(entry)));
+  }
+  return Object.freeze({ ...normalized, hasApproval: hasAuthority, hasBaseline, hasPacket });
+}
+
+export function parseV3G0ReadinessArguments(args) {
+  assert(Array.isArray(args), 'G0 readiness arguments must be an array');
+  const singletonMembers = new Map([
+    ['--review-packet', 'reviewPacketPath'],
+    ['--review-packet-sha3-512', 'reviewPacketSha3_512'],
+    ['--groundwork-baseline', 'groundworkBaselinePath'],
+    ['--groundwork-baseline-sha3-512', 'groundworkBaselineSha3_512'],
+    ['--authority-policy', 'authorityPolicyPath'],
+    ['--authority-policy-sha3-512', 'authorityPolicySha3_512'],
+  ]);
+  const parsed = { approvalEnvelopes: [] };
+  const envelopePaths = [];
+  const envelopeDigests = [];
+  for (let index = 0; index < args.length; index += 2) {
+    const option = args[index];
+    const value = args[index + 1];
+    assert(typeof option === 'string' && option.startsWith('--'), `unexpected G0 readiness argument ${option}`);
+    assert(typeof value === 'string' && value.length > 0 && !value.startsWith('--'), `${option} requires one value`);
+    if (option === '--approval-envelope') {
+      envelopePaths.push(value);
+      continue;
+    }
+    if (option === '--approval-envelope-sha3-512') {
+      envelopeDigests.push(value);
+      continue;
+    }
+    const member = singletonMembers.get(option);
+    assert(member, `unknown G0 readiness argument ${option}`);
+    assert(parsed[member] === undefined, `duplicate G0 readiness argument ${option}`);
+    parsed[member] = value;
+  }
+  assert(envelopePaths.length === envelopeDigests.length, 'each --approval-envelope requires one --approval-envelope-sha3-512');
+  parsed.approvalEnvelopes = envelopePaths.map((path, index) => ({ path, sha3_512: envelopeDigests[index] }));
+  if (parsed.approvalEnvelopes.length === 0) delete parsed.approvalEnvelopes;
+  const checked = normalizeV3G0ReadinessOptions(parsed);
+  if (parsed.approvalEnvelopes) parsed.approvalEnvelopes = checked.approvalEnvelopes;
+  return Object.freeze(parsed);
+}
+
+async function assertPacketRuntimeClosure(bundle, rootDir) {
+  for (const path of RUNTIME_REVIEW_CLOSURE_PATHS) {
+    const bundled = reviewBundleBytes(bundle, path);
+    const local = await readBoundedV3ReviewFile(
+      resolve(rootDir, path),
+      16 * 1024 * 1024,
+      path,
+      { rootDir },
+    );
+    assert(Buffer.from(local).equals(Buffer.from(bundled)), `private review packet runtime source differs from executing source: ${path}`);
+  }
+}
+
+function verifyBundledPreimageSourceMechanism(bundle, preimages, objectTypes) {
+  const registryPath = 'docs/schema/v3/preimage-sources/registry.json';
+  const registry = reviewBundleJson(bundle, registryPath);
+  const schemaPaths = new Set();
+  for (const record of registry.supportSchemas || []) schemaPaths.add(record.bundlePath);
+  for (const entry of registry.entries || []) {
+    if (entry?.source?.kind === 'fixed-schema') schemaPaths.add(entry.source.schemaBundlePath);
+    for (const record of entry?.source?.schemas || []) schemaPaths.add(record.schemaBundlePath);
+  }
+  const schemaDocumentsByPath = new Map();
+  for (const path of [...schemaPaths].sort(compareText)) {
+    schemaDocumentsByPath.set(path, reviewBundleJson(bundle, path));
+  }
+  const contract = verifyV3PreimageSourceContract({ registry, schemaDocumentsByPath, preimages, objectTypes });
+  return {
+    extractablePreimages: contract.registry.entries.length,
+    residualPreimages: contract.registry.residuals.length,
+    status: 'verified-bundled-source-contract',
+  };
+}
+
+function verifyBundledReleaseEvidenceMechanism(schemas) {
+  const relationshipDigest = digestHex(canonicalizeJsonToBytes(V3_RELEASE_EVIDENCE_RELATIONSHIPS));
+  assert(relationshipDigest === RELEASE_RELATIONSHIP_CONTRACT_SHA3_512, 'release-evidence relationship contract digest mismatch');
+  const instanceSchemas = Object.fromEntries(RELEASE_INSTANCE_SCHEMA_FILES.map((name) => {
+    assert(schemas[name], `release-evidence instance schema is missing: ${name}`);
+    return [name, schemas[name]];
+  }));
+  try {
+    verifyV3ReleaseEvidenceGraph({
+      rootReference: {
+        digestAlgorithm: 'QV-DIGEST-SHA3-512-v1',
+        digestValue: '0'.repeat(128),
+        objectType: 'release-evidence-snapshot',
+      },
+      objectRecords: [],
+      resourceRecords: [],
+      schemas: instanceSchemas,
+    });
+    throw new Error('release-evidence verifier accepted an absent root instance');
+  } catch (error) {
+    assert(error instanceof V3ReleaseEvidenceGraphError
+      && error.code === 'MISSING_RELEASE_GRAPH_ROOT', `release-evidence schema/relationship contract validation failed: ${error?.message || error}`);
+  }
+  return {
+    relationshipContractSha3_512: relationshipDigest,
+    status: 'verified-bundled-schema-relationship-contract',
+  };
+}
+
+export function verifyV3G0GroundworkBaselineSnapshot({
+  baselineBytes,
+  currentRecord,
+  expectedBaselineFileSha3_512,
+}) {
+  assert(baselineBytes instanceof Uint8Array, 'groundwork baseline input must be bytes');
+  assert(baselineBytes.byteLength <= V3_GROUNDWORK_BASELINE_MAX_RECORD_BYTES, `groundwork baseline input exceeds ${V3_GROUNDWORK_BASELINE_MAX_RECORD_BYTES} bytes`);
+  assert(SHA3_512_HEX.test(expectedBaselineFileSha3_512), 'expected groundwork baseline file digest is invalid');
+  assert(digestHex(baselineBytes) === expectedBaselineFileSha3_512, 'groundwork baseline input file digest mismatch');
+  const record = parseJsonBytesStrict(baselineBytes, {
+    source: '<groundwork-baseline-input>',
+    maxBytes: V3_GROUNDWORK_BASELINE_MAX_RECORD_BYTES,
+    maxDepth: 64,
+  });
+  verifyV3GroundworkBaselineRecord(record);
+  verifyV3GroundworkBaselineRecord(currentRecord);
+  assert(JSON.stringify(record.subject.manifest.paths) === JSON.stringify(currentRecord.subject.manifest.paths), 'groundwork baseline protected path set differs from the current phase');
+  verifyV3GroundworkBaselineAgainstCurrent(record, currentRecord.subject.manifest);
+  return {
+    inputFileSha3_512: expectedBaselineFileSha3_512,
+    record,
+    recordDigestValue: record.digestValue,
+    status: 'verified-exact-current-protected-tree',
+  };
+}
+
+export function parseV3G0PinnedCanonicalJsonBytes({ bytes, expectedSha3_512, inputKind }) {
+  const maximumBytes = inputKind === 'authority-policy'
+    ? MAX_AUTHORITY_POLICY_BYTES
+    : inputKind === 'approval-envelope'
+      ? MAX_APPROVAL_ENVELOPE_BYTES
+      : null;
+  assert(maximumBytes !== null, 'pinned G0 JSON input kind is invalid');
+  assert(bytes instanceof Uint8Array, `G0 ${inputKind} input must be bytes`);
+  assert(bytes.byteLength <= maximumBytes, `G0 ${inputKind} input exceeds ${maximumBytes} bytes`);
+  assert(SHA3_512_HEX.test(expectedSha3_512), `G0 ${inputKind} expected digest is invalid`);
+  assert(digestHex(bytes) === expectedSha3_512, `G0 ${inputKind} input file digest mismatch`);
+  const value = parseJsonBytesStrict(bytes, {
+    source: `<G0-${inputKind}-input>`,
+    maxBytes: maximumBytes,
+    maxDepth: 64,
+  });
+  assert(Buffer.from(canonicalizeJsonToBytes(value)).equals(Buffer.from(bytes)), `G0 ${inputKind} must be exact RFC8785 canonical JSON bytes`);
+  return value;
+}
+
+async function readCanonicalPinnedJson(path, expectedSha3_512, inputKind, label, { rootDir } = {}) {
+  assert(typeof path === 'string' && path.length > 0, `${label} path is missing`);
+  assert(SHA3_512_HEX.test(expectedSha3_512), `${label} expected digest is invalid`);
+  assert(['authority-policy', 'approval-envelope'].includes(inputKind), `${label} input kind is invalid`);
+  const maximumBytes = inputKind === 'authority-policy'
+    ? MAX_AUTHORITY_POLICY_BYTES
+    : MAX_APPROVAL_ENVELOPE_BYTES;
+  const bytes = await readBoundedV3ReviewFile(
+    rootDir ? resolve(rootDir, path) : resolve(path),
+    maximumBytes,
+    label,
+    rootDir ? { rootDir } : undefined,
+  );
+  return parseV3G0PinnedCanonicalJsonBytes({ bytes, expectedSha3_512, inputKind });
+}
+
+function reviewPhaseRecordIsClosed(record) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return false;
+  if (JSON.stringify(Object.keys(record).sort(compareText)) !== JSON.stringify([
+    'claimLimits',
+    'format',
+    'groundworkCodeBaseline',
+    'groundworkProtectedPaths',
+    'm1ImplementationRoots',
+    'phase',
+  ])) return false;
+  if (record.format !== 'quantum-vault-v3-review-phase/v1'
+    || !['g0-groundwork', 'g0-review', 'm1-implementation'].includes(record.phase)
+    || !Array.isArray(record.claimLimits)
+    || record.claimLimits.length !== 5
+    || record.claimLimits.some((entry) => typeof entry !== 'string' || entry.length === 0 || entry.length > 2_048)
+    || !Array.isArray(record.groundworkProtectedPaths)
+    || record.groundworkProtectedPaths.length === 0
+    || new Set(record.groundworkProtectedPaths).size !== record.groundworkProtectedPaths.length
+    || JSON.stringify(record.m1ImplementationRoots) !== JSON.stringify(V3_G0_M1_IMPLEMENTATION_ROOTS)) return false;
+  const reference = record.groundworkCodeBaseline;
+  return reference && typeof reference === 'object' && !Array.isArray(reference)
+    && JSON.stringify(Object.keys(reference).sort(compareText))
+      === JSON.stringify(['digestAlgorithm', 'digestValue', 'preimageProfile'])
+    && reference.digestAlgorithm === 'SHA3-512'
+    && SHA3_512_HEX.test(reference.digestValue)
+    && ['QV-G0-CODE-BASELINE-JCS-v1', 'QV-G0-CODE-BASELINE-JCS-v2'].includes(reference.preimageProfile);
+}
+
+async function loadV3G0ReviewPhaseVerification({
+  groundworkBaselineVerification,
+  privateReviewBundle,
+  resolvedRoot,
+  verifiedPacket,
+}) {
+  const phasePath = 'docs/schema/v3/registry/review-phase.json';
+  const liveBytes = await readBoundedV3ReviewFile(
+    resolve(resolvedRoot, phasePath),
+    1024 * 1024,
+    phasePath,
+    { rootDir: resolvedRoot },
+  );
+  const phaseRecord = parseJsonBytesStrict(liveBytes, {
+    source: phasePath,
+    maxBytes: 1024 * 1024,
+    maxDepth: 64,
+  });
+  const packetBytes = verifiedPacket ? reviewBundleBytes(privateReviewBundle, phasePath) : null;
+  let status = 'live-directory-diagnostic';
+  if (!reviewPhaseRecordIsClosed(phaseRecord)) {
+    status = 'invalid-closed-phase-record';
+  } else if (verifiedPacket && !Buffer.from(packetBytes).equals(Buffer.from(liveBytes))) {
+    status = 'packet-live-phase-divergence';
+  } else if (verifiedPacket && phaseRecord.phase !== 'g0-review') {
+    status = 'verified-packet-live-non-review-phase';
+  } else if (verifiedPacket
+    && (groundworkBaselineVerification.status !== 'verified-exact-current-protected-tree'
+      || phaseRecord.groundworkCodeBaseline.digestAlgorithm !== 'SHA3-512'
+      || phaseRecord.groundworkCodeBaseline.preimageProfile
+        !== groundworkBaselineVerification.record.preimageProfile
+      || phaseRecord.groundworkCodeBaseline.digestValue
+        !== groundworkBaselineVerification.recordDigestValue
+      || JSON.stringify(phaseRecord.groundworkProtectedPaths)
+        !== JSON.stringify(groundworkBaselineVerification.record.subject.manifest.paths))) {
+    status = 'phase-baseline-binding-mismatch';
+  } else if (verifiedPacket) {
+    status = 'verified-packet-live-g0-review';
+  }
+  return {
+    liveFileSha3_512: digestHex(liveBytes),
+    packetFileSha3_512: packetBytes === null ? null : digestHex(packetBytes),
+    phaseRecord,
+    status,
+  };
+}
+
+async function loadV3G0ReadinessInputs(options = {}) {
+  const normalizedOptions = normalizeV3G0ReadinessOptions(options);
+  const {
+    registryDir,
+    releaseEvidenceDir,
+    rootDir,
+  } = normalizedOptions;
   const scriptDir = dirname(fileURLToPath(import.meta.url));
   const resolvedRoot = rootDir || resolve(scriptDir, '..');
   const defaultRegistryDir = resolve(resolvedRoot, 'docs/schema/v3/registry');
   const defaultReleaseEvidenceDir = resolve(resolvedRoot, 'docs/schema/v3/release-evidence');
   assert(!registryDir || resolve(registryDir) === defaultRegistryDir, 'G0 exact-snapshot loading does not permit an alternate registry directory');
   assert(!releaseEvidenceDir || resolve(releaseEvidenceDir) === defaultReleaseEvidenceDir, 'G0 exact-snapshot loading does not permit an alternate release-evidence directory');
-  const privateReviewBundle = await buildV3PrivateReviewBundle({ rootDir: resolvedRoot, includeFileBytes: true });
+  let privateReviewBundle;
+  let reviewInputVerification;
+  if (normalizedOptions.hasPacket) {
+    privateReviewBundle = await loadV3PrivateReviewPacketFile({
+      packetPath: resolve(normalizedOptions.reviewPacketPath),
+      expectedPacketDigestValue: normalizedOptions.reviewPacketSha3_512,
+      expectedReviewRevision: null,
+    });
+    await assertPacketRuntimeClosure(privateReviewBundle, resolvedRoot);
+    reviewInputVerification = {
+      packetDigestValue: privateReviewBundle.packetIdentity.digestValue,
+      status: 'verified-whole-packet-runtime-closure',
+    };
+  } else {
+    privateReviewBundle = await buildV3PrivateReviewBundle({ rootDir: resolvedRoot, includeFileBytes: true });
+    reviewInputVerification = {
+      packetDigestValue: null,
+      status: 'live-directory-diagnostic',
+    };
+  }
   const registryPath = (name) => `docs/schema/v3/registry/${name}`;
   const readRegistry = (name) => reviewBundleJson(privateReviewBundle, registryPath(name));
   const adrCompleteness = readRegistry('adr-completeness.json');
@@ -1131,19 +1662,105 @@ export async function loadV3G0ReadinessInputs({ registryDir, releaseEvidenceDir,
   for (const name of releaseEvidenceSchemaFiles) {
     releaseEvidenceSchemas[name] = reviewBundleJson(privateReviewBundle, `docs/schema/v3/release-evidence/${name}`);
   }
+  const preimages = readRegistry('preimages.json');
+  const objectTypes = readRegistry('object-types.json');
+  const preimageSourceVerification = normalizedOptions.hasPacket
+    ? verifyBundledPreimageSourceMechanism(privateReviewBundle, preimages, objectTypes)
+    : { extractablePreimages: 0, residualPreimages: EXPECTED_G0_PREIMAGES.length, status: 'unavailable-without-verified-packet' };
+  const releaseEvidenceVerifierVerification = normalizedOptions.hasPacket
+    ? verifyBundledReleaseEvidenceMechanism(releaseEvidenceSchemas)
+    : { relationshipContractSha3_512: null, status: 'unavailable-without-verified-packet' };
+  let groundworkBaselineVerification = {
+    inputFileSha3_512: null,
+    record: null,
+    recordDigestValue: null,
+    status: 'not-supplied',
+  };
+  if (normalizedOptions.hasBaseline) {
+    const baselineBytes = await readBoundedV3ReviewFile(
+      resolve(normalizedOptions.groundworkBaselinePath),
+      V3_GROUNDWORK_BASELINE_MAX_RECORD_BYTES,
+      'groundwork baseline input',
+    );
+    const currentRecord = await captureV3GroundworkBaseline({ rootDir: resolvedRoot });
+    groundworkBaselineVerification = verifyV3G0GroundworkBaselineSnapshot({
+      baselineBytes,
+      currentRecord,
+      expectedBaselineFileSha3_512: normalizedOptions.groundworkBaselineSha3_512,
+    });
+  }
+  let acceptanceSnapshotVerification = {
+    snapshot: null,
+    status: 'unavailable-without-verified-baseline',
+  };
+  if (groundworkBaselineVerification.status === 'verified-exact-current-protected-tree') {
+    const snapshot = await captureV3G0AcceptanceSnapshot({
+      groundworkBaselineRecord: groundworkBaselineVerification.record,
+      rootDir: resolvedRoot,
+    });
+    acceptanceSnapshotVerification = {
+      snapshot,
+      status: 'verified-live-acceptance-snapshot',
+    };
+  }
+  const reviewPhaseVerification = await loadV3G0ReviewPhaseVerification({
+    groundworkBaselineVerification,
+    privateReviewBundle,
+    resolvedRoot,
+    verifiedPacket: normalizedOptions.hasPacket,
+  });
+  const reviewDispositions = parseJsonBytesStrict(
+    await readBoundedV3ReviewFile(
+      resolve(resolvedRoot, 'docs/schema/v3/registry/review-dispositions.json'),
+      16 * 1024 * 1024,
+      'docs/schema/v3/registry/review-dispositions.json',
+      { rootDir: resolvedRoot },
+    ),
+    {
+      source: 'docs/schema/v3/registry/review-dispositions.json',
+      maxBytes: 16 * 1024 * 1024,
+      maxDepth: 256,
+    },
+  );
+  let approvalVerification = {
+    authorityInputSha3_512: null,
+    envelopeInputPaths: [],
+    envelopeInputSha3_512: [],
+    envelopes: [],
+    policy: null,
+    status: 'not-supplied',
+  };
+  if (normalizedOptions.hasApproval) {
+    const policy = await readCanonicalPinnedJson(
+      normalizedOptions.authorityPolicyPath,
+      normalizedOptions.authorityPolicySha3_512,
+      'authority-policy',
+      'G0 authority policy input',
+    );
+    const envelopes = [];
+    for (const [index, envelopeInput] of normalizedOptions.approvalEnvelopes.entries()) {
+      envelopes.push(await readCanonicalPinnedJson(
+        envelopeInput.path,
+        envelopeInput.sha3_512,
+        'approval-envelope',
+        `G0 approval envelope input ${index}`,
+        { rootDir: resolvedRoot },
+      ));
+    }
+    approvalVerification = {
+      authorityInputSha3_512: normalizedOptions.authorityPolicySha3_512,
+      envelopeInputPaths: normalizedOptions.approvalEnvelopes.map((entry) => entry.path),
+      envelopeInputSha3_512: normalizedOptions.approvalEnvelopes.map((entry) => entry.sha3_512),
+      envelopes,
+      policy,
+      status: 'loaded-pinned-local-inputs',
+    };
+  }
   return {
+    acceptanceSnapshotVerification,
     adrCompleteness,
     algorithms: readRegistry('algorithms.json'),
-    approvalVerification: {
-      authorityInputPath: null,
-      authorityInputSha3_512: null,
-      authorityPolicyProfile: APPROVAL_AUTHORITY_PROFILE,
-      profile: APPROVAL_EVIDENCE_PROFILE,
-      status: 'unsupported-no-production-verifier',
-      verifiedReceipts: [],
-      verifierBundlePath: null,
-      verifierSha3_512: null,
-    },
+    approvalVerification,
     browserInventorySchema: reviewBundleJson(
       privateReviewBundle,
       'docs/schema/v3/browser-execution/browser-persistence-surface-inventory.schema.json',
@@ -1171,6 +1788,7 @@ export async function loadV3G0ReadinessInputs({ registryDir, releaseEvidenceDir,
       reviewBundleText(privateReviewBundle, 'docs/internal/rework-v3/decisions/README.md'),
     ),
     errorCodes: readRegistry('error-codes.json'),
+    groundworkBaselineVerification,
     internalAdrRecords,
     internalDependencyManifest: reviewBundleJson(
       privateReviewBundle,
@@ -1179,8 +1797,9 @@ export async function loadV3G0ReadinessInputs({ registryDir, releaseEvidenceDir,
     internalInvariantIds: extractReviewInvariantIds(
       reviewBundleText(privateReviewBundle, 'docs/internal/rework-v3/review-brief.md'),
     ),
-    objectTypes: readRegistry('object-types.json'),
-    preimages: readRegistry('preimages.json'),
+    objectTypes,
+    preimages,
+    preimageSourceVerification,
     providerAuditScopes: readRegistry('provider-audit-scopes.json'),
     providerCandidates: readRegistry('provider-candidates.json'),
     providerOperations: readRegistry('provider-operations.json'),
@@ -1197,20 +1816,12 @@ export async function loadV3G0ReadinessInputs({ registryDir, releaseEvidenceDir,
     releaseEvidenceSchemaFiles,
     releaseEvidenceSchemas,
     releaseEvidenceLockfile: reviewBundleJson(privateReviewBundle, 'package-lock.json'),
-    reviewDispositions: parseJsonBytesStrict(
-      await readBoundedV3ReviewFile(
-        resolve(resolvedRoot, 'docs/schema/v3/registry/review-dispositions.json'),
-        16 * 1024 * 1024,
-        'docs/schema/v3/registry/review-dispositions.json',
-      ),
-      {
-        source: 'docs/schema/v3/registry/review-dispositions.json',
-        maxBytes: 16 * 1024 * 1024,
-        maxDepth: 256,
-      },
-    ),
+    releaseEvidenceVerifierVerification,
+    reviewInputVerification,
+    reviewDispositions,
     reviewFindings: readRegistry('review-findings.json'),
     reviewInvariants: readRegistry('review-invariants.json'),
+    reviewPhaseVerification,
     resourcePlan: reviewBundleJson(
       privateReviewBundle,
       'docs/schema/v3/resource-measurements/plan.json',
@@ -1219,13 +1830,88 @@ export async function loadV3G0ReadinessInputs({ registryDir, releaseEvidenceDir,
   };
 }
 
+async function assertV3G0LoadedEvidenceStable(inputs, normalizedOptions) {
+  const scriptDir = dirname(fileURLToPath(import.meta.url));
+  const resolvedRoot = normalizedOptions.rootDir || resolve(scriptDir, '..');
+  if (inputs.groundworkBaselineVerification.status === 'verified-exact-current-protected-tree') {
+    const finalAcceptanceSnapshot = await captureV3G0AcceptanceSnapshot({
+      groundworkBaselineRecord: inputs.groundworkBaselineVerification.record,
+      rootDir: resolvedRoot,
+    });
+    assertV3G0AcceptanceSnapshotEqual(
+      inputs.acceptanceSnapshotVerification.snapshot,
+      finalAcceptanceSnapshot,
+      'G0 acceptance snapshot changed before readiness result',
+    );
+  }
+  const finalReviewPhaseVerification = await loadV3G0ReviewPhaseVerification({
+    groundworkBaselineVerification: inputs.groundworkBaselineVerification,
+    privateReviewBundle: inputs.computedReviewBundle,
+    resolvedRoot,
+    verifiedPacket: normalizedOptions.hasPacket,
+  });
+  assert(Buffer.from(canonicalizeJsonToBytes(finalReviewPhaseVerification))
+    .equals(Buffer.from(canonicalizeJsonToBytes(inputs.reviewPhaseVerification))), 'review-phase control changed before readiness result');
+  const finalDispositionBytes = await readBoundedV3ReviewFile(
+    resolve(resolvedRoot, 'docs/schema/v3/registry/review-dispositions.json'),
+    16 * 1024 * 1024,
+    'docs/schema/v3/registry/review-dispositions.json',
+    { rootDir: resolvedRoot },
+  );
+  const finalDispositionRecord = parseJsonBytesStrict(finalDispositionBytes, {
+    source: 'docs/schema/v3/registry/review-dispositions.json',
+    maxBytes: 16 * 1024 * 1024,
+    maxDepth: 256,
+  });
+  assert(Buffer.from(canonicalizeJsonToBytes(finalDispositionRecord))
+    .equals(Buffer.from(canonicalizeJsonToBytes(inputs.reviewDispositions))), 'review-disposition control changed before readiness result');
+}
+
+/**
+ * Authoritative G0 readiness entry point. It accepts only raw file/digest
+ * options, snapshots them before asynchronous work, loads every input itself,
+ * recomputes both readiness stages, and checks live controls for TOCTOU drift
+ * before returning. No assembled input graph or caller-supplied report is
+ * accepted here.
+ */
+export async function captureV3G0ReadinessEvidenceFromRawOptions(options = {}) {
+  let optionSnapshot;
+  try {
+    optionSnapshot = structuredClone(options);
+  } catch {
+    throw new Error('G0 readiness raw options must be structured-cloneable plain data');
+  }
+  const normalizedOptions = normalizeV3G0ReadinessOptions(optionSnapshot);
+  const inputs = await loadV3G0ReadinessInputs(optionSnapshot);
+  const recomputed = recomputeV3G0Readiness(inputs);
+  await assertV3G0LoadedEvidenceStable(inputs, normalizedOptions);
+  return {
+    inputs,
+    recomputed,
+  };
+}
+
+// These exports exist only for mutation-oriented unit tests. They accept
+// assembled mutable graphs and must never be used to make an authorization,
+// checkpoint, release, or deployment decision.
+export const unsafeLoadV3G0ReadinessInputsForTesting = loadV3G0ReadinessInputs;
+export const unsafeEvaluateV3G0PreauthorizationReadinessForTesting =
+  evaluateV3G0PreauthorizationReadiness;
+export const unsafeRecomputeV3G0ReadinessFromAssembledInputsForTesting =
+  recomputeV3G0Readiness;
+export const unsafeEvaluateV3G0ReadinessFromAssembledInputsForTesting =
+  evaluateV3G0Readiness;
+export const unsafeTryVerifyV3G0PinnedAuthorizationInputsForTesting =
+  tryVerifyV3G0PinnedAuthorizationInputs;
+
 export async function runV3G0ReadinessCheck(options) {
-  return evaluateV3G0Readiness(await loadV3G0ReadinessInputs(options));
+  const { recomputed } = await captureV3G0ReadinessEvidenceFromRawOptions(options);
+  return recomputed.finalReport;
 }
 
 async function main() {
-  const report = await runV3G0ReadinessCheck();
-  if (report.ready) {
+  const report = await runV3G0ReadinessCheck(parseV3G0ReadinessArguments(process.argv.slice(2)));
+  if (report.result === 'verified-ready') {
     console.log(`V3 G0 readiness: READY (${report.evaluated.adrs} ADRs, ${report.evaluated.g0Findings} G0 findings, ${report.evaluated.activeCorePreimages} active core preimages)`);
     return;
   }
