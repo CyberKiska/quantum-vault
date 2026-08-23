@@ -1016,6 +1016,30 @@ test('private packet lane rejects digest substitution and payload tampering', as
   );
 });
 
+test('private packet lane requires the exact phase-referenced baseline record', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'qv-g0-review-packet-missing-baseline-'));
+  const bundle = await buildV3PrivateReviewBundle({ includeFileBytes: true });
+  const phasePath = 'docs/schema/v3/registry/review-phase.json';
+  const phase = JSON.parse(Buffer.from(bundle.fileBytesByPath[phasePath]).toString('utf8'));
+  const baselinePath = `docs/schema/v3/registry/groundwork-baselines/${phase.groundworkBaselineRef.digestValue}.json`;
+  const baselineEntry = bundle.manifest.files.find((entry) => entry.path === baselinePath);
+  assert(baselineEntry, 'fixture must contain its phase-referenced baseline');
+  bundle.manifest.files = bundle.manifest.files.filter((entry) => entry.path !== baselinePath);
+  bundle.totalBytes -= baselineEntry.byteLength;
+  delete bundle.fileBytesByPath[baselinePath];
+  bundle.reviewRevision.digestValue = canonicalDigest(bundle.manifest);
+  const packet = createV3PrivateReviewPacket(bundle);
+  const path = join(directory, 'missing-baseline.qv3');
+  await writeFile(path, packet.bytes, { mode: 0o600 });
+  await assert.rejects(
+    loadV3G0ReadinessInputs({
+      reviewPacketPath: path,
+      reviewPacketSha3_512: packet.packetIdentity.digestValue,
+    }),
+    /private review bundle is missing docs\/schema\/v3\/registry\/groundwork-baselines\//,
+  );
+});
+
 test('G0 approval lane rejects a cryptographically obsolete v1 policy shape', async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.approvalVerification.policy.format = 'quantum-vault-v3-g0-authority-policy/v1';

@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
 import { readJsonStrict } from './lib/strict-json.mjs';
+import { readV3ReviewPhase } from './lib/v3-phase.mjs';
 
 const SCHEMA_FILES = [
   'audit-scope.schema.json',
@@ -861,7 +862,7 @@ export async function runV3ReleaseEvidenceCheck({ evidenceDir, rootDir, phase } 
   const resolvedRoot = rootDir || resolve(scriptDir, '..');
   const resolvedEvidenceDir = evidenceDir || resolve(resolvedRoot, 'docs/schema/v3/release-evidence');
   const readJson = async (path) => readJsonStrict(path);
-  const resolvedPhase = phase || (await readJson(resolve(resolvedRoot, 'docs/schema/v3/registry/review-phase.json'))).phase;
+  const resolvedPhase = await readV3ReviewPhase({ rootDir: resolvedRoot, phase });
   if (resolvedPhase !== 'g0-groundwork') {
     const registry = await readJson(resolve(resolvedEvidenceDir, 'registry.json'));
     const schemaNames = (await readdir(resolvedEvidenceDir))
@@ -875,7 +876,7 @@ export async function runV3ReleaseEvidenceCheck({ evidenceDir, rootDir, phase } 
     if (resolvedPhase === 'm1-implementation') {
       const { runV3G0ReadinessCheck } = await import('./verify-v3-g0-readiness.mjs');
       const readiness = await runV3G0ReadinessCheck({ rootDir: resolvedRoot });
-      assert(readiness.ready, `M1 release-evidence validation is blocked by G0: ${readiness.blockers.map((blocker) => blocker.code).join(', ')}`);
+      assert(readiness.result === 'verified-ready', `M1 release-evidence validation is blocked by G0: ${readiness.blockers.map((blocker) => blocker.code).join(', ')}`);
     }
     return verifyV3ReleaseEvidenceProgress({
       registry,

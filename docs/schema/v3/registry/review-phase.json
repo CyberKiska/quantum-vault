@@ -1,5 +1,5 @@
 {
-  "format": "quantum-vault-v3-review-phase/v1",
+  "format": "quantum-vault-v3-review-phase/v2",
   "phase": "g0-groundwork",
   "m1ImplementationRoots": [
     "docs/schema/corpus/v3/vectors",
@@ -22,10 +22,10 @@
     "style.css",
     "tests"
   ],
-  "groundworkCodeBaseline": {
+  "groundworkBaselineRef": {
     "digestAlgorithm": "SHA3-512",
-    "digestValue": "1912e38ea590e7aabf9ee51a35b51322e46ea6db4a0e63cf90b1868ed9138779cdb19a215229eec7350805d939608035aacbda6737cf3da59d9462006881251b",
-    "preimageProfile": "QV-G0-CODE-BASELINE-JCS-v1"
+    "digestValue": "8c11411d0040713e503ec92718bd8cf94f3ad8c2aab9f0861b8a310ac7017d6f37201d8c49f7e18759c76e7266df9617950a1efe158f0f4e1bdcd6c8d8a43c9f",
+    "preimageProfile": "QV-G0-CODE-BASELINE-JCS-v2"
   },
   "claimLimits": [
     "g0-groundwork permits decision correction validators review evidence and explicitly nonconforming provider or resource probes but no v3 implementation path or conforming bytes",

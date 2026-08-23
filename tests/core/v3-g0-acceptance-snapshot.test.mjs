@@ -15,6 +15,12 @@ import {
   captureV3G0AcceptanceSnapshot,
   verifyV3G0AcceptanceSnapshot,
 } from '../../scripts/lib/v3-g0-acceptance-snapshot.mjs';
+import {
+  V3_GROUNDWORK_PROTECTED_PATHS,
+  V3_M1_IMPLEMENTATION_ROOTS,
+  V3_REVIEW_PHASE_CLAIM_LIMITS,
+  V3_REVIEW_PHASE_FORMAT,
+} from '../../scripts/lib/v3-phase.mjs';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 
 const execFile = promisify(execFileCallback);
@@ -31,13 +37,28 @@ async function git(root, ...args) {
 async function fixtureRoot({ withRustParent = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'qv-v3-g0-acceptance-'));
   await mkdir(join(root, 'docs', 'schema', 'v3', 'registry'), { recursive: true });
-  await mkdir(join(root, 'protected'));
+  for (const directory of ['.github/workflows', 'bin', 'public', 'scripts', 'src', 'tests']) {
+    await mkdir(join(root, directory), { recursive: true });
+  }
   if (withRustParent) await mkdir(join(root, 'rust'));
-  await writeFile(join(root, 'protected', 'core.mjs'), 'export const predecessor = true;\n');
+  await writeFile(join(root, 'src', 'core.mjs'), 'export const predecessor = true;\n');
   await writeFile(join(root, 'docs', 'schema', 'v3', 'registry', 'review-phase.json'), `${JSON.stringify({
-    format: 'quantum-vault-v3-review-phase/v1',
-    groundworkProtectedPaths: ['protected'],
+    claimLimits: [...V3_REVIEW_PHASE_CLAIM_LIMITS],
+    format: V3_REVIEW_PHASE_FORMAT,
+    groundworkBaselineRef: {
+      digestAlgorithm: 'SHA3-512',
+      digestValue: '0'.repeat(128),
+      preimageProfile: 'QV-G0-CODE-BASELINE-JCS-v2',
+    },
+    groundworkProtectedPaths: [...V3_GROUNDWORK_PROTECTED_PATHS],
+    m1ImplementationRoots: [...V3_M1_IMPLEMENTATION_ROOTS],
+    phase: 'g0-groundwork',
   }, null, 2)}\n`);
+  for (const file of [
+    '.gitattributes', '.gitignore', '.nvmrc', 'index.html', 'package-lock.json',
+    'package.json', 'playwright.config.mjs', 'style.css',
+  ]) await writeFile(join(root, file), file === '.gitignore' ? '# fixture\n' : `${file}\n`);
+  await writeFile(join(root, '.github', 'workflows', 'ci.yml'), 'name: fixture\n');
   await git(root, 'init', '--quiet');
   await git(root, 'config', 'user.email', 'g0-acceptance-test@example.invalid');
   await git(root, 'config', 'user.name', 'G0 Acceptance Test');
@@ -206,7 +227,7 @@ test('rejects protected-tree drift and a stale or substituted baseline', async (
       rootDir: drifted.root,
       testing: {
         afterInitialAbsenceCapture: async () => {
-          await writeFile(join(drifted.root, 'protected', 'core.mjs'), 'export const predecessor = false;\n');
+          await writeFile(join(drifted.root, 'src', 'core.mjs'), 'export const predecessor = false;\n');
         },
         beforeFinalRevalidation: undefined,
       },
@@ -215,7 +236,7 @@ test('rejects protected-tree drift and a stale or substituted baseline', async (
   );
 
   const stale = await fixtureEvidence();
-  await writeFile(join(stale.root, 'protected', 'core.mjs'), 'export const predecessor = 2;\n');
+  await writeFile(join(stale.root, 'src', 'core.mjs'), 'export const predecessor = 2;\n');
   await git(stale.root, 'add', '--all');
   await git(stale.root, 'commit', '--quiet', '-m', 'new predecessor');
   await assert.rejects(

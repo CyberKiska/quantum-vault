@@ -95,7 +95,9 @@ const REGULAR_FILE_TYPE = 'regular-file-bytes';
 const LOWER_HEX_512 = /^[0-9a-f]{128}$/;
 const PORTABLE_ASCII_PATH = /^[A-Za-z0-9._/-]+$/;
 const MAX_PATH_BYTES = 512;
-const MAX_SEGMENT_BYTES = 128;
+// A SHA3-512 content-addressed filename is 128 hexadecimal bytes plus its
+// extension. Keep this aligned with the portable 255-byte filesystem ceiling.
+const MAX_SEGMENT_BYTES = 255;
 const REQUIRED_PATHS = Object.freeze([
   '.gitattributes',
   '.github/workflows/reusable-verify-build.yml',
@@ -103,6 +105,7 @@ const REQUIRED_PATHS = Object.freeze([
   'docs/internal/matrix.md',
   'docs/schema/v3/registry/review-findings.json',
   'docs/schema/v3/registry/review-phase.json',
+  'docs/schema/v3/registry/review-phase.schema.json',
   'package-lock.json',
   'package.json',
   ...V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS,

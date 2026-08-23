@@ -404,6 +404,19 @@ export function verifyV3GroundworkBaselineRecord(record) {
   };
 }
 
+export function serializeV3GroundworkBaselineRecord(record) {
+  let snapshot;
+  try {
+    snapshot = structuredClone(record);
+  } catch {
+    throw new Error('groundwork baseline record must be structured-cloneable data');
+  }
+  verifyV3GroundworkBaselineRecord(snapshot);
+  const bytes = canonicalizeJsonToBytes(snapshot);
+  assert(bytes.byteLength <= V3_GROUNDWORK_BASELINE_MAX_RECORD_BYTES, 'groundwork baseline record exceeds its serialized byte limit');
+  return bytes;
+}
+
 export function compareV3ProtectedTrees(expected, actual, { allowedNewRoots = [] } = {}) {
   verifyProtectedTreeManifest(expected);
   verifyProtectedTreeManifest(actual);

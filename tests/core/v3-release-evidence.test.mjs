@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   runV3ReleaseEvidenceCheck,
   verifyPortablePathCollection,
@@ -115,6 +117,19 @@ test('live v3 release-evidence state is valid for the declared review phase', as
   assert.equal(report.schemas, 12);
   assert(report.profiles >= 7 && report.profiles <= 11);
   assert(report.nodes >= 6 && report.nodes <= 10);
+});
+
+test('release-evidence entry point rejects a legacy phase control before reading evidence', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'qv-v3-release-phase-'));
+  const registry = join(root, 'docs', 'schema', 'v3', 'registry');
+  await mkdir(registry, { recursive: true });
+  const phase = JSON.parse(await readFile('docs/schema/v3/registry/review-phase.json', 'utf8'));
+  phase.format = 'quantum-vault-v3-review-phase/v1';
+  await writeFile(join(registry, 'review-phase.json'), `${JSON.stringify(phase)}\n`);
+  await assert.rejects(
+    () => runV3ReleaseEvidenceCheck({ rootDir: root }),
+    /unsupported v3 review phase format/,
+  );
 });
 
 test('release-evidence progress validation accepts the honest partial graph but not M1', async () => {

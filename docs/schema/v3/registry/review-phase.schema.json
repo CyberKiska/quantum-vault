@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/registry/review-phase.schema.json",
+  "title": "Quantum Vault v3 review phase control",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "claimLimits",
+    "format",
+    "groundworkBaselineRef",
+    "groundworkProtectedPaths",
+    "m1ImplementationRoots",
+    "phase"
+  ],
+  "properties": {
+    "format": { "const": "quantum-vault-v3-review-phase/v2" },
+    "phase": {
+      "enum": ["g0-groundwork", "g0-review", "m1-implementation"]
+    },
+    "m1ImplementationRoots": {
+      "const": [
+        "docs/schema/corpus/v3/vectors",
+        "rust/qv-verify",
+        "src/core/crypto/v3"
+      ]
+    },
+    "groundworkProtectedPaths": {
+      "const": [
+        ".gitattributes",
+        ".github/workflows",
+        ".gitignore",
+        ".nvmrc",
+        "bin",
+        "index.html",
+        "package-lock.json",
+        "package.json",
+        "playwright.config.mjs",
+        "public",
+        "scripts",
+        "src",
+        "style.css",
+        "tests"
+      ]
+    },
+    "groundworkBaselineRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digestAlgorithm", "digestValue", "preimageProfile"],
+      "properties": {
+        "digestAlgorithm": { "const": "SHA3-512" },
+        "digestValue": { "type": "string", "pattern": "^[0-9a-f]{128}$" },
+        "preimageProfile": { "const": "QV-G0-CODE-BASELINE-JCS-v2" }
+      }
+    },
+    "claimLimits": {
+      "const": [
+        "g0-groundwork permits decision correction validators review evidence and explicitly nonconforming provider or resource probes but no v3 implementation path or conforming bytes",
+        "g0-review permits truthful incremental ownership review and disposition progress while the protected code baseline remains unchanged",
+        "while either G0 phase is active the exact protected code baseline must match; any change is explicit through a reviewed baseline update and never authorizes M1",
+        "changing to m1-implementation makes the G0 readiness predicate mandatory in ordinary CI",
+        "the phase marker never substitutes for accepted ADRs review-revision binding finding dispositions or G0 sign-off"
+      ]
+    }
+  }
+}

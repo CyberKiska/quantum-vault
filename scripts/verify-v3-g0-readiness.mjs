@@ -37,7 +37,10 @@ import {
   verifyV3GroundworkBaselineAgainstCurrent,
   verifyV3GroundworkBaselineRecord,
 } from './lib/v3-groundwork-baseline.mjs';
-import { captureV3GroundworkBaseline } from './capture-v3-groundwork-baseline.mjs';
+import {
+  captureV3GroundworkBaseline,
+  verifyV3GroundworkBaselineSourceAgainstRepository,
+} from './capture-v3-groundwork-baseline.mjs';
 import {
   assertV3G0CryptographicallyVerifiedAuthorizationReport,
   verifyV3G0ApprovalSet,
@@ -53,11 +56,15 @@ import {
 } from './lib/v3-g0-disposition.mjs';
 import {
   V3_G0_ACCEPTANCE_SNAPSHOT_PROFILE,
-  V3_G0_M1_IMPLEMENTATION_ROOTS,
   assertV3G0AcceptanceSnapshotEqual,
   captureV3G0AcceptanceSnapshot,
   verifyV3G0AcceptanceSnapshot,
 } from './lib/v3-g0-acceptance-snapshot.mjs';
+import {
+  V3_REVIEW_PHASE_MAX_BYTES,
+  V3_REVIEW_PHASE_PATH,
+  assertV3ReviewPhaseRecord,
+} from './lib/v3-phase.mjs';
 import {
   V3_G0_PREAUTHORIZATION_READINESS_PROFILE,
   buildV3G0FinalReadinessReport,
@@ -1416,6 +1423,31 @@ async function assertPacketRuntimeClosure(bundle, rootDir) {
     );
     assert(Buffer.from(local).equals(Buffer.from(bundled)), `private review packet runtime source differs from executing source: ${path}`);
   }
+  const phaseRecord = parseJsonBytesStrict(
+    reviewBundleBytes(bundle, V3_REVIEW_PHASE_PATH),
+    {
+      source: V3_REVIEW_PHASE_PATH,
+      maxBytes: V3_REVIEW_PHASE_MAX_BYTES,
+      maxDepth: 16,
+    },
+  );
+  assertV3ReviewPhaseRecord(phaseRecord);
+  const baselinePath = `docs/schema/v3/registry/groundwork-baselines/${phaseRecord.groundworkBaselineRef.digestValue}.json`;
+  const baselineRecord = parseJsonBytesStrict(
+    reviewBundleBytes(bundle, baselinePath),
+    {
+      source: baselinePath,
+      maxBytes: V3_GROUNDWORK_BASELINE_MAX_RECORD_BYTES,
+      maxDepth: 64,
+    },
+  );
+  verifyV3GroundworkBaselineRecord(baselineRecord);
+  assert(
+    baselineRecord.digestAlgorithm === phaseRecord.groundworkBaselineRef.digestAlgorithm
+      && baselineRecord.preimageProfile === phaseRecord.groundworkBaselineRef.preimageProfile
+      && baselineRecord.digestValue === phaseRecord.groundworkBaselineRef.digestValue,
+    'private review packet phase does not bind its bundled groundwork baseline record',
+  );
 }
 
 function verifyBundledPreimageSourceMechanism(bundle, preimages, objectTypes) {
@@ -1530,66 +1562,61 @@ async function readCanonicalPinnedJson(path, expectedSha3_512, inputKind, label,
   return parseV3G0PinnedCanonicalJsonBytes({ bytes, expectedSha3_512, inputKind });
 }
 
-function reviewPhaseRecordIsClosed(record) {
-  if (!record || typeof record !== 'object' || Array.isArray(record)) return false;
-  if (JSON.stringify(Object.keys(record).sort(compareText)) !== JSON.stringify([
-    'claimLimits',
-    'format',
-    'groundworkCodeBaseline',
-    'groundworkProtectedPaths',
-    'm1ImplementationRoots',
-    'phase',
-  ])) return false;
-  if (record.format !== 'quantum-vault-v3-review-phase/v1'
-    || !['g0-groundwork', 'g0-review', 'm1-implementation'].includes(record.phase)
-    || !Array.isArray(record.claimLimits)
-    || record.claimLimits.length !== 5
-    || record.claimLimits.some((entry) => typeof entry !== 'string' || entry.length === 0 || entry.length > 2_048)
-    || !Array.isArray(record.groundworkProtectedPaths)
-    || record.groundworkProtectedPaths.length === 0
-    || new Set(record.groundworkProtectedPaths).size !== record.groundworkProtectedPaths.length
-    || JSON.stringify(record.m1ImplementationRoots) !== JSON.stringify(V3_G0_M1_IMPLEMENTATION_ROOTS)) return false;
-  const reference = record.groundworkCodeBaseline;
-  return reference && typeof reference === 'object' && !Array.isArray(reference)
-    && JSON.stringify(Object.keys(reference).sort(compareText))
-      === JSON.stringify(['digestAlgorithm', 'digestValue', 'preimageProfile'])
-    && reference.digestAlgorithm === 'SHA3-512'
-    && SHA3_512_HEX.test(reference.digestValue)
-    && ['QV-G0-CODE-BASELINE-JCS-v1', 'QV-G0-CODE-BASELINE-JCS-v2'].includes(reference.preimageProfile);
-}
-
 async function loadV3G0ReviewPhaseVerification({
   groundworkBaselineVerification,
   privateReviewBundle,
   resolvedRoot,
   verifiedPacket,
 }) {
-  const phasePath = 'docs/schema/v3/registry/review-phase.json';
+  const phasePath = V3_REVIEW_PHASE_PATH;
   const liveBytes = await readBoundedV3ReviewFile(
     resolve(resolvedRoot, phasePath),
-    1024 * 1024,
+    V3_REVIEW_PHASE_MAX_BYTES,
     phasePath,
     { rootDir: resolvedRoot },
   );
   const phaseRecord = parseJsonBytesStrict(liveBytes, {
     source: phasePath,
-    maxBytes: 1024 * 1024,
-    maxDepth: 64,
+    maxBytes: V3_REVIEW_PHASE_MAX_BYTES,
+    maxDepth: 16,
   });
   const packetBytes = verifiedPacket ? reviewBundleBytes(privateReviewBundle, phasePath) : null;
+  let phaseValidationError = null;
+  try {
+    assertV3ReviewPhaseRecord(phaseRecord);
+  } catch (error) {
+    phaseValidationError = error;
+  }
+  const baselinePath = phaseValidationError
+    ? null
+    : `docs/schema/v3/registry/groundwork-baselines/${phaseRecord.groundworkBaselineRef.digestValue}.json`;
+  let packetBaselineBytes = null;
+  if (verifiedPacket && baselinePath !== null) {
+    try {
+      packetBaselineBytes = reviewBundleBytes(privateReviewBundle, baselinePath);
+    } catch {
+      // Converted to an explicit fail-closed status below.
+    }
+  }
   let status = 'live-directory-diagnostic';
-  if (!reviewPhaseRecordIsClosed(phaseRecord)) {
+  if (phaseValidationError) {
     status = 'invalid-closed-phase-record';
   } else if (verifiedPacket && !Buffer.from(packetBytes).equals(Buffer.from(liveBytes))) {
     status = 'packet-live-phase-divergence';
+  } else if (verifiedPacket && packetBaselineBytes === null) {
+    status = 'packet-missing-phase-baseline-record';
+  } else if (verifiedPacket
+    && groundworkBaselineVerification.status === 'verified-exact-current-protected-tree'
+    && digestHex(packetBaselineBytes) !== groundworkBaselineVerification.inputFileSha3_512) {
+    status = 'packet-external-baseline-divergence';
   } else if (verifiedPacket && phaseRecord.phase !== 'g0-review') {
     status = 'verified-packet-live-non-review-phase';
   } else if (verifiedPacket
     && (groundworkBaselineVerification.status !== 'verified-exact-current-protected-tree'
-      || phaseRecord.groundworkCodeBaseline.digestAlgorithm !== 'SHA3-512'
-      || phaseRecord.groundworkCodeBaseline.preimageProfile
+      || phaseRecord.groundworkBaselineRef.digestAlgorithm !== 'SHA3-512'
+      || phaseRecord.groundworkBaselineRef.preimageProfile
         !== groundworkBaselineVerification.record.preimageProfile
-      || phaseRecord.groundworkCodeBaseline.digestValue
+      || phaseRecord.groundworkBaselineRef.digestValue
         !== groundworkBaselineVerification.recordDigestValue
       || JSON.stringify(phaseRecord.groundworkProtectedPaths)
         !== JSON.stringify(groundworkBaselineVerification.record.subject.manifest.paths))) {
@@ -1599,6 +1626,8 @@ async function loadV3G0ReviewPhaseVerification({
   }
   return {
     liveFileSha3_512: digestHex(liveBytes),
+    packetBaselineFileSha3_512: packetBaselineBytes === null ? null : digestHex(packetBaselineBytes),
+    packetBaselinePath: baselinePath,
     packetFileSha3_512: packetBytes === null ? null : digestHex(packetBytes),
     phaseRecord,
     status,
@@ -1688,6 +1717,10 @@ async function loadV3G0ReadinessInputs(options = {}) {
       baselineBytes,
       currentRecord,
       expectedBaselineFileSha3_512: normalizedOptions.groundworkBaselineSha3_512,
+    });
+    await verifyV3GroundworkBaselineSourceAgainstRepository({
+      record: groundworkBaselineVerification.record,
+      rootDir: resolvedRoot,
     });
   }
   let acceptanceSnapshotVerification = {

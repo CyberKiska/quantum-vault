@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFile as execFileCallback } from 'node:child_process';
 import test from 'node:test';
-import { chmod, mkdtemp, mkdir, rename, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 import {
   captureV3GroundworkBaseline,
+  verifyV3GroundworkBaselineSourceAgainstRepository,
   writeV3GroundworkBaselineRecord,
 } from '../../scripts/capture-v3-groundwork-baseline.mjs';
 import {
@@ -14,9 +16,16 @@ import {
   buildV3GroundworkBaselineRecord,
   buildV3GroundworkProtectedTree,
   compareV3ProtectedTrees,
+  serializeV3GroundworkBaselineRecord,
   verifyV3GroundworkBaselineAgainstCurrent,
   verifyV3GroundworkBaselineRecord,
 } from '../../scripts/lib/v3-groundwork-baseline.mjs';
+import {
+  V3_GROUNDWORK_PROTECTED_PATHS,
+  V3_M1_IMPLEMENTATION_ROOTS,
+  V3_REVIEW_PHASE_CLAIM_LIMITS,
+  V3_REVIEW_PHASE_FORMAT,
+} from '../../scripts/lib/v3-phase.mjs';
 
 const EMPTY_SHA3_512 = 'a69f73cca23a9ac5c8b567dc185a756e97c982164fe25859e0d1dcc1475c80a615b2123af1f5f94c11e3e9402c3ac558f500199d95b6d3e301758586281dcd26';
 const execFile = promisify(execFileCallback);
@@ -42,11 +51,26 @@ async function git(root, ...args) {
 async function gitFixtureRoot() {
   const root = await mkdtemp(join(tmpdir(), 'qv-v3-baseline-git-'));
   await mkdir(join(root, 'docs', 'schema', 'v3', 'registry'), { recursive: true });
-  await mkdir(join(root, 'src'));
+  for (const directory of ['.github/workflows', 'bin', 'public', 'scripts', 'src', 'tests']) {
+    await mkdir(join(root, directory), { recursive: true });
+  }
   await writeFile(join(root, 'docs', 'schema', 'v3', 'registry', 'review-phase.json'), `${JSON.stringify({
-    format: 'quantum-vault-v3-review-phase/v1',
-    groundworkProtectedPaths: ['src'],
+    claimLimits: [...V3_REVIEW_PHASE_CLAIM_LIMITS],
+    format: V3_REVIEW_PHASE_FORMAT,
+    groundworkBaselineRef: {
+      digestAlgorithm: 'SHA3-512',
+      digestValue: '0'.repeat(128),
+      preimageProfile: 'QV-G0-CODE-BASELINE-JCS-v2',
+    },
+    groundworkProtectedPaths: [...V3_GROUNDWORK_PROTECTED_PATHS],
+    m1ImplementationRoots: [...V3_M1_IMPLEMENTATION_ROOTS],
+    phase: 'g0-groundwork',
   }, null, 2)}\n`);
+  for (const file of [
+    '.gitattributes', '.gitignore', '.nvmrc', 'index.html', 'package-lock.json',
+    'package.json', 'playwright.config.mjs', 'style.css',
+  ]) await writeFile(join(root, file), file === '.gitignore' ? '# fixture\n' : `${file}\n`);
+  await writeFile(join(root, '.github', 'workflows', 'ci.yml'), 'name: fixture\n');
   await writeFile(join(root, 'src', 'core.js'), 'export const core = 1;\n');
   await writeFile(join(root, 'unprotected.txt'), 'initial\n');
   await git(root, 'init', '--quiet');
@@ -331,6 +355,73 @@ test('capture compares live bytes with pinned Git despite ignored and index-hidd
   );
 });
 
+test('baseline-source verification reconstructs the protected manifest from its ancestor Git tree', async () => {
+  const root = await gitFixtureRoot();
+  const record = await captureV3GroundworkBaseline({ rootDir: root });
+  const mutableRecord = structuredClone(record);
+  const pendingVerification = verifyV3GroundworkBaselineSourceAgainstRepository({
+    rootDir: root,
+    record: mutableRecord,
+  });
+  mutableRecord.subject.source.gitCommit = '9'.repeat(40);
+  mutableRecord.digestValue = '8'.repeat(128);
+  const report = await pendingVerification;
+  assert.equal(report.sourceGitCommit, record.subject.source.gitCommit);
+  assert.equal(report.sourceGitTree, record.subject.source.gitTree);
+  assert.equal(report.currentGitCommit, record.subject.source.gitCommit);
+
+  const forgedManifest = structuredClone(record.subject.manifest);
+  forgedManifest.files[0].sha3_512 = '9'.repeat(128);
+  const forgedRecord = buildV3GroundworkBaselineRecord({
+    manifest: forgedManifest,
+    source: record.subject.source,
+  });
+  await assert.rejects(
+    () => verifyV3GroundworkBaselineSourceAgainstRepository({ rootDir: root, record: forgedRecord }),
+    /groundwork baseline source manifest differs from pinned Git tree: .*changed=/,
+  );
+});
+
+test('baseline-source verification rejects committed protected drift hidden by live bytes', async () => {
+  const root = await gitFixtureRoot();
+  const record = await captureV3GroundworkBaseline({ rootDir: root });
+  await writeFile(join(root, 'src', 'core.js'), 'export const core = "changed in HEAD";\n');
+  await git(root, 'add', 'src/core.js');
+  await git(root, 'commit', '--quiet', '-m', 'change protected source');
+  await git(root, 'update-index', '--assume-unchanged', 'src/core.js');
+  await writeFile(join(root, 'src', 'core.js'), 'export const core = 1;\n');
+  await assert.rejects(
+    () => verifyV3GroundworkBaselineSourceAgainstRepository({ rootDir: root, record }),
+    /current Git HEAD protected manifest differs from pinned Git tree: .*changed=src\/core\.js/,
+  );
+});
+
+test('baseline-source verification rejects staged protected drift even when live bytes match HEAD', async () => {
+  const root = await gitFixtureRoot();
+  const record = await captureV3GroundworkBaseline({ rootDir: root });
+  await writeFile(join(root, 'src', 'core.js'), 'export const core = "staged";\n');
+  await git(root, 'add', 'src/core.js');
+  await writeFile(join(root, 'src', 'core.js'), 'export const core = 1;\n');
+  await assert.rejects(
+    () => verifyV3GroundworkBaselineSourceAgainstRepository({ rootDir: root, record }),
+    /protected groundwork paths or review-phase control are not clean before baseline-source verification/,
+  );
+});
+
+test('baseline-source verification rejects a skip-worktree phase substitution', async () => {
+  const root = await gitFixtureRoot();
+  const record = await captureV3GroundworkBaseline({ rootDir: root });
+  const phasePath = join(root, 'docs', 'schema', 'v3', 'registry', 'review-phase.json');
+  const phase = JSON.parse(await readFile(phasePath, 'utf8'));
+  await git(root, 'update-index', '--skip-worktree', 'docs/schema/v3/registry/review-phase.json');
+  phase.phase = 'g0-review';
+  await writeFile(phasePath, `${JSON.stringify(phase, null, 2)}\n`);
+  await assert.rejects(
+    () => verifyV3GroundworkBaselineSourceAgainstRepository({ rootDir: root, record }),
+    /current live review-phase control differs from pinned Git tree/,
+  );
+});
+
 test('record writer rejects symlinked output components and existing-record links', async () => {
   const directoryRoot = await fixtureRoot();
   const directoryManifest = await buildV3GroundworkProtectedTree({
@@ -365,4 +456,57 @@ test('record writer rejects symlinked output components and existing-record link
     () => writeV3GroundworkBaselineRecord(fileRoot, fileRecord),
     /existing groundwork baseline record must be a regular non-symlink file/,
   );
+});
+
+test('record writer emits canonical bytes and is idempotent across member insertion order', async () => {
+  const root = await fixtureRoot();
+  const manifest = await buildV3GroundworkProtectedTree({
+    rootDir: root,
+    paths: ['scripts', 'src'],
+  });
+  const record = buildV3GroundworkBaselineRecord({ manifest, source: source() });
+  const recordSnapshot = structuredClone(record);
+  const expectedBytes = Buffer.from(canonicalizeJsonToBytes(recordSnapshot));
+  await mkdir(join(root, 'docs', 'schema', 'v3', 'registry'), { recursive: true });
+  const pendingWrite = writeV3GroundworkBaselineRecord(root, record);
+  record.subject.source.gitCommit = '9'.repeat(40);
+  record.digestValue = '8'.repeat(128);
+  const path = await pendingWrite;
+  const bytes = await readFile(path);
+  assert(path.endsWith(`${recordSnapshot.digestValue}.json`));
+  assert(bytes.equals(expectedBytes));
+  assert(bytes.equals(Buffer.from(serializeV3GroundworkBaselineRecord(recordSnapshot))));
+  assert.notEqual(bytes.at(-1), 0x0a);
+
+  const reordered = {
+    subject: {
+      source: recordSnapshot.subject.source,
+      manifest: recordSnapshot.subject.manifest,
+    },
+    preimageProfile: recordSnapshot.preimageProfile,
+    format: recordSnapshot.format,
+    digestValue: recordSnapshot.digestValue,
+    digestAlgorithm: recordSnapshot.digestAlgorithm,
+  };
+  assert.equal(await writeV3GroundworkBaselineRecord(root, reordered), path);
+  assert((await readFile(path)).equals(bytes));
+});
+
+test('record writer preserves a conflicting pre-existing record', async () => {
+  const root = await fixtureRoot();
+  const manifest = await buildV3GroundworkProtectedTree({
+    rootDir: root,
+    paths: ['scripts', 'src'],
+  });
+  const record = buildV3GroundworkBaselineRecord({ manifest, source: source() });
+  const directory = join(root, 'docs', 'schema', 'v3', 'registry', 'groundwork-baselines');
+  await mkdir(directory, { recursive: true });
+  const path = join(directory, `${record.digestValue}.json`);
+  const conflicting = Buffer.alloc(serializeV3GroundworkBaselineRecord(record).byteLength, 0x78);
+  await writeFile(path, conflicting);
+  await assert.rejects(
+    () => writeV3GroundworkBaselineRecord(root, record),
+    /existing groundwork baseline record differs/,
+  );
+  assert((await readFile(path)).equals(conflicting));
 });

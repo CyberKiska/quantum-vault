@@ -1,43 +1,27 @@
-import { createHash } from 'node:crypto';
-import { access, lstat, readdir } from 'node:fs/promises';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { lstat, readdir } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
 import { runV3AdrCompletenessCheck, runV3AdrProgressCheck } from './verify-v3-adr-completeness.mjs';
 import { runV3G0ReadinessCheck } from './verify-v3-g0-readiness.mjs';
 import { runV3ReviewDispositionCheck, runV3ReviewProgressCheck } from './verify-v3-review-dispositions.mjs';
-import { readJsonStrict } from './lib/strict-json.mjs';
-import { V3_REVIEW_PHASES } from './lib/v3-phase.mjs';
+import {
+  V3_GROUNDWORK_BASELINE_MAX_RECORD_BYTES,
+  V3_GROUNDWORK_BASELINE_PROFILE,
+  buildV3GroundworkProtectedTree,
+  verifyV3GroundworkBaselineAgainstCurrent,
+  verifyV3GroundworkBaselineRecord,
+} from './lib/v3-groundwork-baseline.mjs';
+import {
+  V3_GROUNDWORK_PROTECTED_PATHS,
+  V3_M1_IMPLEMENTATION_ROOTS,
+  assertV3ReviewPhaseRecord,
+  readV3ReviewPhaseRecordWithBytes,
+} from './lib/v3-phase.mjs';
+import { parseJsonBytesStrict, readJsonStrict } from './lib/strict-json.mjs';
 import { readBoundedV3ReviewFile } from './build-v3-private-review-bundle.mjs';
+import { verifyV3GroundworkBaselineSourceAgainstRepository } from './capture-v3-groundwork-baseline.mjs';
 
-const ALLOWED_PHASES = new Set(V3_REVIEW_PHASES);
-const CODE_BASELINE_PROFILE = 'QV-G0-CODE-BASELINE-JCS-v1';
-const SHA3_512_HEX = /^[0-9a-f]{128}$/;
-const MAX_BASELINE_FILE_BYTES = 16 * 1024 * 1024;
-const MAX_BASELINE_TOTAL_BYTES = 64 * 1024 * 1024;
-const MAX_BASELINE_FILES = 8192;
-const MAX_BASELINE_DEPTH = 32;
-const REQUIRED_M1_IMPLEMENTATION_ROOTS = Object.freeze([
-  'docs/schema/corpus/v3/vectors',
-  'rust/qv-verify',
-  'src/core/crypto/v3',
-]);
-const REQUIRED_GROUNDWORK_PROTECTED_PATHS = Object.freeze([
-  '.gitattributes',
-  '.github/workflows',
-  '.gitignore',
-  '.nvmrc',
-  'bin',
-  'index.html',
-  'package-lock.json',
-  'package.json',
-  'playwright.config.mjs',
-  'public',
-  'scripts',
-  'src',
-  'style.css',
-  'tests',
-]);
+const GROUNDWORK_BASELINE_DIRECTORY = 'docs/schema/v3/registry/groundwork-baselines';
 const ALLOWED_REPOSITORY_ROOT_ENTRIES = new Set([
   '.DS_Store', '.git', '.gitattributes', '.github', '.gitignore', '.nvmrc', '.vscode',
   'CONTRIBUTING.md', 'LICENSE', 'README.md', 'bin', 'dist', 'docs', 'examples', 'index.html',
@@ -55,101 +39,63 @@ function compareText(left, right) {
   return 0;
 }
 
-function portablePath(value) {
-  return value.split(sep).join('/');
+async function readV3GroundworkBaselineRecord({ rootDir, reference } = {}) {
+  assert(typeof rootDir === 'string' && rootDir.length > 0, 'rootDir is required to load the groundwork baseline record');
+  let referenceSnapshot;
+  try {
+    referenceSnapshot = structuredClone(reference);
+  } catch {
+    throw new Error('groundwork baseline reference must be structured-cloneable data');
+  }
+  assert(referenceSnapshot && typeof referenceSnapshot === 'object' && !Array.isArray(referenceSnapshot), 'groundwork baseline reference must be an object');
+  assert(JSON.stringify(Object.keys(referenceSnapshot).sort(compareText))
+    === JSON.stringify(['digestAlgorithm', 'digestValue', 'preimageProfile']), 'groundwork baseline reference member set mismatch');
+  assert(referenceSnapshot.digestAlgorithm === 'SHA3-512', 'groundwork baseline reference digest algorithm mismatch');
+  assert(referenceSnapshot.preimageProfile === V3_GROUNDWORK_BASELINE_PROFILE, 'groundwork baseline reference profile mismatch');
+  assert(typeof referenceSnapshot.digestValue === 'string' && /^[0-9a-f]{128}$/.test(referenceSnapshot.digestValue), 'groundwork baseline reference digest is invalid');
+  const relativePath = `${GROUNDWORK_BASELINE_DIRECTORY}/${referenceSnapshot.digestValue}.json`;
+  const bytes = await readBoundedV3ReviewFile(
+    resolve(rootDir, relativePath),
+    V3_GROUNDWORK_BASELINE_MAX_RECORD_BYTES,
+    relativePath,
+    { rootDir },
+  );
+  const record = parseJsonBytesStrict(bytes, {
+    maxBytes: V3_GROUNDWORK_BASELINE_MAX_RECORD_BYTES,
+    maxDepth: 64,
+    source: relativePath,
+  });
+  verifyV3GroundworkBaselineRecord(record);
+  assert(record.digestAlgorithm === referenceSnapshot.digestAlgorithm
+    && record.preimageProfile === referenceSnapshot.preimageProfile
+    && record.digestValue === referenceSnapshot.digestValue,
+  'content-addressed groundwork baseline record does not match its phase reference or filename');
+  assert(JSON.stringify(record.subject.manifest.paths) === JSON.stringify(V3_GROUNDWORK_PROTECTED_PATHS), 'groundwork baseline record paths differ from the verifier-owned closed set');
+  return { bytes, record };
 }
 
-async function collectBaselineFiles(directory, rootDir, out, depth = 0) {
-  if (depth > MAX_BASELINE_DEPTH) throw new Error(`groundwork code baseline exceeds directory depth ${MAX_BASELINE_DEPTH}`);
-  const entries = await readdir(directory, { withFileTypes: true });
-  for (const entry of entries.sort((left, right) => compareText(left.name, right.name))) {
-    const path = join(directory, entry.name);
-    const relativePath = portablePath(relative(rootDir, path));
-    if (entry.isSymbolicLink()) throw new Error(`groundwork code baseline forbids symbolic links: ${relativePath}`);
-    if (entry.isDirectory()) {
-      await collectBaselineFiles(path, rootDir, out, depth + 1);
-    } else if (entry.isFile()) {
-      out.push({ path, relativePath });
-      if (out.length > MAX_BASELINE_FILES) throw new Error(`groundwork code baseline exceeds ${MAX_BASELINE_FILES} files`);
-    } else {
-      throw new Error(`groundwork code baseline contains unsupported filesystem entry: ${relativePath}`);
-    }
-  }
+export async function loadV3GroundworkBaselineRecord(options = {}) {
+  return (await readV3GroundworkBaselineRecord(options)).record;
 }
 
-export async function buildGroundworkCodeBaseline({ rootDir, paths }) {
-  assert(Array.isArray(paths) && paths.length > 0, 'groundwork protected-path set is missing');
-  assert(new Set(paths).size === paths.length, 'groundwork protected-path set contains duplicates');
-  assert(JSON.stringify(paths) === JSON.stringify([...paths].sort(compareText)), 'groundwork protected-path set must be sorted');
-  const filesToRead = [];
-  for (const protectedPath of paths) {
-    assert(typeof protectedPath === 'string' && protectedPath.length > 0 && !protectedPath.startsWith('/') && !protectedPath.split('/').includes('..'), `invalid groundwork protected path ${protectedPath}`);
-    const absolutePath = resolve(rootDir, protectedPath);
-    const info = await lstat(absolutePath);
-    assert(!info.isSymbolicLink(), `groundwork code baseline forbids symbolic links: ${protectedPath}`);
-    if (info.isDirectory()) {
-      await collectBaselineFiles(absolutePath, rootDir, filesToRead);
-    } else if (info.isFile()) {
-      filesToRead.push({ path: absolutePath, relativePath: portablePath(protectedPath) });
-    } else {
-      throw new Error(`groundwork code baseline contains unsupported filesystem entry: ${protectedPath}`);
-    }
-  }
-  const files = [];
-  let totalBytes = 0;
-  for (const entry of filesToRead.sort((left, right) => compareText(left.relativePath, right.relativePath))) {
-    const remainingBytes = MAX_BASELINE_TOTAL_BYTES - totalBytes;
-    if (remainingBytes < 1) throw new Error(`groundwork baseline exceeds ${MAX_BASELINE_TOTAL_BYTES} total bytes`);
-    const bytes = await readBoundedV3ReviewFile(
-      entry.path,
-      Math.min(MAX_BASELINE_FILE_BYTES, remainingBytes),
-      entry.relativePath,
-    );
-    totalBytes += bytes.byteLength;
-    if (totalBytes > MAX_BASELINE_TOTAL_BYTES) throw new Error(`groundwork baseline exceeds ${MAX_BASELINE_TOTAL_BYTES} total bytes`);
-    files.push({
-      byteLength: bytes.byteLength,
-      path: entry.relativePath,
-      sha3_512: createHash('sha3-512').update(bytes).digest('hex'),
-    });
-  }
-  const manifest = {
-    files,
-    format: 'quantum-vault-v3-groundwork-code-baseline/v1',
-    paths,
-  };
-  return {
-    digestAlgorithm: 'SHA3-512',
-    digestValue: createHash('sha3-512').update(canonicalizeJsonToBytes(manifest)).digest('hex'),
-    manifest,
-    preimageProfile: CODE_BASELINE_PROFILE,
-  };
-}
-
-export function evaluateV3ReviewPhase({ phaseRecord, detectedImplementationRoots, computedGroundworkCodeBaseline }) {
-  assert(phaseRecord?.format === 'quantum-vault-v3-review-phase/v1', 'review phase format mismatch');
-  assert(ALLOWED_PHASES.has(phaseRecord.phase), 'review phase is unknown');
-  assert(Array.isArray(phaseRecord.m1ImplementationRoots) && phaseRecord.m1ImplementationRoots.length > 0, 'M1 implementation-root set is missing');
-  assert(new Set(phaseRecord.m1ImplementationRoots).size === phaseRecord.m1ImplementationRoots.length, 'M1 implementation-root set contains duplicates');
-  assert(JSON.stringify(phaseRecord.m1ImplementationRoots) === JSON.stringify([...phaseRecord.m1ImplementationRoots].sort(compareText)), 'M1 implementation-root set must be sorted');
-  assert(JSON.stringify(phaseRecord.m1ImplementationRoots) === JSON.stringify(REQUIRED_M1_IMPLEMENTATION_ROOTS), 'M1 implementation-root set differs from the verifier-owned closed set');
+export function evaluateV3ReviewPhase({
+  phaseRecord,
+  detectedImplementationRoots,
+  groundworkBaselineRecord,
+  currentGroundworkManifest,
+}) {
+  assertV3ReviewPhaseRecord(phaseRecord);
   assert(Array.isArray(detectedImplementationRoots), 'detected M1 implementation roots are missing');
   assert(detectedImplementationRoots.every((path) => phaseRecord.m1ImplementationRoots.includes(path)), 'an unregistered M1 implementation root was reported');
-  assert(Array.isArray(phaseRecord.groundworkProtectedPaths) && phaseRecord.groundworkProtectedPaths.length > 0, 'groundwork protected-path set is missing');
-  assert(new Set(phaseRecord.groundworkProtectedPaths).size === phaseRecord.groundworkProtectedPaths.length, 'groundwork protected-path set contains duplicates');
-  assert(JSON.stringify(phaseRecord.groundworkProtectedPaths) === JSON.stringify([...phaseRecord.groundworkProtectedPaths].sort(compareText)), 'groundwork protected-path set must be sorted');
-  assert(JSON.stringify(phaseRecord.groundworkProtectedPaths) === JSON.stringify(REQUIRED_GROUNDWORK_PROTECTED_PATHS), 'groundwork protected-path set differs from the verifier-owned closed set');
-  assert(phaseRecord.groundworkCodeBaseline?.digestAlgorithm === 'SHA3-512', 'groundwork code baseline must use SHA3-512');
-  assert(phaseRecord.groundworkCodeBaseline?.preimageProfile === CODE_BASELINE_PROFILE, 'groundwork code baseline profile mismatch');
-  assert(SHA3_512_HEX.test(phaseRecord.groundworkCodeBaseline?.digestValue), 'groundwork code baseline digest must be 128 lowercase hexadecimal characters');
+  verifyV3GroundworkBaselineRecord(groundworkBaselineRecord);
+  assert(groundworkBaselineRecord.digestAlgorithm === phaseRecord.groundworkBaselineRef.digestAlgorithm
+    && groundworkBaselineRecord.preimageProfile === phaseRecord.groundworkBaselineRef.preimageProfile
+    && groundworkBaselineRecord.digestValue === phaseRecord.groundworkBaselineRef.digestValue,
+  'groundwork baseline record does not match the review phase reference');
+  assert(JSON.stringify(groundworkBaselineRecord.subject.manifest.paths) === JSON.stringify(V3_GROUNDWORK_PROTECTED_PATHS), 'groundwork baseline record paths differ from the verifier-owned closed set');
+  verifyV3GroundworkBaselineAgainstCurrent(groundworkBaselineRecord, currentGroundworkManifest);
   if (phaseRecord.phase !== 'm1-implementation' && detectedImplementationRoots.length > 0) {
     throw new Error(`M1 implementation exists before G0 acceptance: ${detectedImplementationRoots.join(', ')}`);
-  }
-  if (phaseRecord.phase !== 'm1-implementation') {
-    assert(computedGroundworkCodeBaseline?.digestAlgorithm === phaseRecord.groundworkCodeBaseline.digestAlgorithm
-      && computedGroundworkCodeBaseline?.preimageProfile === phaseRecord.groundworkCodeBaseline.preimageProfile
-      && computedGroundworkCodeBaseline?.digestValue === phaseRecord.groundworkCodeBaseline.digestValue,
-    'production code differs from the frozen G0 groundwork baseline');
   }
   return {
     phase: phaseRecord.phase,
@@ -173,32 +119,67 @@ export function g0ReviewValidationModeForDispositionStatus(status) {
   throw new Error(`unsupported review-disposition status during g0-review: ${status}`);
 }
 
-async function pathExists(path) {
-  try {
-    await access(path);
-    return true;
-  } catch (error) {
-    if (error?.code === 'ENOENT') return false;
-    throw error;
+async function realDirectoryNamespaceEntryExists(rootDir, relativePath) {
+  const segments = relativePath.split('/');
+  let path = resolve(rootDir);
+  for (const [index, segment] of segments.entries()) {
+    path = resolve(path, segment);
+    let info;
+    try {
+      info = await lstat(path);
+    } catch (error) {
+      if (error?.code === 'ENOENT') return false;
+      throw error;
+    }
+    assert(!info.isSymbolicLink(), `M1 implementation-root path contains a symbolic link: ${relativePath}`);
+    assert(info.isDirectory(), `M1 implementation-root path contains a non-directory entry: ${relativePath}`);
+    if (index === segments.length - 1) return true;
   }
+  return false;
+}
+
+export async function detectV3M1ImplementationRoots(rootDir) {
+  assert(typeof rootDir === 'string' && rootDir.length > 0, 'rootDir is required to inspect M1 implementation roots');
+  const detected = [];
+  for (const relativePath of V3_M1_IMPLEMENTATION_ROOTS) {
+    if (await realDirectoryNamespaceEntryExists(rootDir, relativePath)) detected.push(relativePath);
+  }
+  return detected;
+}
+
+async function assertClosedRepositoryRoot(rootDir) {
+  const rootEntries = await readdir(rootDir);
+  const unexpected = rootEntries
+    .filter((entry) => !ALLOWED_REPOSITORY_ROOT_ENTRIES.has(entry))
+    .sort(compareText);
+  assert(unexpected.length === 0, `unregistered repository root entries may hide implementation: ${unexpected.join(', ')}`);
 }
 
 export async function runV3ReviewStateCheck({ rootDir } = {}) {
   const scriptDir = dirname(fileURLToPath(import.meta.url));
   const resolvedRoot = rootDir || resolve(scriptDir, '..');
-  const phaseRecord = await readJsonStrict(resolve(resolvedRoot, 'docs/schema/v3/registry/review-phase.json'));
-  const rootEntries = await readdir(resolvedRoot);
-  const unexpectedRootEntries = rootEntries.filter((entry) => !ALLOWED_REPOSITORY_ROOT_ENTRIES.has(entry)).sort(compareText);
-  assert(unexpectedRootEntries.length === 0, `unregistered repository root entries may hide implementation: ${unexpectedRootEntries.join(', ')}`);
-  const computedGroundworkCodeBaseline = await buildGroundworkCodeBaseline({
+  const initialPhase = await readV3ReviewPhaseRecordWithBytes({ rootDir: resolvedRoot });
+  const phaseRecord = initialPhase.record;
+  await assertClosedRepositoryRoot(resolvedRoot);
+  const initialBaseline = await readV3GroundworkBaselineRecord({
     rootDir: resolvedRoot,
-    paths: phaseRecord.groundworkProtectedPaths,
+    reference: phaseRecord.groundworkBaselineRef,
   });
-  const detectedImplementationRoots = [];
-  for (const relativePath of phaseRecord.m1ImplementationRoots || []) {
-    if (await pathExists(resolve(resolvedRoot, relativePath))) detectedImplementationRoots.push(relativePath);
-  }
-  const phase = evaluateV3ReviewPhase({ phaseRecord, detectedImplementationRoots, computedGroundworkCodeBaseline });
+  const initialSource = await verifyV3GroundworkBaselineSourceAgainstRepository({
+    record: initialBaseline.record,
+    rootDir: resolvedRoot,
+  });
+  const currentGroundworkManifest = await buildV3GroundworkProtectedTree({
+    rootDir: resolvedRoot,
+    paths: [...V3_GROUNDWORK_PROTECTED_PATHS],
+  });
+  const detectedImplementationRoots = await detectV3M1ImplementationRoots(resolvedRoot);
+  const phase = evaluateV3ReviewPhase({
+    currentGroundworkManifest,
+    detectedImplementationRoots,
+    groundworkBaselineRecord: initialBaseline.record,
+    phaseRecord,
+  });
   if (phase.requireBlockedSnapshot) {
     await runV3AdrCompletenessCheck({ registryDir: resolve(resolvedRoot, 'docs/schema/v3/registry') });
     await runV3ReviewDispositionCheck({
@@ -219,13 +200,42 @@ export async function runV3ReviewStateCheck({ rootDir } = {}) {
         registryDir: resolve(resolvedRoot, 'docs/schema/v3/registry'),
         releaseEvidenceDir: resolve(resolvedRoot, 'docs/schema/v3/release-evidence'),
       });
-      assert(readiness.ready, `terminal G0 review state is not ready: ${readiness.blockers.map((blocker) => blocker.code).join(', ')}`);
+      assert(readiness.result === 'verified-ready', `terminal G0 review state is not ready: ${readiness.blockers.map((blocker) => blocker.code).join(', ')}`);
     } else {
       await runV3ReviewProgressCheck({ registryDir: resolve(resolvedRoot, 'docs/schema/v3/registry') });
     }
   } else {
     verifyV3M1AcceptanceCheckpoint();
   }
+  const [finalPhase, finalBaseline, finalGroundworkManifest, finalSource] = await Promise.all([
+    readV3ReviewPhaseRecordWithBytes({ rootDir: resolvedRoot }),
+    readV3GroundworkBaselineRecord({
+      rootDir: resolvedRoot,
+      reference: phaseRecord.groundworkBaselineRef,
+    }),
+    buildV3GroundworkProtectedTree({
+      rootDir: resolvedRoot,
+      paths: [...V3_GROUNDWORK_PROTECTED_PATHS],
+    }),
+    verifyV3GroundworkBaselineSourceAgainstRepository({
+      record: initialBaseline.record,
+      rootDir: resolvedRoot,
+    }),
+  ]);
+  assert(Buffer.from(finalPhase.bytes).equals(Buffer.from(initialPhase.bytes)), 'review phase control changed during review-state verification');
+  assert(Buffer.from(finalBaseline.bytes).equals(Buffer.from(initialBaseline.bytes)), 'groundwork baseline record changed during review-state verification');
+  assert(finalSource.currentGitCommit === initialSource.currentGitCommit
+    && finalSource.currentGitTree === initialSource.currentGitTree,
+  'Git HEAD or tree changed during review-state verification');
+  await assertClosedRepositoryRoot(resolvedRoot);
+  const finalImplementationRoots = await detectV3M1ImplementationRoots(resolvedRoot);
+  assert(JSON.stringify(finalImplementationRoots) === JSON.stringify(detectedImplementationRoots), 'M1 implementation-root state changed during review-state verification');
+  evaluateV3ReviewPhase({
+    currentGroundworkManifest: finalGroundworkManifest,
+    detectedImplementationRoots: finalImplementationRoots,
+    groundworkBaselineRecord: finalBaseline.record,
+    phaseRecord: finalPhase.record,
+  });
   return phase;
 }
 

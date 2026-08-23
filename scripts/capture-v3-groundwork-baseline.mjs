@@ -14,16 +14,20 @@ import {
   buildV3GroundworkBaselineRecord,
   buildV3GroundworkProtectedTree,
   compareV3ProtectedTrees,
+  serializeV3GroundworkBaselineRecord,
   verifyV3GroundworkBaselineRecord,
 } from './lib/v3-groundwork-baseline.mjs';
+import {
+  V3_REVIEW_PHASE_MAX_BYTES,
+  V3_REVIEW_PHASE_PATH,
+  assertV3ReviewPhaseRecord,
+} from './lib/v3-phase.mjs';
 import { parseJsonBytesStrict } from './lib/strict-json.mjs';
 
 const execFile = promisify(execFileCallback);
 const MAX_GIT_OUTPUT_BYTES = 4 * 1024 * 1024;
 const MAX_GIT_TREE_OUTPUT_BYTES = V3_GROUNDWORK_BASELINE_MAX_FILES * (4096 + 256) + 1;
 const GIT_TIMEOUT_MS = 60_000;
-const REVIEW_PHASE_MAX_BYTES = 1024 * 1024;
-const REVIEW_PHASE_PATH = 'docs/schema/v3/registry/review-phase.json';
 const GIT_OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const EMPTY_SHA3_512 = 'a69f73cca23a9ac5c8b567dc185a756e97c982164fe25859e0d1dcc1475c80a615b2123af1f5f94c11e3e9402c3ac558f500199d95b6d3e301758586281dcd26';
 
@@ -59,6 +63,17 @@ const CONTROLLED_GIT_ENV = (() => {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
+}
+
+function snapshotGroundworkBaselineRecord(record, label) {
+  let snapshot;
+  try {
+    snapshot = structuredClone(record);
+  } catch {
+    throw new Error(`${label} must be structured-cloneable data`);
+  }
+  verifyV3GroundworkBaselineRecord(snapshot);
+  return snapshot;
 }
 
 async function gitText(rootDir, args) {
@@ -131,12 +146,12 @@ async function assertExpectedGitRepository(rootDir) {
   assert(objectFormat === 'sha1' || objectFormat === 'sha256', 'Git repository object format is unsupported');
 }
 
-async function readGitHeadAndTree(rootDir, stage) {
+async function readGitRevisionAndTree(rootDir, revision, stage) {
   const replacements = await gitText(rootDir, ['replace', '--list']);
   assert(replacements === '', `Git replacement refs are forbidden ${stage}`);
   const gitCommit = parseGitObjectId(
-    await gitText(rootDir, ['rev-parse', '--verify', 'HEAD']),
-    `Git HEAD ${stage}`,
+    await gitText(rootDir, ['rev-parse', '--verify', `${revision}^{commit}`]),
+    `Git commit ${stage}`,
   );
   const gitTree = parseGitObjectId(
     await gitText(rootDir, ['rev-parse', '--verify', `${gitCommit}^{tree}`]),
@@ -145,8 +160,34 @@ async function readGitHeadAndTree(rootDir, stage) {
   return { gitCommit, gitTree };
 }
 
+async function readGitHeadAndTree(rootDir, stage) {
+  return readGitRevisionAndTree(rootDir, 'HEAD', stage);
+}
+
+async function assertGitAncestor(rootDir, ancestor, descendant) {
+  try {
+    const { stdout, stderr } = await execFile('git', [
+      'merge-base', '--is-ancestor', ancestor, descendant,
+    ], {
+      cwd: rootDir,
+      encoding: 'utf8',
+      env: CONTROLLED_GIT_ENV,
+      killSignal: 'SIGKILL',
+      maxBuffer: MAX_GIT_OUTPUT_BYTES,
+      timeout: GIT_TIMEOUT_MS,
+      windowsHide: true,
+    });
+    assert(stdout === '' && stderr === '', 'git merge-base emitted output');
+  } catch (error) {
+    if (error?.code === 1 && (error?.stdout ?? '') === '' && (error?.stderr ?? '') === '') {
+      throw new Error('groundwork baseline source commit is not an ancestor of the current Git HEAD');
+    }
+    throw error;
+  }
+}
+
 async function assertProtectedGitStatus(rootDir, protectedPaths, stage) {
-  const statusPaths = [REVIEW_PHASE_PATH, ...protectedPaths];
+  const statusPaths = [V3_REVIEW_PHASE_PATH, ...protectedPaths];
   const status = await gitText(rootDir, [
     '--literal-pathspecs', 'status', '--porcelain=v1', '--untracked-files=all', '--', ...statusPaths,
   ]);
@@ -169,16 +210,17 @@ async function readProtectedGitState(rootDir, protectedPaths, stage) {
 async function readPinnedReviewPhase(rootDir, gitTree) {
   const bytes = await gitBytes(
     rootDir,
-    ['cat-file', 'blob', `${gitTree}:${REVIEW_PHASE_PATH}`],
-    REVIEW_PHASE_MAX_BYTES + 1,
+    ['cat-file', 'blob', `${gitTree}:${V3_REVIEW_PHASE_PATH}`],
+    V3_REVIEW_PHASE_MAX_BYTES + 1,
   );
   const phaseRecord = parseJsonBytesStrict(bytes, {
-    maxBytes: REVIEW_PHASE_MAX_BYTES,
-    source: `${gitTree}:${REVIEW_PHASE_PATH}`,
+    maxBytes: V3_REVIEW_PHASE_MAX_BYTES,
+    maxDepth: 16,
+    source: `${gitTree}:${V3_REVIEW_PHASE_PATH}`,
   });
-  assert(phaseRecord?.format === 'quantum-vault-v3-review-phase/v1', 'review phase format mismatch');
+  assertV3ReviewPhaseRecord(phaseRecord);
   assertProtectedPathsForGit(phaseRecord.groundworkProtectedPaths);
-  return phaseRecord;
+  return [...phaseRecord.groundworkProtectedPaths];
 }
 
 function parseGitTreeEntries(bytes, protectedPaths) {
@@ -333,6 +375,76 @@ async function buildPinnedGitManifest(rootDir, gitTree, protectedPaths) {
   };
 }
 
+export async function verifyV3GroundworkBaselineSourceAgainstRepository({ rootDir, record } = {}) {
+  assert(typeof rootDir === 'string' && rootDir.length > 0, 'groundwork baseline verification rootDir must be a nonempty string');
+  const recordSnapshot = snapshotGroundworkBaselineRecord(record, 'groundwork baseline verification record');
+  const resolvedRoot = resolve(rootDir);
+  await assertExpectedGitRepository(resolvedRoot);
+  const beforeHead = await readGitHeadAndTree(resolvedRoot, 'before baseline-source verification');
+  await assertProtectedGitStatus(
+    resolvedRoot,
+    recordSnapshot.subject.manifest.paths,
+    'before baseline-source verification',
+  );
+  const currentHeadControlManifest = await buildPinnedGitManifest(
+    resolvedRoot,
+    beforeHead.gitTree,
+    [V3_REVIEW_PHASE_PATH],
+  );
+  const initialLiveControlManifest = await buildV3GroundworkProtectedTree({
+    rootDir: resolvedRoot,
+    paths: [V3_REVIEW_PHASE_PATH],
+  });
+  assertMatchesPinnedGitTree(
+    currentHeadControlManifest,
+    initialLiveControlManifest,
+    'current live review-phase control',
+  );
+  const source = await readGitRevisionAndTree(
+    resolvedRoot,
+    recordSnapshot.subject.source.gitCommit,
+    'for the groundwork baseline source',
+  );
+  assert(source.gitCommit === recordSnapshot.subject.source.gitCommit, 'groundwork baseline source commit does not resolve exactly');
+  assert(source.gitTree === recordSnapshot.subject.source.gitTree, 'groundwork baseline source Git tree mismatch');
+  await assertGitAncestor(resolvedRoot, source.gitCommit, beforeHead.gitCommit);
+  const pinnedManifest = await buildPinnedGitManifest(
+    resolvedRoot,
+    source.gitTree,
+    recordSnapshot.subject.manifest.paths,
+  );
+  assertMatchesPinnedGitTree(recordSnapshot.subject.manifest, pinnedManifest, 'groundwork baseline source manifest');
+  const currentHeadManifest = await buildPinnedGitManifest(
+    resolvedRoot,
+    beforeHead.gitTree,
+    recordSnapshot.subject.manifest.paths,
+  );
+  assertMatchesPinnedGitTree(recordSnapshot.subject.manifest, currentHeadManifest, 'current Git HEAD protected manifest');
+  const afterHead = await readGitHeadAndTree(resolvedRoot, 'after baseline-source verification');
+  assert(afterHead.gitCommit === beforeHead.gitCommit, 'Git HEAD changed during groundwork baseline-source verification');
+  assert(afterHead.gitTree === beforeHead.gitTree, 'Git tree changed during groundwork baseline-source verification');
+  await assertProtectedGitStatus(
+    resolvedRoot,
+    recordSnapshot.subject.manifest.paths,
+    'after baseline-source verification',
+  );
+  const finalLiveControlManifest = await buildV3GroundworkProtectedTree({
+    rootDir: resolvedRoot,
+    paths: [V3_REVIEW_PHASE_PATH],
+  });
+  assertMatchesPinnedGitTree(
+    currentHeadControlManifest,
+    finalLiveControlManifest,
+    'final live review-phase control',
+  );
+  return {
+    currentGitCommit: afterHead.gitCommit,
+    currentGitTree: afterHead.gitTree,
+    sourceGitCommit: source.gitCommit,
+    sourceGitTree: source.gitTree,
+  };
+}
+
 function assertMatchesPinnedGitTree(pinned, live, label) {
   const comparison = compareV3ProtectedTrees(pinned, live);
   assert(comparison.matchesExactly, `${label} differs from pinned Git tree: removed=${comparison.removed.join(',') || '-'} changed=${comparison.changed.join(',') || '-'} added=${comparison.added.join(',') || '-'}`);
@@ -352,8 +464,7 @@ export async function captureV3GroundworkBaseline({ rootDir, testing } = {}) {
   const resolvedRoot = rootDir === undefined ? resolve(scriptDir, '..') : resolve(rootDir);
   await assertExpectedGitRepository(resolvedRoot);
   const beforeHead = await readGitHeadAndTree(resolvedRoot, 'before capture');
-  const phaseRecord = await readPinnedReviewPhase(resolvedRoot, beforeHead.gitTree);
-  const protectedPaths = phaseRecord.groundworkProtectedPaths;
+  const protectedPaths = await readPinnedReviewPhase(resolvedRoot, beforeHead.gitTree);
   const beforeGit = await finishProtectedGitState(
     resolvedRoot,
     protectedPaths,
@@ -362,14 +473,14 @@ export async function captureV3GroundworkBaseline({ rootDir, testing } = {}) {
   );
   const initialControlManifest = await buildV3GroundworkProtectedTree({
     rootDir: resolvedRoot,
-    paths: [REVIEW_PHASE_PATH],
+    paths: [V3_REVIEW_PHASE_PATH],
   });
   const initialManifest = await buildV3GroundworkProtectedTree({
     rootDir: resolvedRoot,
     paths: protectedPaths,
   });
   const [pinnedControlManifest, pinnedManifest] = await Promise.all([
-    buildPinnedGitManifest(resolvedRoot, beforeGit.gitTree, [REVIEW_PHASE_PATH]),
+    buildPinnedGitManifest(resolvedRoot, beforeGit.gitTree, [V3_REVIEW_PHASE_PATH]),
     buildPinnedGitManifest(resolvedRoot, beforeGit.gitTree, protectedPaths),
   ]);
   assertMatchesPinnedGitTree(pinnedControlManifest, initialControlManifest, 'initial live review-phase control');
@@ -385,7 +496,7 @@ export async function captureV3GroundworkBaseline({ rootDir, testing } = {}) {
   assert(afterGit.gitTree === beforeGit.gitTree, 'Git tree changed during groundwork baseline capture');
   const finalControlManifest = await buildV3GroundworkProtectedTree({
     rootDir: resolvedRoot,
-    paths: [REVIEW_PHASE_PATH],
+    paths: [V3_REVIEW_PHASE_PATH],
   });
   const manifest = await buildV3GroundworkProtectedTree({
     rootDir: resolvedRoot,
@@ -535,7 +646,9 @@ async function readStableExistingRecord(path, expectedBytes) {
 
 export async function writeV3GroundworkBaselineRecord(rootDir, record) {
   assert(typeof rootDir === 'string' && rootDir.length > 0, 'groundwork baseline record rootDir must be a nonempty string');
-  verifyV3GroundworkBaselineRecord(record);
+  const recordSnapshot = snapshotGroundworkBaselineRecord(record, 'groundwork baseline record');
+  const bytes = Buffer.from(serializeV3GroundworkBaselineRecord(recordSnapshot));
+  const digestValue = recordSnapshot.digestValue;
   const resolvedRoot = resolve(rootDir);
   const registryDirectory = resolve(resolvedRoot, 'docs/schema/v3/registry');
   const directory = resolve(registryDirectory, 'groundwork-baselines');
@@ -552,10 +665,8 @@ export async function writeV3GroundworkBaselineRecord(rootDir, record) {
     }
     await assertDirectoryPathUnchanged(resolvedRoot, registry.before, 'groundwork baseline registry directory');
     baselineDirectory = await openPinnedDirectory(resolvedRoot, directory, 'groundwork baseline record directory');
-    const path = resolve(directory, `${record.digestValue}.json`);
+    const path = resolve(directory, `${digestValue}.json`);
     assert(!pathEscapesRoot(directory, path), 'groundwork baseline record path escapes its directory');
-    const bytes = Buffer.from(`${JSON.stringify(record, null, 2)}\n`, 'utf8');
-    assert(bytes.byteLength <= V3_GROUNDWORK_BASELINE_MAX_RECORD_BYTES, 'groundwork baseline record exceeds its serialized byte limit');
     let handle;
     try {
       try {
@@ -603,7 +714,7 @@ async function main() {
   const rootDir = resolve(scriptDir, '..');
   const record = await captureV3GroundworkBaseline({ rootDir });
   if (process.argv.includes('--emit-record')) {
-    console.log(JSON.stringify(record, null, 2));
+    process.stdout.write(Buffer.from(serializeV3GroundworkBaselineRecord(record)));
     return;
   }
   const summary = {
