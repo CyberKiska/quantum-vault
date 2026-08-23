@@ -1,0 +1,163 @@
+{
+  "format": "quantum-vault-v3-provider-candidate-registry/v1",
+  "status": "proposed-disabled",
+  "providers": [
+    {
+      "id": "browser-noble-hashes-kmac-2.3.0",
+      "runtimeKind": "browser",
+      "providerKind": "bundled-library",
+      "role": "production-primary-candidate",
+      "qualification": "fail",
+      "releaseDisposition": "unsupported-for-release",
+      "package": "@noble/hashes@2.3.0",
+      "importedSubpaths": ["@noble/hashes/sha3-addons.js"],
+      "operationIds": ["kmac256-l256", "kmac256-l64"],
+      "auditScopeId": "audit-browser-noble-hashes-kmac-2.3.0"
+    },
+    {
+      "id": "browser-noble-hashes-sha3-2.3.0",
+      "runtimeKind": "browser",
+      "providerKind": "bundled-library",
+      "role": "production-primary-candidate",
+      "qualification": "fail",
+      "releaseDisposition": "unsupported-for-release",
+      "package": "@noble/hashes@2.3.0",
+      "importedSubpaths": ["@noble/hashes/sha3.js"],
+      "operationIds": ["sha3-512-one-shot", "sha3-512-stream"],
+      "auditScopeId": "audit-browser-noble-hashes-sha3-2.3.0"
+    },
+    {
+      "id": "browser-noble-pq-0.7.0",
+      "runtimeKind": "browser",
+      "providerKind": "bundled-library",
+      "role": "production-primary-candidate",
+      "qualification": "fail",
+      "releaseDisposition": "unsupported-for-release",
+      "package": "@noble/post-quantum@0.7.0",
+      "importedSubpaths": [
+        "@noble/post-quantum/ml-dsa.js",
+        "@noble/post-quantum/ml-kem.js",
+        "@noble/post-quantum/slh-dsa.js"
+      ],
+      "operationIds": [
+        "ml-dsa-sign",
+        "ml-dsa-verify",
+        "ml-kem-1024-decapsulate",
+        "ml-kem-1024-encapsulate",
+        "ml-kem-1024-keygen",
+        "slh-dsa-sign",
+        "slh-dsa-verify"
+      ],
+      "auditScopeId": "audit-browser-noble-pq-0.7.0"
+    },
+    {
+      "id": "browser-webcrypto",
+      "runtimeKind": "browser",
+      "providerKind": "platform-api",
+      "role": "production-primary-candidate",
+      "qualification": "pending-executable-evidence",
+      "releaseDisposition": "unsupported-for-release",
+      "operationIds": [
+        "aes-256-gcm-decrypt",
+        "aes-256-gcm-encrypt",
+        "aes-256-kw-unwrap-32",
+        "aes-256-kw-wrap-32",
+        "csprng"
+      ],
+      "auditScopeId": "audit-browser-webcrypto"
+    },
+    {
+      "id": "node-native-24.19.0",
+      "runtimeKind": "node",
+      "providerKind": "platform-api",
+      "role": "production-primary-candidate",
+      "qualification": "pending-executable-evidence",
+      "releaseDisposition": "unsupported-for-release",
+      "exactRuntime": "v24.19.0",
+      "operationIds": [
+        "ml-dsa-sign",
+        "ml-dsa-verify",
+        "ml-kem-1024-decapsulate",
+        "ml-kem-1024-encapsulate",
+        "ml-kem-1024-keygen",
+        "sha3-512-one-shot",
+        "sha3-512-stream",
+        "slh-dsa-sign",
+        "slh-dsa-verify"
+      ],
+      "auditScopeId": "audit-node-native-24.19.0"
+    },
+    {
+      "id": "node-webcrypto-24.19.0",
+      "runtimeKind": "node",
+      "providerKind": "platform-api",
+      "role": "production-primary-candidate",
+      "qualification": "pending-executable-evidence",
+      "releaseDisposition": "unsupported-for-release",
+      "exactRuntime": "v24.19.0",
+      "operationIds": [
+        "aes-256-gcm-decrypt",
+        "aes-256-gcm-encrypt",
+        "aes-256-kw-unwrap-32",
+        "aes-256-kw-wrap-32",
+        "csprng",
+        "kmac256-l256",
+        "kmac256-l64"
+      ],
+      "auditScopeId": "audit-node-webcrypto-24.19.0"
+    },
+    {
+      "id": "openssl-3.5-unpinned",
+      "runtimeKind": "openssl",
+      "providerKind": "platform-api",
+      "role": "conformance-candidate",
+      "qualification": "unselected",
+      "releaseDisposition": "unsupported-for-release",
+      "operationIds": [
+        "aes-256-gcm-decrypt",
+        "aes-256-gcm-encrypt",
+        "aes-256-kw-unwrap-32",
+        "aes-256-kw-wrap-32",
+        "kmac256-l256",
+        "kmac256-l64",
+        "ml-dsa-sign",
+        "ml-dsa-verify",
+        "ml-kem-1024-decapsulate",
+        "ml-kem-1024-encapsulate",
+        "ml-kem-1024-keygen",
+        "sha3-512-one-shot",
+        "sha3-512-stream",
+        "slh-dsa-sign",
+        "slh-dsa-verify"
+      ],
+      "auditScopeId": "audit-openssl-3.5-unpinned"
+    },
+    {
+      "id": "rust-non-openssl-unselected",
+      "runtimeKind": "rust",
+      "providerKind": "independent-library",
+      "role": "conformance-candidate",
+      "qualification": "unselected",
+      "releaseDisposition": "unsupported-for-release",
+      "operationIds": [
+        "aes-256-gcm-decrypt",
+        "aes-256-gcm-encrypt",
+        "aes-256-kw-unwrap-32",
+        "aes-256-kw-wrap-32",
+        "csprng",
+        "kmac256-l256",
+        "kmac256-l64",
+        "ml-dsa-sign",
+        "ml-dsa-verify",
+        "ml-kem-1024-decapsulate",
+        "ml-kem-1024-encapsulate",
+        "ml-kem-1024-keygen",
+        "sha3-512-one-shot",
+        "sha3-512-stream",
+        "slh-dsa-sign",
+        "slh-dsa-verify"
+      ],
+      "auditScopeId": "audit-rust-non-openssl-unselected"
+    }
+  ]
+}

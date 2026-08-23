@@ -1,0 +1,150 @@
+{
+  "format": "quantum-vault-v3-provider-operation-registry/v1",
+  "status": "proposed-disabled",
+  "operations": [
+    {
+      "id": "aes-256-gcm-decrypt",
+      "ownerAdr": "009",
+      "status": "proposed-disabled",
+      "probeProfile": "aead",
+      "secretBearing": true,
+      "randomized": false
+    },
+    {
+      "id": "aes-256-gcm-encrypt",
+      "ownerAdr": "009",
+      "status": "proposed-disabled",
+      "probeProfile": "aead",
+      "secretBearing": true,
+      "randomized": true
+    },
+    {
+      "id": "aes-256-kw-unwrap-32",
+      "ownerAdr": "009",
+      "status": "proposed-disabled",
+      "probeProfile": "key-wrap",
+      "secretBearing": true,
+      "randomized": false,
+      "inputBytes": 40,
+      "outputBytes": 32
+    },
+    {
+      "id": "aes-256-kw-wrap-32",
+      "ownerAdr": "009",
+      "status": "proposed-disabled",
+      "probeProfile": "key-wrap",
+      "secretBearing": true,
+      "randomized": false,
+      "inputBytes": 32,
+      "outputBytes": 40
+    },
+    {
+      "id": "csprng",
+      "ownerAdr": "014",
+      "status": "proposed-disabled",
+      "probeProfile": "randomness",
+      "secretBearing": true,
+      "randomized": true
+    },
+    {
+      "id": "kmac256-l256",
+      "ownerAdr": "014",
+      "status": "proposed-disabled",
+      "probeProfile": "kmac-fixed-output",
+      "secretBearing": true,
+      "randomized": false,
+      "outputBytes": 32,
+      "registeredCustomizations": [
+        "QV-v3 payload encryption key",
+        "QV-v3 payload IV key",
+        "QV-v3 slot KEK",
+        "QV-v3 slot-set tag",
+        "QV-v3 slot-set tag key"
+      ]
+    },
+    {
+      "id": "kmac256-l64",
+      "ownerAdr": "014",
+      "status": "proposed-disabled",
+      "probeProfile": "kmac-fixed-output",
+      "secretBearing": true,
+      "randomized": false,
+      "outputBytes": 8,
+      "registeredCustomizations": ["QV-v3 payload nonce prefix"]
+    },
+    {
+      "id": "ml-dsa-sign",
+      "ownerAdr": "010",
+      "status": "reserved-disabled",
+      "probeProfile": "signature",
+      "secretBearing": true,
+      "randomized": true
+    },
+    {
+      "id": "ml-dsa-verify",
+      "ownerAdr": "010",
+      "status": "reserved-disabled",
+      "probeProfile": "signature",
+      "secretBearing": false,
+      "randomized": false
+    },
+    {
+      "id": "ml-kem-1024-decapsulate",
+      "ownerAdr": "005",
+      "status": "proposed-disabled",
+      "probeProfile": "kem",
+      "secretBearing": true,
+      "randomized": false
+    },
+    {
+      "id": "ml-kem-1024-encapsulate",
+      "ownerAdr": "005",
+      "status": "proposed-disabled",
+      "probeProfile": "kem",
+      "secretBearing": true,
+      "randomized": true
+    },
+    {
+      "id": "ml-kem-1024-keygen",
+      "ownerAdr": "005",
+      "status": "proposed-disabled",
+      "probeProfile": "kem",
+      "secretBearing": true,
+      "randomized": true
+    },
+    {
+      "id": "sha3-512-one-shot",
+      "ownerAdr": "001",
+      "status": "proposed-disabled",
+      "probeProfile": "digest",
+      "secretBearing": false,
+      "randomized": false,
+      "outputBytes": 64
+    },
+    {
+      "id": "sha3-512-stream",
+      "ownerAdr": "001",
+      "status": "proposed-disabled",
+      "probeProfile": "digest-stream",
+      "secretBearing": false,
+      "randomized": false,
+      "outputBytes": 64
+    },
+    {
+      "id": "slh-dsa-sign",
+      "ownerAdr": "010",
+      "status": "reserved-disabled",
+      "probeProfile": "signature",
+      "secretBearing": true,
+      "randomized": true
+    },
+    {
+      "id": "slh-dsa-verify",
+      "ownerAdr": "010",
+      "status": "reserved-disabled",
+      "probeProfile": "signature",
+      "secretBearing": false,
+      "randomized": false
+    }
+  ]
+}

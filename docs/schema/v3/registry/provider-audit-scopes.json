@@ -1,0 +1,98 @@
+{
+  "format": "quantum-vault-v3-provider-audit-scope-registry/v1",
+  "status": "proposed-blocker-ledger",
+  "records": [
+    {
+      "id": "audit-browser-noble-hashes-kmac-2.3.0",
+      "providerId": "browser-noble-hashes-kmac-2.3.0",
+      "hardPredicateApplies": true,
+      "independentAuditStatus": "fail-out-of-scope",
+      "coveredSubpaths": [],
+      "excludedSubpaths": ["@noble/hashes/sha3-addons.js"],
+      "deltaReviewStatus": "absent",
+      "findingDispositionStatus": "incomplete",
+      "releaseDisposition": "unsupported-for-release"
+    },
+    {
+      "id": "audit-browser-noble-hashes-sha3-2.3.0",
+      "providerId": "browser-noble-hashes-sha3-2.3.0",
+      "hardPredicateApplies": true,
+      "independentAuditStatus": "base-revision-covered",
+      "coveredSubpaths": ["@noble/hashes/sha3.js"],
+      "excludedSubpaths": [],
+      "deltaReviewStatus": "independent-review-absent",
+      "findingDispositionStatus": "incomplete",
+      "releaseDisposition": "unsupported-for-release"
+    },
+    {
+      "id": "audit-browser-noble-pq-0.7.0",
+      "providerId": "browser-noble-pq-0.7.0",
+      "hardPredicateApplies": true,
+      "independentAuditStatus": "fail-no-independent-audit",
+      "coveredSubpaths": [],
+      "excludedSubpaths": [
+        "@noble/post-quantum/ml-dsa.js",
+        "@noble/post-quantum/ml-kem.js",
+        "@noble/post-quantum/slh-dsa.js"
+      ],
+      "deltaReviewStatus": "not-applicable-without-audited-base",
+      "findingDispositionStatus": "incomplete",
+      "releaseDisposition": "unsupported-for-release"
+    },
+    {
+      "id": "audit-browser-webcrypto",
+      "providerId": "browser-webcrypto",
+      "hardPredicateApplies": false,
+      "independentAuditStatus": "not-applicable-platform-api",
+      "coveredSubpaths": [],
+      "excludedSubpaths": [],
+      "deltaReviewStatus": "not-applicable",
+      "findingDispositionStatus": "pending-provider-qualification",
+      "releaseDisposition": "unsupported-for-release"
+    },
+    {
+      "id": "audit-node-native-24.19.0",
+      "providerId": "node-native-24.19.0",
+      "hardPredicateApplies": false,
+      "independentAuditStatus": "not-applicable-platform-api",
+      "coveredSubpaths": [],
+      "excludedSubpaths": [],
+      "deltaReviewStatus": "not-applicable",
+      "findingDispositionStatus": "pending-provider-qualification",
+      "releaseDisposition": "unsupported-for-release"
+    },
+    {
+      "id": "audit-node-webcrypto-24.19.0",
+      "providerId": "node-webcrypto-24.19.0",
+      "hardPredicateApplies": false,
+      "independentAuditStatus": "not-applicable-platform-api",
+      "coveredSubpaths": [],
+      "excludedSubpaths": [],
+      "deltaReviewStatus": "not-applicable",
+      "findingDispositionStatus": "pending-provider-qualification",
+      "releaseDisposition": "unsupported-for-release"
+    },
+    {
+      "id": "audit-openssl-3.5-unpinned",
+      "providerId": "openssl-3.5-unpinned",
+      "hardPredicateApplies": false,
+      "independentAuditStatus": "not-applicable-platform-api",
+      "coveredSubpaths": [],
+      "excludedSubpaths": [],
+      "deltaReviewStatus": "not-applicable",
+      "findingDispositionStatus": "unselected",
+      "releaseDisposition": "unsupported-for-release"
+    },
+    {
+      "id": "audit-rust-non-openssl-unselected",
+      "providerId": "rust-non-openssl-unselected",
+      "hardPredicateApplies": false,
+      "independentAuditStatus": "unselected",
+      "coveredSubpaths": [],
+      "excludedSubpaths": [],
+      "deltaReviewStatus": "unselected",
+      "findingDispositionStatus": "unselected",
+      "releaseDisposition": "unsupported-for-release"
+    }
+  ]
+}
