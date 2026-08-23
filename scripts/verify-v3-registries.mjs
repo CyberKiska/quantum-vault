@@ -10,10 +10,12 @@ const ENTRY_ELIGIBILITY_BY_MODE = Object.freeze({
   progress: new Set(['accepted-disabled', 'proposed-disabled', 'reserved-disabled']),
   'accepted-disabled': new Set(['accepted-disabled', 'reserved-disabled']),
 });
-const VALUE_TYPES = new Set(['ASCII_ID', 'BOOLEAN', 'CANONICAL_JCS', 'NESTED_FRAME', 'NULL', 'OCTETS', 'UINT64']);
+const VALUE_TYPES = new Set(['ASCII_ID', 'BOOLEAN', 'CANONICAL_JCS', 'NULL', 'OCTETS', 'UINT64']);
 const OWNER_ADR = /^\d{3}$/;
 const SHA3_512_HEX = /^[0-9a-f]{128}$/;
 const PREIMAGE_VECTOR_PATH = /^docs\/schema\/corpus\/v3\/preimages\/[A-Za-z0-9._-]+\.json$/;
+const PREIMAGE_SOURCE_REGISTRY_PATH = 'docs/schema/v3/preimage-sources/registry.json';
+const PREIMAGE_SOURCE_REGISTRY_FORMAT = 'quantum-vault-v3-preimage-source-registry/v1';
 const AUTHORITATIVE_CONTROL_SCHEMA_SHA3_512 = Object.freeze({
   archiveState: '46e113f412e2d2dec469524461b268afdc5729aedeb473dfef04399d8321bf4d67f4f2fb975ca68e1b274542dc61c2015cf5010c587c0c489162d066f27772a5',
   commonTypes: 'd4f76d1348249ade2cf2396cbe300d1c2ad4877471307b420f3a5fc605713af6d1a3640fd7b79c4a24dd3a2dd9c22e539912a6ad8254eb63cf54177854d60994',
@@ -23,7 +25,7 @@ const AUTHORITATIVE_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
   algorithms: '5ce146f7429a151d928a13338299c6f87ab6591876f1bed248a9ffd55b04dc5652b4d4b8843c95f302d0d96b40cd8cf04eb4427c128aa6d074a21b556b679902',
   errorCodes: '6762e62e9e549dba883124f3763334f594e0fed92571d5c55b520f82109e71cc49dae714053f7411e38944b8d8d63b1a7ebd55309ca81fa9bee395923adcebaf',
   objectTypes: '4e11c6865012279110fcc825c57fbe3a750e45c07fb9a42322278f53ed99034a5eaeedd2126ee2db5bc04d7988e5a629f3a420120ec10f18f31f232709a9985b',
-  preimages: '81c265e387a653ed5abc984585146ae3ae976bae311f553ec3f41668b350f93fb0968e13dc31a73f15a0d1e0514aace2f4f2b71d1a851569c95369c98633958e',
+  preimages: 'b1d75a4d7c419f29ceff5e1de9a1674c4e91c287977a4c79e02c54793b554652f5c038c44e7b6242a21f55acbb6c9a7dfb593318b131055dfa446eb27d9a4c3c',
   signaturePurposes: 'ea760240d5324b21ff7bea0dc204c30e090758700dd40de785bb889a63bbfe06de46b84b2e293e4712b90ce825740a0ecbe2f88a52a6a0e334500c09dd49ce6e',
 });
 
@@ -229,6 +231,52 @@ function validateAcceptedPreimageField(field, label) {
   }
 }
 
+function validateRegistryBoundPreimageField(field, label) {
+  assertExactKeys(field, ['encoding', 'id', 'semantic', 'source', 'type'], label);
+  assert(Number.isSafeInteger(field.id) && field.id >= 1 && field.id <= 64, `${label}.id is invalid`);
+  assert(typeof field.semantic === 'string' && field.semantic.length > 0 && field.semantic.length <= 512, `${label}.semantic is invalid`);
+  const source = field.source;
+  assert(source && typeof source === 'object' && !Array.isArray(source), `${label}.source must be an object`);
+  if (field.type === 'ASCII_ID') {
+    assert(field.encoding === 'ASCII', `${label}.encoding must be ASCII`);
+    if (source.kind === 'literal-ascii') {
+      assertExactKeys(source, ['kind', 'value'], `${label}.source`);
+      assert(typeof source.value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/.test(source.value), `${label}.source.value must be an exact ASCII_ID`);
+    } else {
+      assertExactKeys(source, ['kind', 'member'], `${label}.source`);
+      assert(source.kind === 'member-ascii', `${label}.source.kind is invalid`);
+      assert(typeof source.member === 'string' && /^[A-Za-z][A-Za-z0-9]{0,127}$/.test(source.member), `${label}.source.member is invalid`);
+    }
+  } else if (field.type === 'CANONICAL_JCS') {
+    assert(field.encoding === 'RFC8785', `${label}.encoding must be RFC8785`);
+    assertExactKeys(source, ['kind'], `${label}.source`);
+    assert(source.kind === 'canonical-source-object', `${label}.source.kind must be canonical-source-object`);
+  } else if (field.type === 'OCTETS') {
+    assert(field.encoding === 'RAW-OCTETS', `${label}.encoding must be RAW-OCTETS`);
+    if (source.kind === 'literal-hex') {
+      assertExactKeys(source, ['hex', 'kind'], `${label}.source`);
+      assert(typeof source.hex === 'string' && /^(?:[0-9a-f]{2})+$/.test(source.hex) && source.hex.length <= 8192, `${label}.source.hex must be nonempty lowercase whole octets`);
+    } else if (source.kind === 'member-hex-octets') {
+      assertExactKeys(source, ['kind', 'member'], `${label}.source`);
+      assert(typeof source.member === 'string' && /^[A-Za-z][A-Za-z0-9]{0,127}$/.test(source.member), `${label}.source.member is invalid`);
+    } else {
+      assertExactKeys(source, ['kind', 'maximumBytes', 'minimumBytes'], `${label}.source`);
+      assert(source.kind === 'external-artifact-bytes', `${label}.source.kind is invalid`);
+      assert(Number.isSafeInteger(source.minimumBytes) && source.minimumBytes >= 0, `${label}.source.minimumBytes is invalid`);
+      assert(Number.isSafeInteger(source.maximumBytes)
+        && source.maximumBytes >= source.minimumBytes
+        && source.maximumBytes <= 16 * 1024 * 1024, `${label}.source.maximumBytes is invalid`);
+    }
+  } else if (field.type === 'UINT64') {
+    assert(field.encoding === 'UINT64-BE', `${label}.encoding must be UINT64-BE`);
+    assertExactKeys(source, ['kind', 'member'], `${label}.source`);
+    assert(source.kind === 'member-uint64', `${label}.source.kind must be member-uint64`);
+    assert(typeof source.member === 'string' && /^[A-Za-z][A-Za-z0-9]{0,127}$/.test(source.member), `${label}.source.member is invalid`);
+  } else {
+    throw new Error(`${label}.type ${field.type} has no source-registry-bound descriptor contract`);
+  }
+}
+
 export function verifyAcceptedV3PreimageVectorRecord(entry) {
   const label = `preimage ${entry.id}.conformanceVector`;
   assertExactKeys(entry.conformanceVector, [
@@ -241,17 +289,30 @@ export function verifyAcceptedV3PreimageVectorRecord(entry) {
   assert(SHA3_512_HEX.test(entry.conformanceVector.expectedDigestValue), `${label}.expectedDigestValue is invalid`);
 }
 
-export function verifyAcceptedV3PreimageGrammar(entry) {
-  assert(entry?.eligibility === 'accepted-disabled', `preimage ${entry?.id || '<unknown>'} must be accepted-disabled`);
+export function verifyDefinedV3PreimageGrammar(entry) {
   assert(Array.isArray(entry.fields) && entry.fields.length > 0, `preimage ${entry.id} must freeze a nonempty field grammar before M1`);
+  const registryBound = entry.sourceContract != null;
+  if (registryBound) {
+    assertExactKeys(entry.sourceContract, ['bundlePath', 'entrySha3_512', 'format', 'preimageId'], `preimage ${entry.id}.sourceContract`);
+    assert(entry.sourceContract.bundlePath === PREIMAGE_SOURCE_REGISTRY_PATH, `preimage ${entry.id}.sourceContract.bundlePath mismatch`);
+    assert(SHA3_512_HEX.test(entry.sourceContract.entrySha3_512), `preimage ${entry.id}.sourceContract.entrySha3_512 is invalid`);
+    assert(entry.sourceContract.format === PREIMAGE_SOURCE_REGISTRY_FORMAT, `preimage ${entry.id}.sourceContract.format mismatch`);
+    assert(entry.sourceContract.preimageId === entry.id, `preimage ${entry.id}.sourceContract.preimageId mismatch`);
+  }
   entry.fields.forEach((field, index) => {
-    validateAcceptedPreimageField(field, `preimage ${entry.id}.fields[${index}]`);
+    if (registryBound) validateRegistryBoundPreimageField(field, `preimage ${entry.id}.fields[${index}]`);
+    else validateAcceptedPreimageField(field, `preimage ${entry.id}.fields[${index}]`);
     assert(field.id === index + 1, `preimage ${entry.id} field IDs must be contiguous from one`);
     if (field.source?.kind === 'preimage-digest') {
       assert(entry.dependsOn.includes(field.source.preimageId), `preimage ${entry.id} field ${field.id} cites an undeclared preimage dependency`);
     }
   });
   return true;
+}
+
+export function verifyAcceptedV3PreimageGrammar(entry) {
+  assert(entry?.eligibility === 'accepted-disabled', `preimage ${entry?.id || '<unknown>'} must be accepted-disabled`);
+  return verifyDefinedV3PreimageGrammar(entry);
 }
 
 export function verifyAcceptedV3PreimageEntry(entry) {
@@ -467,6 +528,12 @@ export function verifyV3RegistryDocuments(
         assert(VALUE_TYPES.has(field.type), `preimage ${entry.id} has unknown field type ${field.type}`);
         previous = field.id;
       }
+    }
+    const hasGroundworkContract = entry.sourceContract != null || entry.conformanceVector != null
+      || entry.fields?.some((field) => field.encoding != null || field.source != null);
+    if (hasGroundworkContract) {
+      verifyDefinedV3PreimageGrammar(entry);
+      verifyAcceptedV3PreimageVectorRecord(entry);
     }
     if (validationMode === 'accepted-disabled' && entry.eligibility === 'accepted-disabled') {
       verifyAcceptedV3PreimageEntry(entry);

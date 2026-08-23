@@ -1,6 +1,7 @@
 {
   "format": "quantum-vault-v3-corpus-index/v1",
-  "status": "planned-no-vectors",
+  "status": "partial-preimage-vectors",
+  "preimageVectorIndexPath": "docs/schema/corpus/v3/preimages/index.json",
   "expectationProfiles": {
     "accept-parity": { "javascript": "accept-and-match-committed-value", "rust": "accept-and-match-committed-value" },
     "boundary-parity": { "javascript": "match-exact-limit-and-one-over-result", "rust": "match-exact-limit-and-one-over-result" },

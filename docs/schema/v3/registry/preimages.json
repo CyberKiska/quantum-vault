@@ -4,32 +4,449 @@
   "digestAlgorithm": "QV-DIGEST-SHA3-512-v1",
   "preimageProfile": "qv-hash-frame-v1",
   "entries": [
-    { "id": "buildArtifactId", "purpose": "build-artifact-id/v1", "objectType": "build-artifact", "ownerAdr": "015", "eligibility": "proposed-disabled", "dependsOn": [], "fields": [{ "id": 1, "type": "ASCII_ID", "semantic": "exact build-artifact profile identifier" }, { "id": 2, "type": "OCTETS", "semantic": "exact artifact bytes" }] },
-    { "id": "ceremonyResultId", "purpose": "custody-ceremony-result-id/v1", "objectType": "custody-ceremony-result", "ownerAdr": "006", "eligibility": "proposed-disabled", "dependsOn": ["merkleRoot", "participantSetId", "publicKeyRef", "recoveryRouteId", "stateId"], "fields": [{ "id": 1, "type": "CANONICAL_JCS", "semantic": "exact CeremonyResult bytes" }] },
-    { "id": "closureCommitment", "purpose": "recovery-closure-id/v1", "objectType": "recovery-closure", "ownerAdr": "011", "eligibility": "proposed-disabled", "dependsOn": [], "fields": null },
-    { "id": "cohortId", "purpose": "custody-cohort-id/v1", "objectType": "custody-cohort", "ownerAdr": "006", "eligibility": "proposed-disabled", "dependsOn": ["ceremonyResultId", "merkleRoot", "participantSetId", "recoveryRouteId", "stateId"], "fields": [{ "id": 1, "type": "CANONICAL_JCS", "semantic": "exact CustodyCohort bytes" }] },
-    { "id": "continuityId", "purpose": "continuity-id/v1", "objectType": "continuity-statement", "ownerAdr": "110", "eligibility": "reserved-disabled", "dependsOn": ["cohortId", "stateId"], "fields": null },
-    { "id": "envelopeId", "purpose": "envelope-id/v1", "objectType": "envelope", "ownerAdr": "009", "eligibility": "proposed-disabled", "dependsOn": ["payloadId", "publicKeyRef", "recoveryRouteId"], "fields": null },
-    { "id": "fragmentCommitment", "purpose": "payload-fragment-commitment/v1", "objectType": "payload-fragment", "ownerAdr": "011", "eligibility": "proposed-disabled", "dependsOn": ["payloadId"], "fields": null },
-    { "id": "merkleLeafHash", "purpose": "cohort-merkle-leaf/v1", "objectType": "cohort-merkle-leaf", "ownerAdr": "002", "eligibility": "proposed-disabled", "dependsOn": ["fragmentCommitment", "participantSetId", "publicKeyRef", "shareCommitment", "stateId"], "fields": [{ "id": 1, "type": "OCTETS", "semantic": "exact single leaf marker byte 0x00" }, { "id": 2, "type": "CANONICAL_JCS", "semantic": "exact canonical ADR 002 cohort leaf entry" }] },
-    { "id": "merkleNodeHash", "purpose": "cohort-merkle-node/v1", "objectType": "cohort-merkle-node", "ownerAdr": "002", "eligibility": "proposed-disabled", "dependsOn": ["merkleLeafHash"], "recursiveComposition": true, "fields": [{ "id": 1, "type": "OCTETS", "semantic": "exact single node marker byte 0x01" }, { "id": 2, "type": "OCTETS", "semantic": "exact 64-byte left child hash" }, { "id": 3, "type": "OCTETS", "semantic": "exact 64-byte right child hash" }] },
-    { "id": "merkleRoot", "purpose": "cohort-merkle-root/v1", "objectType": "cohort-merkle-root", "ownerAdr": "002", "eligibility": "proposed-disabled", "dependsOn": ["merkleLeafHash", "merkleNodeHash"], "fields": [{ "id": 1, "type": "ASCII_ID", "semantic": "exact tree profile QV-STATIC-BINARY-MERKLE-SHA3-512-v1" }, { "id": 2, "type": "ASCII_ID", "semantic": "exact digest profile QV-DIGEST-SHA3-512-v1" }, { "id": 3, "type": "UINT64", "semantic": "leaf count in 1..255" }, { "id": 4, "type": "OCTETS", "semantic": "exact 64-byte recursive tree hash" }] },
-    { "id": "packageObjectId", "purpose": "package-object-id/v1", "objectType": "package-object", "ownerAdr": "006", "eligibility": "proposed-disabled", "dependsOn": [], "fields": [{ "id": 1, "type": "ASCII_ID", "semantic": "exact semantic package object type" }, { "id": 2, "type": "CANONICAL_JCS", "semantic": "exact canonical object bytes" }] },
+    {
+      "id": "buildArtifactId",
+      "purpose": "build-artifact-id/v1",
+      "objectType": "build-artifact",
+      "ownerAdr": "015",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [],
+      "fields": [
+        {
+          "encoding": "ASCII",
+          "id": 1,
+          "semantic": "exact build-artifact profile identifier",
+          "source": {
+            "kind": "member-ascii",
+            "member": "artifactProfileId"
+          },
+          "type": "ASCII_ID"
+        },
+        {
+          "encoding": "RAW-OCTETS",
+          "id": 2,
+          "semantic": "exact artifact bytes",
+          "source": {
+            "kind": "external-artifact-bytes",
+            "maximumBytes": 16777216,
+            "minimumBytes": 0
+          },
+          "type": "OCTETS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "970e529d5dac92e20b8b6839006a61db26e3decbc8036c2c30c73645ca978c62e614dbaf9432ece52f35caaacbaaf71d57a5cc63115ffed6fdcbea3f5e86e359",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "buildArtifactId"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/buildArtifactId.kat.json",
+        "bundleSha3_512": "2d0e0b3aa03aaf18f61b15ca9a21de427b9e0c90facecc0502ad00f21fc961ba5442b99a8e81e7f9b0c9751cd7e4f428f74fec410d111b2b279b179367536c5b",
+        "expectedDigestValue": "411351ac94728bab9c9e8c3f94f0114f0e913057f1b433218701fa2612e10337a75b5709d612dc3265e0fa4819b4e4ca8f52dcadfdc9e60469d893a2640a518c",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
+    },
+    {
+      "id": "ceremonyResultId",
+      "purpose": "custody-ceremony-result-id/v1",
+      "objectType": "custody-ceremony-result",
+      "ownerAdr": "006",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [
+        "merkleRoot",
+        "participantSetId",
+        "publicKeyRef",
+        "recoveryRouteId",
+        "stateId"
+      ],
+      "fields": [
+        {
+          "encoding": "RFC8785",
+          "id": 1,
+          "semantic": "exact CeremonyResult bytes",
+          "source": {
+            "kind": "canonical-source-object"
+          },
+          "type": "CANONICAL_JCS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "bafb0b7b879888696e22ecd7577f3c5e30240ca6c04ccd099816a6dce4e4e04d9040cf679908a46a8ca87b37850535e664a35a8759294f22ce419abfb13e8c65",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "ceremonyResultId"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/ceremonyResultId.kat.json",
+        "bundleSha3_512": "e0450371676c4b3372f14b71292dc26c3ecf45f0f95b7fe830b0a39aa3051f8b7be0ad2b9de4f82fdb6c6a9d0c2aa080864d44e7d457a60493771c19605ef1a6",
+        "expectedDigestValue": "6a9598c93c8618c1ff7b4777ba33a51d4f3fa42877ee8d7a9ee5eb985076079dabe436e2341c41c531aae52d93a09e35d6052036ab9e06f1ba338bf091d26c0c",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
+    },
+    {
+      "id": "closureCommitment",
+      "purpose": "recovery-closure-id/v1",
+      "objectType": "recovery-closure",
+      "ownerAdr": "011",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [],
+      "fields": null
+    },
+    {
+      "id": "cohortId",
+      "purpose": "custody-cohort-id/v1",
+      "objectType": "custody-cohort",
+      "ownerAdr": "006",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [
+        "ceremonyResultId",
+        "merkleRoot",
+        "participantSetId",
+        "recoveryRouteId",
+        "stateId"
+      ],
+      "fields": [
+        {
+          "encoding": "RFC8785",
+          "id": 1,
+          "semantic": "exact CustodyCohort bytes",
+          "source": {
+            "kind": "canonical-source-object"
+          },
+          "type": "CANONICAL_JCS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "152b1f6e89b2e4da2b5658d766efdb804695b516713ce4a1a68be3d11126be61acb65ebd41d52b9eeb8aee42b27aa66acbf3a64f3e9fcfef56d6927ab6a86bca",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "cohortId"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/cohortId.kat.json",
+        "bundleSha3_512": "bb49e8d02758616d81e8fd7f8967fc64c85df74993b0482bff995668b754b6f667bffd39869fda952036ba8ff446bcdffb73b817fb8e940b9bb80a4dcb956ef3",
+        "expectedDigestValue": "fb853b0f969cf6fe6c0a90ef6d3f37a6fa7909b7454bde5b0997d7888aa8115ad02f9305ff82d90243988b023c825bcc99a48d9af4b1a1d0b7c80c6f918a2f82",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
+    },
+    {
+      "id": "continuityId",
+      "purpose": "continuity-id/v1",
+      "objectType": "continuity-statement",
+      "ownerAdr": "110",
+      "eligibility": "reserved-disabled",
+      "dependsOn": [
+        "cohortId",
+        "stateId"
+      ],
+      "fields": null
+    },
+    {
+      "id": "envelopeId",
+      "purpose": "envelope-id/v1",
+      "objectType": "envelope",
+      "ownerAdr": "009",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [
+        "payloadId",
+        "publicKeyRef",
+        "recoveryRouteId"
+      ],
+      "fields": null
+    },
+    {
+      "id": "fragmentCommitment",
+      "purpose": "payload-fragment-commitment/v1",
+      "objectType": "payload-fragment",
+      "ownerAdr": "011",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [
+        "payloadId"
+      ],
+      "fields": null
+    },
+    {
+      "id": "merkleLeafHash",
+      "purpose": "cohort-merkle-leaf/v1",
+      "objectType": "cohort-merkle-leaf",
+      "ownerAdr": "002",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [
+        "fragmentCommitment",
+        "participantSetId",
+        "publicKeyRef",
+        "shareCommitment",
+        "stateId"
+      ],
+      "fields": [
+        {
+          "encoding": "RAW-OCTETS",
+          "id": 1,
+          "semantic": "exact single leaf marker byte 0x00",
+          "source": {
+            "hex": "00",
+            "kind": "literal-hex"
+          },
+          "type": "OCTETS"
+        },
+        {
+          "encoding": "RFC8785",
+          "id": 2,
+          "semantic": "exact canonical ADR 002 cohort leaf entry",
+          "source": {
+            "kind": "canonical-source-object"
+          },
+          "type": "CANONICAL_JCS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "6758425a6b8116367438433001f730f756a0138a40e03aea81b86ff8256c3c51629d901251af43c0419ee77733e8fe87bb3c8a9dbd9983e9efe710fd05f9a520",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "merkleLeafHash"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/merkleLeafHash.kat.json",
+        "bundleSha3_512": "c041d6a4b51881808bc77422d0a144b99a5e6bad463545f05ce146e4f6511686308db8ce344c4b08924b837e2f22bfd275bf9a177e7789f7a8a95aed3835b8ae",
+        "expectedDigestValue": "a8fbb32aa9acfba89d1a376561c5dbdfda44689743eb5ee15a99bc64df39c8300ba8f93f91b1a24a2f1dae55a86d5170b6f4a46a16e568f33c74c5ee2dcaa8a0",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
+    },
+    {
+      "id": "merkleNodeHash",
+      "purpose": "cohort-merkle-node/v1",
+      "objectType": "cohort-merkle-node",
+      "ownerAdr": "002",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [
+        "merkleLeafHash"
+      ],
+      "recursiveComposition": true,
+      "fields": [
+        {
+          "encoding": "RAW-OCTETS",
+          "id": 1,
+          "semantic": "exact single node marker byte 0x01",
+          "source": {
+            "hex": "01",
+            "kind": "literal-hex"
+          },
+          "type": "OCTETS"
+        },
+        {
+          "encoding": "RAW-OCTETS",
+          "id": 2,
+          "semantic": "exact 64-byte left child hash",
+          "source": {
+            "kind": "member-hex-octets",
+            "member": "leftChildHash"
+          },
+          "type": "OCTETS"
+        },
+        {
+          "encoding": "RAW-OCTETS",
+          "id": 3,
+          "semantic": "exact 64-byte right child hash",
+          "source": {
+            "kind": "member-hex-octets",
+            "member": "rightChildHash"
+          },
+          "type": "OCTETS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "7e9a92f66006b752777f3120ef4b8a98c78b386ef2e71faaa997346f71613d039cc7107580b6833774cfac7f91aa4a851ecb936209084b6725b03b3e872bb29f",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "merkleNodeHash"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/merkleNodeHash.kat.json",
+        "bundleSha3_512": "d4b455271bc219c28622a693bc6a082666886675373696dc8d4d43137ec24029d1cbb1602351f9d93d15851e5645b9d47a9c558cb85cf8390ee480490a363c7a",
+        "expectedDigestValue": "ebec608c0bba7e76e4a2ae116cbc2d44326a4396d236d9108949d9a25c3988a2cc69ce267dfb46f5fe1702030cb0011ca88d4eed9336f9168edf8c12ca272915",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
+    },
+    {
+      "id": "merkleRoot",
+      "purpose": "cohort-merkle-root/v1",
+      "objectType": "cohort-merkle-root",
+      "ownerAdr": "002",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [
+        "merkleLeafHash",
+        "merkleNodeHash"
+      ],
+      "fields": [
+        {
+          "encoding": "ASCII",
+          "id": 1,
+          "semantic": "exact tree profile QV-STATIC-BINARY-MERKLE-SHA3-512-v1",
+          "source": {
+            "kind": "literal-ascii",
+            "value": "QV-STATIC-BINARY-MERKLE-SHA3-512-v1"
+          },
+          "type": "ASCII_ID"
+        },
+        {
+          "encoding": "ASCII",
+          "id": 2,
+          "semantic": "exact digest profile QV-DIGEST-SHA3-512-v1",
+          "source": {
+            "kind": "literal-ascii",
+            "value": "QV-DIGEST-SHA3-512-v1"
+          },
+          "type": "ASCII_ID"
+        },
+        {
+          "encoding": "UINT64-BE",
+          "id": 3,
+          "semantic": "leaf count in 1..255",
+          "source": {
+            "kind": "member-uint64",
+            "member": "leafCount"
+          },
+          "type": "UINT64"
+        },
+        {
+          "encoding": "RAW-OCTETS",
+          "id": 4,
+          "semantic": "exact 64-byte recursive tree hash",
+          "source": {
+            "kind": "member-hex-octets",
+            "member": "root"
+          },
+          "type": "OCTETS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "71a7d9821c78e0bc9fcd65fa4fd66aa4fe3f97aa8a38a46af68c0506a708c6d6ada9071bbc55f79b4cecf7ae3f395e4832fd43b0f9a5c0d5fccd3aff301f3a61",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "merkleRoot"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/merkleRoot.kat.json",
+        "bundleSha3_512": "c82f0028733469af36392ef5ab66aa51c344b061ff425ba2ac47da2f3dd609ed797b86c6a446ebd92b3dacd484cb5ac267e19824ab28a088168724a90493afe3",
+        "expectedDigestValue": "15954ebf27b6a3669c426d4ce1d5ea0d8a8040ccb07ad9e2b88db59daf4b671f8f16171ba17347e370efe50b110c79ec00d55d8930f7be79ac467a0dd9d96ec8",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
+    },
+    {
+      "id": "packageObjectId",
+      "purpose": "package-object-id/v1",
+      "objectType": "package-object",
+      "ownerAdr": "006",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [],
+      "fields": [
+        {
+          "encoding": "ASCII",
+          "id": 1,
+          "semantic": "exact semantic package object type",
+          "source": {
+            "kind": "member-ascii",
+            "member": "objectType"
+          },
+          "type": "ASCII_ID"
+        },
+        {
+          "encoding": "RFC8785",
+          "id": 2,
+          "semantic": "exact canonical object bytes",
+          "source": {
+            "kind": "canonical-source-object"
+          },
+          "type": "CANONICAL_JCS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "0e4be464563db9ff4642475893546f8bb5cf9ca0f8aef21387a871784cfd12e42d3a9b09d60a8b17495cdcc0fe5c25b1ab60010dce7606e9785b378e97efe645",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "packageObjectId"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/packageObjectId.kat.json",
+        "bundleSha3_512": "d11cc962e4039b7f77e13af160b7d95dec3084ea414bfd8fa29a5bacb3682f29eb6a2128d74086a2b448f2a30e377b132b7154aa65a6ace681ee7364f8a8f0b6",
+        "expectedDigestValue": "024437e7a693779fb03981ff33bc3cf68a99bb84dbb3662894a6b145a946f895f82e523076ea49925aa03ecdaa93307219979713292c3cee23b1e53b8b658de8",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
+    },
     {
       "id": "packageSnapshotId",
       "purpose": "package-snapshot-id/v1",
       "objectType": "archive-package-snapshot",
       "ownerAdr": "006",
       "eligibility": "proposed-disabled",
-      "dependsOn": ["packageObjectId"],
+      "dependsOn": [
+        "packageObjectId"
+      ],
       "fields": null,
-      "canonicalManifestMembers": ["criticalRoots", "inventory", "predecessorSnapshotRef", "schema", "snapshotProfileId", "snapshotStage", "version"],
+      "canonicalManifestMembers": [
+        "criticalRoots",
+        "inventory",
+        "predecessorSnapshotRef",
+        "schema",
+        "snapshotProfileId",
+        "snapshotStage",
+        "version"
+      ],
       "forbiddenIdentity": "inventory-only",
       "excludesOwnReference": true
     },
-    { "id": "participantSetId", "purpose": "participant-set-id/v1", "objectType": "participant-set", "ownerAdr": "006", "eligibility": "proposed-disabled", "dependsOn": ["publicKeyRef"], "fields": [{ "id": 1, "type": "CANONICAL_JCS", "semantic": "exact ParticipantSet bytes" }] },
-    { "id": "payloadId", "purpose": "payload-id/v1", "objectType": "immutable-payload", "ownerAdr": "009", "eligibility": "proposed-disabled", "dependsOn": [], "fields": null },
-    { "id": "publicDescriptionRef", "purpose": "public-description-id/v1", "objectType": "public-description", "ownerAdr": "007", "eligibility": "proposed-disabled", "dependsOn": [], "fields": null },
+    {
+      "id": "participantSetId",
+      "purpose": "participant-set-id/v1",
+      "objectType": "participant-set",
+      "ownerAdr": "006",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [
+        "publicKeyRef"
+      ],
+      "fields": [
+        {
+          "encoding": "RFC8785",
+          "id": 1,
+          "semantic": "exact ParticipantSet bytes",
+          "source": {
+            "kind": "canonical-source-object"
+          },
+          "type": "CANONICAL_JCS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "0a2531bf2049d206640959b4d3090cd54bd2251451c7e6cd9399734245348d8efd1065783a3663ae063a19ab88751d5f50b3dabe0b603031c0aa6fedae236b77",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "participantSetId"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/participantSetId.kat.json",
+        "bundleSha3_512": "f461e416c4cca22b7ea62689576facfcf3dcaabcb82b6f980aeb5a59ed95a04a02b6f825b0d7ce99f3f6a1516debfea97c9c1721b5f9ad6abaf405c9a3bbbecb",
+        "expectedDigestValue": "990b263bea7890f43c2b893d05075eec9b3c95f132e71fc66994ca1ec9232c112331894ee3b30f2c749c7fba520b8fb2bbd456ba18e0033e60283d327f3c05aa",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
+    },
+    {
+      "id": "payloadId",
+      "purpose": "payload-id/v1",
+      "objectType": "immutable-payload",
+      "ownerAdr": "009",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [],
+      "fields": null
+    },
+    {
+      "id": "publicDescriptionRef",
+      "purpose": "public-description-id/v1",
+      "objectType": "public-description",
+      "ownerAdr": "007",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [],
+      "fields": null
+    },
     {
       "id": "publicKeyRef",
       "purpose": "public-key-reference/v1",
@@ -38,17 +455,164 @@
       "eligibility": "proposed-disabled",
       "dependsOn": [],
       "fields": [
-        { "id": 1, "type": "ASCII_ID", "semantic": "keyObjectGeneration" },
-        { "id": 2, "type": "ASCII_ID", "semantic": "publicKeySuiteId" },
-        { "id": 3, "type": "ASCII_ID", "semantic": "publicKeyEncodingId" },
-        { "id": 4, "type": "OCTETS", "semantic": "exact canonical public-key bytes" }
-      ]
+        {
+          "encoding": "ASCII",
+          "id": 1,
+          "semantic": "keyObjectGeneration",
+          "source": {
+            "kind": "member-ascii",
+            "member": "keyObjectGeneration"
+          },
+          "type": "ASCII_ID"
+        },
+        {
+          "encoding": "ASCII",
+          "id": 2,
+          "semantic": "publicKeySuiteId",
+          "source": {
+            "kind": "member-ascii",
+            "member": "publicKeySuiteId"
+          },
+          "type": "ASCII_ID"
+        },
+        {
+          "encoding": "ASCII",
+          "id": 3,
+          "semantic": "publicKeyEncodingId",
+          "source": {
+            "kind": "member-ascii",
+            "member": "publicKeyEncodingId"
+          },
+          "type": "ASCII_ID"
+        },
+        {
+          "encoding": "RAW-OCTETS",
+          "id": 4,
+          "semantic": "exact canonical public-key bytes",
+          "source": {
+            "kind": "member-hex-octets",
+            "member": "canonicalPublicKeyBytes"
+          },
+          "type": "OCTETS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "3e274a70c999aa69262b9cd9f544c16ad26bade267417d077503716acbe2da87bd1bbc3f5d6ccbfe95eec30a90acc1fd794aad27f8fa11a19c8451dd3e7c43da",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "publicKeyRef"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/publicKeyRef.kat.json",
+        "bundleSha3_512": "13b6925b42dd89229e2b53f757700f53dcb17e1c61471e09f1bf69a670231234d6043b5edf24e3ef65d0afbdd55110acf8b864543620b63b6e883ad4a59bfc65",
+        "expectedDigestValue": "e4adbae6d3b52f9d7a4ebd22dd4006edba5dc4ba2d523156adcb21e23c167e14f097d85026564d2ef7fa6920cc6b2ddf05279ce1afe73f10deb508189ca52321",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
     },
-    { "id": "recoveryRouteId", "purpose": "recovery-route-id/v1", "objectType": "recovery-route", "ownerAdr": "009", "eligibility": "proposed-disabled", "dependsOn": [], "fields": [{ "id": 1, "type": "CANONICAL_JCS", "semantic": "exact RecoveryRouteDescriptor bytes" }] },
-    { "id": "representationManifestRef", "purpose": "representation-manifest-commitment/v1", "objectType": "representation-manifest", "ownerAdr": "007", "eligibility": "proposed-disabled", "dependsOn": [], "fields": null },
-    { "id": "shareCommitment", "purpose": "recovery-share-commitment/v1", "objectType": "recovery-share", "ownerAdr": "011", "eligibility": "proposed-disabled", "dependsOn": [], "fields": null },
-    { "id": "signatureRequestMatchingDigest", "purpose": "signature-request-match/v1", "objectType": "signature-request-match", "ownerAdr": "010", "eligibility": "proposed-disabled", "dependsOn": ["publicKeyRef"], "fields": null },
-    { "id": "sourceEvidenceId", "purpose": "source-evidence-id/v1", "objectType": "source-evidence", "ownerAdr": "001", "eligibility": "reserved-disabled", "dependsOn": [], "fields": null },
-    { "id": "stateId", "purpose": "archive-state-id/v1", "objectType": "archive-state", "ownerAdr": "006", "eligibility": "proposed-disabled", "dependsOn": ["envelopeId", "payloadId", "publicDescriptionRef", "representationManifestRef"], "fields": [{ "id": 1, "type": "CANONICAL_JCS", "semantic": "exact ArchiveState bytes" }] }
+    {
+      "id": "recoveryRouteId",
+      "purpose": "recovery-route-id/v1",
+      "objectType": "recovery-route",
+      "ownerAdr": "009",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [],
+      "fields": [
+        {
+          "encoding": "RFC8785",
+          "id": 1,
+          "semantic": "exact RecoveryRouteDescriptor bytes",
+          "source": {
+            "kind": "canonical-source-object"
+          },
+          "type": "CANONICAL_JCS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "70723d606d298ba004a2a328f93893524c022159cced690b14fec47948bb7a3e62e676e1a13318c34330264c025a8649df1b76d9341cb412be83b19662f8005e",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "recoveryRouteId"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/recoveryRouteId.kat.json",
+        "bundleSha3_512": "a1871465593d60613cca56bac053e8868601378fc0cffc0b9ebc1644b8ae068601fc323fe611035b88b740ff48491e4808b714c4cb409a3d7b14efbd0986e952",
+        "expectedDigestValue": "bddb7edba626f8f54797122b8a4f55312e0f7585f89f75ea68f88e8e59d2519b060ec8450acaa7a4efe5182fde951b79a476624e593403185eddc0e421745f8e",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
+    },
+    {
+      "id": "representationManifestRef",
+      "purpose": "representation-manifest-commitment/v1",
+      "objectType": "representation-manifest",
+      "ownerAdr": "007",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [],
+      "fields": null
+    },
+    {
+      "id": "shareCommitment",
+      "purpose": "recovery-share-commitment/v1",
+      "objectType": "recovery-share",
+      "ownerAdr": "011",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [],
+      "fields": null
+    },
+    {
+      "id": "signatureRequestMatchingDigest",
+      "purpose": "signature-request-match/v1",
+      "objectType": "signature-request-match",
+      "ownerAdr": "010",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [
+        "publicKeyRef"
+      ],
+      "fields": null
+    },
+    {
+      "id": "sourceEvidenceId",
+      "purpose": "source-evidence-id/v1",
+      "objectType": "source-evidence",
+      "ownerAdr": "001",
+      "eligibility": "reserved-disabled",
+      "dependsOn": [],
+      "fields": null
+    },
+    {
+      "id": "stateId",
+      "purpose": "archive-state-id/v1",
+      "objectType": "archive-state",
+      "ownerAdr": "006",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [
+        "envelopeId",
+        "payloadId",
+        "publicDescriptionRef",
+        "representationManifestRef"
+      ],
+      "fields": [
+        {
+          "encoding": "RFC8785",
+          "id": 1,
+          "semantic": "exact ArchiveState bytes",
+          "source": {
+            "kind": "canonical-source-object"
+          },
+          "type": "CANONICAL_JCS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "00c584bd47541f2439ad499561a9390905435ce535e253ceb17be66510190e27303a6aef3a594dfdd581870e7a34d194d672c7b3790689f9ca11b7113ceb7ae7",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "stateId"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/stateId.kat.json",
+        "bundleSha3_512": "42ebb5510b4e334c0070f78c29165c747b13bddc209dbef22dc6fa0698587109d8feeaa37606e879ef68653469a0afe8d2d01a2faed9f2954f294863bf69e4cf",
+        "expectedDigestValue": "80bf66a6f961b53d97dfb93ec7804996aa03b565fb72c14f9666a70111ce77f9b89ab2eef4dfcd318bbae09679fcba8ff68de17da8d34561bbdc21e695221112",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
+    }
   ]
 }

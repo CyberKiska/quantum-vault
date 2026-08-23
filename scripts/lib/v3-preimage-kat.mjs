@@ -13,7 +13,7 @@ const TYPE_CODES = new Map([
 const ASCII_ID = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
 const HEX_OCTETS = /^(?:[0-9a-f]{2})*$/;
 const SHA3_512_HEX = /^[0-9a-f]{128}$/;
-const MAX_FRAME_BYTES = 1024 * 1024;
+const MAX_FRAME_BYTES = 32 * 1024 * 1024;
 
 function compareText(left, right) {
   if (left < right) return -1;

@@ -5,6 +5,7 @@ import {
   extractReviewInvariantIds,
   runV3CorpusManifestCheck,
   verifyV3CorpusManifest,
+  verifyV3PreimageVectorIndex,
 } from '../../scripts/verify-v3-corpus-manifest.mjs';
 
 async function loadInputs() {
@@ -18,6 +19,23 @@ test('v3 corpus manifest covers every review invariant and all three lanes', asy
   assert.equal(report.invariants, 62);
   assert.equal(report.plannedCases, 186);
   assert.equal(report.criticalCases, 16);
+  assert.equal(report.preimageVectors, 11);
+});
+
+test('preimage corpus index rejects duplicate file and source-schema bindings', async () => {
+  const index = JSON.parse(await readFile('docs/schema/corpus/v3/preimages/index.json', 'utf8'));
+  index.vectors[1].katPath = index.vectors[0].katPath;
+  assert.throws(
+    () => verifyV3PreimageVectorIndex(index),
+    /katPath is invalid|invalid or duplicate path/,
+  );
+
+  const duplicateSchema = JSON.parse(await readFile('docs/schema/corpus/v3/preimages/index.json', 'utf8'));
+  duplicateSchema.sourceContract.schemas.splice(1, 0, structuredClone(duplicateSchema.sourceContract.schemas[0]));
+  assert.throws(
+    () => verifyV3PreimageVectorIndex(duplicateSchema),
+    /duplicate paths/,
+  );
 });
 
 test('review invariant extraction preserves compound identifiers', () => {

@@ -355,6 +355,10 @@ function makeReady(inputs) {
   for (const entry of ready.preimages.entries) {
     if (['continuityId', 'sourceEvidenceId'].includes(entry.id)) continue;
     entry.eligibility = 'accepted-disabled';
+    // This helper intentionally replaces every real source contract/vector
+    // with a synthetic direct-schema fixture so tests can isolate unrelated
+    // readiness predicates. Packet-path tests exercise the authoritative KATs.
+    delete entry.sourceContract;
     if (!Array.isArray(entry.fields) || entry.fields.length === 0) {
       entry.fields = [{ id: 1, type: 'OCTETS', semantic: `fixture exact ${entry.id} bytes` }];
     }
@@ -991,19 +995,19 @@ test('digest-pinned private packet clears only implemented offline mechanism blo
   assert.equal(inputs.reviewInputVerification.status, 'verified-whole-packet-runtime-closure');
   assert.equal(inputs.preimageSourceVerification.status, 'verified-bundled-source-contract');
   assert.equal(inputs.preimageSourceVerification.residualPreimages, 9);
-  assert.equal(inputs.releaseEvidenceVerifierVerification.status, 'verified-bundled-schema-relationship-contract');
+  assert.equal(inputs.releaseEvidenceVerifierVerification.status, 'verified-bundled-negative-only-schema-relationship-contract');
   const codes = new Set(evaluateV3G0Readiness(inputs).blockers.map((entry) => entry.code));
   for (const implemented of [
     'G0_PRIVATE_REVIEW_LANE_UNAVAILABLE',
     'G0_PRIVATE_BUNDLE_CONTAINMENT_UNAVAILABLE',
     'G0_PREIMAGE_EXTRACTION_VERIFIER_UNAVAILABLE',
-    'G0_RELEASE_EVIDENCE_INSTANCE_VERIFIER_UNAVAILABLE',
   ]) assert(!codes.has(implemented), `${implemented} was not cleared`);
   for (const unresolved of [
     'G0_ACCEPTANCE_SNAPSHOT_UNAVAILABLE',
     'G0_PROTECTED_BASELINE_MANIFEST_UNAVAILABLE',
     'G0_PREIMAGES_INCOMPLETE',
     'G0_RELEASE_EVIDENCE_GRAPH_INCOMPLETE',
+    'G0_RELEASE_EVIDENCE_INSTANCE_VERIFIER_UNAVAILABLE',
     'G0_REVIEW_PHASE_NOT_BOUND',
   ]) assert(codes.has(unresolved), `${unresolved} was incorrectly cleared`);
 });

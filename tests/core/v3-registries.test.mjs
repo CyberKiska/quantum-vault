@@ -60,6 +60,15 @@ test('selective core promotion cannot conceal incomplete active preimages', asyn
   );
 });
 
+test('core registry rejects the retired NESTED_FRAME type in proposed groundwork', async () => {
+  const documents = await loadDocuments();
+  documents.preimages.entries.find((entry) => entry.id === 'buildArtifactId').fields[0].type = 'NESTED_FRAME';
+  assert.throws(
+    () => verifyV3RegistryDocuments(documents),
+    /unknown field type NESTED_FRAME/,
+  );
+});
+
 test('registry pins preserve candidate promotion while accepted-disabled mode rejects residual proposed entries', async () => {
   const documents = await loadDocuments();
   for (const registry of [documents.algorithms, documents.objectTypes, documents.preimages, documents.errorCodes, documents.signaturePurposes]) {

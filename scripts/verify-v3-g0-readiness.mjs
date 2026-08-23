@@ -20,13 +20,20 @@ import { verifyV3BrowserContract } from './verify-v3-browser-contract.mjs';
 import { verifyV3ResourceMeasurementPlan } from './verify-v3-resource-plan.mjs';
 import { extractReviewInvariantIds, verifyV3CorpusManifest } from './verify-v3-corpus-manifest.mjs';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
-import { verifyV3ReleaseEvidenceProgress } from './verify-v3-release-evidence.mjs';
+import {
+  V3_RELEASE_EVIDENCE_COMPLETE_ROLE_GRAPH_STATE,
+  verifyV3ReleaseEvidenceG0AcceptedDisabledCandidate,
+} from './verify-v3-release-evidence.mjs';
 import { verifyV3PreimageKat } from './lib/v3-preimage-kat.mjs';
+import { verifyV3PreimageKatBundle } from './verify-v3-preimage-kats.mjs';
 import {
   loadV3PrivateReviewPacketFile,
   V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS,
 } from './lib/v3-private-review-packet.mjs';
-import { verifyV3PreimageSourceContract } from './lib/v3-preimage-source-extractor.mjs';
+import {
+  summarizeV3PreimageSourceContract,
+  verifyV3PreimageSourceContract,
+} from './lib/v3-preimage-source-extractor.mjs';
 import {
   V3_RELEASE_EVIDENCE_RELATIONSHIPS,
   V3ReleaseEvidenceGraphError,
@@ -302,7 +309,7 @@ function preimageFieldsAreComplete(entry) {
   }
 }
 
-function preimageVectorIsBound(entry, bundleFilesByPath, bundleBytesByPath) {
+function preimageVectorIsBound(entry, bundleFilesByPath, bundleBytesByPath, preimageSourceVerification) {
   try {
     verifyAcceptedV3PreimageVectorRecord(entry);
     const path = entry.conformanceVector.bundlePath;
@@ -313,13 +320,22 @@ function preimageVectorIsBound(entry, bundleFilesByPath, bundleBytesByPath) {
       || manifestEntry.sha3_512 !== entry.conformanceVector.bundleSha3_512
       || createHash('sha3-512').update(bytes).digest('hex') !== entry.conformanceVector.bundleSha3_512) return false;
     verifyV3PreimageKat({ entry, vectorBytes: bytes });
+    if (entry.sourceContract != null
+      && (!Array.isArray(preimageSourceVerification?.verifiedKatIds)
+        || !preimageSourceVerification.verifiedKatIds.includes(entry.id))) return false;
     return true;
   } catch {
     return false;
   }
 }
 
-function preimageSourcesAreResolved(entry, bundleFilesByPath, bundleBytesByPath, objectTypesById) {
+function preimageSourcesAreResolved(
+  entry,
+  bundleFilesByPath,
+  bundleBytesByPath,
+  objectTypesById,
+  preimageSourceVerification,
+) {
   const schemaCache = new Map();
   const loadClosedSchema = (path) => {
     if (schemaCache.has(path)) return schemaCache.get(path);
@@ -340,6 +356,17 @@ function preimageSourcesAreResolved(entry, bundleFilesByPath, bundleBytesByPath,
     return schema;
   };
   try {
+    if (entry.sourceContract != null) {
+      if (preimageSourceVerification.status !== 'verified-bundled-source-contract'
+        || !Array.isArray(preimageSourceVerification.sourceBindings)) return false;
+      const binding = preimageSourceVerification.sourceBindings.find((candidate) => candidate.preimageId === entry.id);
+      if (!binding || binding.entrySha3_512 !== entry.sourceContract.entrySha3_512) return false;
+      if (entry.sourceContract.bundlePath !== 'docs/schema/v3/preimage-sources/registry.json'
+        || entry.sourceContract.format !== 'quantum-vault-v3-preimage-source-registry/v1'
+        || entry.sourceContract.preimageId !== entry.id) return false;
+      return JSON.stringify(entry.fields.map((field) => ({ id: field.id, source: field.source, type: field.type })))
+        === JSON.stringify(binding.fields);
+    }
     for (const field of entry.fields) {
       const source = field.source;
       if (source.kind === 'object-member' || source.kind === 'object-member-bytes') {
@@ -1010,7 +1037,12 @@ function evaluateV3G0PreauthorizationReadiness(inputs) {
     blockers,
     'G0_PREIMAGE_VECTORS_INCOMPLETE',
     activeCorePreimages
-      .filter((entry) => !preimageVectorIsBound(entry, bundleFilesByPath, computedReviewBundle.fileBytesByPath))
+      .filter((entry) => !preimageVectorIsBound(
+        entry,
+        bundleFilesByPath,
+        computedReviewBundle.fileBytesByPath,
+        preimageSourceVerification,
+      ))
       .map((entry) => entry.id),
     'Every active core preimage needs a bundle-bound known-answer vector whose exact frame and SHA3-512 result recompute successfully.',
   );
@@ -1024,6 +1056,7 @@ function evaluateV3G0PreauthorizationReadiness(inputs) {
         bundleFilesByPath,
         computedReviewBundle.fileBytesByPath,
         acceptedObjectTypesById,
+        preimageSourceVerification,
       ))
       .map((entry) => entry.id),
     'Every dynamic preimage field source must resolve to an exact bundle-bound closed schema/member, registered dependency, or accepted artifact object type.',
@@ -1032,7 +1065,7 @@ function evaluateV3G0PreauthorizationReadiness(inputs) {
     blockers.push({
       code: 'G0_PREIMAGE_EXTRACTION_VERIFIER_UNAVAILABLE',
       subjects: ['preimage-source-extraction'],
-      message: 'G0 requires the exact packet-bundled extractor runtime and a verified closed preimage source contract. This proves mechanism availability, not a source-instance KAT; vector and residual preimage requirements remain separate blockers.',
+      message: 'G0 requires the exact packet-bundled extractor runtime, verified closed preimage source contract, and source-instance-to-frame-to-SHA3-512 KAT joins. Residual preimage grammars remain separate blockers.',
     });
   }
 
@@ -1063,17 +1096,16 @@ function evaluateV3G0PreauthorizationReadiness(inputs) {
       const profile = releaseProfilesByObjectType.get(objectType);
       return !profile || !releaseEvidenceSchemaFiles.includes(profile.schema);
     }),
-    ...(releaseEvidenceRegistry.referenceDag?.completeness === 'complete' ? [] : ['reference-dag']),
+    ...(releaseEvidenceRegistry.referenceDag?.completeness === V3_RELEASE_EVIDENCE_COMPLETE_ROLE_GRAPH_STATE ? [] : ['reference-dag']),
     ...((releaseEvidenceRegistry.referenceDag?.omittedObjectTypes || []).map((objectType) => `omitted:${objectType}`)),
   ];
   try {
-    verifyV3ReleaseEvidenceProgress({
+    verifyV3ReleaseEvidenceG0AcceptedDisabledCandidate({
       registry: releaseEvidenceRegistry,
       schemas: releaseEvidenceSchemas,
       inventory: releaseEvidenceInventory,
       plan: releaseEvidencePlan,
       lockfile: releaseEvidenceLockfile,
-      requireComplete: true,
     });
   } catch (error) {
     releaseGraphSubjects.push(`validation:${error?.message || error}`);
@@ -1084,11 +1116,14 @@ function evaluateV3G0PreauthorizationReadiness(inputs) {
     releaseGraphSubjects,
     'ADR 015 needs a closed schema and a complete declared reference graph for every content-addressed release-evidence role.',
   );
-  if (releaseEvidenceVerifierVerification.status !== 'verified-bundled-schema-relationship-contract') {
+  if (releaseEvidenceVerifierVerification.status !== 'verified-bundled-positive-adversarial-instance-contract') {
     blockers.push({
       code: 'G0_RELEASE_EVIDENCE_INSTANCE_VERIFIER_UNAVAILABLE',
-      subjects: ['release-evidence-cross-object-joins'],
-      message: 'G0 requires the exact packet-bundled instance verifier plus its closed schema and relationship contracts. Verifier availability is not instance evidence and does not clear identity, graph, or later release-evidence requirements.',
+      subjects: [
+        'release-evidence-portable-carrier-and-transitive-resources',
+        'release-evidence-positive-adversarial-instance-vectors',
+      ],
+      message: 'G0 requires the exact packet-bundled instance verifier, portable carrier/resource closure, and positive plus adversarial bundle-bound vectors. A negative missing-root probe proves only fail-closed mechanism wiring and does not clear cross-object, carrier, identity, graph, or later release-evidence requirements.',
     });
   }
 
@@ -1464,10 +1499,31 @@ function verifyBundledPreimageSourceMechanism(bundle, preimages, objectTypes) {
     schemaDocumentsByPath.set(path, reviewBundleJson(bundle, path));
   }
   const contract = verifyV3PreimageSourceContract({ registry, schemaDocumentsByPath, preimages, objectTypes });
+  const summary = summarizeV3PreimageSourceContract(contract);
+  const katIndexPath = 'docs/schema/corpus/v3/preimages/index.json';
+  const katIndex = reviewBundleJson(bundle, katIndexPath);
+  const katFileBytesByPath = new Map();
+  for (const record of katIndex.vectors || []) {
+    katFileBytesByPath.set(record.katPath, reviewBundleBytes(bundle, record.katPath));
+    katFileBytesByPath.set(record.sourcePath, reviewBundleBytes(bundle, record.sourcePath));
+  }
+  const katVerification = verifyV3PreimageKatBundle({
+    contract,
+    fileBytesByPath: katFileBytesByPath,
+    indexBytes: reviewBundleBytes(bundle, katIndexPath),
+    preimageRegistryBytes: reviewBundleBytes(bundle, 'docs/schema/v3/registry/preimages.json'),
+  });
   return {
     extractablePreimages: contract.registry.entries.length,
     residualPreimages: contract.registry.residuals.length,
+    sourceBindings: contract.registry.entries.map((entry) => ({
+      entrySha3_512: digestHex(canonicalizeJsonToBytes(entry)),
+      fields: entry.fields.map(({ id, source, type }) => ({ id, source, type })),
+      preimageId: entry.preimageId,
+    })),
+    sourceRegistryTransitionSha3_512: summary.sourceRegistryTransitionSha3_512,
     status: 'verified-bundled-source-contract',
+    verifiedKatIds: katVerification.extractablePreimages,
   };
 }
 
@@ -1496,7 +1552,7 @@ function verifyBundledReleaseEvidenceMechanism(schemas) {
   }
   return {
     relationshipContractSha3_512: relationshipDigest,
-    status: 'verified-bundled-schema-relationship-contract',
+    status: 'verified-bundled-negative-only-schema-relationship-contract',
   };
 }
 

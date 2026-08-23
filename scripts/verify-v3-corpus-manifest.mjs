@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readJsonStrict } from './lib/strict-json.mjs';
+import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
+import { parseJsonBytesStrict, readJsonStrict } from './lib/strict-json.mjs';
 import { readV3ReviewPhase, validationModeForV3Phase } from './lib/v3-phase.mjs';
 
 const REQUIRED_LANES = ['positive', 'boundary', 'negative'];
@@ -22,6 +24,9 @@ const REQUIRED_CRITICAL_COVERAGE = [
   'slot-acceptance-key-signer',
   'state-frame',
 ];
+const PREIMAGE_VECTOR_INDEX_PATH = 'docs/schema/corpus/v3/preimages/index.json';
+const PREIMAGE_VECTOR_PATH = /^docs\/schema\/corpus\/v3\/preimages\/[A-Za-z0-9._-]+\.(?:kat|source)\.json$/;
+const SHA3_512_HEX = /^[0-9a-f]{128}$/;
 
 function compareText(left, right) {
   if (left < right) return -1;
@@ -31,6 +36,30 @@ function compareText(left, right) {
 
 function sameJson(left, right) {
   return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function sourceRegistrySchemaInventory(registry) {
+  const records = [...(registry.supportSchemas || [])];
+  for (const entry of registry.entries || []) {
+    if (entry?.source?.kind === 'fixed-schema') {
+      records.push({ bundlePath: entry.source.schemaBundlePath, sha3_512: entry.source.schemaSha3_512 });
+    } else {
+      records.push(...(entry?.source?.schemas || []).map((schema) => ({
+        bundlePath: schema.schemaBundlePath,
+        sha3_512: schema.schemaSha3_512,
+      })));
+    }
+  }
+  const byPath = new Map();
+  for (const record of records) {
+    assert(record && typeof record.bundlePath === 'string' && SHA3_512_HEX.test(record.sha3_512), 'v3 preimage source registry has an invalid schema record');
+    const previous = byPath.get(record.bundlePath);
+    assert(previous == null || previous === record.sha3_512, `v3 preimage source registry has conflicting schema pins: ${record.bundlePath}`);
+    byPath.set(record.bundlePath, record.sha3_512);
+  }
+  return [...byPath]
+    .sort(([left], [right]) => compareText(left, right))
+    .map(([bundlePath, sha3_512]) => ({ bundlePath, sha3_512 }));
 }
 
 function assert(condition, message) {
@@ -59,7 +88,8 @@ async function listRelativeFiles(directory, root = directory) {
 
 export function verifyV3CorpusManifest(index, reviewInvariantIds) {
   assert(index.format === 'quantum-vault-v3-corpus-index/v1', 'v3 corpus manifest format mismatch');
-  assert(index.status === 'planned-no-vectors', 'v3 corpus manifest must remain planned until vectors exist');
+  assert(index.status === 'partial-preimage-vectors', 'v3 corpus manifest must identify partial preimage-vector groundwork');
+  assert(index.preimageVectorIndexPath === PREIMAGE_VECTOR_INDEX_PATH, 'v3 corpus manifest preimage-vector index path mismatch');
 
   const profileIds = Object.keys(index.expectationProfiles || {}).sort(compareText);
   assert(sameJson(profileIds, ['accept-parity', 'boundary-parity', 'reject-parity']), 'expectation profiles must be the closed three-lane set');
@@ -117,6 +147,58 @@ export function verifyV3CorpusManifest(index, reviewInvariantIds) {
   };
 }
 
+export function verifyV3PreimageVectorIndex(index) {
+  assert(index && typeof index === 'object' && !Array.isArray(index), 'v3 preimage-vector index must be an object');
+  assert(sameJson(Object.keys(index).sort(compareText), ['coreRegistryPath', 'format', 'sourceContract', 'status', 'vectors']), 'v3 preimage-vector index has an invalid member set');
+  assert(index.coreRegistryPath === 'docs/schema/v3/registry/preimages.json', 'v3 preimage-vector core-registry path mismatch');
+  assert(index?.format === 'quantum-vault-v3-preimage-vector-index/v1', 'v3 preimage-vector index format mismatch');
+  assert(index.status === 'proposed-disabled-groundwork', 'v3 preimage-vector index must remain proposed-disabled groundwork');
+  assert(index.sourceContract && typeof index.sourceContract === 'object' && !Array.isArray(index.sourceContract), 'v3 preimage-vector source contract must be an object');
+  assert(sameJson(Object.keys(index.sourceContract).sort(compareText), [
+    'format', 'registryPath', 'registryTransitionSha3_512', 'schemas',
+  ]), 'v3 preimage-vector source contract has an invalid member set');
+  assert(index.sourceContract.format === 'quantum-vault-v3-preimage-source-registry/v1', 'v3 preimage-vector source-contract format mismatch');
+  assert(index.sourceContract.registryPath === 'docs/schema/v3/preimage-sources/registry.json', 'v3 preimage-vector source-contract registry path mismatch');
+  assert(SHA3_512_HEX.test(index.sourceContract.registryTransitionSha3_512), 'v3 preimage-vector source-contract transition digest is invalid');
+  assert(Array.isArray(index.sourceContract.schemas) && index.sourceContract.schemas.length > 0, 'v3 preimage-vector source-contract schema inventory is empty');
+  const schemaPaths = index.sourceContract.schemas.map((entry) => entry?.bundlePath);
+  assert(new Set(schemaPaths).size === schemaPaths.length, 'v3 preimage-vector source-contract schema inventory has duplicate paths');
+  assert(sameJson(schemaPaths, [...schemaPaths].sort(compareText)), 'v3 preimage-vector source-contract schema inventory must be sorted');
+  for (const [offset, schema] of index.sourceContract.schemas.entries()) {
+    const label = `v3 preimage-vector source schema ${schema?.bundlePath ?? offset}`;
+    assert(schema && typeof schema === 'object' && !Array.isArray(schema), `${label} must be an object`);
+    assert(sameJson(Object.keys(schema).sort(compareText), ['bundlePath', 'sha3_512']), `${label} has an invalid member set`);
+    assert(/^docs\/schema\/v3\/[A-Za-z0-9._/-]+\.schema\.json$/.test(schema.bundlePath)
+      && !schema.bundlePath.split('/').includes('..'), `${label}.bundlePath is invalid`);
+    assert(SHA3_512_HEX.test(schema.sha3_512), `${label}.sha3_512 is invalid`);
+  }
+  assert(Array.isArray(index.vectors) && index.vectors.length > 0, 'v3 preimage-vector index is empty');
+  const ids = index.vectors.map((entry) => entry?.preimageId);
+  assert(new Set(ids).size === ids.length, 'v3 preimage-vector index has duplicate preimage IDs');
+  assert(sameJson(ids, [...ids].sort(compareText)), 'v3 preimage-vector index must be sorted by preimage ID');
+  const paths = new Set();
+  for (const [offset, entry] of index.vectors.entries()) {
+    const label = `v3 preimage-vector index entry ${entry?.preimageId ?? offset}`;
+    assert(entry && typeof entry === 'object' && !Array.isArray(entry), `${label} must be an object`);
+    assert(sameJson(Object.keys(entry).sort(compareText), [
+      'expectedDigestValue', 'katPath', 'katSha3_512', 'preimageId', 'sourceContractEntrySha3_512',
+      'sourcePath', 'sourceSha3_512',
+    ]), `${label} has an invalid member set`);
+    assert(typeof entry.preimageId === 'string' && /^[A-Za-z][A-Za-z0-9]{0,127}$/.test(entry.preimageId), `${label}.preimageId is invalid`);
+    assert(PREIMAGE_VECTOR_PATH.test(entry.katPath) && entry.katPath.endsWith(`${entry.preimageId}.kat.json`), `${label}.katPath is invalid`);
+    assert(PREIMAGE_VECTOR_PATH.test(entry.sourcePath) && entry.sourcePath.endsWith(`${entry.preimageId}.source.json`), `${label}.sourcePath is invalid`);
+    assert(SHA3_512_HEX.test(entry.katSha3_512), `${label}.katSha3_512 is invalid`);
+    assert(SHA3_512_HEX.test(entry.sourceSha3_512), `${label}.sourceSha3_512 is invalid`);
+    assert(SHA3_512_HEX.test(entry.sourceContractEntrySha3_512), `${label}.sourceContractEntrySha3_512 is invalid`);
+    assert(SHA3_512_HEX.test(entry.expectedDigestValue), `${label}.expectedDigestValue is invalid`);
+    for (const path of [entry.katPath, entry.sourcePath]) {
+      assert(!path.split('/').includes('..') && !paths.has(path), `${label} contains an invalid or duplicate path`);
+      paths.add(path);
+    }
+  }
+  return { paths: [...paths].sort(compareText), vectors: index.vectors.length };
+}
+
 export async function runV3CorpusManifestCheck({
   rootDir,
   phase,
@@ -144,11 +226,60 @@ export async function runV3CorpusManifestCheck({
   assert(sameJson(registry.invariants, [...registry.invariants].sort(compareText)), 'review invariant registry must be sorted by ID');
 
   const report = verifyV3CorpusManifest(index, registry.invariants);
-  const corpusFiles = await listRelativeFiles(dirname(resolvedIndexPath));
+  const preimageVectorIndexBytes = await readFile(resolve(resolvedRoot, index.preimageVectorIndexPath));
+  const preimageVectorIndex = parseJsonBytesStrict(preimageVectorIndexBytes, {
+    maxBytes: 256 * 1024,
+    maxDepth: 64,
+    source: index.preimageVectorIndexPath,
+  });
+  const preimageReport = verifyV3PreimageVectorIndex(preimageVectorIndex);
+  const sourceRegistryBytes = await readFile(resolve(resolvedRoot, preimageVectorIndex.sourceContract.registryPath));
+  const sourceRegistry = parseJsonBytesStrict(sourceRegistryBytes, {
+    maxBytes: 1024 * 1024,
+    maxDepth: 64,
+    source: preimageVectorIndex.sourceContract.registryPath,
+  });
+  const sourceTransition = structuredClone(sourceRegistry);
+  sourceTransition.status = 'phase-transition-status';
   assert(
-    sameJson(corpusFiles, ['README.md', 'index.json']),
-    `planned v3 corpus contains undeclared vector files: ${corpusFiles.join(',')}`,
+    createHash('sha3-512').update(canonicalizeJsonToBytes(sourceTransition)).digest('hex')
+      === preimageVectorIndex.sourceContract.registryTransitionSha3_512,
+    'v3 preimage corpus source-registry transition digest mismatch',
   );
+  assert(
+    sameJson(preimageVectorIndex.sourceContract.schemas, sourceRegistrySchemaInventory(sourceRegistry)),
+    'v3 preimage corpus source-schema inventory differs from the source registry',
+  );
+  for (const schema of preimageVectorIndex.sourceContract.schemas) {
+    const bytes = await readFile(resolve(resolvedRoot, schema.bundlePath));
+    const value = parseJsonBytesStrict(bytes, {
+      maxBytes: 16 * 1024 * 1024,
+      maxDepth: 256,
+      source: schema.bundlePath,
+    });
+    assert(createHash('sha3-512').update(canonicalizeJsonToBytes(value)).digest('hex') === schema.sha3_512, `v3 preimage corpus source-schema digest mismatch: ${schema.bundlePath}`);
+  }
+  for (const entry of preimageVectorIndex.vectors) {
+    for (const [path, expectedDigest] of [
+      [entry.katPath, entry.katSha3_512],
+      [entry.sourcePath, entry.sourceSha3_512],
+    ]) {
+      const bytes = await readFile(resolve(resolvedRoot, path));
+      assert(createHash('sha3-512').update(bytes).digest('hex') === expectedDigest, `v3 preimage corpus digest mismatch: ${path}`);
+    }
+  }
+  const corpusFiles = await listRelativeFiles(dirname(resolvedIndexPath));
+  const expectedCorpusFiles = [
+    'README.md',
+    'index.json',
+    relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.preimageVectorIndexPath)),
+    ...preimageReport.paths.map((path) => relative(dirname(resolvedIndexPath), resolve(resolvedRoot, path))),
+  ].sort(compareText);
+  assert(
+    sameJson(corpusFiles, expectedCorpusFiles),
+    `v3 corpus file inventory differs from the declared partial vectors: ${corpusFiles.join(',')}`,
+  );
+  report.preimageVectors = preimageReport.vectors;
   report.internalVerified = false;
   if (internalReviewBriefPath) {
     const reviewBrief = await readFile(internalReviewBriefPath, 'utf8');
@@ -169,7 +300,7 @@ async function main() {
   const report = await runV3CorpusManifestCheck(verifyInternal ? {
     internalReviewBriefPath: resolve(rootDir, 'docs/internal/rework-v3/review-brief.md'),
   } : undefined);
-  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; vectors remain planned; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
+  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.preimageVectors} proposed-disabled preimage vectors; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
