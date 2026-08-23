@@ -1,0 +1,55 @@
+{
+  "format": "quantum-vault-v3-reproducibility-plan/v1",
+  "status": "planned-no-builds",
+  "ownerAdr": "015",
+  "targetTuple": {
+    "nodeCandidate": "v24.19.0",
+    "npmCandidate": "11.19.0",
+    "target": "unselected",
+    "toolchainArchiveStatus": "not-established"
+  },
+  "builderRuns": [
+    {
+      "id": "isolated-build-a",
+      "initialRoot": "empty",
+      "networking": "denied",
+      "sharedMutableCache": false,
+      "publishingEnvironment": false,
+      "result": "not-run"
+    },
+    {
+      "id": "isolated-build-b",
+      "initialRoot": "empty",
+      "networking": "denied",
+      "sharedMutableCache": false,
+      "publishingEnvironment": false,
+      "result": "not-run"
+    }
+  ],
+  "orderedSteps": [
+    "verify-inventory-without-execution",
+    "provision-isolated-empty-roots",
+    "install-only-preserved-inputs-in-locked-mode",
+    "apply-closed-environment-and-path-mapping",
+    "build-declared-subjects",
+    "run-corpus-provider-resource-architecture-tests",
+    "compare-byte-lengths-and-build-artifact-identities",
+    "sanitize-and-preserve-logs-and-byproducts"
+  ],
+  "requiredPerturbations": [
+    "cache-state",
+    "concurrency",
+    "filesystem-enumeration",
+    "locale",
+    "path",
+    "timezone",
+    "umask",
+    "wall-clock"
+  ],
+  "subjectPaths": [],
+  "permittedExclusionRoles": [
+    "platform-notarization-envelope",
+    "platform-signing-envelope"
+  ],
+  "finalResult": "not-established"
+}
