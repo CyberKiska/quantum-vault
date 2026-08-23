@@ -97,6 +97,9 @@ jobs:
       - name: V3 review dispositions
         run: npm run v3:review-dispositions
 
+      - name: V3 browser execution and persistence contract
+        run: npm run v3:browser-contract
+
       - name: V3 provider candidate matrix
         run: npm run v3:provider-matrix
 
