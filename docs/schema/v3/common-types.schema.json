@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/common-types.schema.json",
+  "title": "Quantum Vault v3 candidate common types",
+  "$defs": {
+    "asciiId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$"
+    },
+    "hex32": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "hex64": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{128}$"
+    },
+    "typedReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digestAlgorithm", "digestValue", "objectType"],
+      "properties": {
+        "digestAlgorithm": { "const": "QV-DIGEST-SHA3-512-v1" },
+        "digestValue": { "$ref": "#/$defs/hex64" },
+        "objectType": { "$ref": "#/$defs/asciiId" }
+      }
+    },
+    "merkleRootDescriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hashAlgorithmId", "leafCount", "root", "treeProfileId"],
+      "properties": {
+        "hashAlgorithmId": { "const": "QV-DIGEST-SHA3-512-v1" },
+        "leafCount": { "type": "integer", "minimum": 1, "maximum": 255 },
+        "root": { "$ref": "#/$defs/hex64" },
+        "treeProfileId": { "const": "QV-STATIC-BINARY-MERKLE-SHA3-512-v1" }
+      }
+    }
+  }
+}

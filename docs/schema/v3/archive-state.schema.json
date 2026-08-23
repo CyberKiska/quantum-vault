@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/archive-state.schema.json",
+  "title": "Quantum Vault v3 candidate ArchiveState",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "archiveApprovalPolicyRef",
+    "archiveId",
+    "archiveStateProfileId",
+    "canonicalizationProfileId",
+    "cryptoSuiteId",
+    "disclosurePolicyId",
+    "envelopeRef",
+    "formatGeneration",
+    "governanceRootRef",
+    "minimumDisclosureProfileId",
+    "operatingProfileId",
+    "payloadRef",
+    "publicDescriptionRef",
+    "representationManifestRef",
+    "representationProfileId",
+    "schema",
+    "version"
+  ],
+  "properties": {
+    "archiveApprovalPolicyRef": { "type": "null" },
+    "archiveId": { "$ref": "common-types.schema.json#/$defs/hex32" },
+    "archiveStateProfileId": { "const": "QV-ARCHIVE-STATE-v1" },
+    "canonicalizationProfileId": { "const": "QV-JSON-RFC8785-v1" },
+    "cryptoSuiteId": { "$ref": "common-types.schema.json#/$defs/asciiId" },
+    "disclosurePolicyId": { "const": "QV-DISCLOSURE-FLOOR-SUCCESSOR-ONLY-EXPLICIT-EXPORT-v1" },
+    "envelopeRef": { "$ref": "#/$defs/envelopeRef" },
+    "formatGeneration": { "const": 3 },
+    "governanceRootRef": { "type": "null" },
+    "minimumDisclosureProfileId": {
+      "enum": [
+        "QV-DISCLOSURE-SEALED-METADATA-MINIMIZED-v1",
+        "QV-DISCLOSURE-TRANSPARENT-AUDIT-v1"
+      ]
+    },
+    "operatingProfileId": { "const": "QV-OPERATING-PERSONAL-BACKUP-v1" },
+    "payloadRef": { "$ref": "#/$defs/payloadRef" },
+    "publicDescriptionRef": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/publicDescriptionRef" }
+      ]
+    },
+    "representationManifestRef": { "$ref": "#/$defs/representationManifestRef" },
+    "representationProfileId": { "$ref": "common-types.schema.json#/$defs/asciiId" },
+    "schema": { "const": "quantum-vault-archive-state/v3" },
+    "version": { "const": 3 }
+  },
+  "$defs": {
+    "envelopeRef": {
+      "allOf": [
+        { "$ref": "common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "envelope" } } }
+      ]
+    },
+    "payloadRef": {
+      "allOf": [
+        { "$ref": "common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "immutable-payload" } } }
+      ]
+    },
+    "publicDescriptionRef": {
+      "allOf": [
+        { "$ref": "common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "public-description" } } }
+      ]
+    },
+    "representationManifestRef": {
+      "allOf": [
+        { "$ref": "common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "representation-manifest" } } }
+      ]
+    }
+  }
+}

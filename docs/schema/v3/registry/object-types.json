@@ -1,0 +1,78 @@
+{
+  "format": "quantum-vault-v3-object-type-registry/v1",
+  "status": "proposed",
+  "objectBagPolicy": {
+    "isObjectType": false,
+    "identityPurpose": null,
+    "claimEligible": false,
+    "ownerAdr": "006"
+  },
+  "objectTypes": [
+    { "id": "action-policy", "ownerAdr": "100", "eligibility": "reserved-disabled" },
+    { "id": "archive-approval-policy", "ownerAdr": "100", "eligibility": "reserved-disabled" },
+    { "id": "archive-package-snapshot", "ownerAdr": "006", "eligibility": "proposed-disabled", "identityPurpose": "package-snapshot-id/v1" },
+    {
+      "id": "archive-state",
+      "ownerAdr": "006",
+      "eligibility": "proposed-disabled",
+      "identityPurpose": "archive-state-id/v1",
+      "schema": "quantum-vault-archive-state/v3",
+      "requiredMembers": [
+        "archiveApprovalPolicyRef", "archiveId", "archiveStateProfileId", "canonicalizationProfileId",
+        "cryptoSuiteId", "disclosurePolicyId", "envelopeRef", "formatGeneration", "governanceRootRef",
+        "minimumDisclosureProfileId", "operatingProfileId", "payloadRef", "publicDescriptionRef",
+        "representationManifestRef", "representationProfileId", "schema", "version"
+      ]
+    },
+    { "id": "build-artifact", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "build-artifact-id/v1" },
+    { "id": "cohort-merkle-leaf", "ownerAdr": "002", "eligibility": "proposed-disabled", "identityPurpose": "cohort-merkle-leaf/v1" },
+    { "id": "cohort-merkle-node", "ownerAdr": "002", "eligibility": "proposed-disabled", "identityPurpose": "cohort-merkle-node/v1" },
+    { "id": "cohort-merkle-root", "ownerAdr": "002", "eligibility": "proposed-disabled", "identityPurpose": "cohort-merkle-root/v1" },
+    { "id": "continuity-statement", "ownerAdr": "110", "eligibility": "reserved-disabled", "identityPurpose": "continuity-id/v1" },
+    { "id": "crypto-policy-issuance-policy", "ownerAdr": "100", "eligibility": "reserved-disabled" },
+    { "id": "crypto-policy-snapshot", "ownerAdr": "100", "eligibility": "reserved-disabled" },
+    { "id": "custody-action-policy", "ownerAdr": "110", "eligibility": "reserved-disabled" },
+    { "id": "custody-activation-plan", "ownerAdr": "110", "eligibility": "reserved-disabled" },
+    { "id": "custody-capsule-acceptance", "ownerAdr": "110", "eligibility": "reserved-disabled" },
+    { "id": "custody-ceremony-plan", "ownerAdr": "110", "eligibility": "reserved-disabled" },
+    { "id": "custody-ceremony-result", "ownerAdr": "006", "eligibility": "proposed-disabled", "identityPurpose": "custody-ceremony-result-id/v1" },
+    {
+      "id": "custody-cohort",
+      "ownerAdr": "006",
+      "eligibility": "proposed-disabled",
+      "identityPurpose": "custody-cohort-id/v1",
+      "schema": "quantum-vault-custody-cohort/v3",
+      "requiredMembers": [
+        "archiveId", "ceremonyResultRef", "custodySchemeId", "distributionNonce", "fragmentCount",
+        "fragmentProfileId", "fragmentRecoveryCount", "indexProfileId", "outputCardinality",
+        "participantSetRef", "recoveryRouteRef", "recoverySecretProfileId", "rootDescriptor", "schema",
+        "shareCount", "shareEpoch", "shareProfileId", "shareThreshold", "stateRef", "version"
+      ],
+      "fixedIndexProfileId": "QV-CONTIGUOUS-CAPSULE-INDEX-v1"
+    },
+    { "id": "envelope", "ownerAdr": "009", "eligibility": "proposed-disabled", "identityPurpose": "envelope-id/v1" },
+    { "id": "evidence-record", "ownerAdr": "120", "eligibility": "reserved-disabled" },
+    { "id": "evidence-renewal-policy", "ownerAdr": "120", "eligibility": "reserved-disabled" },
+    { "id": "evidence-renewal-request", "ownerAdr": "120", "eligibility": "reserved-disabled" },
+    { "id": "governance-policy", "ownerAdr": "100", "eligibility": "reserved-disabled" },
+    { "id": "governance-root", "ownerAdr": "100", "eligibility": "reserved-disabled" },
+    { "id": "governance-statement", "ownerAdr": "100", "eligibility": "reserved-disabled" },
+    { "id": "immutable-payload", "ownerAdr": "009", "eligibility": "proposed-disabled", "identityPurpose": "payload-id/v1" },
+    { "id": "package-object", "ownerAdr": "006", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1" },
+    { "id": "participant-set", "ownerAdr": "006", "eligibility": "proposed-disabled", "identityPurpose": "participant-set-id/v1" },
+    { "id": "payload-fragment", "ownerAdr": "011", "eligibility": "proposed-disabled", "identityPurpose": "payload-fragment-commitment/v1" },
+    { "id": "public-description", "ownerAdr": "007", "eligibility": "proposed-disabled", "identityPurpose": "public-description-id/v1" },
+    { "id": "public-key", "ownerAdr": "001", "eligibility": "proposed-disabled", "identityPurpose": "public-key-reference/v1" },
+    { "id": "recipient-route-acceptance", "ownerAdr": "110", "eligibility": "reserved-disabled" },
+    { "id": "recovery-closure", "ownerAdr": "011", "eligibility": "proposed-disabled", "identityPurpose": "recovery-closure-id/v1" },
+    { "id": "recovery-route", "ownerAdr": "009", "eligibility": "proposed-disabled", "identityPurpose": "recovery-route-id/v1" },
+    { "id": "recovery-share", "ownerAdr": "011", "eligibility": "proposed-disabled", "identityPurpose": "recovery-share-commitment/v1" },
+    { "id": "representation-manifest", "ownerAdr": "007", "eligibility": "proposed-disabled", "identityPurpose": "representation-manifest-commitment/v1" },
+    { "id": "signature-request-match", "ownerAdr": "010", "eligibility": "proposed-disabled", "identityPurpose": "signature-request-match/v1" },
+    { "id": "source-evidence", "ownerAdr": "001", "eligibility": "reserved-disabled", "identityPurpose": "source-evidence-id/v1" },
+    { "id": "stewardship-decision", "ownerAdr": "110", "eligibility": "reserved-disabled" },
+    { "id": "stewardship-policy", "ownerAdr": "110", "eligibility": "reserved-disabled" },
+    { "id": "transformation-attestation", "ownerAdr": "110", "eligibility": "reserved-disabled" },
+    { "id": "transformation-plan", "ownerAdr": "110", "eligibility": "reserved-disabled" }
+  ]
+}

@@ -1,0 +1,109 @@
+{
+  "format": "quantum-vault-v3-algorithm-registry/v1",
+  "status": "proposed",
+  "algorithms": [
+    {
+      "id": "QV-ARCHIVE-CRYPTO-SUITE-v3-candidate-1",
+      "kind": "archive-suite",
+      "ownerAdr": "009",
+      "eligibility": "proposed-disabled"
+    },
+    {
+      "id": "QV-DIGEST-SHA3-512-v1",
+      "kind": "core-digest",
+      "ownerAdr": "001",
+      "eligibility": "proposed-disabled",
+      "outputBytes": 64
+    },
+    {
+      "id": "QV-PAYLOAD-KMAC256-AES-256-GCM-v1",
+      "kind": "payload-suite",
+      "ownerAdr": "009",
+      "eligibility": "proposed-disabled"
+    },
+    {
+      "id": "QV-SLOT-ML-KEM-1024-KMAC256-AES-256-KW-v1",
+      "kind": "slot-suite",
+      "ownerAdr": "009",
+      "eligibility": "proposed-disabled"
+    },
+    {
+      "id": "QV-SLOT-THRESHOLD-32-KMAC256-AES-256-KW-v1",
+      "kind": "slot-suite",
+      "ownerAdr": "009",
+      "eligibility": "proposed-disabled"
+    },
+    {
+      "id": "QV-SLOTSET-KMAC256-TAG-256-v1",
+      "kind": "slot-set-authentication",
+      "ownerAdr": "009",
+      "eligibility": "proposed-disabled",
+      "outputBytes": 32
+    }
+  ],
+  "profiles": [
+    {
+      "id": "QV-CONTIGUOUS-CAPSULE-INDEX-v1",
+      "kind": "index-profile",
+      "ownerAdr": "006",
+      "eligibility": "proposed-disabled",
+      "mapping": {
+        "capsuleIndex": "0..outputCardinality-1",
+        "fragmentIndex": "capsuleIndex",
+        "shareCoordinate": "capsuleIndex+1"
+      },
+      "compatibleTreeProfileId": "QV-STATIC-BINARY-MERKLE-SHA3-512-v1"
+    },
+    {
+      "id": "ml-kem-recipient",
+      "kind": "slot-variant",
+      "ownerAdr": "009",
+      "eligibility": "proposed-disabled",
+      "schema": "quantum-vault-envelope-slot/v3",
+      "requiredMembers": [
+        "kemCiphertext",
+        "recipientAcceptanceKeyRef",
+        "recipientKeyRef",
+        "schema",
+        "slotId",
+        "slotKind",
+        "slotSuiteId",
+        "version",
+        "wrappedDEK"
+      ],
+      "forbiddenMembers": ["recoveryRouteRef"]
+    },
+    {
+      "id": "quantum-vault-recovery-route/v3",
+      "kind": "recovery-route-schema",
+      "ownerAdr": "009",
+      "eligibility": "proposed-disabled",
+      "schema": "quantum-vault-recovery-route/v3",
+      "requiredMembers": [
+        "archiveId",
+        "recoverySecretProfileId",
+        "routeNonce",
+        "schema",
+        "thresholdSlotSuiteId",
+        "version"
+      ]
+    },
+    {
+      "id": "threshold-recovery",
+      "kind": "slot-variant",
+      "ownerAdr": "009",
+      "eligibility": "proposed-disabled",
+      "schema": "quantum-vault-envelope-slot/v3",
+      "requiredMembers": [
+        "recoveryRouteRef",
+        "schema",
+        "slotId",
+        "slotKind",
+        "slotSuiteId",
+        "version",
+        "wrappedDEK"
+      ],
+      "forbiddenMembers": ["kemCiphertext", "recipientAcceptanceKeyRef", "recipientKeyRef"]
+    }
+  ]
+}

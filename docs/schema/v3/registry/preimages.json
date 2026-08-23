@@ -1,0 +1,54 @@
+{
+  "format": "quantum-vault-v3-preimage-registry/v1",
+  "status": "proposed",
+  "digestAlgorithm": "QV-DIGEST-SHA3-512-v1",
+  "preimageProfile": "qv-hash-frame-v1",
+  "entries": [
+    { "id": "buildArtifactId", "purpose": "build-artifact-id/v1", "objectType": "build-artifact", "ownerAdr": "015", "eligibility": "proposed-disabled", "dependsOn": [], "fields": null },
+    { "id": "ceremonyResultId", "purpose": "custody-ceremony-result-id/v1", "objectType": "custody-ceremony-result", "ownerAdr": "006", "eligibility": "proposed-disabled", "dependsOn": ["merkleRoot", "participantSetId", "publicKeyRef", "recoveryRouteId", "stateId"], "fields": [{ "id": 1, "type": "CANONICAL_JCS", "semantic": "exact CeremonyResult bytes" }] },
+    { "id": "closureCommitment", "purpose": "recovery-closure-id/v1", "objectType": "recovery-closure", "ownerAdr": "011", "eligibility": "proposed-disabled", "dependsOn": [], "fields": null },
+    { "id": "cohortId", "purpose": "custody-cohort-id/v1", "objectType": "custody-cohort", "ownerAdr": "006", "eligibility": "proposed-disabled", "dependsOn": ["ceremonyResultId", "merkleRoot", "participantSetId", "recoveryRouteId", "stateId"], "fields": [{ "id": 1, "type": "CANONICAL_JCS", "semantic": "exact CustodyCohort bytes" }] },
+    { "id": "continuityId", "purpose": "continuity-id/v1", "objectType": "continuity-statement", "ownerAdr": "110", "eligibility": "reserved-disabled", "dependsOn": ["cohortId", "stateId"], "fields": null },
+    { "id": "envelopeId", "purpose": "envelope-id/v1", "objectType": "envelope", "ownerAdr": "009", "eligibility": "proposed-disabled", "dependsOn": ["payloadId", "publicKeyRef", "recoveryRouteId"], "fields": null },
+    { "id": "fragmentCommitment", "purpose": "payload-fragment-commitment/v1", "objectType": "payload-fragment", "ownerAdr": "011", "eligibility": "proposed-disabled", "dependsOn": ["payloadId"], "fields": null },
+    { "id": "merkleLeafHash", "purpose": "cohort-merkle-leaf/v1", "objectType": "cohort-merkle-leaf", "ownerAdr": "002", "eligibility": "proposed-disabled", "dependsOn": ["fragmentCommitment", "participantSetId", "publicKeyRef", "shareCommitment", "stateId"], "fields": null },
+    { "id": "merkleNodeHash", "purpose": "cohort-merkle-node/v1", "objectType": "cohort-merkle-node", "ownerAdr": "002", "eligibility": "proposed-disabled", "dependsOn": ["merkleLeafHash"], "recursiveComposition": true, "fields": null },
+    { "id": "merkleRoot", "purpose": "cohort-merkle-root/v1", "objectType": "cohort-merkle-root", "ownerAdr": "002", "eligibility": "proposed-disabled", "dependsOn": ["merkleLeafHash", "merkleNodeHash"], "fields": null },
+    { "id": "packageObjectId", "purpose": "package-object-id/v1", "objectType": "package-object", "ownerAdr": "006", "eligibility": "proposed-disabled", "dependsOn": [], "fields": null },
+    {
+      "id": "packageSnapshotId",
+      "purpose": "package-snapshot-id/v1",
+      "objectType": "archive-package-snapshot",
+      "ownerAdr": "006",
+      "eligibility": "proposed-disabled",
+      "dependsOn": ["packageObjectId"],
+      "fields": null,
+      "canonicalManifestMembers": ["criticalRoots", "inventory", "predecessorSnapshotRef", "schema", "snapshotProfileId", "snapshotStage", "version"],
+      "forbiddenIdentity": "inventory-only",
+      "excludesOwnReference": true
+    },
+    { "id": "participantSetId", "purpose": "participant-set-id/v1", "objectType": "participant-set", "ownerAdr": "006", "eligibility": "proposed-disabled", "dependsOn": ["publicKeyRef"], "fields": [{ "id": 1, "type": "CANONICAL_JCS", "semantic": "exact ParticipantSet bytes" }] },
+    { "id": "payloadId", "purpose": "payload-id/v1", "objectType": "immutable-payload", "ownerAdr": "009", "eligibility": "proposed-disabled", "dependsOn": [], "fields": null },
+    { "id": "publicDescriptionRef", "purpose": "public-description-id/v1", "objectType": "public-description", "ownerAdr": "007", "eligibility": "proposed-disabled", "dependsOn": [], "fields": null },
+    {
+      "id": "publicKeyRef",
+      "purpose": "public-key-reference/v1",
+      "objectType": "public-key",
+      "ownerAdr": "001",
+      "eligibility": "proposed-disabled",
+      "dependsOn": [],
+      "fields": [
+        { "id": 1, "type": "ASCII_ID", "semantic": "keyObjectGeneration" },
+        { "id": 2, "type": "ASCII_ID", "semantic": "publicKeySuiteId" },
+        { "id": 3, "type": "ASCII_ID", "semantic": "publicKeyEncodingId" },
+        { "id": 4, "type": "OCTETS", "semantic": "exact canonical public-key bytes" }
+      ]
+    },
+    { "id": "recoveryRouteId", "purpose": "recovery-route-id/v1", "objectType": "recovery-route", "ownerAdr": "009", "eligibility": "proposed-disabled", "dependsOn": [], "fields": [{ "id": 1, "type": "CANONICAL_JCS", "semantic": "exact RecoveryRouteDescriptor bytes" }] },
+    { "id": "representationManifestRef", "purpose": "representation-manifest-commitment/v1", "objectType": "representation-manifest", "ownerAdr": "007", "eligibility": "proposed-disabled", "dependsOn": [], "fields": null },
+    { "id": "shareCommitment", "purpose": "recovery-share-commitment/v1", "objectType": "recovery-share", "ownerAdr": "011", "eligibility": "proposed-disabled", "dependsOn": [], "fields": null },
+    { "id": "signatureRequestMatchingDigest", "purpose": "signature-request-match/v1", "objectType": "signature-request-match", "ownerAdr": "010", "eligibility": "proposed-disabled", "dependsOn": ["publicKeyRef"], "fields": null },
+    { "id": "sourceEvidenceId", "purpose": "source-evidence-id/v1", "objectType": "source-evidence", "ownerAdr": "001", "eligibility": "reserved-disabled", "dependsOn": [], "fields": null },
+    { "id": "stateId", "purpose": "archive-state-id/v1", "objectType": "archive-state", "ownerAdr": "006", "eligibility": "proposed-disabled", "dependsOn": ["envelopeId", "payloadId", "publicDescriptionRef", "representationManifestRef"], "fields": [{ "id": 1, "type": "CANONICAL_JCS", "semantic": "exact ArchiveState bytes" }] }
+  ]
+}
