@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/release-evidence/carrier-manifest.schema.json",
+  "title": "Quantum Vault v3 proposed-disabled portable release-evidence carrier manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["carrierProfile", "entries", "format", "generation", "rootReference"],
+  "properties": {
+    "carrierProfile": { "const": "QV-RELEASE-EVIDENCE-CARRIER-v1" },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 69631,
+      "items": { "$ref": "#/$defs/entry" }
+    },
+    "format": { "const": "quantum-vault-v3-release-evidence-carrier-manifest/v1" },
+    "generation": { "const": 3 },
+    "rootReference": {
+      "allOf": [
+        { "$ref": "common.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "release-evidence-snapshot" } } }
+      ]
+    }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["byteLength", "kind", "mediaType", "path", "reference"],
+      "properties": {
+        "byteLength": { "type": "integer", "minimum": 0, "maximum": 16777216 },
+        "kind": { "enum": ["object", "resource"] },
+        "mediaType": { "type": "string", "minLength": 3, "maxLength": 127, "pattern": "^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$" },
+        "path": { "$ref": "common.schema.json#/$defs/portablePath" },
+        "reference": { "$ref": "common.schema.json#/$defs/typedReference" }
+      }
+    }
+  }
+}

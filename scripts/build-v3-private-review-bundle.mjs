@@ -276,7 +276,7 @@ export async function buildV3PrivateReviewBundle({ rootDir, includeFileBytes = f
   const traversalState = { directorySnapshots: [], excludedSnapshots: [], visitedEntries: 0 };
   await collectFiles(resolve(resolvedRoot, 'docs/internal/rework-v3'), resolvedRoot, new Set(['.json', '.md']), paths, traversalState);
   await collectFiles(resolve(resolvedRoot, 'docs/schema/v3'), resolvedRoot, new Set(['.json', '.md']), paths, traversalState);
-  await collectFiles(resolve(resolvedRoot, 'docs/schema/corpus/v3'), resolvedRoot, new Set(['.json', '.md']), paths, traversalState);
+  await collectFiles(resolve(resolvedRoot, 'docs/schema/corpus/v3'), resolvedRoot, new Set(['.json', '.md', '.qvre']), paths, traversalState);
   paths.push(
     resolve(resolvedRoot, '.github/workflows/reusable-verify-build.yml'),
     resolve(resolvedRoot, '.gitattributes'),
@@ -289,6 +289,7 @@ export async function buildV3PrivateReviewBundle({ rootDir, includeFileBytes = f
     ...BUNDLED_SCRIPT_PATHS.map((path) => resolve(resolvedRoot, path)),
     resolve(resolvedRoot, 'src/core/crypto/manifest/jcs.js'),
     resolve(resolvedRoot, 'src/core/crypto/manifest/strict-json.js'),
+    resolve(resolvedRoot, 'tests/core/v3-release-evidence-graph.test.mjs'),
   );
 
   const excluded = new Set(EXCLUDED_RELATIVE_PATHS);

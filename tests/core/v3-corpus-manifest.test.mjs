@@ -22,6 +22,7 @@ test('v3 corpus manifest covers every review invariant and all three lanes', asy
   assert.equal(report.preimageVectors, 20);
   assert.equal(report.compositionKats, 1);
   assert.equal(report.keyObjectKats, 1);
+  assert.equal(report.releaseEvidenceInstances, 1);
 });
 
 test('preimage corpus index rejects duplicate file and source-schema bindings', async () => {
@@ -37,6 +38,22 @@ test('preimage corpus index rejects duplicate file and source-schema bindings', 
   assert.throws(
     () => verifyV3PreimageVectorIndex(duplicateSchema),
     /duplicate paths/,
+  );
+});
+
+test('corpus manifest rejects release-evidence carrier identity or status substitution', async () => {
+  const { index, invariantIds } = await loadInputs();
+  index.releaseEvidenceInstances.carrierSha3_512 = '0'.repeat(127);
+  assert.throws(
+    () => verifyV3CorpusManifest(index, invariantIds),
+    /release-evidence instance record mismatch/,
+  );
+
+  const statusMutation = (await loadInputs()).index;
+  statusMutation.releaseEvidenceInstances.status = 'release-evidence';
+  assert.throws(
+    () => verifyV3CorpusManifest(statusMutation, invariantIds),
+    /release-evidence instance record mismatch/,
   );
 });
 

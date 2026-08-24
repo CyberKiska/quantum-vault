@@ -16,6 +16,7 @@ import { createSchemaRegistry } from '../../scripts/lib/json-schema-lite.mjs';
 
 const schemaNames = [
   'audit-scope.schema.json',
+  'carrier-manifest.schema.json',
   'common.schema.json',
   'implementation-manifest.schema.json',
   'local-capability-report.schema.json',
@@ -77,7 +78,7 @@ test('live v3 release-evidence state is valid for the declared review phase', as
   if (phase === 'g0-groundwork') {
     assert.deepEqual(report, {
       nodes: 10,
-      schemas: 12,
+      schemas: 13,
       profiles: 11,
       resultLanes: 14,
       lockfileEntries: 36,
@@ -87,7 +88,7 @@ test('live v3 release-evidence state is valid for the declared review phase', as
     return;
   }
   assert.equal(report.phase, phase === 'm1-implementation' ? 'm1-accepted' : 'g0-review');
-  assert.equal(report.schemas, 12);
+  assert.equal(report.schemas, 13);
   assert(report.profiles >= 7 && report.profiles <= 11);
   assert(report.nodes >= 6 && report.nodes <= 10);
 });
@@ -109,7 +110,7 @@ test('release-evidence progress validation accepts an honest synthetic partial g
   const inputs = downgradePartialReleaseEvidence(await loadInputs());
   assert.deepEqual(verifyV3ReleaseEvidenceProgress(inputs), {
     phase: 'g0-review',
-    schemas: 12,
+    schemas: 13,
     profiles: 7,
     nodes: 6,
   });
@@ -123,7 +124,7 @@ test('status-only release-evidence promotion cannot authorize an accepted-disabl
   const inputs = promoteReleaseEvidenceStatusOnly(await loadInputs());
   assert.deepEqual(verifyV3ReleaseEvidenceSemanticGraph({ ...inputs, requireComplete: true }), {
     phase: 'candidate-complete-role-graph',
-    schemas: 12,
+    schemas: 13,
     profiles: 11,
     nodes: 10,
   });
@@ -137,7 +138,7 @@ test('status-only release-evidence promotion cannot authorize an accepted-disabl
   );
   assert.deepEqual(verifyV3ReleaseEvidenceG0AcceptedDisabledCandidate(inputs), {
     phase: 'candidate-complete-role-graph',
-    schemas: 12,
+    schemas: 13,
     profiles: 11,
     nodes: 10,
   });

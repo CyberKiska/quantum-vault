@@ -51,6 +51,7 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/corpus-verify.mjs',
   'scripts/dev.mjs',
   'scripts/generate-v3-preimage-kats.mjs',
+  'scripts/generate-v3-release-evidence-instances.mjs',
   'scripts/lib/corpus-families.mjs',
   'scripts/lib/json-schema-lite.mjs',
   'scripts/lib/strict-json.mjs',
@@ -68,6 +69,7 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/lib/v3-preimage-source-extractor.mjs',
   'scripts/lib/v3-private-review-packet.mjs',
   'scripts/lib/v3-provider-public-probes.mjs',
+  'scripts/lib/v3-release-evidence-carrier.mjs',
   'scripts/lib/v3-release-evidence-graph.mjs',
   'scripts/lib/v3-resource-measurement-core.mjs',
   'scripts/probe-v3-provider-candidates.mjs',
@@ -91,6 +93,7 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/verify-v3-preimage-sources.mjs',
   'scripts/verify-v3-provider-matrix.mjs',
   'scripts/verify-v3-registries.mjs',
+  'scripts/verify-v3-release-evidence-instances.mjs',
   'scripts/verify-v3-release-evidence.mjs',
   'scripts/verify-v3-resource-plan.mjs',
   'scripts/verify-v3-review-dispositions.mjs',
@@ -119,12 +122,13 @@ const REQUIRED_PATHS = Object.freeze([
   ...V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS,
   'src/core/crypto/manifest/jcs.js',
   'src/core/crypto/manifest/strict-json.js',
+  'tests/core/v3-release-evidence-graph.test.mjs',
 ]);
 const APPROVED_EXACT_PATHS = new Set(REQUIRED_PATHS);
 const APPROVED_PREFIXES = Object.freeze([
   ['docs/internal/rework-v3/', new Set(['md', 'json'])],
   ['docs/schema/v3/', new Set(['md', 'json'])],
-  ['docs/schema/corpus/v3/', new Set(['md', 'json'])],
+  ['docs/schema/corpus/v3/', new Set(['md', 'json', 'qvre'])],
 ]);
 
 function compareText(left, right) {

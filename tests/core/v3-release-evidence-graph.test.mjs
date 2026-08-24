@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 import {
@@ -32,14 +34,15 @@ const SCHEMA_NAMES = [
   'vulnerability-snapshot.schema.json',
 ];
 
-let schemasPromise;
+const schemasByRoot = new Map();
 
-function loadSchemas() {
-  schemasPromise ||= Promise.all(SCHEMA_NAMES.map(async (name) => [
+export function loadSchemas({ rootDir = process.cwd() } = {}) {
+  const resolvedRoot = resolve(rootDir);
+  if (!schemasByRoot.has(resolvedRoot)) schemasByRoot.set(resolvedRoot, Promise.all(SCHEMA_NAMES.map(async (name) => [
     name,
-    JSON.parse(await readFile(`docs/schema/v3/release-evidence/${name}`, 'utf8')),
-  ])).then((entries) => Object.fromEntries(entries));
-  return schemasPromise;
+    JSON.parse(await readFile(resolve(resolvedRoot, 'docs/schema/v3/release-evidence', name), 'utf8')),
+  ])).then((entries) => Object.fromEntries(entries)));
+  return schemasByRoot.get(resolvedRoot);
 }
 
 function reference(objectType, number) {
@@ -58,7 +61,7 @@ function integrity(bytes) {
   return createHash('sha512').update(bytes).digest('hex');
 }
 
-function buildFixture(schemas) {
+export function buildFixture(schemas) {
   const refs = {
     lockfile: reference('build-artifact', 1),
     source: reference('build-artifact', 2),
@@ -330,7 +333,7 @@ function objectDocument(fixture, name) {
   return fixture.documentsByName[name];
 }
 
-function materialize(fixture, { mutatePreservation } = {}) {
+export function materialize(fixture, { mutatePreservation } = {}) {
   for (const record of fixture.resourceRecords) {
     Object.assign(record.reference, deriveV3ReleaseEvidenceReference({
       bytes: record.bytes,
@@ -422,6 +425,7 @@ function expectCode(callback, code) {
   });
 }
 
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 test('release evidence graph accepts the exact offline closure but preserves identity and semantic blockers', async () => {
   const fixture = buildFixture(await loadSchemas());
   const report = verifyV3ReleaseEvidenceGraph(materialize(fixture));
@@ -997,3 +1001,4 @@ test('upstream checksum tokens are recomputed without replacing SHA3-512 artifac
     assert.equal(verifyV3ReleaseEvidenceGraph(materialize(fixture)).relationshipsValid, true, algorithm);
   }
 });
+}

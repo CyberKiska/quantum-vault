@@ -36,9 +36,8 @@ import {
 } from './lib/v3-preimage-source-extractor.mjs';
 import {
   V3_RELEASE_EVIDENCE_RELATIONSHIPS,
-  V3ReleaseEvidenceGraphError,
-  verifyV3ReleaseEvidenceGraph,
 } from './lib/v3-release-evidence-graph.mjs';
+import { verifyV3ReleaseEvidenceInstanceBundle } from './verify-v3-release-evidence-instances.mjs';
 import {
   V3_GROUNDWORK_BASELINE_MAX_RECORD_BYTES,
   verifyV3GroundworkBaselineAgainstCurrent,
@@ -1527,32 +1526,24 @@ function verifyBundledPreimageSourceMechanism(bundle, preimages, objectTypes) {
   };
 }
 
-function verifyBundledReleaseEvidenceMechanism(schemas) {
+function verifyBundledReleaseEvidenceMechanism(bundle, schemas) {
   const relationshipDigest = digestHex(canonicalizeJsonToBytes(V3_RELEASE_EVIDENCE_RELATIONSHIPS));
   assert(relationshipDigest === RELEASE_RELATIONSHIP_CONTRACT_SHA3_512, 'release-evidence relationship contract digest mismatch');
-  const instanceSchemas = Object.fromEntries(RELEASE_INSTANCE_SCHEMA_FILES.map((name) => {
+  const instanceSchemas = Object.fromEntries([...RELEASE_INSTANCE_SCHEMA_FILES, 'carrier-manifest.schema.json'].map((name) => {
     assert(schemas[name], `release-evidence instance schema is missing: ${name}`);
     return [name, schemas[name]];
   }));
-  try {
-    verifyV3ReleaseEvidenceGraph({
-      rootReference: {
-        digestAlgorithm: 'QV-DIGEST-SHA3-512-v1',
-        digestValue: '0'.repeat(128),
-        objectType: 'release-evidence-snapshot',
-      },
-      objectRecords: [],
-      resourceRecords: [],
-      schemas: instanceSchemas,
-    });
-    throw new Error('release-evidence verifier accepted an absent root instance');
-  } catch (error) {
-    assert(error instanceof V3ReleaseEvidenceGraphError
-      && error.code === 'MISSING_RELEASE_GRAPH_ROOT', `release-evidence schema/relationship contract validation failed: ${error?.message || error}`);
-  }
+  const indexPath = 'docs/schema/corpus/v3/release-evidence/index.json';
+  const indexBytes = reviewBundleBytes(bundle, indexPath);
+  const index = parseJsonBytesStrict(indexBytes, { source: indexPath, maxBytes: 64 * 1024, maxDepth: 16 });
+  const carrierBytes = reviewBundleBytes(bundle, index.positive.carrierPath);
+  const instance = verifyV3ReleaseEvidenceInstanceBundle({ carrierBytes, indexBytes, schemas: instanceSchemas });
   return {
+    adversarialCases: instance.adversarialCases,
+    carrierSha3_512: instance.carrierSha3_512,
+    entries: instance.entries,
     relationshipContractSha3_512: relationshipDigest,
-    status: 'verified-bundled-negative-only-schema-relationship-contract',
+    status: instance.status,
   };
 }
 
@@ -1754,7 +1745,7 @@ async function loadV3G0ReadinessInputs(options = {}) {
     ? verifyBundledPreimageSourceMechanism(privateReviewBundle, preimages, objectTypes)
     : { extractablePreimages: 0, residualPreimages: EXPECTED_G0_PREIMAGES.length, status: 'unavailable-without-verified-packet' };
   const releaseEvidenceVerifierVerification = normalizedOptions.hasPacket
-    ? verifyBundledReleaseEvidenceMechanism(releaseEvidenceSchemas)
+    ? verifyBundledReleaseEvidenceMechanism(privateReviewBundle, releaseEvidenceSchemas)
     : { relationshipContractSha3_512: null, status: 'unavailable-without-verified-packet' };
   let groundworkBaselineVerification = {
     inputFileSha3_512: null,

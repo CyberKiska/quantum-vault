@@ -14,6 +14,14 @@
     "sha3_512": "8804ae32ff50a4ab459aca10da225977f4229403fa215240fcc135bdf5cd7961b466311abd022ecd6955419cdf0ebdc1cc9856972c2acc2d02ed31758a6f59d7",
     "status": "proposed-disabled-public-test-data"
   },
+  "releaseEvidenceInstances": {
+    "carrierPath": "docs/schema/corpus/v3/release-evidence/positive.qvre",
+    "carrierSha3_512": "fb4f01a6ea938e2d003d5b2a251e705cae150762393481a48b4f17c21de360c9924f84ce5a8c51198bae9f50898ca015946aa176c30114e0dbd86296d2e2fedd",
+    "format": "quantum-vault-v3-release-evidence-instance-index/v1",
+    "indexPath": "docs/schema/corpus/v3/release-evidence/index.json",
+    "indexSha3_512": "55d26b2ae8f8fb5145b1ef4847bebe1c74f8353d676d8e8badac685a69498271a0923ff770824feea840408b458d656466b58f18337d40d4699ab000b9a0fbf5",
+    "status": "proposed-disabled-synthetic-test-data-not-release-evidence"
+  },
   "expectationProfiles": {
     "accept-parity": { "javascript": "accept-and-match-committed-value", "rust": "accept-and-match-committed-value" },
     "boundary-parity": { "javascript": "match-exact-limit-and-one-over-result", "rust": "match-exact-limit-and-one-over-result" },

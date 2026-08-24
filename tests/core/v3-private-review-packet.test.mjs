@@ -269,7 +269,7 @@ test('script inventory rejects over-limit directories through its bounded traver
     const scripts = join(directory, 'scripts');
     await mkdir(scripts);
     await Promise.all(Array.from(
-      { length: V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS.length + 5 },
+      { length: V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS.length + 6 },
       (_, index) => writeFile(join(scripts, `entry-${String(index).padStart(3, '0')}.mjs`), 'export {};\n'),
     ));
     await assert.rejects(

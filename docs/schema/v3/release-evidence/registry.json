@@ -2,6 +2,18 @@
   "format": "quantum-vault-v3-release-evidence-registry/v1",
   "status": "proposed-disabled",
   "ownerAdr": "015",
+  "carrier": {
+    "entryOrder": "strict-portable-path-byte-order-with-case-fold-alias-rejection",
+    "format": "QVRE-u16be-v1-u16be-zero-flags-u32be-manifest-length-u32be-entry-count-u64be-payload-length-manifest-then-entry-bytes",
+    "manifestProfile": "quantum-vault-v3-release-evidence-carrier-manifest/v1",
+    "networkRequired": false,
+    "payloadLayout": "exact-entry-bytes-in-canonical-manifest-order-no-padding-no-trailing-bytes",
+    "profileId": "QV-RELEASE-EVIDENCE-CARRIER-v1",
+    "rootObjectType": "release-evidence-snapshot",
+    "schema": "carrier-manifest.schema.json",
+    "selfReferenceAllowed": false,
+    "status": "proposed-disabled"
+  },
   "identityContracts": {
     "buildArtifact": {
       "artifactProfileId": "QV-BUILD-ARTIFACT-BYTES-v1",
@@ -102,7 +114,7 @@
     { "path": "vulnerability-snapshot.subjectRefs", "key": "objectType-digestValue" }
   ],
   "referenceDag": {
-    "completeness": "complete-package-object-role-graph-transitive-resources-blocked",
+    "completeness": "complete-portable-carrier-transitive-resource-closure-proposed-disabled",
     "omittedObjectTypes": [],
     "nodes": [
       "audit-scope",
@@ -164,13 +176,13 @@
     "the implementation manifest is an ancestor-only build tuple and contains no audit SBOM provenance reproduction vulnerability or final preservation references",
     "upstream integrity tokens are independently recomputed acquisition evidence and never replace the QV SHA3-512 build-artifact identity",
     "upstream integrity equality does not establish repository origin or authenticity until an origin-profile registry and acquisition transcript are accepted",
-    "the proposed in-memory build-artifact identity cap is 16777216 bytes; a bounded streaming carrier verifier and accepted ADR 008 release maxima remain unavailable",
-    "the preservation inventory closes the eight non-root package-object roles only; portable carrier grammar and transitive build-artifact resource inventory remain unavailable",
+    "the proposed in-memory build-artifact identity cap is 16777216 bytes; a bounded streaming build-artifact identity verifier and accepted ADR 008 release maxima remain unavailable",
+    "the preservation inventory closes the eight non-root package-object roles while the carrier manifest separately closes every reachable package object and transitive build-artifact resource without becoming content-addressed or self-referential",
     "a signing or notarization exclusion is not established until a role-specific envelope parser proves that the envelope binds its named reproduced inner subject",
     "distinct builder run identifiers and denied-network flags do not establish independently isolated executions without accepted execution-transcript semantics",
     "package-object-id/v1 remains owned by proposed ADR 006 and cannot become accepted through ADR 015 alone",
     "LocalCapabilityReport is ephemeral and is not an ImplementationManifest",
     "proposed-disabled release-evidence schemas and identities define candidate verification semantics only and create no release qualification trust authority or conforming archive-byte authority",
-    "the checked-in reference DAG is complete only for exactly ten content-addressed package-object roles; transitive build-artifact resources and portable carrier closure remain blocked, and the snapshot and carrier are excluded from the preservation inventory to prevent identity cycles"
+    "the checked-in proposed-disabled carrier and reference DAG close exactly ten content-addressed package-object roles plus every reachable build-artifact resource; the carrier remains excluded from content addressing and the preservation inventory to prevent identity cycles and establishes fixity/closure only, never trust or release eligibility"
   ]
 }

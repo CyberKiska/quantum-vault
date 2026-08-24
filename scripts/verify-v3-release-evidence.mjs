@@ -13,6 +13,7 @@ import {
 
 const SCHEMA_FILES = [
   'audit-scope.schema.json',
+  'carrier-manifest.schema.json',
   'common.schema.json',
   'implementation-manifest.schema.json',
   'local-capability-report.schema.json',
@@ -27,6 +28,7 @@ const SCHEMA_FILES = [
 ];
 const AUTHORITATIVE_RELEASE_SCHEMA_SHA3_512 = Object.freeze({
   'audit-scope.schema.json': '1adcf17debdcdd97d284869c87b0e7adc1f741ef10bc9b9f36e88f4afc81a077f9d25fc8cd4eda638e9409f5701dafce6c34efe11793b91fec15fcac05382830',
+  'carrier-manifest.schema.json': 'a93ee81ca7c1cea346f1372101ebea84978312ef60092b66d40809aa594200a36bc0c2a6c0da60328ac659ad57e27767b454d2fc649c808530509c3e01fa91d0',
   'common.schema.json': 'ee2a31f76be2cab6f6021c03b2401dffbaa6c70a6fd00771f412c91b73aa86c2925753dc77ee4e278cff225971e52fb472b67335025c760c85986b6d7b7b750f',
   'implementation-manifest.schema.json': '440b07e6575232fb868cf064426c6ebd39aedf7f1eb046dc49a64734d6050e492a2a0935975d2b8301200552aa3327004c3955c28eb7dde02deeaa5a23d78e8f',
   'local-capability-report.schema.json': 'e51722303f70294835d31a9f677a916ebf87057c0ad177afb4e73e9dcd8ec430c676f2f0ae99fa738328b8f65b251c6c9e737de66439830b46f116402b999a12',
@@ -65,10 +67,10 @@ const COMPLETE_REFERENCE_DAG_NODES = [
   'vulnerability-snapshot',
 ];
 const MAX_REFERENCE_SEMANTIC_ALTERNATIVES = 256;
-export const V3_RELEASE_EVIDENCE_COMPLETE_ROLE_GRAPH_STATE = 'complete-package-object-role-graph-transitive-resources-blocked';
+export const V3_RELEASE_EVIDENCE_COMPLETE_ROLE_GRAPH_STATE = 'complete-portable-carrier-transitive-resource-closure-proposed-disabled';
 const COMPLETE_ROLE_GRAPH_STATE = V3_RELEASE_EVIDENCE_COMPLETE_ROLE_GRAPH_STATE;
 const PORTABLE_PATH_PATTERN = '^(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*(?:^|/)[^/]*\\.(?:/|$))(?!.*(?:^|/)(?:[Cc][Oo][Nn]|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|[Cc][Oo][Mm][1-9]|[Ll][Pp][Tt][1-9])(?:\\.[^/]*)?(?:/|$))[A-Za-z0-9_@+.-]+(?:/[A-Za-z0-9_@+.-]+)*$';
-const RELEASE_REGISTRY_INVARIANT_SHA3_512 = '1f99bdc102227cc842ac4197223f6a8c404ccd795afcd27406e13ec2a59fe6220de2af11a59ef0347931392afad44f00fc3196839f3adb70250b14e59bfd0587';
+const RELEASE_REGISTRY_INVARIANT_SHA3_512 = '444489848e46bdd7c6d02d29e28108bc68e38b53b63d9447d9bd932a93da0fa1a586f6e9ab64c9c96c34b30f29d96ff98e5dee59a053a503e7d08ccb06b08d54';
 const OFFLINE_INPUT_INVENTORY_SHA3_512 = '42b2c0f85eb687bdbe08cacf97f9427a7da6397731d4354dc39d0122ecfb108dfc2a0cceb3a3734c94ecea9f727a52863e369940739600cb7dd6457bd70657ae';
 const REPRODUCIBILITY_PLAN_SHA3_512 = '387f9002cf988eb54d1b4194087a0f65ae8bcabcae78ad3344c86a14f00d8ca5917e8d43949f61a6b17bd3b7caa3075ad4abe6152563ef53855ef4d57b9ac4b0';
 const REFERENCE_DAG_EDGES = [
@@ -152,7 +154,7 @@ function verifyReleaseIdentityContracts(identityContracts) {
 
 function verifyReleaseRegistryInvariants(registry) {
   assert(sameJson(Object.keys(registry || {}).sort(compareText), [
-    'claimLimits', 'developmentCaps', 'format', 'identityContracts', 'orderingRules', 'ownerAdr', 'profiles',
+    'carrier', 'claimLimits', 'developmentCaps', 'format', 'identityContracts', 'orderingRules', 'ownerAdr', 'profiles',
     'referenceDag', 'resultLanes', 'sbomDocumentProfiles', 'status',
   ]), 'release-evidence registry has an invalid top-level member set');
   assert(sameJson(Object.keys(registry.referenceDag || {}).sort(compareText), [
@@ -169,10 +171,23 @@ function verifyReleaseRegistryInvariants(registry) {
     assert(sameJson(Object.keys(edge || {}).sort(compareText), ['field', 'from', 'to']), 'release-evidence DAG edge has an invalid member set');
   }
   verifyReleaseIdentityContracts(registry.identityContracts);
+  assert(sameJson(registry.carrier, {
+    entryOrder: 'strict-portable-path-byte-order-with-case-fold-alias-rejection',
+    format: 'QVRE-u16be-v1-u16be-zero-flags-u32be-manifest-length-u32be-entry-count-u64be-payload-length-manifest-then-entry-bytes',
+    manifestProfile: 'quantum-vault-v3-release-evidence-carrier-manifest/v1',
+    networkRequired: false,
+    payloadLayout: 'exact-entry-bytes-in-canonical-manifest-order-no-padding-no-trailing-bytes',
+    profileId: 'QV-RELEASE-EVIDENCE-CARRIER-v1',
+    rootObjectType: 'release-evidence-snapshot',
+    schema: 'carrier-manifest.schema.json',
+    selfReferenceAllowed: false,
+    status: 'proposed-disabled',
+  }), 'release-evidence portable carrier contract mismatch');
   assert(sameJson(registry.orderingRules, V3_RELEASE_EVIDENCE_ORDERING_RULES), 'release-evidence ordering rules differ from the executable semantic-order contract');
   assert(registry.developmentCaps?.artifactBytes === V3_RELEASE_BUILD_ARTIFACT_MAX_BYTES, 'release-evidence artifact byte cap differs from the executable identity bound');
   assert(registry.developmentCaps?.packageObjectBytes === V3_RELEASE_PACKAGE_OBJECT_MAX_BYTES, 'release-evidence package-object byte cap differs from the executable identity bound');
   const invariantProjection = {
+    carrier: registry.carrier,
     claimLimits: registry.claimLimits,
     developmentCaps: registry.developmentCaps,
     format: registry.format,
@@ -669,7 +684,7 @@ export function verifyV3ReleaseEvidenceDocuments({ registry, schemas, inventory,
   const primarySbomCandidates = registry.sbomDocumentProfiles
     .filter((entry) => entry.role === 'primary-candidate');
 
-  assert(registry.referenceDag?.completeness === COMPLETE_ROLE_GRAPH_STATE, 'release-evidence package-object role DAG must be complete while transitive resource closure remains explicitly blocked');
+  assert(registry.referenceDag?.completeness === COMPLETE_ROLE_GRAPH_STATE, 'release-evidence package-object DAG, portable carrier, and transitive-resource closure must match the exact proposed-disabled contract');
   assert(sameJson(registry.referenceDag?.omittedObjectTypes, []), 'complete release-evidence package-object role DAG must omit no role');
   assert(sameJson(registry.referenceDag?.nodes, COMPLETE_REFERENCE_DAG_NODES), 'release-evidence DAG node set mismatch');
   const edgeKeys = registry.referenceDag.edges.map((edge) => `${edge.from}\u0000${edge.to}\u0000${edge.field}`);
@@ -829,7 +844,7 @@ export function verifyV3ReleaseEvidenceSemanticGraph({ registry, schemas, requir
   assert(['partial-blocking', COMPLETE_ROLE_GRAPH_STATE].includes(completeness), 'release-evidence reference DAG completeness is invalid');
   if (requireComplete) {
     assert(registry.status === 'accepted-disabled', 'complete semantics require an accepted-disabled release-evidence registry');
-    assert(completeness === COMPLETE_ROLE_GRAPH_STATE, 'complete role-graph mechanics require the exact transitive-resources-blocked state');
+    assert(completeness === COMPLETE_ROLE_GRAPH_STATE, 'complete role-graph mechanics require the exact portable-carrier and transitive-resource closure state');
   }
   const omitted = registry.referenceDag?.omittedObjectTypes;
   assertSortedUnique(omitted, 'release-evidence omitted object types');

@@ -10,6 +10,8 @@ Status: partial proposed-disabled identity groundwork; no conforming v3 artifact
 
 `key-objects/ml-kem-1024.kat.json` is public deterministic proposed-disabled key-object data. It fixes ADR 005's seed-only RFC 9935/RFC 5958 wrapper, raw encapsulation-key normalization, SPKI adapter, expanded-key checks, public-key reference, and pairwise result. It neither qualifies a provider nor approves an at-rest private-key container.
 
+`release-evidence/index.json` binds one deterministic proposed-disabled `QVRE` carrier and four serialized adversarial mutations. The positive carrier contains all ten synthetic release-evidence package-object roles and their fourteen transitive build-artifact resources; the verifier recomputes every SHA3-512 identity and all cross-object joins. Its status explicitly says synthetic test data is not release evidence. It supplies no real release, preserved dependency archive, authority, approval, current vulnerability conclusion, or successful isolated rebuild.
+
 An expectation profile is not evidence that a case passes. A case remains `planned` until independently committed input bytes and expected outputs/rejection classes exist. The source-derived JavaScript identity KATs do not satisfy the planned Rust parity lanes. Rust expectations must be authored from the ADRs and committed values; Rust must not call JavaScript to generate them.
 
-Run `npm run v3:corpus-manifest` to detect invariant omissions, missing lanes, duplicate cases, language asymmetry, an undeclared corpus file, a changed KAT/source digest, or loss of a required critical case.
+Run `npm run v3:corpus-manifest` to detect invariant omissions, missing lanes, duplicate cases, language asymmetry, an undeclared corpus file, a changed KAT/source/carrier digest, or loss of a required critical case. Run `npm run v3:release-evidence-instances` to parse and verify the release-evidence carrier plus its adversarial mutations.
