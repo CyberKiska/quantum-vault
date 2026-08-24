@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": ["encodedLength", "fragmentIndex", "fragmentProfileId"],
   "properties": {
-    "encodedLength": { "type": "integer", "minimum": 0, "maximum": 17181311004 },
+    "encodedLength": { "type": "integer", "minimum": 0, "maximum": 17181311000 },
     "fragmentIndex": { "type": "integer", "minimum": 0, "maximum": 254 },
     "fragmentProfileId": { "const": "QV-IDENTITY-PAYLOAD-FRAGMENT-v1" }
   }

@@ -257,7 +257,7 @@
           "semantic": "exact complete fragment bytes",
           "source": {
             "kind": "external-artifact-bytes",
-            "maximumBytes": 17181311004,
+            "maximumBytes": 17181311000,
             "minimumBytes": 0
           },
           "type": "OCTETS"
@@ -265,7 +265,7 @@
       ],
       "sourceContract": {
         "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
-        "entrySha3_512": "733d243721741fc98541dba7def0b22c563a5a07a6f8c8c9bed06d63219a6f384631cca40314242d513bdae2e01b8f286962177530e9dac320abce844141d10f",
+        "entrySha3_512": "e8c03fff95037ca5f4d9272d9a70b93dbdd870beb13a853555ac4c75081907bca6907c7cd26973f99b92e707893d7ebdbfc39f27523fe8a3115a6f5c65251409",
         "format": "quantum-vault-v3-preimage-source-registry/v1",
         "preimageId": "fragmentCommitment"
       },
@@ -585,7 +585,7 @@
           "semantic": "exact complete validated immutable payload frame bytes",
           "source": {
             "kind": "external-artifact-bytes",
-            "maximumBytes": 17181311004,
+            "maximumBytes": 17181311000,
             "minimumBytes": 40
           },
           "type": "OCTETS"
@@ -593,7 +593,7 @@
       ],
       "sourceContract": {
         "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
-        "entrySha3_512": "0947a83d60372b6cc6fbfc2b68758e17c43db92763d3eeb3df55991501a192bf6d9a2810f839208847cc4e1fedff84317ceba4b3d1b8fc828ec971f5f686c6b1",
+        "entrySha3_512": "75eba8befa53f52dee435dcf5bfdc8eb7dfee916e6679303b0709faa85d75e4f1c619d5125f5e375fcb8a5b2220b4dcdb33df129f89e5b7c8da9e413809f1dab",
         "format": "quantum-vault-v3-preimage-source-registry/v1",
         "preimageId": "payloadId"
       },

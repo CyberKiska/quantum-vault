@@ -16,6 +16,16 @@ const SHA3_512_HEX = /^[0-9a-f]{128}$/;
 const PREIMAGE_VECTOR_PATH = /^docs\/schema\/corpus\/v3\/preimages\/[A-Za-z0-9._-]+\.json$/;
 const PREIMAGE_SOURCE_REGISTRY_PATH = 'docs/schema/v3/preimage-sources/registry.json';
 const PREIMAGE_SOURCE_REGISTRY_FORMAT = 'quantum-vault-v3-preimage-source-registry/v1';
+const MAX_STREAMED_PREIMAGE_BYTES = 64 * 1024 * 1024 * 1024;
+const MAX_PAYLOAD_PLAINTEXT_BYTES = 16 * 1024 * 1024 * 1024;
+const MAX_PAYLOAD_RECORD_COUNT = 16_384;
+const PAYLOAD_RECORD_OVERHEAD_BYTES = 8 + 16;
+const MAX_PAYLOAD_HEADER_BYTES = 1024 * 1024;
+const PAYLOAD_FRAME_PREFIX_BYTES = 24;
+const MAX_PAYLOAD_FRAME_BYTES = MAX_PAYLOAD_PLAINTEXT_BYTES
+  + (MAX_PAYLOAD_RECORD_COUNT * PAYLOAD_RECORD_OVERHEAD_BYTES)
+  + MAX_PAYLOAD_HEADER_BYTES
+  + PAYLOAD_FRAME_PREFIX_BYTES;
 const AUTHORITATIVE_CONTROL_SCHEMA_SHA3_512 = Object.freeze({
   archiveState: '46e113f412e2d2dec469524461b268afdc5729aedeb473dfef04399d8321bf4d67f4f2fb975ca68e1b274542dc61c2015cf5010c587c0c489162d066f27772a5',
   commonTypes: 'd4f76d1348249ade2cf2396cbe300d1c2ad4877471307b420f3a5fc605713af6d1a3640fd7b79c4a24dd3a2dd9c22e539912a6ad8254eb63cf54177854d60994',
@@ -25,7 +35,7 @@ const AUTHORITATIVE_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
   algorithms: '5ce146f7429a151d928a13338299c6f87ab6591876f1bed248a9ffd55b04dc5652b4d4b8843c95f302d0d96b40cd8cf04eb4427c128aa6d074a21b556b679902',
   errorCodes: '6762e62e9e549dba883124f3763334f594e0fed92571d5c55b520f82109e71cc49dae714053f7411e38944b8d8d63b1a7ebd55309ca81fa9bee395923adcebaf',
   objectTypes: '4e11c6865012279110fcc825c57fbe3a750e45c07fb9a42322278f53ed99034a5eaeedd2126ee2db5bc04d7988e5a629f3a420120ec10f18f31f232709a9985b',
-  preimages: 'b1d75a4d7c419f29ceff5e1de9a1674c4e91c287977a4c79e02c54793b554652f5c038c44e7b6242a21f55acbb6c9a7dfb593318b131055dfa446eb27d9a4c3c',
+  preimages: '359d1ee400898fd3de7fab2cb601aa26cd75a85cefc59e5bd070d8f8ce40c1d281472ddd8c7e70a59dd569aacdeca5c0cbb2d318a962ba0b2d56ed44f78c1efd',
   signaturePurposes: 'ea760240d5324b21ff7bea0dc204c30e090758700dd40de785bb889a63bbfe06de46b84b2e293e4712b90ce825740a0ecbe2f88a52a6a0e334500c09dd49ce6e',
 });
 
@@ -265,7 +275,7 @@ function validateRegistryBoundPreimageField(field, label) {
       assert(Number.isSafeInteger(source.minimumBytes) && source.minimumBytes >= 0, `${label}.source.minimumBytes is invalid`);
       assert(Number.isSafeInteger(source.maximumBytes)
         && source.maximumBytes >= source.minimumBytes
-        && source.maximumBytes <= 16 * 1024 * 1024, `${label}.source.maximumBytes is invalid`);
+        && source.maximumBytes <= MAX_STREAMED_PREIMAGE_BYTES, `${label}.source.maximumBytes is invalid`);
     }
   } else if (field.type === 'UINT64') {
     assert(field.encoding === 'UINT64-BE', `${label}.encoding must be UINT64-BE`);
@@ -579,6 +589,12 @@ export function verifyV3RegistryDocuments(
   assert(preimageIndex.get('merkleRoot')?.fields?.length === 4, 'Merkle root frame must have four exact fields');
   assert(preimageIndex.get('packageObjectId')?.fields?.length === 2, 'package object identity must bind type and canonical bytes');
   assert(preimageIndex.get('buildArtifactId')?.fields?.length === 2, 'build artifact identity must bind profile and exact bytes');
+  assert(MAX_PAYLOAD_FRAME_BYTES === 17_181_311_000, 'maximum payload frame arithmetic changed');
+  for (const id of ['fragmentCommitment', 'payloadId']) {
+    const externalFields = preimageIndex.get(id)?.fields?.filter((field) => field.source?.kind === 'external-artifact-bytes');
+    assert(externalFields?.length === 1, `${id} must bind exactly one external byte sequence`);
+    assert(externalFields[0].source.maximumBytes === MAX_PAYLOAD_FRAME_BYTES, `${id} must use the exact maximum payload-frame length`);
+  }
 
   const errorCodeIndex = indexUniqueSorted(errorCodes.errorCodes, (entry) => entry.id, 'errorCodes');
   for (const entry of errorCodes.errorCodes) {

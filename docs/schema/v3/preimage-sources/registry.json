@@ -107,14 +107,14 @@
         "kind": "fixed-schema",
         "maximumJsonBytes": 4096,
         "schemaBundlePath": "docs/schema/v3/preimage-sources/fragment-commitment-source.schema.json",
-        "schemaSha3_512": "234cc90bd395b93f9ab85ebbd5c61f913c9a0d0109bcdb05768d530545a450007295ced2bd8fc0ccb8f0eed580d15135069fea6c177669199657f79d1c0a2c66"
+        "schemaSha3_512": "1e1bcd0fb825e6111fa95127556da23eeb220d8a061027d1e9e34bb0f4560bd506adb8f8a1ddb2c327df6ebcb234d0ed8fef1375a8fb1bf0b3abe903393f823e"
       },
       "semanticValidator": "payload-fragment-v1",
       "fields": [
         { "id": 1, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "fragmentProfileId" } },
         { "id": 2, "type": "UINT64", "source": { "kind": "member-uint64", "member": "fragmentIndex" } },
         { "id": 3, "type": "UINT64", "source": { "kind": "member-uint64", "member": "encodedLength" } },
-        { "id": 4, "type": "OCTETS", "source": { "kind": "external-artifact-bytes", "maximumBytes": 17181311004, "minimumBytes": 0 } }
+        { "id": 4, "type": "OCTETS", "source": { "kind": "external-artifact-bytes", "maximumBytes": 17181311000, "minimumBytes": 0 } }
       ]
     },
     {
@@ -238,7 +238,7 @@
       "semanticValidator": "payload-frame-v1",
       "fields": [
         { "id": 1, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "payloadFrameProfileId" } },
-        { "id": 2, "type": "OCTETS", "source": { "kind": "external-artifact-bytes", "maximumBytes": 17181311004, "minimumBytes": 40 } }
+        { "id": 2, "type": "OCTETS", "source": { "kind": "external-artifact-bytes", "maximumBytes": 17181311000, "minimumBytes": 40 } }
       ]
     },
     {

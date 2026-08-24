@@ -35,7 +35,30 @@ test('v3 candidate registries are closed and cross-consistent', async () => {
   assert.equal(report.signatureRows, 18);
 });
 
-test('selective core promotion cannot conceal incomplete active preimages', async () => {
+test('payload byte preimages use the exact bounded maximum candidate frame length', async () => {
+  const documents = await loadDocuments();
+  const maximumPayloadFrameBytes = (16 * 1024 * 1024 * 1024)
+    + (16_384 * (8 + 16))
+    + (1024 * 1024)
+    + 24;
+  assert.equal(maximumPayloadFrameBytes, 17_181_311_000);
+  for (const id of ['fragmentCommitment', 'payloadId']) {
+    const entry = documents.preimages.entries.find((candidate) => candidate.id === id);
+    const artifactField = entry.fields.find((field) => field.source?.kind === 'external-artifact-bytes');
+    assert.equal(artifactField.source.maximumBytes, maximumPayloadFrameBytes);
+  }
+
+  const mutation = await loadDocuments();
+  mutation.preimages.entries.find((entry) => entry.id === 'payloadId')
+    .fields.find((field) => field.source?.kind === 'external-artifact-bytes')
+    .source.maximumBytes += 1;
+  assert.throws(
+    () => verifyV3RegistryDocuments(mutation),
+    /payloadId must use the exact maximum payload-frame length/,
+  );
+});
+
+test('coordinated core promotion requires every active preimage contract to remain complete', async () => {
   const documents = await loadDocuments();
   assert.throws(
     () => verifyV3RegistryDocuments(documents, { validationMode: 'accepted-disabled' }),
@@ -54,9 +77,14 @@ test('selective core promotion cannot conceal incomplete active preimages', asyn
   ]) {
     if (entry.eligibility === 'proposed-disabled') entry.eligibility = 'accepted-disabled';
   }
+  assert.doesNotThrow(
+    () => verifyV3RegistryDocuments(documents, { validationMode: 'accepted-disabled' }),
+  );
+
+  documents.preimages.entries.find((entry) => entry.id === 'payloadId').conformanceVector = null;
   assert.throws(
     () => verifyV3RegistryDocuments(documents, { validationMode: 'accepted-disabled' }),
-    /has an invalid member set|conformanceVector must be an object|must freeze a nonempty field grammar before M1/,
+    /conformanceVector must be an object/,
   );
 });
 
