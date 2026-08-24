@@ -4,11 +4,16 @@ import { readFile } from 'node:fs/promises';
 import { runPortableResourceMeasurements } from '../../scripts/lib/v3-resource-measurement-core.mjs';
 import {
   runV3ResourcePlanCheck,
+  verifyV3ResourceLimitProfile,
   verifyV3ResourceMeasurementPlan,
 } from '../../scripts/verify-v3-resource-plan.mjs';
 
 async function loadPlan() {
   return JSON.parse(await readFile('docs/schema/v3/resource-measurements/plan.json', 'utf8'));
+}
+
+async function loadLimits() {
+  return JSON.parse(await readFile('docs/schema/v3/resource-measurements/limits.json', 'utf8'));
 }
 
 test('v3 resource plan covers reproducible Node/browser measurement dimensions', async () => {
@@ -18,7 +23,38 @@ test('v3 resource plan covers reproducible Node/browser measurement dimensions',
     allocationFixtures: 3,
     paddingExperiments: 1,
     cancellationFixtures: 1,
+    limits: {
+      gcmRecordBytes: 1048576,
+      gcmRecordsPerKey: 16384,
+      payloadBytes: 17179869184,
+      sha3StreamBytes: 68719476736,
+    },
   });
+});
+
+test('v3 resource limits close GCM aggregate arithmetic and streaming cancellation bounds', async () => {
+  const limits = await loadLimits();
+  const report = verifyV3ResourceLimitProfile(limits);
+  assert.equal(BigInt(report.gcmRecordBytes) * BigInt(report.gcmRecordsPerKey), BigInt(report.payloadBytes));
+  assert.equal(limits.streaming.streamChunkMaximumBytes, limits.streaming.cancellationCheckMaximumBytes);
+  assert.equal(limits.memory.wholePayloadAllocationAllowed, false);
+  assert.equal(limits.status, 'proposed-disabled');
+});
+
+test('v3 resource limits reject aggregate, cancellation, allocation, and status weakening', async () => {
+  const mutations = [
+    (limits) => { limits.status = 'accepted'; },
+    (limits) => { limits.aesGcm.plaintextMaximumBytesPerKey += 1; },
+    (limits) => { limits.streaming.cancellationCheckMaximumBytes *= 2; },
+    (limits) => { limits.memory.wholePayloadAllocationAllowed = true; },
+    (limits) => { limits.failurePolicy.declaredLengthOverflow = 'allocate-then-check'; },
+    (limits) => { limits.releaseEvidence.carrierEntryMaximumCount -= 1; },
+  ];
+  for (const mutate of mutations) {
+    const limits = await loadLimits();
+    mutate(limits);
+    assert.throws(() => verifyV3ResourceLimitProfile(limits));
+  }
 });
 
 test('v3 resource plan rejects promotion of experimental padding to wire use', async () => {

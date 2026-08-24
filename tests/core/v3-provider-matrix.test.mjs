@@ -35,7 +35,7 @@ test('v3 provider matrix is closed and leaves every production operation disable
   assert.equal(report.providers, 8);
   assert.equal(report.probes, 19);
   assert.equal(report.auditRecords, 8);
-  assert.equal(report.semanticBlockers.length, 12);
+  assert.equal(report.semanticBlockers.length, 6);
   assert.deepEqual(report.blockedBrowserOperations, [
     'kmac256-l256',
     'kmac256-l64',
@@ -55,7 +55,7 @@ test('accepted-disabled provider mode cannot clear unresolved semantic limits by
   const registries = promoteAcceptedDisabled(await loadRegistries());
   assert.throws(
     () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
-    /accepted-disabled operations retain incomplete semantic contracts:.*aes-256-gcm-decrypt:ADR-008-accepted-exact-gcm-chunk-and-aggregate-per-key-byte-limits.*ml-kem-1024-keygen:ADR-005-accepted-portable-private-key-encoding-and-key-pair-validation-profile.*sha3-512-stream:ADR-008-accepted-exact-sha3-stream-total-input-byte-ceiling-and-cancellation-interval/,
+    /accepted-disabled operations retain incomplete semantic contracts:.*aes-256-gcm-decrypt:ADR-009-exact-gcm-record-and-aad-contract.*ml-kem-1024-keygen:ADR-005-accepted-portable-private-key-encoding-and-key-pair-validation-profile/,
   );
   assert.equal(registries.candidatesRegistry.providers.every((entry) => entry.releaseDisposition === 'unsupported-for-release'), true);
 });
@@ -73,7 +73,7 @@ test('progress provider mode rejects per-operation acceptance of incomplete AES-
   registries.operationsRegistry.operations.find((entry) => entry.id === 'aes-256-gcm-encrypt').status = 'accepted-disabled';
   assert.throws(
     () => verifyV3ProviderMatrix(registries, { validationMode: 'progress' }),
-    /accepted-disabled operations retain incomplete semantic contracts: aes-256-gcm-encrypt:ADR-008-accepted-exact-gcm-chunk-and-aggregate-per-key-byte-limits, aes-256-gcm-encrypt:ADR-009-accepted-exact-gcm-record-and-aad-contract/,
+    /accepted-disabled operations retain incomplete semantic contracts: aes-256-gcm-encrypt:ADR-009-exact-gcm-record-and-aad-contract/,
   );
 });
 
@@ -82,7 +82,7 @@ test('progress provider mode rejects top-level accepted-disabled status with pro
   registries.operationsRegistry.status = 'accepted-disabled';
   assert.throws(
     () => verifyV3ProviderMatrix(registries, { validationMode: 'progress' }),
-    /accepted-disabled provider operation registry requires every candidate operation to be accepted-disabled with complete unblocked semantics; nonaccepted=aes-256-gcm-decrypt.*blockers=aes-256-gcm-decrypt:ADR-008-accepted-exact-gcm-chunk-and-aggregate-per-key-byte-limits.*ml-kem-1024-keygen:ADR-005-accepted-portable-private-key-encoding-and-key-pair-validation-profile.*sha3-512-stream:ADR-008-accepted-exact-sha3-stream-total-input-byte-ceiling-and-cancellation-interval/,
+    /accepted-disabled provider operation registry requires every candidate operation to be accepted-disabled with complete unblocked semantics; nonaccepted=aes-256-gcm-decrypt.*blockers=aes-256-gcm-decrypt:ADR-009-exact-gcm-record-and-aad-contract.*ml-kem-1024-keygen:ADR-005-accepted-portable-private-key-encoding-and-key-pair-validation-profile/,
   );
 });
 
@@ -157,8 +157,7 @@ test('provider semantic contracts reject removed, extended, or cosmetically clea
     },
     (registries) => {
       const contract = registries.operationsRegistry.operations.find((entry) => entry.id === 'kmac256-l64').semanticContract;
-      contract.closure = 'complete';
-      contract.blockers = [];
+      contract.qvInputMaximumBytes += 1;
     },
     (registries) => {
       const contract = registries.operationsRegistry.operations.find((entry) => entry.id === 'aes-256-gcm-encrypt').semanticContract;

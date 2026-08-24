@@ -24,23 +24,23 @@ const KMAC256_L256_CUSTOMIZATIONS = Object.freeze([
   'QV-v3 slot-set tag key',
 ]);
 const AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512 = Object.freeze({
-  'aes-256-gcm-decrypt': '55a11348efe118964e7bda98fe5e4a4a5e1795c9ed4ed15ad143e5b1b3a2f26531b90684715a19e7275ffa926e8b2b97bf7efd187ac44618982ed162a5c2626c',
-  'aes-256-gcm-encrypt': 'de91cc63e9ea7c4fbd4dbee5e04f5d83ffc3444c875cf303ecfd12a633913919c1b5713b7f5df233b8aeec5fec0a803b95e2d04c6b5a35d69860094cb3446885',
+  'aes-256-gcm-decrypt': 'b9cf616afbd478b1ade440a03d52338378a43d77069e0d2e50ac20e0fde744f8e69a9bcf0abb30f63dbdb7dac0a724bc23bad8911670915999499ab7fff1082d',
+  'aes-256-gcm-encrypt': 'd69a48dd5745bbf454051782fbadee5011366b7cbb57f158a14fafd780ca31b5cbf224912efecd20509c03e4fa74c9a72defedafacd9510026bc3d8528f965f5',
   'aes-256-kw-unwrap-32': '4297c683127368cccad6de2a66ddb7311e8a4119a266e34da7db557bf7670c058a034a5ef9acee26a11f04237b84565b702ba350c19ab265f23e2ddbbfcd706f',
   'aes-256-kw-wrap-32': '4fd2951c11d66aaafbbdf6b3253013e40a92108c1656e39a67dde04675fead5af277eaa689124b3ae4cc77ef412e9d71384d54e80126945c3d37c56d4d76ae96',
-  'kmac256-l256': '09acf6a56994b1ad99cf89dd771a435c3b5ea789f9e427a23b93413ec97991036849918239d25cf92757d0774bd19c3e77e1c95e6ebb0373c8240d79537a7796',
-  'kmac256-l64': 'f073a831203465332f1b04b2aaef5c18604776714214717f7342fd12c03ec268f30ed8311a6c397ee347c0b353a47f61c7128f5ad039c1796dadf790bbf9083f',
+  'kmac256-l256': '0cc16c70d3d9238e009f53dab17e3df999a861213c4ccdc9f700f0609aec82a6ec3804077b0b0fb112b293700baf8c55b0e592e08f9a67730de62abd262bd4cf',
+  'kmac256-l64': 'a7196f8b12fff3bd6c4f2370aa04073336fcb441fa9b41b9c903bc1dc97c3596ccaa54bd2497cd7541f2af63403a94fe1168efc96b852422b39c9cffee8463b4',
   'ml-kem-1024-decapsulate': '51d6293fff39118e16d30a36e2103f8c38be2025dc6318706604667f7b244a313df40def04f9a29b235e571340ab50193caacae086da8135086610a120e20eaa',
   'ml-kem-1024-encapsulate': 'f7061983250f8bd9e5343b7b489256ab1bbc390b85de7c8cb824ca607628347135a6c52f693eb83d6f7300cbb6fa95e1d29bd9bc1b075508c531e53ee318f37a',
   'ml-kem-1024-keygen': '88ebd81d1bcc8075638c7c1630336d29e0c0b8205180ecd6e93e71895778a87aca28d91ba5a438638c8a5dfc2c0fc889b6cdd651d6608111e11c9784bb1f0bcf',
   'random-bytes': 'c888d29ecb07f9762b6847c4166361d01bdcc73887a7641ae493281474e587d890bab9f8deceb32cbc9a5106826883a7db938745653948678f3bde9238521643',
-  'sha3-512-one-shot': '1b056aad8b7f90771a15a30d891b3aa68a5738ee7d66a34236626a56b3d5b7d67384e2739abb3f086314985a305be4dbb33426b2f992beced38adb61a37dc5b9',
-  'sha3-512-stream': '37578cbfa75a278cd658e7ae6a64cdeb206c19062ff135be5eaa07b54befebacdb5bbba208f1cc5d0c3c4880b4f99675cebf419ecc880d66ada9589b2cad918b',
+  'sha3-512-one-shot': '7b7cbc574929a7c5c798d273eaf1189efc2df5fb77173480bcd4ec981c31b9c4dd72f1c97d50ebe18b736e0218f58e2b7614d9f3a919726ff8e4f158f0ccc38b',
+  'sha3-512-stream': '9e0b4ffc508235d36cf06e2e85797c30c0e57a5e07a8c7a2f15cd92e6a1bb82dc764ef05d5c98560f12360fa110b73a48ba64b74dd8e0a64552541615e20688b',
 });
 const AUTHORITATIVE_PROVIDER_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
   audit: '0e4243312195e24647fde7702eacbdea9a739784113ee8dfd5995e137596d307ddc251ed6b292bf24e7fa1e823cbdba4dddc2e183ac1ccc17ba47cdef8fb548a',
   candidates: '9f12d0d482dc05912c36b34890edbb9976c28f209d64dc7e7c198088832a2068d584c96e08de78e030167c217a13bcf418c4798fc2d938173ae7c023944d752f',
-  operations: '56509de1cf043ff61640ea0c1698461e3c52f5f4535e2a2609f87e6a35bbf2f4213013f81b27c30e7ed7fae9a01e657733d4dfa372e1aa52342f4e901f9192e1',
+  operations: '4dd23199353e087bff536bc1a5b8851197f3ad23fe8f69fe4538ba2e78029776eba313e3662aaf64c3ad18df08a8ad76ea9925111cbef244a559c1636f693c74',
   probes: '73f38fa8b4b64285d9f157f8e14b6ead007c0956cab88b8735da80f4be67030502c8ab592607ddc383ac9ea220c0381fb9a33e5ca037652f331d4fa25a332109',
 });
 
@@ -338,7 +338,20 @@ export function verifyV3ProviderMatrix(
       contract?.laterRevisionDisposition === '2025-01-06-initial-pre-draft-call-obsoleted-2026-06-01;2026-06-01-second-pre-draft-call-no-draft-document-or-normative-bytes-available-or-incorporated',
       'AES-GCM must classify both SP 800-38D Rev. 1 pre-draft calls without incorporating nonexistent draft bytes',
     );
+    assert(contract?.qvAadMaximumBytesPerInvocation === 4096
+      && contract?.qvInvocationMaximumCountPerKey === 16384
+      && contract?.qvChunkIndexMaximum === 16383
+      && contract?.resourceProfile === 'quantum-vault-v3-resource-limit-profile/v1',
+    'AES-GCM must bind the exact ADR 008 resource profile');
   }
+  const aesGcmEncrypt = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-gcm-encrypt')?.semanticContract;
+  const aesGcmDecrypt = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-gcm-decrypt')?.semanticContract;
+  assert(aesGcmEncrypt?.qvPlaintextMaximumBytesPerInvocation === 1048576
+    && aesGcmEncrypt?.qvTotalPlaintextBytesPerKey === 17179869184,
+  'AES-GCM encryption limits mismatch');
+  assert(aesGcmDecrypt?.qvCiphertextMaximumBytesPerInvocation === 1048576
+    && aesGcmDecrypt?.qvTotalCiphertextBytesPerKey === 17179869184,
+  'AES-GCM decryption limits mismatch');
 
   const kmac64 = operationsRegistry.operations.find((operation) => operation.id === 'kmac256-l64')?.semanticContract;
   const kmac256 = operationsRegistry.operations.find((operation) => operation.id === 'kmac256-l256')?.semanticContract;
@@ -346,10 +359,24 @@ export function verifyV3ProviderMatrix(
     assert(contract?.keyBytes === 32, 'KMAC256 must use an exact 32-byte key');
     assert(contract?.outputBits === outputBits && contract?.outputBytes === outputBytes, 'KMAC256 fixed-output L/byte geometry mismatch');
     assert(contract?.xof === false && contract?.outputLengthCallerControlled === false, 'KMAC256 must prohibit XOF and caller-sized output');
-    assert(contract?.qvInputMaximumBytes === null, 'KMAC256 cannot invent a QV input ceiling before ADR 008 accepts one');
+    assert(contract?.qvInputMaximumBytes === 1048576
+      && contract?.resourceProfile === 'quantum-vault-v3-resource-limit-profile/v1',
+    'KMAC256 must bind the exact ADR 008 input ceiling');
   }
   assert(sameJson(kmac64.registeredCustomizations, ['QV-v3 payload nonce prefix']), 'kmac256-l64 customization set mismatch');
   assert(sameJson(kmac256.registeredCustomizations, KMAC256_L256_CUSTOMIZATIONS), 'kmac256-l256 customization set mismatch');
+
+  const sha3OneShot = operationsRegistry.operations.find((operation) => operation.id === 'sha3-512-one-shot')?.semanticContract;
+  const sha3Stream = operationsRegistry.operations.find((operation) => operation.id === 'sha3-512-stream')?.semanticContract;
+  assert(sha3OneShot?.qvInputMaximumBytes === 16777216
+    && sha3OneShot?.resourceProfile === 'quantum-vault-v3-resource-limit-profile/v1',
+  'SHA3-512 one-shot input ceiling mismatch');
+  assert(sha3Stream?.qvTotalInputMaximumBytes === 68719476736
+    && sha3Stream?.qvUpdateMaximumBytes === 1048576
+    && sha3Stream?.qvCancellationCheckMaximumBytes === 1048576
+    && sha3Stream?.qvCooperativeYieldMaximumBytes === 4194304
+    && sha3Stream?.resourceProfile === 'quantum-vault-v3-resource-limit-profile/v1',
+  'SHA3-512 stream/cancellation ceilings mismatch');
 
   const aesKwWrap = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-kw-wrap-32')?.semanticContract;
   const aesKwUnwrap = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-kw-unwrap-32')?.semanticContract;
