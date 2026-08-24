@@ -65,12 +65,15 @@
     "partialOutputPolicy": "discard-and-best-effort-wipe-uncommitted-secret-bearing-staging"
   },
   "memory": {
+    "largePayloadOpenPolicy": "two-pass-authenticate-and-discard-then-redecrypt-to-explicit-atomic-final-output",
     "maximumSingleStreamingAllocationBytes": 1048576,
     "maximumInMemoryPlaintextStagingBytes": 8388608,
-    "maximumTrackedLiveSecretBytes": 4194304,
-    "diskBackedStagingRequiredAboveBytes": 8388608,
+    "maximumTrackedLiveSecretBytes": 9437184,
+    "nonSeekableInputPolicy": "reject-unless-bounded-encrypted-spool-is-revalidated-by-exact-ciphertext-identity",
+    "plaintextTemporaryStoragePolicy": "forbidden-except-explicit-user-authorized-atomic-final-output-transaction",
+    "secondPassRequirement": "same-ciphertext-identity-and-full-record-authentication-reverified-before-each-output-commit",
     "wholePayloadAllocationAllowed": false,
-    "stagingCommitPolicy": "atomic-release-only-after-complete-suite-and-fixity-verification",
+    "stagingCommitPolicy": "in-memory-or-qualified-atomic-final-output-release-only-after-complete-first-pass-suite-and-fixity-verification",
     "erasureClaim": "best-effort-logical-overwrite-and-reference-release-not-physical-erasure"
   },
   "releaseEvidence": {
@@ -97,6 +100,7 @@
     "wall-clock cancellation latency is environment-dependent; the normative guarantee is bounded processed bytes and operation ordering",
     "process-wide peak memory is measured separately and is not proved by tracked-allocation accounting",
     "best-effort wiping in JavaScript and managed runtimes is not a physical-erasure guarantee",
+    "large-payload opening requires a re-readable immutable or identity-revalidated encrypted source and a qualified atomic final-output transaction; plaintext temporary files are forbidden",
     "all lengths are checked before narrowing to host numeric or allocation types",
     "no live policy service or provider API is an authority for these limits"
   ]

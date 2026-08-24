@@ -18,7 +18,7 @@ const REQUIRED_MEASUREMENTS = [
 ];
 const MAX_BENCHMARK_BYTES = 64 * 1024 * 1024;
 const AUTHORITATIVE_RESOURCE_PLAN_SHA3_512 = 'ac2a5b528db5d4a9a2e0e03fa7b8d73023989fbba94ad440aacc25df8570cb53a9b451ba7773530bb127e35efd1b341aa60901d5e31513ed0309d880f6406ce4';
-const AUTHORITATIVE_RESOURCE_LIMITS_SHA3_512 = 'f9f19851f2907873bb506f6047bc0c3fa84bd0a0a04d5fffdd939b33f406bbf31dcba3bd8cec116d53f411c682a8e3810a24c12a40115c5cdef0e74e3f89ccfa';
+const AUTHORITATIVE_RESOURCE_LIMITS_SHA3_512 = '9227ab6d283fd0c7151f3cc7f4f3aace8eca72fa9341de0d5f00d8abaeff113c2a4772d304c9271ce251986bf492d94fda5a9b1ae9bf5956c096ed1d5962ad8f';
 
 function compareText(left, right) {
   if (left < right) return -1;
@@ -210,10 +210,16 @@ export function verifyV3ResourceLimitProfile(profile) {
   'cancellation ordering is not fail-closed');
 
   assert(memory.maximumSingleStreamingAllocationBytes === streaming.streamChunkMaximumBytes
-    && memory.maximumInMemoryPlaintextStagingBytes === memory.diskBackedStagingRequiredAboveBytes
-    && memory.maximumTrackedLiveSecretBytes <= memory.maximumInMemoryPlaintextStagingBytes
+    && memory.maximumInMemoryPlaintextStagingBytes === 8388608
+    && memory.maximumTrackedLiveSecretBytes === 9437184
     && memory.wholePayloadAllocationAllowed === false,
   'memory/staging bounds mismatch');
+  assert(memory.largePayloadOpenPolicy === 'two-pass-authenticate-and-discard-then-redecrypt-to-explicit-atomic-final-output'
+    && memory.nonSeekableInputPolicy === 'reject-unless-bounded-encrypted-spool-is-revalidated-by-exact-ciphertext-identity'
+    && memory.plaintextTemporaryStoragePolicy === 'forbidden-except-explicit-user-authorized-atomic-final-output-transaction'
+    && memory.secondPassRequirement === 'same-ciphertext-identity-and-full-record-authentication-reverified-before-each-output-commit'
+    && memory.stagingCommitPolicy === 'in-memory-or-qualified-atomic-final-output-release-only-after-complete-first-pass-suite-and-fixity-verification',
+  'large-payload open policy must forbid plaintext temporary persistence and revalidate the second pass');
   assert(releaseEvidence.packageObjectMaximumBytes === 1048576
     && releaseEvidence.buildArtifactMaximumBytes === 16777216
     && releaseEvidence.objectRecordMaximumCount === 4096
@@ -230,7 +236,7 @@ export function verifyV3ResourceLimitProfile(profile) {
     && profile.failurePolicy.declaredLengthOverflow === 'reject-before-number-conversion-allocation-read-or-provider-call'
     && profile.failurePolicy.cancellation === 'terminal-for-the-current-operation',
   'resource-limit failure policy mismatch');
-  assert(Array.isArray(profile.claimLimits) && profile.claimLimits.length === 8,
+  assert(Array.isArray(profile.claimLimits) && profile.claimLimits.length === 9,
     'resource limit profile must retain all claim boundaries');
   const digest = createHash('sha3-512').update(canonicalizeJsonToBytes(profile)).digest('hex');
   assert(digest === AUTHORITATIVE_RESOURCE_LIMITS_SHA3_512,

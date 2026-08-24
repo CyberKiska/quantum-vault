@@ -38,6 +38,8 @@ test('v3 resource limits close GCM aggregate arithmetic and streaming cancellati
   assert.equal(BigInt(report.gcmRecordBytes) * BigInt(report.gcmRecordsPerKey), BigInt(report.payloadBytes));
   assert.equal(limits.streaming.streamChunkMaximumBytes, limits.streaming.cancellationCheckMaximumBytes);
   assert.equal(limits.memory.wholePayloadAllocationAllowed, false);
+  assert.match(limits.memory.largePayloadOpenPolicy, /^two-pass-/);
+  assert.match(limits.memory.plaintextTemporaryStoragePolicy, /^forbidden-/);
   assert.equal(limits.status, 'proposed-disabled');
 });
 
@@ -47,6 +49,7 @@ test('v3 resource limits reject aggregate, cancellation, allocation, and status 
     (limits) => { limits.aesGcm.plaintextMaximumBytesPerKey += 1; },
     (limits) => { limits.streaming.cancellationCheckMaximumBytes *= 2; },
     (limits) => { limits.memory.wholePayloadAllocationAllowed = true; },
+    (limits) => { limits.memory.plaintextTemporaryStoragePolicy = 'disk-backed-staging'; },
     (limits) => { limits.failurePolicy.declaredLengthOverflow = 'allocate-then-check'; },
     (limits) => { limits.releaseEvidence.carrierEntryMaximumCount -= 1; },
   ];
