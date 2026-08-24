@@ -6,13 +6,14 @@ import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 import { createSchemaRegistry } from './json-schema-lite.mjs';
 import { encodeV3PreimageKatFrame } from './v3-preimage-kat.mjs';
 import { parseJsonBytesStrict } from './strict-json.mjs';
+import { validateV3MlKem1024RawEncapsulationKey } from './v3-ml-kem-key-profile.mjs';
 
 const SOURCE_REGISTRY_PATH = 'docs/schema/v3/preimage-sources/registry.json';
 const PREIMAGE_REGISTRY_PATH = 'docs/schema/v3/registry/preimages.json';
 const OBJECT_TYPE_REGISTRY_PATH = 'docs/schema/v3/registry/object-types.json';
 const CONTROL_REGISTRY_MAX_BYTES = 1024 * 1024;
 const SOURCE_SCHEMA_MAX_BYTES = 16 * 1024 * 1024;
-const SOURCE_REGISTRY_TRANSITION_SHA3_512 = 'b731022afe9240540ce9be6785324d4f9ac58e2240e89d1c3d59667280bfa51ebcbdb9f96e1afc7d8a2fe66c37f40cdd2b6919cf73fed8fb08b1b4679beea913';
+const SOURCE_REGISTRY_TRANSITION_SHA3_512 = 'cb6995dd1a4ebcd6c2e4680af1d59a772392ee1480781f4d002517646519b7892bdb5c29868b8f46c2fb1630f69d2ddb826b7149a8d518af7e00bed5265c53a4';
 const SOURCE_PATH = /^docs\/schema\/v3\/[A-Za-z0-9._/-]+\.schema\.json$/;
 const CONTROL_PATH = /^docs\/schema\/v3\/[A-Za-z0-9._/-]+\.json$/;
 const SHA3_512_HEX = /^[0-9a-f]{128}$/;
@@ -258,7 +259,7 @@ function validateEntry(entry, index) {
   assertExactKeys(entry, ['fields', 'objectType', 'preimageId', 'purpose', 'semanticValidator', 'source'], label);
   assert(typeof entry.preimageId === 'string' && entry.preimageId.length > 0, `${label}.preimageId is invalid`);
   assert(ASCII_ID.test(entry.objectType) && ASCII_ID.test(entry.purpose), `${label} objectType or purpose is invalid`);
-  assert(['none', 'ceremony-result-v1', 'cohort-merkle-leaf-v1', 'custody-cohort-v1', 'participant-set-v1'].includes(entry.semanticValidator), `${label}.semanticValidator is unsupported`);
+  assert(['none', 'ceremony-result-v1', 'cohort-merkle-leaf-v1', 'custody-cohort-v1', 'ml-kem-1024-public-key-v1', 'participant-set-v1'].includes(entry.semanticValidator), `${label}.semanticValidator is unsupported`);
   if (entry.source?.kind === 'fixed-schema') validateFixedSourceDescriptor(entry.source, `${label}.source`);
   else validateDispatchSourceDescriptor(entry.source, `${label}.source`);
   if (entry.preimageId === 'packageObjectId') {
@@ -519,11 +520,19 @@ function validateMerkleLeaf(source) {
   assert(source.fragmentIndex === source.capsuleIndex, 'Merkle leaf fragment index must equal capsule index');
 }
 
+function validateMlKem1024PublicKey(source) {
+  assert(source.keyObjectGeneration === 'QV-KEY-OBJECT-GENERATION-1'
+    && source.publicKeySuiteId === 'ML-KEM-1024-FIPS203-v1'
+    && source.publicKeyEncodingId === 'ML-KEM-1024-RAW-EK-v1', 'public-key reference source is outside the registered ADR 005 tuple');
+  validateV3MlKem1024RawEncapsulationKey(Buffer.from(source.canonicalPublicKeyBytes, 'hex'));
+}
+
 const SEMANTIC_VALIDATORS = Object.freeze({
   'none': () => {},
   'ceremony-result-v1': validateCeremonyResult,
   'cohort-merkle-leaf-v1': validateMerkleLeaf,
   'custody-cohort-v1': validateCustodyCohort,
+  'ml-kem-1024-public-key-v1': validateMlKem1024PublicKey,
   'participant-set-v1': validateParticipantSet,
 });
 

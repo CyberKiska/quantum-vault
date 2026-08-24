@@ -498,14 +498,14 @@
       ],
       "sourceContract": {
         "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
-        "entrySha3_512": "3e274a70c999aa69262b9cd9f544c16ad26bade267417d077503716acbe2da87bd1bbc3f5d6ccbfe95eec30a90acc1fd794aad27f8fa11a19c8451dd3e7c43da",
+        "entrySha3_512": "c371a466f1fdb5c7957401722d19191b9f1dd20d2b2afe6d69b70a4e2ea288f7a807a8fc18323d3760553acbafeba82cb4243be715df2be8a262e90c64f66f82",
         "format": "quantum-vault-v3-preimage-source-registry/v1",
         "preimageId": "publicKeyRef"
       },
       "conformanceVector": {
         "bundlePath": "docs/schema/corpus/v3/preimages/publicKeyRef.kat.json",
-        "bundleSha3_512": "13b6925b42dd89229e2b53f757700f53dcb17e1c61471e09f1bf69a670231234d6043b5edf24e3ef65d0afbdd55110acf8b864543620b63b6e883ad4a59bfc65",
-        "expectedDigestValue": "e4adbae6d3b52f9d7a4ebd22dd4006edba5dc4ba2d523156adcb21e23c167e14f097d85026564d2ef7fa6920cc6b2ddf05279ce1afe73f10deb508189ca52321",
+        "bundleSha3_512": "875e8545e9b2179e0d19ce7ec06f2ec71e3e425bc7d4b7df443bfc81172a1192ab9f728d0584cef5bd079f58d9647209bc27029766e08141f528cd7f85d96499",
+        "expectedDigestValue": "418115aa7ad5c9160e738a67b9b264e02d90470e74b0b0b20a26b277994e70ba540908fc0b494ff848600f6598982f6548dc6073a157945e504733a96eb2b3ba",
         "vectorProfile": "QV-PREIMAGE-KAT-v1"
       }
     },

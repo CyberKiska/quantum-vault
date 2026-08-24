@@ -73,16 +73,23 @@
     {
       "id": "recipient-key-path",
       "ownerAdrs": ["005", "014"],
-      "status": "blocked-portable-key-profile-unselected",
+      "status": "blocked-portable-key-profile-unqualified",
       "bytesEnabled": false,
       "releaseEnabled": false,
       "candidate": {
-        "kem": "ML-KEM-1024",
+        "kem": "ML-KEM-1024-FIPS203-v1",
         "source": "externally-provisioned-only",
+        "canonicalPublicEncodingId": "ML-KEM-1024-RAW-EK-v1",
+        "publicImportWrapperEncodingId": "ML-KEM-1024-RFC9935-SPKI-DER-v1",
+        "portablePrivateInterchangeEncodingId": "ML-KEM-1024-RFC9935-SEED-ONEASYMMETRICKEY-v1",
+        "portablePrivateProtection": "unprotected-sensitive-interchange-only",
         "generatedProtectedKeyProfile": null,
         "passwordFallbackAllowed": false
       },
-      "availableEvidence": ["prototype-raw-key-length-checks"],
+      "availableEvidence": [
+        "proposed-disabled-rfc9935-seed-profile-and-js-kat",
+        "prototype-raw-key-length-checks"
+      ],
       "requiredEvidence": [
         "canonical-public-and-private-key-encodings",
         "cold-catalog-free-network-denied-recovery",
@@ -94,7 +101,6 @@
       "blockers": [
         "browser-pq-provider-hard-audit-predicate-open",
         "key-backup-completion-evidence-unselected",
-        "portable-private-key-object-unselected",
         "protected-key-container-not-approved"
       ]
     },

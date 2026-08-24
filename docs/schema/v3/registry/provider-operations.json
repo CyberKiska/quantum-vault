@@ -251,13 +251,14 @@
       "deterministicForCompleteInputs": true,
       "randomnessOwnership": "none",
       "semanticContract": {
-        "closure": "incomplete-blocked",
-        "blockers": ["FIPS-203-2025-11-17-potential-update-reviewed-disposition"],
+        "closure": "complete",
+        "blockers": [],
         "standardEdition": "NIST-FIPS-203-final-2024-08-13",
-        "potentialUpdateDisposition": "2025-11-17-potential-update-not-incorporated-pending-reviewed-disposition",
+        "potentialUpdateDisposition": "2025-11-17-planning-note-reviewed-two-editorial-no-algorithm-key-geometry-or-output-change-final-2024-remains-authority",
+        "keyObjectProfile": "quantum-vault-v3-ml-kem-1024-key-profile/v1",
         "parameterSet": "ML-KEM-1024",
         "operation": "decapsulation",
-        "decapsulationKey": "exact-fips-203-byte-array",
+        "decapsulationKey": "process-local-validated-expanded-dk-regenerated-from-accepted-seed-or-normalized-provider-object",
         "decapsulationKeyBytes": 3168,
         "ciphertext": "exact-fips-203-byte-array",
         "ciphertextBytes": 1568,
@@ -268,7 +269,8 @@
         "invalidCheckedInputFailure": "reject-before-decapsulation-no-shared-secret-output",
         "sameLengthCiphertextMismatch": "fips-203-implicit-rejection-returns-32-byte-shared-secret",
         "implicitRejectionMeaning": "not-success-and-not-authentication-evidence",
-        "providerFailure": "normalized-operational-error-no-output-no-fallback"
+        "providerFailure": "normalized-operational-error-no-output-no-fallback",
+        "providerSerializationAuthority": false
       }
     },
     {
@@ -280,10 +282,11 @@
       "deterministicForCompleteInputs": false,
       "randomnessOwnership": "provider-required-production-randomness",
       "semanticContract": {
-        "closure": "incomplete-blocked",
-        "blockers": ["FIPS-203-2025-11-17-potential-update-reviewed-disposition"],
+        "closure": "complete",
+        "blockers": [],
         "standardEdition": "NIST-FIPS-203-final-2024-08-13",
-        "potentialUpdateDisposition": "2025-11-17-potential-update-not-incorporated-pending-reviewed-disposition",
+        "potentialUpdateDisposition": "2025-11-17-planning-note-reviewed-two-editorial-no-algorithm-key-geometry-or-output-change-final-2024-remains-authority",
+        "keyObjectProfile": "quantum-vault-v3-ml-kem-1024-key-profile/v1",
         "parameterSet": "ML-KEM-1024",
         "operation": "encapsulation",
         "encapsulationKey": "exact-fips-203-byte-array",
@@ -301,7 +304,8 @@
         "sharedSecretBytes": 32,
         "invalidEncapsulationKeyFailure": "reject-before-randomness-and-encapsulation-no-output",
         "randomnessFailure": "no-ciphertext-no-shared-secret-output",
-        "providerFailure": "normalized-operational-error-no-output-no-fallback"
+        "providerFailure": "normalized-operational-error-no-output-no-fallback",
+        "providerSerializationAuthority": false
       }
     },
     {
@@ -313,18 +317,16 @@
       "deterministicForCompleteInputs": false,
       "randomnessOwnership": "provider-required-production-randomness",
       "semanticContract": {
-        "closure": "incomplete-blocked",
-        "blockers": [
-          "ADR-005-accepted-portable-private-key-encoding-and-key-pair-validation-profile",
-          "FIPS-203-2025-11-17-potential-update-reviewed-disposition"
-        ],
+        "closure": "complete",
+        "blockers": [],
         "standardEdition": "NIST-FIPS-203-final-2024-08-13",
-        "potentialUpdateDisposition": "2025-11-17-potential-update-not-incorporated-pending-reviewed-disposition",
+        "potentialUpdateDisposition": "2025-11-17-planning-note-reviewed-two-editorial-no-algorithm-key-geometry-or-output-change-final-2024-remains-authority",
+        "keyObjectProfile": "quantum-vault-v3-ml-kem-1024-key-profile/v1",
         "parameterSet": "ML-KEM-1024",
         "operation": "key-generation",
         "input": "none",
         "productionRandomness": "native-provider-internal-or-bundled-adapter-qualified-random-bytes-operation",
-        "nativeProviderRandomness": "provider-internal-fresh-32-byte-d-and-32-byte-z",
+        "nativeProviderRandomness": "provider-internal-fresh-32-byte-d-and-32-byte-z-with-exact-original-64-byte-seed-retained-and-returned-or-portable-keygen-unsupported",
         "bundledAdapterRandomness": "fresh-32-byte-d-and-32-byte-z-from-qualified-random-bytes-operation-only",
         "artifactOrCallerControlledRandomness": "prohibited",
         "minimumRbgSecurityStrengthBits": 256,
@@ -333,14 +335,21 @@
         "encapsulationKeyBytes": 1568,
         "decapsulationKey": "exact-fips-203-byte-array",
         "decapsulationKeyBytes": 3168,
-        "primitiveOutputBoundary": "provider-local-key-pair-plus-normalized-raw-ek-private-export-shape-provider-specific",
-        "portablePrivateInterchange": "no-portable-output-until-accepted-adr-005-64-byte-seed-profile-and-provider-normalization",
+        "primitiveOutputBoundary": "provider-local-key-pair-normalized-to-validated-raw-ek-and-process-local-expanded-dk",
+        "portablePrivateInterchange": "exact-86-byte-rfc5958-rfc9935-seed-only-der-wrapper-unprotected-sensitive-interchange",
+        "portablePrivateEncodingId": "ML-KEM-1024-RFC9935-SEED-ONEASYMMETRICKEY-v1",
+        "canonicalPublicEncodingId": "ML-KEM-1024-RAW-EK-v1",
+        "publicImportWrapperEncodingId": "ML-KEM-1024-RFC9935-SPKI-DER-v1",
+        "providerSerializationAuthority": false,
+        "alternatePrivateRepresentations": "reject-expanded-both-bare-seed-bare-private-oqskeypair-jwk-attributes-public-field-unknown-extensions",
+        "seedRecoveryFromExpandedKey": "impossible-and-prohibited",
+        "portableOutputAtomicity": "release-exact-seed-wrapper-only-after-validation-returned-embedded-ek-check-and-pairwise-consistency-success",
         "encapsulationKeyValidation": "fips-203-section-7.2-exact-length-and-byteencode12-bytedecode12-check",
         "decapsulationKeyValidation": "fips-203-section-7.3-exact-length-and-sha3-256-embedded-encapsulation-key-hash-check",
         "returnedEmbeddedEncapsulationKeyConsistency": "returned-1568-byte-ek-equals-dk-bytes-1536-through-3103",
         "pairwiseConsistencyTest": "fresh-encapsulate-decapsulate-32-byte-shared-secrets-qualified-constant-time-equality",
         "keyValidationFailure": "no-key-output-destroy-and-best-effort-wipe-all-intermediates",
-        "qvUseGate": "does-not-enable-recipient-key-generation-or-portable-private-key-output",
+        "qvUseGate": "candidate-semantics-only-does-not-enable-recipient-key-generation-provider-or-protected-private-key-storage",
         "randomnessFailure": "no-key-output",
         "providerFailure": "normalized-operational-error-no-output-no-fallback"
       }

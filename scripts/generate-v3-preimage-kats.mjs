@@ -208,9 +208,9 @@ function sourceCases() {
       artifactBytes: null,
       source: {
         canonicalPublicKeyBytes: '01'.repeat(1568),
-        keyObjectGeneration: 'qv-v3',
-        publicKeyEncodingId: 'ML-KEM-1024-RAW-v1-candidate',
-        publicKeySuiteId: 'ML-KEM-1024',
+        keyObjectGeneration: 'QV-KEY-OBJECT-GENERATION-1',
+        publicKeyEncodingId: 'ML-KEM-1024-RAW-EK-v1',
+        publicKeySuiteId: 'ML-KEM-1024-FIPS203-v1',
       },
     }],
     ['recoveryRouteId', {

@@ -159,11 +159,11 @@
       "purpose": "public-key-reference/v1",
       "source": {
         "kind": "fixed-schema",
-        "maximumJsonBytes": 2097152,
+        "maximumJsonBytes": 8192,
         "schemaBundlePath": "docs/schema/v3/preimage-sources/public-key-reference-source.schema.json",
-        "schemaSha3_512": "c9d84ae4d2652e5d85dfe85231dab3575360a59ff45ca74195cd57acd6c9e4cd31961102e11f8922b5aad3df96df678351b9f75760ef8ed00f639a1ed9531ecd"
+        "schemaSha3_512": "ba84db693cd4b189e669c58e636dc36c24bfb8b74134eaec17a74ec8c92ec6f02e52dc743225aa66fe7f6c8ce8e80e388f28090789fa665f2e9ad43eb1d96531"
       },
-      "semanticValidator": "none",
+      "semanticValidator": "ml-kem-1024-public-key-v1",
       "fields": [
         { "id": 1, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "keyObjectGeneration" } },
         { "id": 2, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "publicKeySuiteId" } },

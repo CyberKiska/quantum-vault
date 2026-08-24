@@ -26,6 +26,7 @@ const REQUIRED_CRITICAL_COVERAGE = [
 ];
 const PREIMAGE_VECTOR_INDEX_PATH = 'docs/schema/corpus/v3/preimages/index.json';
 const COMPOSITION_KAT_PATH = 'docs/schema/corpus/v3/crypto-suite/composition.kat.json';
+const KEY_OBJECT_KAT_PATH = 'docs/schema/corpus/v3/key-objects/ml-kem-1024.kat.json';
 const PREIMAGE_VECTOR_PATH = /^docs\/schema\/corpus\/v3\/preimages\/[A-Za-z0-9._-]+\.(?:kat|source)\.json$/;
 const SHA3_512_HEX = /^[0-9a-f]{128}$/;
 
@@ -97,6 +98,12 @@ export function verifyV3CorpusManifest(index, reviewInvariantIds) {
     && SHA3_512_HEX.test(index.compositionKat.sha3_512)
     && index.compositionKat.status === 'proposed-disabled-public-test-data',
   'v3 corpus composition KAT record mismatch');
+  assert(index.keyObjectKat && sameJson(Object.keys(index.keyObjectKat).sort(compareText), ['format', 'path', 'sha3_512', 'status']), 'v3 corpus key-object KAT record has an invalid member set');
+  assert(index.keyObjectKat.format === 'quantum-vault-v3-ml-kem-1024-key-kat/v1'
+    && index.keyObjectKat.path === KEY_OBJECT_KAT_PATH
+    && SHA3_512_HEX.test(index.keyObjectKat.sha3_512)
+    && index.keyObjectKat.status === 'proposed-disabled-public-test-data',
+  'v3 corpus key-object KAT record mismatch');
 
   const profileIds = Object.keys(index.expectationProfiles || {}).sort(compareText);
   assert(sameJson(profileIds, ['accept-parity', 'boundary-parity', 'reject-parity']), 'expectation profiles must be the closed three-lane set');
@@ -286,11 +293,23 @@ export async function runV3CorpusManifestCheck({
   assert(compositionKat.format === index.compositionKat.format
     && compositionKat.status === index.compositionKat.status,
   'v3 composition KAT identity/status mismatch');
+  const keyObjectKatBytes = await readFile(resolve(resolvedRoot, index.keyObjectKat.path));
+  assert(createHash('sha3-512').update(keyObjectKatBytes).digest('hex') === index.keyObjectKat.sha3_512,
+    'v3 key-object KAT digest mismatch');
+  const keyObjectKat = parseJsonBytesStrict(keyObjectKatBytes, {
+    maxBytes: 1024 * 1024,
+    maxDepth: 64,
+    source: index.keyObjectKat.path,
+  });
+  assert(keyObjectKat.format === index.keyObjectKat.format
+    && keyObjectKat.status === index.keyObjectKat.status,
+  'v3 key-object KAT identity/status mismatch');
   const corpusFiles = await listRelativeFiles(dirname(resolvedIndexPath));
   const expectedCorpusFiles = [
     'README.md',
     'index.json',
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.compositionKat.path)),
+    relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.keyObjectKat.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.preimageVectorIndexPath)),
     ...preimageReport.paths.map((path) => relative(dirname(resolvedIndexPath), resolve(resolvedRoot, path))),
   ].sort(compareText);
@@ -300,6 +319,7 @@ export async function runV3CorpusManifestCheck({
   );
   report.preimageVectors = preimageReport.vectors;
   report.compositionKats = 1;
+  report.keyObjectKats = 1;
   report.internalVerified = false;
   if (internalReviewBriefPath) {
     const reviewBrief = await readFile(internalReviewBriefPath, 'utf8');
@@ -320,7 +340,7 @@ async function main() {
   const report = await runV3CorpusManifestCheck(verifyInternal ? {
     internalReviewBriefPath: resolve(rootDir, 'docs/internal/rework-v3/review-brief.md'),
   } : undefined);
-  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
+  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT, ${report.keyObjectKats} key-object KAT; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

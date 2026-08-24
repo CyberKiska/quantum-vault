@@ -13,6 +13,7 @@ const EXPECTED_GATES = [
   'signature-suite',
 ];
 const OPEN_STATUSES = new Set([
+  'blocked-portable-key-profile-unqualified',
   'blocked-portable-key-profile-unselected',
   'blocked-profile-unselected',
   'blocked-suite-unselected',
@@ -20,7 +21,7 @@ const OPEN_STATUSES = new Set([
   'partial-public-probe-only',
 ]);
 const AUTHORITATIVE_CONSTRUCTION_GATE_TRANSITION_SHA3_512 =
-  'fb87237e1dd60064a5d776049f5de5738a310fa84836712c7398054961e01fd114c6a7a46688d368a140532af3034cd72c7c9d36c1585354208fa85f52ad1779';
+  '843ebbe6c7fb89aa535ffc4974a74a6768d7369254a83d2aad12ba15a1348c25d04dd0448e99bb6bc23d714abb08e2f6ba94b2698f38d63bfa9edd9546fd193f';
 
 function compareText(left, right) {
   if (left < right) return -1;
@@ -126,6 +127,13 @@ export function verifyV3ConstructionGates(
   assert(bundledPq?.releaseDisposition === 'unsupported-for-release', 'browser PQ provider must remain unsupported for release');
 
   const recipient = gateRegistry.gates.find((gate) => gate.id === 'recipient-key-path');
+  assert(recipient.status === 'blocked-portable-key-profile-unqualified', 'recipient-key gate must distinguish selected semantics from provider/recovery qualification');
+  assert(recipient.candidate.kem === 'ML-KEM-1024-FIPS203-v1'
+    && recipient.candidate.canonicalPublicEncodingId === 'ML-KEM-1024-RAW-EK-v1'
+    && recipient.candidate.publicImportWrapperEncodingId === 'ML-KEM-1024-RFC9935-SPKI-DER-v1'
+    && recipient.candidate.portablePrivateInterchangeEncodingId === 'ML-KEM-1024-RFC9935-SEED-ONEASYMMETRICKEY-v1'
+    && recipient.candidate.portablePrivateProtection === 'unprotected-sensitive-interchange-only', 'recipient-key gate must bind the exact ADR 005 candidate encodings and non-protection claim');
+  assert(!recipient.blockers.includes('portable-private-key-object-unselected'), 'recipient-key gate cannot retain the closed representation-selection blocker');
   assert(recipient.candidate.generatedProtectedKeyProfile === null, 'protected recipient-key profile must remain unselected');
   assert(recipient.candidate.passwordFallbackAllowed === false, 'password fallback must remain forbidden');
   const erasure = gateRegistry.gates.find((gate) => gate.id === 'erasure-codec-profile');

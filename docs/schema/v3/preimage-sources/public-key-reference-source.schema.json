@@ -13,12 +13,12 @@
   "properties": {
     "canonicalPublicKeyBytes": {
       "type": "string",
-      "minLength": 2,
-      "maxLength": 2097152,
-      "pattern": "^(?:[0-9a-f]{2})+$"
+      "minLength": 3136,
+      "maxLength": 3136,
+      "pattern": "^[0-9a-f]{3136}$"
     },
-    "keyObjectGeneration": { "$ref": "../common-types.schema.json#/$defs/asciiId" },
-    "publicKeyEncodingId": { "$ref": "../common-types.schema.json#/$defs/asciiId" },
-    "publicKeySuiteId": { "$ref": "../common-types.schema.json#/$defs/asciiId" }
+    "keyObjectGeneration": { "const": "QV-KEY-OBJECT-GENERATION-1" },
+    "publicKeyEncodingId": { "const": "ML-KEM-1024-RAW-EK-v1" },
+    "publicKeySuiteId": { "const": "ML-KEM-1024-FIPS203-v1" }
   }
 }

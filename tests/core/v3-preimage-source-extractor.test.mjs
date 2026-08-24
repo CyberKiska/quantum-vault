@@ -415,9 +415,9 @@ test('preimage extraction rejects shared backing stores before validation or has
 test('public-key extraction binds generation, suite, encoding, and whole-octet canonical bytes', () => {
   const source = {
     canonicalPublicKeyBytes: '01'.repeat(1568),
-    keyObjectGeneration: 'qv-v3',
-    publicKeyEncodingId: 'ML-KEM-1024-RAW-v1-candidate',
-    publicKeySuiteId: 'ML-KEM-1024',
+    keyObjectGeneration: 'QV-KEY-OBJECT-GENERATION-1',
+    publicKeyEncodingId: 'ML-KEM-1024-RAW-EK-v1',
+    publicKeySuiteId: 'ML-KEM-1024-FIPS203-v1',
   };
   const extracted = extractV3PreimageSource({ contract, preimageId: 'publicKeyRef', sourceBytes: jsonBytes(source) });
   assert.deepEqual(extracted.fields.map(({ id, type }) => ({ id, type })), [
@@ -428,22 +428,25 @@ test('public-key extraction binds generation, suite, encoding, and whole-octet c
   ]);
   assert.equal(extracted.fields[3].encodedValueHex, source.canonicalPublicKeyBytes);
 
-  const relabeled = { ...source, publicKeySuiteId: 'ML-DSA-87' };
-  assert.notEqual(
-    extractV3PreimageSource({ contract, preimageId: 'publicKeyRef', sourceBytes: jsonBytes(relabeled) }).digestValue,
-    extracted.digestValue,
-  );
-
   for (const invalid of [
     { ...source, canonicalPublicKeyBytes: '0' },
     { ...source, canonicalPublicKeyBytes: 'AA' },
     { ...source, canonicalPublicKeyBytes: '' },
+    { ...source, publicKeySuiteId: 'ML-DSA-87' },
+    { ...source, keyObjectGeneration: 'qv-v3' },
+    { ...source, publicKeyEncodingId: 'ML-KEM-1024-RAW-v1-candidate' },
     { ...source, publicKeySuite: source.publicKeySuiteId, publicKeySuiteId: undefined },
     { ...source, privateKeyBytes: '00' },
   ]) {
     const bytes = Buffer.from(JSON.stringify(invalid));
-    assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'publicKeyRef', sourceBytes: bytes }), /pattern|minLength|missing required|additional property/);
+    assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'publicKeyRef', sourceBytes: bytes }), /expected const|pattern|minLength|missing required|additional property/);
   }
+
+  const badModulus = { ...source, canonicalPublicKeyBytes: `010d${source.canonicalPublicKeyBytes.slice(4)}` };
+  assert.throws(
+    () => extractV3PreimageSource({ contract, preimageId: 'publicKeyRef', sourceBytes: jsonBytes(badModulus) }),
+    /modulus check/,
+  );
 });
 
 test('Merkle root extraction enforces exact identifiers, SHA3-512 width, and UINT64 boundaries', () => {

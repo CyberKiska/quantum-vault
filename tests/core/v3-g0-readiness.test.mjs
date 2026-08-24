@@ -539,23 +539,18 @@ test('G0 remains fail-closed after structural completion until every unavailable
   assert.deepEqual(report.blockers.map((blocker) => blocker.code), [
     'G0_CORE_REGISTRIES_INVALID',
     'G0_PREIMAGE_EXTRACTION_VERIFIER_UNAVAILABLE',
-    'G0_PROVIDER_CONTRACT_INVALID',
     'G0_RELEASE_EVIDENCE_GRAPH_INCOMPLETE',
     'G0_RELEASE_EVIDENCE_INSTANCE_VERIFIER_UNAVAILABLE',
   ]);
   assert.equal(report.result, 'blocked');
 });
 
-test('G0 provider acceptance remains blocked by exact unresolved operation-semantics subjects', async () => {
+test('closed proposed-disabled provider semantics do not create a G0 semantic-contract blocker', async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   const report = evaluateV3G0Readiness(inputs);
   const blocker = report.blockers.find((entry) => entry.code === 'G0_PROVIDER_CONTRACT_INVALID');
-  assert(blocker);
-  assert.match(blocker.subjects.join('\n'), /accepted-disabled operations retain incomplete semantic contracts/);
-  assert.match(blocker.subjects.join('\n'), /kmac256-l64:ADR-008-accepted-exact-kmac-control-input-byte-ceiling/);
-  assert.match(blocker.subjects.join('\n'), /ml-kem-1024-keygen:ADR-005-accepted-portable-private-key-encoding-and-key-pair-validation-profile/);
-  assert.match(blocker.subjects.join('\n'), /ml-kem-1024-keygen:FIPS-203-2025-11-17-potential-update-reviewed-disposition/);
-  assert.match(blocker.subjects.join('\n'), /sha3-512-stream:ADR-008-accepted-exact-sha3-stream-total-input-byte-ceiling-and-cancellation-interval/);
+  assert.equal(blocker, undefined);
+  assert.equal(report.result, 'blocked');
 });
 
 test('approval receipts cannot substitute for successful recomputable preauthorization', async () => {

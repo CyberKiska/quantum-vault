@@ -30,9 +30,9 @@ const AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512 = Object.freeze({
   'aes-256-kw-wrap-32': '4fd2951c11d66aaafbbdf6b3253013e40a92108c1656e39a67dde04675fead5af277eaa689124b3ae4cc77ef412e9d71384d54e80126945c3d37c56d4d76ae96',
   'kmac256-l256': '0cc16c70d3d9238e009f53dab17e3df999a861213c4ccdc9f700f0609aec82a6ec3804077b0b0fb112b293700baf8c55b0e592e08f9a67730de62abd262bd4cf',
   'kmac256-l64': 'a7196f8b12fff3bd6c4f2370aa04073336fcb441fa9b41b9c903bc1dc97c3596ccaa54bd2497cd7541f2af63403a94fe1168efc96b852422b39c9cffee8463b4',
-  'ml-kem-1024-decapsulate': '51d6293fff39118e16d30a36e2103f8c38be2025dc6318706604667f7b244a313df40def04f9a29b235e571340ab50193caacae086da8135086610a120e20eaa',
-  'ml-kem-1024-encapsulate': 'f7061983250f8bd9e5343b7b489256ab1bbc390b85de7c8cb824ca607628347135a6c52f693eb83d6f7300cbb6fa95e1d29bd9bc1b075508c531e53ee318f37a',
-  'ml-kem-1024-keygen': '88ebd81d1bcc8075638c7c1630336d29e0c0b8205180ecd6e93e71895778a87aca28d91ba5a438638c8a5dfc2c0fc889b6cdd651d6608111e11c9784bb1f0bcf',
+  'ml-kem-1024-decapsulate': '446f2b12a760e154ea4d6c124844f9ba4a9daa9abe40339b4dc30f1333a52f4093526c790e876bbf7721f425c73542d00589211fc4356ad78a0962fddd2e569f',
+  'ml-kem-1024-encapsulate': 'cd4e969aa2e9b3a63eede067bfea88f9de6d4c4e1966d689a4e2b179c515bf08f1af22fb2c56b4d356da54ba3929454a8d1c1bde3be83cf5ebd16d6c4f6420f9',
+  'ml-kem-1024-keygen': '7536359b74eebbe3f516c07bb7e7f6a5f6dc733728432caa17a764da651a4410ec0f42280e5620dc4b18c5b42b51446663fe0acafac0226260616968d3c99f4f',
   'random-bytes': 'c888d29ecb07f9762b6847c4166361d01bdcc73887a7641ae493281474e587d890bab9f8deceb32cbc9a5106826883a7db938745653948678f3bde9238521643',
   'sha3-512-one-shot': '7b7cbc574929a7c5c798d273eaf1189efc2df5fb77173480bcd4ec981c31b9c4dd72f1c97d50ebe18b736e0218f58e2b7614d9f3a919726ff8e4f158f0ccc38b',
   'sha3-512-stream': '9e0b4ffc508235d36cf06e2e85797c30c0e57a5e07a8c7a2f15cd92e6a1bb82dc764ef05d5c98560f12360fa110b73a48ba64b74dd8e0a64552541615e20688b',
@@ -40,7 +40,7 @@ const AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512 = Object.freeze({
 const AUTHORITATIVE_PROVIDER_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
   audit: '0e4243312195e24647fde7702eacbdea9a739784113ee8dfd5995e137596d307ddc251ed6b292bf24e7fa1e823cbdba4dddc2e183ac1ccc17ba47cdef8fb548a',
   candidates: '9f12d0d482dc05912c36b34890edbb9976c28f209d64dc7e7c198088832a2068d584c96e08de78e030167c217a13bcf418c4798fc2d938173ae7c023944d752f',
-  operations: '03c25d4f229059d06812f586c92b223eb93c45488232333c0974923175697dde005ab68a445412697b87f09201b7d81ccc6bd73366ef79e0541826b95770b275',
+  operations: '2dd875176b202bd3f90a5683f3f42b888d03fcc59ced3e9e5b537122274835a6df1c97d153342a4bbc11e92b4af22f3b93d49587804d22c66561158f15142c6c',
   probes: '73f38fa8b4b64285d9f157f8e14b6ead007c0956cab88b8735da80f4be67030502c8ab592607ddc383ac9ea220c0381fb9a33e5ca037652f331d4fa25a332109',
 });
 
@@ -435,9 +435,11 @@ export function verifyV3ProviderMatrix(
       'ML-KEM operation must bind the dated final FIPS 203 ML-KEM-1024 edition',
     );
     assert(
-      contract?.potentialUpdateDisposition === '2025-11-17-potential-update-not-incorporated-pending-reviewed-disposition',
-      'ML-KEM operation must keep the FIPS 203 potential update explicitly pending',
+      contract?.potentialUpdateDisposition === '2025-11-17-planning-note-reviewed-two-editorial-no-algorithm-key-geometry-or-output-change-final-2024-remains-authority',
+      'ML-KEM operation must bind the reviewed FIPS 203 editorial-update disposition',
     );
+    assert(contract?.keyObjectProfile === 'quantum-vault-v3-ml-kem-1024-key-profile/v1', 'ML-KEM operation must bind the exact ADR 005 key-object profile');
+    assert(contract?.providerSerializationAuthority === false, 'ML-KEM provider serialization must not become format authority');
   }
   const mlKemKeygen = mlKem.get('ml-kem-1024-keygen');
   const mlKemEncapsulate = mlKem.get('ml-kem-1024-encapsulate');
@@ -447,8 +449,15 @@ export function verifyV3ProviderMatrix(
   assert(mlKemDecapsulate?.decapsulationKeyBytes === 3168 && mlKemDecapsulate?.ciphertextBytes === 1568 && mlKemDecapsulate?.sharedSecretBytes === 32, 'ML-KEM-1024 decapsulation geometry mismatch');
   assert(mlKemDecapsulate?.sameLengthCiphertextMismatch === 'fips-203-implicit-rejection-returns-32-byte-shared-secret', 'ML-KEM decapsulation must preserve FIPS 203 implicit rejection');
   assert(mlKemDecapsulate?.implicitRejectionMeaning === 'not-success-and-not-authentication-evidence', 'ML-KEM implicit rejection output must not be treated as success');
-  assert(mlKemKeygen?.primitiveOutputBoundary === 'provider-local-key-pair-plus-normalized-raw-ek-private-export-shape-provider-specific', 'ML-KEM keygen must not treat provider-private output as portable private interchange');
-  assert(mlKemKeygen?.portablePrivateInterchange === 'no-portable-output-until-accepted-adr-005-64-byte-seed-profile-and-provider-normalization', 'ML-KEM keygen must keep portable private output blocked pending ADR 005');
+  assert(mlKemKeygen?.primitiveOutputBoundary === 'provider-local-key-pair-normalized-to-validated-raw-ek-and-process-local-expanded-dk', 'ML-KEM keygen must normalize provider-local output');
+  assert(mlKemKeygen?.portablePrivateInterchange === 'exact-86-byte-rfc5958-rfc9935-seed-only-der-wrapper-unprotected-sensitive-interchange'
+    && mlKemKeygen?.portablePrivateEncodingId === 'ML-KEM-1024-RFC9935-SEED-ONEASYMMETRICKEY-v1'
+    && mlKemKeygen?.canonicalPublicEncodingId === 'ML-KEM-1024-RAW-EK-v1'
+    && mlKemKeygen?.publicImportWrapperEncodingId === 'ML-KEM-1024-RFC9935-SPKI-DER-v1', 'ML-KEM keygen must bind the exact portable and canonical encodings');
+  assert(mlKemKeygen?.alternatePrivateRepresentations === 'reject-expanded-both-bare-seed-bare-private-oqskeypair-jwk-attributes-public-field-unknown-extensions', 'ML-KEM keygen must reject alternate private representations');
+  assert(mlKemKeygen?.seedRecoveryFromExpandedKey === 'impossible-and-prohibited'
+    && mlKemKeygen?.portableOutputAtomicity === 'release-exact-seed-wrapper-only-after-validation-returned-embedded-ek-check-and-pairwise-consistency-success'
+    && mlKemKeygen?.nativeProviderRandomness === 'provider-internal-fresh-32-byte-d-and-32-byte-z-with-exact-original-64-byte-seed-retained-and-returned-or-portable-keygen-unsupported', 'ML-KEM portable keygen must retain the original seed and release atomically or remain unsupported');
   for (const contract of [mlKemKeygen, mlKemEncapsulate]) {
     assert(
       contract?.productionRandomness === 'native-provider-internal-or-bundled-adapter-qualified-random-bytes-operation',

@@ -8,6 +8,12 @@
     "sha3_512": "d3c1b550dc95103fb6f2be460607e1f9f5f1f14ce0c0768a68f1dee1bb3b1becad70f3e56534e178ce819ca6b1850707dc3eee68279d59c24b01932d21ef7e05",
     "status": "proposed-disabled-public-test-data"
   },
+  "keyObjectKat": {
+    "format": "quantum-vault-v3-ml-kem-1024-key-kat/v1",
+    "path": "docs/schema/corpus/v3/key-objects/ml-kem-1024.kat.json",
+    "sha3_512": "8804ae32ff50a4ab459aca10da225977f4229403fa215240fcc135bdf5cd7961b466311abd022ecd6955419cdf0ebdc1cc9856972c2acc2d02ed31758a6f59d7",
+    "status": "proposed-disabled-public-test-data"
+  },
   "expectationProfiles": {
     "accept-parity": { "javascript": "accept-and-match-committed-value", "rust": "accept-and-match-committed-value" },
     "boundary-parity": { "javascript": "match-exact-limit-and-one-over-result", "rust": "match-exact-limit-and-one-over-result" },
