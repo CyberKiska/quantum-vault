@@ -20,6 +20,7 @@ test('v3 corpus manifest covers every review invariant and all three lanes', asy
   assert.equal(report.plannedCases, 186);
   assert.equal(report.criticalCases, 16);
   assert.equal(report.preimageVectors, 11);
+  assert.equal(report.compositionKats, 1);
 });
 
 test('preimage corpus index rejects duplicate file and source-schema bindings', async () => {

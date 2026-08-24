@@ -13,10 +13,8 @@
       "deterministicForCompleteInputs": true,
       "randomnessOwnership": "none",
       "semanticContract": {
-        "closure": "incomplete-blocked",
-        "blockers": [
-          "ADR-009-exact-gcm-record-and-aad-contract"
-        ],
+        "closure": "complete",
+        "blockers": [],
         "standardEdition": "NIST-SP-800-38D-final-2007-11-28",
         "laterRevisionDisposition": "2025-01-06-initial-pre-draft-call-obsoleted-2026-06-01;2026-06-01-second-pre-draft-call-no-draft-document-or-normative-bytes-available-or-incorporated",
         "algorithm": "AES-256-GCM",
@@ -35,6 +33,11 @@
         "qvInvocationMaximumCountPerKey": 16384,
         "qvChunkIndexMaximum": 16383,
         "resourceProfile": "quantum-vault-v3-resource-limit-profile/v1",
+        "compositionProfile": "quantum-vault-v3-crypto-suite-composition/v1",
+        "aadPurpose": "payload-chunk-aad/v1",
+        "aadFieldTable": "1:CANONICAL_JCS:exact-payload-header;2:UINT64:record-index;3:UINT64:plaintext-length;4:UINT64:ciphertext-length-excluding-tag;5:UINT64:record-count",
+        "nonceConstruction": "kmac256-derived-8-byte-prefix-concatenated-with-u32be-record-index",
+        "recordBody": "ciphertext-exact-declared-length-then-16-byte-tag",
         "output": "plaintext-equal-to-ciphertext-length-after-authentication-only",
         "authenticationFailure": "normalized-authentication-failed-no-plaintext-output",
         "invalidLengthFailure": "reject-before-provider-call-no-output",
@@ -51,10 +54,8 @@
       "deterministicForCompleteInputs": true,
       "randomnessOwnership": "none",
       "semanticContract": {
-        "closure": "incomplete-blocked",
-        "blockers": [
-          "ADR-009-exact-gcm-record-and-aad-contract"
-        ],
+        "closure": "complete",
+        "blockers": [],
         "standardEdition": "NIST-SP-800-38D-final-2007-11-28",
         "laterRevisionDisposition": "2025-01-06-initial-pre-draft-call-obsoleted-2026-06-01;2026-06-01-second-pre-draft-call-no-draft-document-or-normative-bytes-available-or-incorporated",
         "algorithm": "AES-256-GCM",
@@ -72,6 +73,11 @@
         "qvInvocationMaximumCountPerKey": 16384,
         "qvChunkIndexMaximum": 16383,
         "resourceProfile": "quantum-vault-v3-resource-limit-profile/v1",
+        "compositionProfile": "quantum-vault-v3-crypto-suite-composition/v1",
+        "aadPurpose": "payload-chunk-aad/v1",
+        "aadFieldTable": "1:CANONICAL_JCS:exact-payload-header;2:UINT64:record-index;3:UINT64:plaintext-length;4:UINT64:ciphertext-length-excluding-tag;5:UINT64:record-count",
+        "nonceConstruction": "kmac256-derived-8-byte-prefix-concatenated-with-u32be-record-index",
+        "recordBody": "ciphertext-exact-declared-length-then-16-byte-tag",
         "outputRepresentation": "detached-ciphertext-and-tag",
         "ciphertextLength": "equal-to-plaintext-length",
         "nonceOwnership": "caller-supplied-no-provider-generation",

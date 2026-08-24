@@ -1,0 +1,227 @@
+{
+  "format": "quantum-vault-v3-crypto-suite-composition/v1",
+  "status": "proposed-disabled",
+  "ownerAdr": "009",
+  "standards": [
+    "NIST-FIPS-203-final-2024-08-13",
+    "NIST-SP-800-38D-final-2007-11-28",
+    "NIST-SP-800-38F-final-2012-12-13-KW",
+    "NIST-SP-800-185-final-2016-12-22",
+    "RFC-3394-2002-09",
+    "RFC-8785-2020-06",
+    "W3C-WebCrypto-REC-20170126-provider-surface-only"
+  ],
+  "resourceProfile": "quantum-vault-v3-resource-limit-profile/v1",
+  "suiteIds": {
+    "archive": "QV-ARCHIVE-CRYPTO-SUITE-v3-candidate-1",
+    "payload": "QV-PAYLOAD-AES-256-GCM-CHUNKED-v1",
+    "envelope": "QV-CRYPTO-AGILE-ENVELOPE-v1",
+    "slotSet": "QV-SLOT-SET-KMAC256-v1",
+    "mlKemSlot": "QV-SLOT-ML-KEM-1024-KMAC256-AES-256-KW-v1",
+    "thresholdSlot": "QV-SLOT-THRESHOLD-32-KMAC256-AES-256-KW-v1"
+  },
+  "dek": {
+    "bytes": 32,
+    "generation": "fresh-independent-qualified-random-bytes",
+    "directPayloadCipherUse": false,
+    "persistence": "only-as-aes-256-kw-wrapped-slot-data",
+    "release": "never-outside-authorized-secret-work-transaction"
+  },
+  "payloadFrame": {
+    "magicHex": "5156504c",
+    "frameVersion": 1,
+    "reserved": 0,
+    "prefixBytes": 24,
+    "numericFields": [
+      { "name": "magic", "offset": 0, "bytes": 4, "encoding": "fixed-octets" },
+      { "name": "frameVersion", "offset": 4, "bytes": 2, "encoding": "uint16-be" },
+      { "name": "reserved", "offset": 6, "bytes": 2, "encoding": "uint16-be-zero" },
+      { "name": "headerLength", "offset": 8, "bytes": 4, "encoding": "uint32-be" },
+      { "name": "recordCount", "offset": 12, "bytes": 4, "encoding": "uint32-be" },
+      { "name": "plaintextLength", "offset": 16, "bytes": 8, "encoding": "uint64-be" }
+    ],
+    "headerSchema": "payload-header.schema.json",
+    "headerEncoding": "strict-utf8-rfc8785-exact-bytes",
+    "record": {
+      "prefixBytes": 8,
+      "numericFields": [
+        { "name": "recordIndex", "offset": 0, "bytes": 4, "encoding": "uint32-be" },
+        { "name": "ciphertextLength", "offset": 4, "bytes": 4, "encoding": "uint32-be" }
+      ],
+      "body": "ciphertext-exact-declared-length-then-16-byte-tag",
+      "ordering": "contiguous-record-index-from-zero",
+      "finalRecord": "all-nonfinal-records-exactly-1048576-bytes-final-record-is-remainder-or-zero-for-empty-payload"
+    },
+    "identity": "qv-hash-frame-v1-purpose-payload-id/v1",
+    "identityFields": [
+      "1:ASCII_ID:QV-PAYLOAD-FRAME-v1",
+      "2:OCTETS:exact-complete-payload-frame"
+    ],
+    "trailingBytes": "forbidden"
+  },
+  "payloadCrypto": {
+    "payloadContextPurpose": "payload-key-context/v1",
+    "payloadContextFields": [
+      "1:ASCII_ID:archive-crypto-suite-id",
+      "2:ASCII_ID:payload-suite-id",
+      "3:OCTETS:archive-id-32",
+      "4:OCTETS:payload-domain-32",
+      "5:CANONICAL_JCS:exact-payload-header"
+    ],
+    "encryptionKey": "KMAC256(DEK,payloadContext,256,QV-v3 payload encryption key)",
+    "ivKey": "KMAC256(DEK,payloadContext,256,QV-v3 payload IV key)",
+    "noncePrefix": "KMAC256(Kiv,payloadDomain,64,QV-v3 payload nonce prefix)",
+    "nonce": "nonce-prefix-8-octets-concatenated-with-u32be-record-index",
+    "aadPurpose": "payload-chunk-aad/v1",
+    "aadFields": [
+      "1:CANONICAL_JCS:exact-payload-header",
+      "2:UINT64:record-index",
+      "3:UINT64:plaintext-length",
+      "4:UINT64:ciphertext-length-excluding-tag",
+      "5:UINT64:record-count"
+    ],
+    "gcmTagBits": 128,
+    "providerRepresentation": "detached-ciphertext-and-tag-normalized-to-ciphertext-then-tag",
+    "plaintextRelease": "only-after-all-record-tags-payload-id-representation-fixity-and-policy-checks-succeed"
+  },
+  "envelopeFrame": {
+    "magicHex": "5156454e",
+    "frameVersion": 1,
+    "reserved": 0,
+    "prefixBytes": 12,
+    "numericFields": [
+      { "name": "magic", "offset": 0, "bytes": 4, "encoding": "fixed-octets" },
+      { "name": "frameVersion", "offset": 4, "bytes": 2, "encoding": "uint16-be" },
+      { "name": "reserved", "offset": 6, "bytes": 2, "encoding": "uint16-be-zero" },
+      { "name": "envelopeLength", "offset": 8, "bytes": 4, "encoding": "uint32-be" }
+    ],
+    "envelopeSchema": "envelope.schema.json",
+    "envelopeEncoding": "strict-utf8-rfc8785-exact-bytes",
+    "identity": "qv-hash-frame-v1-purpose-envelope-id/v1",
+    "identityFields": [
+      "1:ASCII_ID:QV-ENVELOPE-FRAME-v1",
+      "2:OCTETS:exact-complete-envelope-frame"
+    ],
+    "trailingBytes": "forbidden"
+  },
+  "keyWrap": {
+    "algorithm": "AES-256-KW",
+    "kekBytes": 32,
+    "dekBytes": 32,
+    "wrappedDekBytes": 40,
+    "defaultInitialValueHex": "a6a6a6a6a6a6a6a6",
+    "aesKwpAllowed": false,
+    "alternativeInitialValueAllowed": false,
+    "aadAllowed": false,
+    "assuranceBoundary": "early-key-data-confidentiality-and-integrity-not-context-authentication-or-authorization"
+  },
+  "slots": {
+    "minimumCount": 1,
+    "maximumCount": 255,
+    "ordering": "strict-unsigned-lexicographic-decoded-slot-id-octets",
+    "duplicateSlotId": "whole-envelope-format-invalid",
+    "duplicateRecipientKeyRef": "whole-envelope-format-invalid",
+    "duplicateRecoveryRouteRef": "whole-envelope-format-invalid",
+    "mlKemCiphertextBytes": 1568,
+    "recipientAcceptanceKey": "mandatory-distinct-signature-capable-key-reference-precommitted-by-slot",
+    "thresholdSecretBytes": 32,
+    "kekDerivation": "KMAC256(slotSecret,slot-kek-context/v1-frame,256,QV-v3 slot KEK)",
+    "slotContextPurpose": "slot-kek-context/v1",
+    "slotContextCommonFields": [
+      "1:UINT64:format-generation-3",
+      "2:ASCII_ID:archive-crypto-suite-id",
+      "3:ASCII_ID:slot-suite-id",
+      "4:ASCII_ID:slot-kind",
+      "5:OCTETS:archive-id-32",
+      "6:OCTETS:payload-id-sha3-512-64",
+      "7:OCTETS:slot-id-32"
+    ],
+    "slotContextMlKemFields": [
+      "8:OCTETS:recipient-key-ref-sha3-512-64",
+      "9:OCTETS:recipient-acceptance-key-ref-sha3-512-64",
+      "10:OCTETS:ml-kem-ciphertext-1568",
+      "11:ASCII_ID:wrap-dek"
+    ],
+    "slotContextThresholdFields": [
+      "8:OCTETS:recovery-route-id-sha3-512-64",
+      "9:ASCII_ID:wrap-dek"
+    ],
+    "newOrReplacedSlot": "fresh-slot-id-and-fresh-ml-kem-encapsulation-when-applicable"
+  },
+  "slotSetAuthentication": {
+    "manifestBytes": "exact-rfc8785-envelope-manifest-with-complete-ordered-slot-array",
+    "tagKeyContextPurpose": "slot-set-tag-key-context/v1",
+    "tagKeyContextFields": [
+      "1:UINT64:format-generation-3",
+      "2:ASCII_ID:archive-crypto-suite-id",
+      "3:ASCII_ID:slot-set-profile-id",
+      "4:OCTETS:archive-id-32",
+      "5:OCTETS:payload-id-sha3-512-64"
+    ],
+    "tagInputPurpose": "slot-set-tag/v1",
+    "tagInputFields": [
+      "1:UINT64:format-generation-3",
+      "2:ASCII_ID:archive-crypto-suite-id",
+      "3:ASCII_ID:slot-set-profile-id",
+      "4:OCTETS:archive-id-32",
+      "5:OCTETS:payload-id-sha3-512-64",
+      "6:CANONICAL_JCS:exact-envelope-manifest"
+    ],
+    "tagKey": "KMAC256(DEK,tag-key-context-frame,256,QV-v3 slot-set tag key)",
+    "tag": "KMAC256(KslotTag,tag-input-frame,256,QV-v3 slot-set tag)",
+    "tagBytes": 32,
+    "comparison": "exact-length-then-qualified-constant-time-all-32-octets",
+    "kwSuccessPolicy": "candidate-dek-not-accepted-until-complete-slot-set-tag-authenticates",
+    "conflictingDekPolicy": "any-distinct-authenticated-candidate-deks-fail-the-whole-operation"
+  },
+  "opening": {
+    "order": [
+      "bounded-structural-parse",
+      "offline-reference-and-context-resolution",
+      "explicit-secret-work-authorization",
+      "slot-secret-decapsulation-or-reconstruction",
+      "slot-kek-derivation",
+      "aes-kw-unwrap-candidate-dek",
+      "complete-slot-set-tag-authentication",
+      "authenticated-candidate-dek-agreement",
+      "payload-key-and-nonce-derivation",
+      "staged-aes-gcm-record-authentication",
+      "payload-representation-closure-and-policy-verification",
+      "atomic-plaintext-release"
+    ],
+    "normalizedErrors": [
+      "conflicting-dek",
+      "context-mismatch",
+      "fixity-failed",
+      "format-invalid",
+      "payload-authentication-failed",
+      "policy-ineligible",
+      "resource-limit",
+      "slot-authentication-failed",
+      "slot-not-opened",
+      "unsupported-suite"
+    ],
+    "publicErrorCoarsening": "permitted-only-if-no-distinct-partial-success-secret-or-plaintext-output",
+    "fallback": "none"
+  },
+  "rewrap": {
+    "authorization": "explicit-current-state-rewrap-authorization-required",
+    "preserve": ["archiveId", "exact-payload-frame-bytes", "payloadId"],
+    "replace": ["slot-set-tag", "envelope-frame", "envelopeId", "archive-state", "stateId"],
+    "retainedSlots": "only-exact-byte-identical-slots-may-be-retained",
+    "continuity": "new-predecessor-to-successor-continuity-object-required-for-state-changing-operation",
+    "approvalInheritance": "forbidden",
+    "evidenceInheritance": "predecessor-evidence-remains-evidence-about-predecessor-only",
+    "failureAtomicity": "no-successor-state-or-partial-envelope-release-before-complete-verification"
+  },
+  "claimLimits": [
+    "candidate semantics remain proposed-disabled and authorize no conforming-v3 creation or provider",
+    "AES-KW success is not final DEK authentication and conveys no authority",
+    "ML-KEM implicit rejection output is not match or authentication evidence",
+    "payload AEAD authenticates bytes and context but does not establish creator authority",
+    "rewrap never inherits predecessor approval or evidence claims",
+    "provider and API behavior is a qualified execution surface rather than format authority or trust root",
+    "all authority and secret-work permission is explicit deployment-local offline input",
+    "no package-carried key self-signature vendor server CA or live policy service bootstraps trust"
+  ]
+}

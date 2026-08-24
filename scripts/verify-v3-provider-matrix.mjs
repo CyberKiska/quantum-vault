@@ -24,8 +24,8 @@ const KMAC256_L256_CUSTOMIZATIONS = Object.freeze([
   'QV-v3 slot-set tag key',
 ]);
 const AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512 = Object.freeze({
-  'aes-256-gcm-decrypt': 'b9cf616afbd478b1ade440a03d52338378a43d77069e0d2e50ac20e0fde744f8e69a9bcf0abb30f63dbdb7dac0a724bc23bad8911670915999499ab7fff1082d',
-  'aes-256-gcm-encrypt': 'd69a48dd5745bbf454051782fbadee5011366b7cbb57f158a14fafd780ca31b5cbf224912efecd20509c03e4fa74c9a72defedafacd9510026bc3d8528f965f5',
+  'aes-256-gcm-decrypt': 'b255e6872c19af3b19500226c61f0e84ed1e3e634c7d2138fb84b791d6befa8e6f08a07bb6484d0d3b954c7b364dba68a8e3a9f96135c8601b5427e40338b662',
+  'aes-256-gcm-encrypt': 'ed54a88452f1e190dd8155a63016a3542168909af9bb2a78bcda7d8d9c7a85d2ce2e42b452b2a08a005c8559d85cb5e52a8232557973713ddf1d29ac66fc0768',
   'aes-256-kw-unwrap-32': '4297c683127368cccad6de2a66ddb7311e8a4119a266e34da7db557bf7670c058a034a5ef9acee26a11f04237b84565b702ba350c19ab265f23e2ddbbfcd706f',
   'aes-256-kw-wrap-32': '4fd2951c11d66aaafbbdf6b3253013e40a92108c1656e39a67dde04675fead5af277eaa689124b3ae4cc77ef412e9d71384d54e80126945c3d37c56d4d76ae96',
   'kmac256-l256': '0cc16c70d3d9238e009f53dab17e3df999a861213c4ccdc9f700f0609aec82a6ec3804077b0b0fb112b293700baf8c55b0e592e08f9a67730de62abd262bd4cf',
@@ -40,7 +40,7 @@ const AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512 = Object.freeze({
 const AUTHORITATIVE_PROVIDER_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
   audit: '0e4243312195e24647fde7702eacbdea9a739784113ee8dfd5995e137596d307ddc251ed6b292bf24e7fa1e823cbdba4dddc2e183ac1ccc17ba47cdef8fb548a',
   candidates: '9f12d0d482dc05912c36b34890edbb9976c28f209d64dc7e7c198088832a2068d584c96e08de78e030167c217a13bcf418c4798fc2d938173ae7c023944d752f',
-  operations: '4dd23199353e087bff536bc1a5b8851197f3ad23fe8f69fe4538ba2e78029776eba313e3662aaf64c3ad18df08a8ad76ea9925111cbef244a559c1636f693c74',
+  operations: '03c25d4f229059d06812f586c92b223eb93c45488232333c0974923175697dde005ab68a445412697b87f09201b7d81ccc6bd73366ef79e0541826b95770b275',
   probes: '73f38fa8b4b64285d9f157f8e14b6ead007c0956cab88b8735da80f4be67030502c8ab592607ddc383ac9ea220c0381fb9a33e5ca037652f331d4fa25a332109',
 });
 
@@ -343,6 +343,12 @@ export function verifyV3ProviderMatrix(
       && contract?.qvChunkIndexMaximum === 16383
       && contract?.resourceProfile === 'quantum-vault-v3-resource-limit-profile/v1',
     'AES-GCM must bind the exact ADR 008 resource profile');
+    assert(contract?.compositionProfile === 'quantum-vault-v3-crypto-suite-composition/v1'
+      && contract?.aadPurpose === 'payload-chunk-aad/v1'
+      && contract?.aadFieldTable === '1:CANONICAL_JCS:exact-payload-header;2:UINT64:record-index;3:UINT64:plaintext-length;4:UINT64:ciphertext-length-excluding-tag;5:UINT64:record-count'
+      && contract?.nonceConstruction === 'kmac256-derived-8-byte-prefix-concatenated-with-u32be-record-index'
+      && contract?.recordBody === 'ciphertext-exact-declared-length-then-16-byte-tag',
+    'AES-GCM must bind the exact ADR 009 record, nonce, and AAD contract');
   }
   const aesGcmEncrypt = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-gcm-encrypt')?.semanticContract;
   const aesGcmDecrypt = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-gcm-decrypt')?.semanticContract;

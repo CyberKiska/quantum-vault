@@ -35,7 +35,7 @@ test('v3 provider matrix is closed and leaves every production operation disable
   assert.equal(report.providers, 8);
   assert.equal(report.probes, 19);
   assert.equal(report.auditRecords, 8);
-  assert.equal(report.semanticBlockers.length, 6);
+  assert.equal(report.semanticBlockers.length, 4);
   assert.deepEqual(report.blockedBrowserOperations, [
     'kmac256-l256',
     'kmac256-l64',
@@ -55,7 +55,7 @@ test('accepted-disabled provider mode cannot clear unresolved semantic limits by
   const registries = promoteAcceptedDisabled(await loadRegistries());
   assert.throws(
     () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
-    /accepted-disabled operations retain incomplete semantic contracts:.*aes-256-gcm-decrypt:ADR-009-exact-gcm-record-and-aad-contract.*ml-kem-1024-keygen:ADR-005-accepted-portable-private-key-encoding-and-key-pair-validation-profile/,
+    /accepted-disabled operations retain incomplete semantic contracts:.*ml-kem-1024-keygen:ADR-005-accepted-portable-private-key-encoding-and-key-pair-validation-profile/,
   );
   assert.equal(registries.candidatesRegistry.providers.every((entry) => entry.releaseDisposition === 'unsupported-for-release'), true);
 });
@@ -68,13 +68,11 @@ test('progress provider mode permits only partial phase-state promotion over exa
   assert.equal(report.providers, 8);
 });
 
-test('progress provider mode rejects per-operation acceptance of incomplete AES-GCM semantics', async () => {
+test('progress provider mode permits disabled acceptance of complete AES-GCM semantics', async () => {
   const registries = await loadRegistries();
   registries.operationsRegistry.operations.find((entry) => entry.id === 'aes-256-gcm-encrypt').status = 'accepted-disabled';
-  assert.throws(
-    () => verifyV3ProviderMatrix(registries, { validationMode: 'progress' }),
-    /accepted-disabled operations retain incomplete semantic contracts: aes-256-gcm-encrypt:ADR-009-exact-gcm-record-and-aad-contract/,
-  );
+  const report = verifyV3ProviderMatrix(registries, { validationMode: 'progress' });
+  assert.equal(report.semanticBlockers.length, 4);
 });
 
 test('progress provider mode rejects top-level accepted-disabled status with proposed or blocked rows', async () => {
@@ -82,7 +80,7 @@ test('progress provider mode rejects top-level accepted-disabled status with pro
   registries.operationsRegistry.status = 'accepted-disabled';
   assert.throws(
     () => verifyV3ProviderMatrix(registries, { validationMode: 'progress' }),
-    /accepted-disabled provider operation registry requires every candidate operation to be accepted-disabled with complete unblocked semantics; nonaccepted=aes-256-gcm-decrypt.*blockers=aes-256-gcm-decrypt:ADR-009-exact-gcm-record-and-aad-contract.*ml-kem-1024-keygen:ADR-005-accepted-portable-private-key-encoding-and-key-pair-validation-profile/,
+    /accepted-disabled provider operation registry requires every candidate operation to be accepted-disabled with complete unblocked semantics; nonaccepted=aes-256-gcm-decrypt.*blockers=ml-kem-1024-decapsulate:FIPS-203-2025-11-17-potential-update-reviewed-disposition.*ml-kem-1024-keygen:ADR-005-accepted-portable-private-key-encoding-and-key-pair-validation-profile/,
   );
 });
 
@@ -161,9 +159,7 @@ test('provider semantic contracts reject removed, extended, or cosmetically clea
     },
     (registries) => {
       const contract = registries.operationsRegistry.operations.find((entry) => entry.id === 'aes-256-gcm-encrypt').semanticContract;
-      contract.qvPlaintextMaximumBytesPerInvocation = 1048576;
-      contract.closure = 'complete';
-      contract.blockers = [];
+      contract.recordBody = 'provider-defined';
     },
   ];
   for (const mutate of mutations) {

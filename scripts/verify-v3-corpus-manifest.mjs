@@ -25,6 +25,7 @@ const REQUIRED_CRITICAL_COVERAGE = [
   'state-frame',
 ];
 const PREIMAGE_VECTOR_INDEX_PATH = 'docs/schema/corpus/v3/preimages/index.json';
+const COMPOSITION_KAT_PATH = 'docs/schema/corpus/v3/crypto-suite/composition.kat.json';
 const PREIMAGE_VECTOR_PATH = /^docs\/schema\/corpus\/v3\/preimages\/[A-Za-z0-9._-]+\.(?:kat|source)\.json$/;
 const SHA3_512_HEX = /^[0-9a-f]{128}$/;
 
@@ -88,8 +89,14 @@ async function listRelativeFiles(directory, root = directory) {
 
 export function verifyV3CorpusManifest(index, reviewInvariantIds) {
   assert(index.format === 'quantum-vault-v3-corpus-index/v1', 'v3 corpus manifest format mismatch');
-  assert(index.status === 'partial-preimage-vectors', 'v3 corpus manifest must identify partial preimage-vector groundwork');
+  assert(index.status === 'partial-proposed-disabled-vectors', 'v3 corpus manifest must identify partial proposed-disabled vector groundwork');
   assert(index.preimageVectorIndexPath === PREIMAGE_VECTOR_INDEX_PATH, 'v3 corpus manifest preimage-vector index path mismatch');
+  assert(index.compositionKat && sameJson(Object.keys(index.compositionKat).sort(compareText), ['format', 'path', 'sha3_512', 'status']), 'v3 corpus composition KAT record has an invalid member set');
+  assert(index.compositionKat.format === 'quantum-vault-v3-crypto-suite-composition-kat/v1'
+    && index.compositionKat.path === COMPOSITION_KAT_PATH
+    && SHA3_512_HEX.test(index.compositionKat.sha3_512)
+    && index.compositionKat.status === 'proposed-disabled-public-test-data',
+  'v3 corpus composition KAT record mismatch');
 
   const profileIds = Object.keys(index.expectationProfiles || {}).sort(compareText);
   assert(sameJson(profileIds, ['accept-parity', 'boundary-parity', 'reject-parity']), 'expectation profiles must be the closed three-lane set');
@@ -268,10 +275,22 @@ export async function runV3CorpusManifestCheck({
       assert(createHash('sha3-512').update(bytes).digest('hex') === expectedDigest, `v3 preimage corpus digest mismatch: ${path}`);
     }
   }
+  const compositionKatBytes = await readFile(resolve(resolvedRoot, index.compositionKat.path));
+  assert(createHash('sha3-512').update(compositionKatBytes).digest('hex') === index.compositionKat.sha3_512,
+    'v3 composition KAT digest mismatch');
+  const compositionKat = parseJsonBytesStrict(compositionKatBytes, {
+    maxBytes: 1024 * 1024,
+    maxDepth: 64,
+    source: index.compositionKat.path,
+  });
+  assert(compositionKat.format === index.compositionKat.format
+    && compositionKat.status === index.compositionKat.status,
+  'v3 composition KAT identity/status mismatch');
   const corpusFiles = await listRelativeFiles(dirname(resolvedIndexPath));
   const expectedCorpusFiles = [
     'README.md',
     'index.json',
+    relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.compositionKat.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.preimageVectorIndexPath)),
     ...preimageReport.paths.map((path) => relative(dirname(resolvedIndexPath), resolve(resolvedRoot, path))),
   ].sort(compareText);
@@ -280,6 +299,7 @@ export async function runV3CorpusManifestCheck({
     `v3 corpus file inventory differs from the declared partial vectors: ${corpusFiles.join(',')}`,
   );
   report.preimageVectors = preimageReport.vectors;
+  report.compositionKats = 1;
   report.internalVerified = false;
   if (internalReviewBriefPath) {
     const reviewBrief = await readFile(internalReviewBriefPath, 'utf8');
@@ -300,7 +320,7 @@ async function main() {
   const report = await runV3CorpusManifestCheck(verifyInternal ? {
     internalReviewBriefPath: resolve(rootDir, 'docs/internal/rework-v3/review-brief.md'),
   } : undefined);
-  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.preimageVectors} proposed-disabled preimage vectors; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
+  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/crypto-suite/payload-header.schema.json",
+  "title": "Quantum Vault v3 proposed-disabled immutable payload header",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "archiveId",
+    "chunkCount",
+    "chunkPlaintextMaximumBytes",
+    "cryptoSuiteId",
+    "payloadDomain",
+    "payloadHeaderProfileId",
+    "payloadSuiteId",
+    "plaintextLength",
+    "representationRootRef",
+    "schema",
+    "version"
+  ],
+  "properties": {
+    "archiveId": { "$ref": "../common-types.schema.json#/$defs/hex32" },
+    "chunkCount": { "type": "integer", "minimum": 1, "maximum": 16384 },
+    "chunkPlaintextMaximumBytes": { "const": 1048576 },
+    "cryptoSuiteId": { "const": "QV-ARCHIVE-CRYPTO-SUITE-v3-candidate-1" },
+    "payloadDomain": { "$ref": "../common-types.schema.json#/$defs/hex32" },
+    "payloadHeaderProfileId": { "const": "QV-PAYLOAD-HEADER-v1" },
+    "payloadSuiteId": { "const": "QV-PAYLOAD-AES-256-GCM-CHUNKED-v1" },
+    "plaintextLength": { "type": "integer", "minimum": 0, "maximum": 17179869184 },
+    "representationRootRef": { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+    "schema": { "const": "quantum-vault-immutable-payload-header/v3" },
+    "version": { "const": 3 }
+  }
+}
