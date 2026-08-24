@@ -217,6 +217,9 @@ function implementedBlockerCodes(report, { includeCoreRegistryFailure = false } 
     // semantics. Transition pins must reject that fixture while these tests
     // isolate the other G0 blocker classes.
     'G0_CORE_REGISTRIES_INVALID',
+    // The real provider registry deliberately retains exact non-clearable
+    // ADR 008/009 semantic-limit blockers. makeReady must not fabricate caps.
+    'G0_PROVIDER_CONTRACT_INVALID',
     'G0_PRIVATE_BUNDLE_CONTAINMENT_UNAVAILABLE',
     'G0_PRIVATE_REVIEW_LANE_UNAVAILABLE',
     'G0_PROTECTED_BASELINE_MANIFEST_UNAVAILABLE',
@@ -536,10 +539,23 @@ test('G0 remains fail-closed after structural completion until every unavailable
   assert.deepEqual(report.blockers.map((blocker) => blocker.code), [
     'G0_CORE_REGISTRIES_INVALID',
     'G0_PREIMAGE_EXTRACTION_VERIFIER_UNAVAILABLE',
+    'G0_PROVIDER_CONTRACT_INVALID',
     'G0_RELEASE_EVIDENCE_GRAPH_INCOMPLETE',
     'G0_RELEASE_EVIDENCE_INSTANCE_VERIFIER_UNAVAILABLE',
   ]);
   assert.equal(report.result, 'blocked');
+});
+
+test('G0 provider acceptance remains blocked by exact unresolved operation-semantics subjects', async () => {
+  const inputs = makeReady(await loadV3G0ReadinessInputs());
+  const report = evaluateV3G0Readiness(inputs);
+  const blocker = report.blockers.find((entry) => entry.code === 'G0_PROVIDER_CONTRACT_INVALID');
+  assert(blocker);
+  assert.match(blocker.subjects.join('\n'), /accepted-disabled operations retain incomplete semantic contracts/);
+  assert.match(blocker.subjects.join('\n'), /kmac256-l64:ADR-008-accepted-exact-kmac-control-input-byte-ceiling/);
+  assert.match(blocker.subjects.join('\n'), /ml-kem-1024-keygen:ADR-005-accepted-portable-private-key-encoding-and-key-pair-validation-profile/);
+  assert.match(blocker.subjects.join('\n'), /ml-kem-1024-keygen:FIPS-203-2025-11-17-potential-update-reviewed-disposition/);
+  assert.match(blocker.subjects.join('\n'), /sha3-512-stream:ADR-008-accepted-exact-sha3-stream-total-input-byte-ceiling-and-cancellation-interval/);
 });
 
 test('approval receipts cannot substitute for successful recomputable preauthorization', async () => {

@@ -23,10 +23,24 @@ const KMAC256_L256_CUSTOMIZATIONS = Object.freeze([
   'QV-v3 slot-set tag',
   'QV-v3 slot-set tag key',
 ]);
+const AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512 = Object.freeze({
+  'aes-256-gcm-decrypt': '55a11348efe118964e7bda98fe5e4a4a5e1795c9ed4ed15ad143e5b1b3a2f26531b90684715a19e7275ffa926e8b2b97bf7efd187ac44618982ed162a5c2626c',
+  'aes-256-gcm-encrypt': 'de91cc63e9ea7c4fbd4dbee5e04f5d83ffc3444c875cf303ecfd12a633913919c1b5713b7f5df233b8aeec5fec0a803b95e2d04c6b5a35d69860094cb3446885',
+  'aes-256-kw-unwrap-32': '4297c683127368cccad6de2a66ddb7311e8a4119a266e34da7db557bf7670c058a034a5ef9acee26a11f04237b84565b702ba350c19ab265f23e2ddbbfcd706f',
+  'aes-256-kw-wrap-32': '4fd2951c11d66aaafbbdf6b3253013e40a92108c1656e39a67dde04675fead5af277eaa689124b3ae4cc77ef412e9d71384d54e80126945c3d37c56d4d76ae96',
+  'kmac256-l256': '09acf6a56994b1ad99cf89dd771a435c3b5ea789f9e427a23b93413ec97991036849918239d25cf92757d0774bd19c3e77e1c95e6ebb0373c8240d79537a7796',
+  'kmac256-l64': 'f073a831203465332f1b04b2aaef5c18604776714214717f7342fd12c03ec268f30ed8311a6c397ee347c0b353a47f61c7128f5ad039c1796dadf790bbf9083f',
+  'ml-kem-1024-decapsulate': '51d6293fff39118e16d30a36e2103f8c38be2025dc6318706604667f7b244a313df40def04f9a29b235e571340ab50193caacae086da8135086610a120e20eaa',
+  'ml-kem-1024-encapsulate': 'f7061983250f8bd9e5343b7b489256ab1bbc390b85de7c8cb824ca607628347135a6c52f693eb83d6f7300cbb6fa95e1d29bd9bc1b075508c531e53ee318f37a',
+  'ml-kem-1024-keygen': '88ebd81d1bcc8075638c7c1630336d29e0c0b8205180ecd6e93e71895778a87aca28d91ba5a438638c8a5dfc2c0fc889b6cdd651d6608111e11c9784bb1f0bcf',
+  'random-bytes': 'c888d29ecb07f9762b6847c4166361d01bdcc73887a7641ae493281474e587d890bab9f8deceb32cbc9a5106826883a7db938745653948678f3bde9238521643',
+  'sha3-512-one-shot': '1b056aad8b7f90771a15a30d891b3aa68a5738ee7d66a34236626a56b3d5b7d67384e2739abb3f086314985a305be4dbb33426b2f992beced38adb61a37dc5b9',
+  'sha3-512-stream': '37578cbfa75a278cd658e7ae6a64cdeb206c19062ff135be5eaa07b54befebacdb5bbba208f1cc5d0c3c4880b4f99675cebf419ecc880d66ada9589b2cad918b',
+});
 const AUTHORITATIVE_PROVIDER_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
   audit: '0e4243312195e24647fde7702eacbdea9a739784113ee8dfd5995e137596d307ddc251ed6b292bf24e7fa1e823cbdba4dddc2e183ac1ccc17ba47cdef8fb548a',
   candidates: '9f12d0d482dc05912c36b34890edbb9976c28f209d64dc7e7c198088832a2068d584c96e08de78e030167c217a13bcf418c4798fc2d938173ae7c023944d752f',
-  operations: 'e266d93a8bdd3568b3b0dd9ba76593ce8a52b53729452bdeb0ca7f2f2ba826a10f6f73a725cdce365fcfe31d8ec77e2dd42cb9e2c79360070c2c37ef3bbb8353',
+  operations: '56509de1cf043ff61640ea0c1698461e3c52f5f4535e2a2609f87e6a35bbf2f4213013f81b27c30e7ed7fae9a01e657733d4dfa372e1aa52342f4e901f9192e1',
   probes: '73f38fa8b4b64285d9f157f8e14b6ead007c0956cab88b8735da80f4be67030502c8ab592607ddc383ac9ea220c0381fb9a33e5ca037652f331d4fa25a332109',
 });
 
@@ -260,28 +274,159 @@ export function verifyV3ProviderMatrix(
     );
     assert(probesRegistry.profiles[operation.probeProfile], `${operation.id} references unknown probe profile`);
   }
-  const kmac64 = operationsRegistry.operations.find((operation) => operation.id === 'kmac256-l64');
-  const kmac256 = operationsRegistry.operations.find((operation) => operation.id === 'kmac256-l256');
-  for (const [operation, outputBits, outputBytes] of [[kmac64, 64, 8], [kmac256, 256, 32]]) {
-    assert(operation?.keyBytes === 32, `${operation?.id || 'KMAC operation'} must use an exact 32-byte key`);
-    assert(operation?.outputBits === outputBits, `${operation?.id || 'KMAC operation'} SP 800-185 L mismatch`);
-    assert(operation?.outputBytes === outputBytes, `${operation?.id || 'KMAC operation'} output length mismatch`);
-    assert(operation?.customizationEncoding === 'exact-ascii-octets', `${operation?.id || 'KMAC operation'} customization encoding mismatch`);
-    assert(operation?.inputLimitProfile === 'ADR-008-accepted-kmac-control-input', `${operation?.id || 'KMAC operation'} input-limit profile mismatch`);
-    assert(operation?.xof === false, `${operation?.id || 'KMAC operation'} must prohibit XOF mode`);
+  assert(
+    operationsRegistry.semanticContractVersion === 'quantum-vault-v3-provider-operation-semantics/v1',
+    'provider operation semantic contract version mismatch',
+  );
+  assert(
+    operationsRegistry.acceptedDisabledSemanticPolicy === 'all-candidate-operation-contracts-complete-with-no-blockers',
+    'provider accepted-disabled semantic policy mismatch',
+  );
+  const candidateOperations = operationsRegistry.operations.filter((operation) => operation.status !== 'reserved-disabled');
+  assert(
+    sameJson(candidateOperations.map((operation) => operation.id), Object.keys(AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512)),
+    'candidate operation semantic-contract inventory mismatch',
+  );
+  const semanticBlockers = [];
+  const acceptedSemanticBlockers = [];
+  for (const operation of candidateOperations) {
+    const contract = operation.semanticContract;
+    assert(contract && typeof contract === 'object' && !Array.isArray(contract), `${operation.id} lacks an exact semantic contract`);
+    const digest = createHash('sha3-512').update(canonicalizeJsonToBytes(contract)).digest('hex');
+    assert(
+      digest === AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512[operation.id],
+      `${operation.id} semantic contract differs from the reviewed standards-grounded contract`,
+    );
+    assert(['complete', 'incomplete-blocked'].includes(contract.closure), `${operation.id} has an invalid semantic closure`);
+    assertSortedUnique(contract.blockers, `${operation.id}.semanticContract.blockers`);
+    if (contract.closure === 'complete') {
+      assert(contract.blockers.length === 0, `${operation.id} complete semantic contract retains blockers`);
+    } else {
+      assert(contract.blockers.length > 0, `${operation.id} incomplete semantic contract lacks a non-clearable blocker`);
+      semanticBlockers.push(...contract.blockers.map((blocker) => `${operation.id}:${blocker}`));
+    }
+    if (operation.status === 'accepted-disabled'
+      && (contract.closure !== 'complete' || contract.blockers.length !== 0)) {
+      acceptedSemanticBlockers.push(
+        ...contract.blockers.map((blocker) => `${operation.id}:${blocker}`),
+      );
+    }
   }
-  assert(kmac64?.outputBytes === 8, 'kmac256-l64 must have an exact 8-byte result');
-  assert(kmac256?.outputBytes === 32, 'kmac256-l256 must have an exact 32-byte result');
+  assert(
+    acceptedSemanticBlockers.length === 0,
+    `accepted-disabled operations retain incomplete semantic contracts: ${acceptedSemanticBlockers.join(', ')}`,
+  );
+  if (operationsRegistry.status === 'accepted-disabled') {
+    const nonacceptedCandidateIds = candidateOperations
+      .filter((operation) => operation.status !== 'accepted-disabled')
+      .map((operation) => operation.id);
+    assert(
+      nonacceptedCandidateIds.length === 0 && semanticBlockers.length === 0,
+      `accepted-disabled provider operation registry requires every candidate operation to be accepted-disabled with complete unblocked semantics; nonaccepted=${nonacceptedCandidateIds.join(',')}; blockers=${semanticBlockers.join(',')}`,
+    );
+  }
+  for (const operation of operationsRegistry.operations.filter((entry) => entry.status === 'reserved-disabled')) {
+    assert(operation.semanticContract === undefined, `${operation.id} reserved operation must not masquerade as semantically closed`);
+  }
+
+  const aesGcmContracts = operationsRegistry.operations
+    .filter((operation) => operation.id.startsWith('aes-256-gcm-'))
+    .map((operation) => operation.semanticContract);
+  for (const contract of aesGcmContracts) {
+    assert(contract?.standardEdition === 'NIST-SP-800-38D-final-2007-11-28', 'AES-GCM must bind the dated final SP 800-38D edition');
+    assert(
+      contract?.laterRevisionDisposition === '2025-01-06-initial-pre-draft-call-obsoleted-2026-06-01;2026-06-01-second-pre-draft-call-no-draft-document-or-normative-bytes-available-or-incorporated',
+      'AES-GCM must classify both SP 800-38D Rev. 1 pre-draft calls without incorporating nonexistent draft bytes',
+    );
+  }
+
+  const kmac64 = operationsRegistry.operations.find((operation) => operation.id === 'kmac256-l64')?.semanticContract;
+  const kmac256 = operationsRegistry.operations.find((operation) => operation.id === 'kmac256-l256')?.semanticContract;
+  for (const [contract, outputBits, outputBytes] of [[kmac64, 64, 8], [kmac256, 256, 32]]) {
+    assert(contract?.keyBytes === 32, 'KMAC256 must use an exact 32-byte key');
+    assert(contract?.outputBits === outputBits && contract?.outputBytes === outputBytes, 'KMAC256 fixed-output L/byte geometry mismatch');
+    assert(contract?.xof === false && contract?.outputLengthCallerControlled === false, 'KMAC256 must prohibit XOF and caller-sized output');
+    assert(contract?.qvInputMaximumBytes === null, 'KMAC256 cannot invent a QV input ceiling before ADR 008 accepts one');
+  }
   assert(sameJson(kmac64.registeredCustomizations, ['QV-v3 payload nonce prefix']), 'kmac256-l64 customization set mismatch');
   assert(sameJson(kmac256.registeredCustomizations, KMAC256_L256_CUSTOMIZATIONS), 'kmac256-l256 customization set mismatch');
-  const aesKwWrap = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-kw-wrap-32');
-  const aesKwUnwrap = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-kw-unwrap-32');
-  assert(aesKwWrap?.inputBytes === 32 && aesKwWrap?.outputBytes === 40, 'aes-256-kw-wrap-32 must bind exact 32-to-40-byte geometry');
-  assert(aesKwUnwrap?.inputBytes === 40 && aesKwUnwrap?.outputBytes === 32, 'aes-256-kw-unwrap-32 must bind exact 40-to-32-byte geometry');
-  const aesGcmEncrypt = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-gcm-encrypt');
-  assert(aesGcmEncrypt?.deterministicForCompleteInputs === true, 'AES-GCM encryption must be deterministic for complete key/nonce/AAD/plaintext inputs');
-  assert(aesGcmEncrypt?.randomnessOwnership === 'none', 'AES-GCM provider operation must not own nonce generation');
-  const randomBytes = operationsRegistry.operations.find((operation) => operation.id === 'random-bytes');
+
+  const aesKwWrap = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-kw-wrap-32')?.semanticContract;
+  const aesKwUnwrap = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-kw-unwrap-32')?.semanticContract;
+  assert(aesKwWrap?.kekBytes === 32 && aesKwWrap?.inputBytes === 32 && aesKwWrap?.outputBytes === 40, 'aes-256-kw-wrap-32 must bind exact 32-byte KEK and 32-to-40-byte geometry');
+  assert(aesKwUnwrap?.kekBytes === 32 && aesKwUnwrap?.inputBytes === 40 && aesKwUnwrap?.outputBytes === 32, 'aes-256-kw-unwrap-32 must bind exact 32-byte KEK and 40-to-32-byte geometry');
+  for (const contract of [aesKwWrap, aesKwUnwrap]) {
+    assert(
+      sameJson(contract?.standards, ['NIST-SP-800-38F-final-2012-12-13-KW', 'RFC-3394-2002-09']),
+      'AES-KW must bind the exact final NIST and immutable RFC editions',
+    );
+    assert(
+      contract?.nistRevisionDisposition === '2026-05-05-initial-preliminary-pre-draft-call-no-publication-or-normative-bytes-available-or-incorporated',
+      'AES-KW must classify the SP 800-38F Rev. 1 pre-draft call without incorporating nonexistent publication bytes',
+    );
+    assert(
+      contract?.rfcErrataDisposition === 'verified-editorial-3671-5777-6942-incorporated-held-284-8468-and-rejected-3358-3361-excluded',
+      'AES-KW must bind the reviewed RFC 3394 errata set and disposition',
+    );
+    assert(contract?.defaultInitialValueHex === 'a6a6a6a6a6a6a6a6', 'AES-KW must bind the RFC 3394 default initial value');
+    assert(contract?.alternativeInitialValueAllowed === false, 'AES-KW must reject alternative initial values');
+    assert(contract?.paddingVariantAllowed === false, 'AES-KW must prohibit KWP');
+  }
+  assert(
+    aesKwUnwrap?.assuranceBoundary === 'early-key-data-integrity-only-not-qv-context-authentication-or-authorization',
+    'AES-KW unwrap must remain only an early key-data integrity check',
+  );
+  assert(
+    aesKwUnwrap?.unwrapOutput === 'internal-authorized-secret-work-transaction-scoped-candidate-dek-only'
+      && aesKwUnwrap?.candidateDekAcceptance === 'prohibited-until-slot-set-tag-authentication-and-conflicting-dek-checks-succeed'
+      && aesKwUnwrap?.candidateDekExposure === 'never-exported-outside-authorized-open-or-payload-preserving-rewrap-transaction',
+    'AES-KW unwrap must keep the candidate DEK internal to an authorized open or payload-preserving rewrap transaction',
+  );
+  assert(
+    aesKwUnwrap?.openPathPlaintextRelease === 'staged-until-payload-gcm-and-complete-suite-verification-succeed',
+    'AES-KW unwrap open path must not permit plaintext release before GCM and complete-suite verification',
+  );
+  assert(
+    aesKwUnwrap?.rewrapPath === 'after-candidate-acceptance-preserve-payload-bytes-and-payload-id;new-or-replaced-slots-use-fresh-slot-ids-contexts-and-encapsulation-where-applicable;retained-byte-identical-slots-may-retain-exact-bytes;always-create-new-tag-envelope-and-state;never-inherit-approvals',
+    'AES-KW unwrap rewrap path must distinguish fresh new/replaced slots from retained byte-identical slots while replacing tag, envelope, and state without approval inheritance',
+  );
+  assert(aesKwUnwrap?.integrityFailure === 'normalized-key-wrap-integrity-failed-no-key-output', 'AES-KW unwrap integrity failure must release no key bytes');
+
+  const mlKem = new Map(operationsRegistry.operations
+    .filter((operation) => operation.id.startsWith('ml-kem-1024-'))
+    .map((operation) => [operation.id, operation.semanticContract]));
+  for (const contract of mlKem.values()) {
+    assert(
+      contract?.standardEdition === 'NIST-FIPS-203-final-2024-08-13'
+        && contract?.parameterSet === 'ML-KEM-1024',
+      'ML-KEM operation must bind the dated final FIPS 203 ML-KEM-1024 edition',
+    );
+    assert(
+      contract?.potentialUpdateDisposition === '2025-11-17-potential-update-not-incorporated-pending-reviewed-disposition',
+      'ML-KEM operation must keep the FIPS 203 potential update explicitly pending',
+    );
+  }
+  const mlKemKeygen = mlKem.get('ml-kem-1024-keygen');
+  const mlKemEncapsulate = mlKem.get('ml-kem-1024-encapsulate');
+  const mlKemDecapsulate = mlKem.get('ml-kem-1024-decapsulate');
+  assert(mlKemKeygen?.encapsulationKeyBytes === 1568 && mlKemKeygen?.decapsulationKeyBytes === 3168, 'ML-KEM-1024 key generation output geometry mismatch');
+  assert(mlKemEncapsulate?.encapsulationKeyBytes === 1568 && mlKemEncapsulate?.ciphertextBytes === 1568 && mlKemEncapsulate?.sharedSecretBytes === 32, 'ML-KEM-1024 encapsulation geometry mismatch');
+  assert(mlKemDecapsulate?.decapsulationKeyBytes === 3168 && mlKemDecapsulate?.ciphertextBytes === 1568 && mlKemDecapsulate?.sharedSecretBytes === 32, 'ML-KEM-1024 decapsulation geometry mismatch');
+  assert(mlKemDecapsulate?.sameLengthCiphertextMismatch === 'fips-203-implicit-rejection-returns-32-byte-shared-secret', 'ML-KEM decapsulation must preserve FIPS 203 implicit rejection');
+  assert(mlKemDecapsulate?.implicitRejectionMeaning === 'not-success-and-not-authentication-evidence', 'ML-KEM implicit rejection output must not be treated as success');
+  assert(mlKemKeygen?.primitiveOutputBoundary === 'provider-local-key-pair-plus-normalized-raw-ek-private-export-shape-provider-specific', 'ML-KEM keygen must not treat provider-private output as portable private interchange');
+  assert(mlKemKeygen?.portablePrivateInterchange === 'no-portable-output-until-accepted-adr-005-64-byte-seed-profile-and-provider-normalization', 'ML-KEM keygen must keep portable private output blocked pending ADR 005');
+  for (const contract of [mlKemKeygen, mlKemEncapsulate]) {
+    assert(
+      contract?.productionRandomness === 'native-provider-internal-or-bundled-adapter-qualified-random-bytes-operation',
+      'ML-KEM production randomness must preserve the native-provider and bundled-adapter boundary',
+    );
+    assert(contract?.artifactOrCallerControlledRandomness === 'prohibited', 'ML-KEM randomness must not be artifact or caller controlled');
+  }
+  assert(mlKemKeygen?.returnedEmbeddedEncapsulationKeyConsistency === 'returned-1568-byte-ek-equals-dk-bytes-1536-through-3103', 'ML-KEM keygen must check returned/embedded encapsulation-key consistency');
+  assert(mlKemKeygen?.pairwiseConsistencyTest === 'fresh-encapsulate-decapsulate-32-byte-shared-secrets-qualified-constant-time-equality', 'ML-KEM keygen must require the fresh pairwise consistency test');
+
+  const randomBytes = operationsRegistry.operations.find((operation) => operation.id === 'random-bytes')?.semanticContract;
   assert(randomBytes?.requestUnit === 'octets', 'random-bytes request unit must be octets');
   assert(randomBytes?.minimumRequestBytes === 1, 'random-bytes must reject an empty request');
   assert(randomBytes?.maximumRequestBytes === 65536, 'random-bytes must retain the W3C 65,536-byte per-call ceiling');
@@ -293,7 +438,6 @@ export function verifyV3ProviderMatrix(
   assert(randomBytes?.deterministicHookPolicy === 'absent-from-production-build-and-public-api', 'random-bytes must exclude deterministic hooks from production');
   assert(randomBytes?.fallbackPolicy === 'prohibited', 'random-bytes must fail closed without a fallback');
   assert(randomBytes?.productionOutputFilter === 'no-application-statistical-or-value-health-test', 'random-bytes must not claim an application output test validates the platform RBG');
-  assert(randomBytes?.standardsContract === 'W3C-WebCrypto-REC-20170126-section-10.2.1-adapted-octet-return', 'random-bytes must bind the dated W3C Recommendation contract');
 
   assert(candidatesRegistry.format === 'quantum-vault-v3-provider-candidate-registry/v1', 'provider candidate registry format mismatch');
   assert(allowedStatuses.candidates.includes(candidatesRegistry.status), `provider candidate registry status is invalid for ${validationMode}`);
@@ -348,11 +492,18 @@ export function verifyV3ProviderMatrix(
   const blockedBrowserOperations = [...new Set(candidatesRegistry.providers
     .filter((provider) => provider.runtimeKind === 'browser' && provider.providerKind === 'bundled-library')
     .flatMap((provider) => provider.operationIds))].sort(compareText);
+  if (validationMode === 'accepted-disabled') {
+    assert(
+      semanticBlockers.length === 0,
+      `provider operation semantics are incomplete and cannot be accepted-disabled: ${semanticBlockers.join(', ')}`,
+    );
+  }
   return {
     operations: operationIds.size,
     providers: providerIds.size,
     probes: probeIds.size,
     auditRecords: auditRegistry.records.length,
+    semanticBlockers,
     blockedBrowserOperations,
   };
 }
@@ -394,7 +545,7 @@ export async function runV3ProviderMatrixCheck({ registryDir, rootDir, phase } =
 
 async function main() {
   const report = await runV3ProviderMatrixCheck();
-  console.log(`V3 provider matrix: VALID BLOCKED SNAPSHOT (${report.operations} disabled operations, ${report.providers} unqualified candidates, ${report.probes} probes, ${report.auditRecords} audit records; ${report.blockedBrowserOperations.length} bundled-browser operations blocked)`);
+  console.log(`V3 provider matrix: VALID BLOCKED SNAPSHOT (${report.operations} disabled operations, ${report.providers} unqualified candidates, ${report.probes} probes, ${report.auditRecords} audit records; ${report.semanticBlockers.length} semantic blockers; ${report.blockedBrowserOperations.length} bundled-browser operations blocked)`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

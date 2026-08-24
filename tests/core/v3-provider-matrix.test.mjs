@@ -35,6 +35,7 @@ test('v3 provider matrix is closed and leaves every production operation disable
   assert.equal(report.providers, 8);
   assert.equal(report.probes, 19);
   assert.equal(report.auditRecords, 8);
+  assert.equal(report.semanticBlockers.length, 12);
   assert.deepEqual(report.blockedBrowserOperations, [
     'kmac256-l256',
     'kmac256-l64',
@@ -50,20 +51,39 @@ test('v3 provider matrix is closed and leaves every production operation disable
   ]);
 });
 
-test('accepted-disabled provider mode composes the candidate, probe, and audit ledgers without qualification', async () => {
+test('accepted-disabled provider mode cannot clear unresolved semantic limits by status-only promotion', async () => {
   const registries = promoteAcceptedDisabled(await loadRegistries());
-  const report = verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' });
-  assert.equal(report.providers, 8);
+  assert.throws(
+    () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
+    /accepted-disabled operations retain incomplete semantic contracts:.*aes-256-gcm-decrypt:ADR-008-accepted-exact-gcm-chunk-and-aggregate-per-key-byte-limits.*ml-kem-1024-keygen:ADR-005-accepted-portable-private-key-encoding-and-key-pair-validation-profile.*sha3-512-stream:ADR-008-accepted-exact-sha3-stream-total-input-byte-ceiling-and-cancellation-interval/,
+  );
   assert.equal(registries.candidatesRegistry.providers.every((entry) => entry.releaseDisposition === 'unsupported-for-release'), true);
 });
 
 test('progress provider mode permits only partial phase-state promotion over exact registry semantics', async () => {
   const registries = await loadRegistries();
-  registries.operationsRegistry.status = 'accepted-disabled';
-  registries.operationsRegistry.operations.find((entry) => entry.status === 'proposed-disabled').status = 'accepted-disabled';
+  registries.operationsRegistry.operations.find((entry) => entry.id === 'aes-256-kw-wrap-32').status = 'accepted-disabled';
   registries.probesRegistry.status = 'accepted-qualification-plan-no-production-qualification';
   const report = verifyV3ProviderMatrix(registries, { validationMode: 'progress' });
   assert.equal(report.providers, 8);
+});
+
+test('progress provider mode rejects per-operation acceptance of incomplete AES-GCM semantics', async () => {
+  const registries = await loadRegistries();
+  registries.operationsRegistry.operations.find((entry) => entry.id === 'aes-256-gcm-encrypt').status = 'accepted-disabled';
+  assert.throws(
+    () => verifyV3ProviderMatrix(registries, { validationMode: 'progress' }),
+    /accepted-disabled operations retain incomplete semantic contracts: aes-256-gcm-encrypt:ADR-008-accepted-exact-gcm-chunk-and-aggregate-per-key-byte-limits, aes-256-gcm-encrypt:ADR-009-accepted-exact-gcm-record-and-aad-contract/,
+  );
+});
+
+test('progress provider mode rejects top-level accepted-disabled status with proposed or blocked rows', async () => {
+  const registries = await loadRegistries();
+  registries.operationsRegistry.status = 'accepted-disabled';
+  assert.throws(
+    () => verifyV3ProviderMatrix(registries, { validationMode: 'progress' }),
+    /accepted-disabled provider operation registry requires every candidate operation to be accepted-disabled with complete unblocked semantics; nonaccepted=aes-256-gcm-decrypt.*blockers=aes-256-gcm-decrypt:ADR-008-accepted-exact-gcm-chunk-and-aggregate-per-key-byte-limits.*ml-kem-1024-keygen:ADR-005-accepted-portable-private-key-encoding-and-key-pair-validation-profile.*sha3-512-stream:ADR-008-accepted-exact-sha3-stream-total-input-byte-ceiling-and-cancellation-interval/,
+  );
 });
 
 test('accepted-disabled provider mode cannot retain a proposed operation behind the normalized pin', async () => {
@@ -77,32 +97,32 @@ test('accepted-disabled provider mode cannot retain a proposed operation behind 
   );
 });
 
-test('accepted-disabled provider mode rejects replacement of a closed KMAC domain string', async () => {
-  const registries = promoteAcceptedDisabled(await loadRegistries());
+test('provider groundwork rejects replacement of a closed KMAC domain string', async () => {
+  const registries = await loadRegistries();
   const operation = registries.operationsRegistry.operations.find((entry) => entry.id === 'kmac256-l256');
-  operation.registeredCustomizations[0] = 'QV-v3 payload encryption keys';
+  operation.semanticContract.registeredCustomizations[0] = 'QV-v3 payload encryption keys';
   assert.throws(
-    () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
-    /kmac256-l256 customization set mismatch/,
+    () => verifyV3ProviderMatrix(registries, { validationMode: 'groundwork' }),
+    /kmac256-l256 semantic contract differs from the reviewed standards-grounded contract/,
   );
 });
 
-test('accepted-disabled provider mode rejects reversed or widened AES-KW geometry', async () => {
+test('provider groundwork rejects reversed or widened AES-KW geometry', async () => {
   for (const mutate of [
-    (operation) => { operation.inputBytes = 40; operation.outputBytes = 32; },
-    (operation) => { operation.outputBytes = 48; },
+    (operation) => { operation.semanticContract.inputBytes = 40; operation.semanticContract.outputBytes = 32; },
+    (operation) => { operation.semanticContract.outputBytes = 48; },
   ]) {
-    const registries = promoteAcceptedDisabled(await loadRegistries());
+    const registries = await loadRegistries();
     const operation = registries.operationsRegistry.operations.find((entry) => entry.id === 'aes-256-kw-wrap-32');
     mutate(operation);
     assert.throws(
-      () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
-      /aes-256-kw-wrap-32 must bind exact 32-to-40-byte geometry/,
+      () => verifyV3ProviderMatrix(registries, { validationMode: 'groundwork' }),
+      /aes-256-kw-wrap-32 semantic contract differs from the reviewed standards-grounded contract/,
     );
   }
 });
 
-test('accepted-disabled provider mode rejects weakened random-byte boundaries or authority', async () => {
+test('provider groundwork rejects weakened random-byte boundaries or authority', async () => {
   const mutations = [
     [(operation) => { operation.requestUnit = 'bits'; }, /request unit must be octets/],
     [(operation) => { operation.minimumRequestBytes = 0; }, /must reject an empty request/],
@@ -118,41 +138,148 @@ test('accepted-disabled provider mode rejects weakened random-byte boundaries or
     [(operation) => { operation.standardsContract = 'latest-webcrypto'; }, /bind the dated W3C Recommendation contract/],
   ];
   for (const [mutate, expected] of mutations) {
-    const registries = promoteAcceptedDisabled(await loadRegistries());
-    mutate(registries.operationsRegistry.operations.find((entry) => entry.id === 'random-bytes'));
+    const registries = await loadRegistries();
+    mutate(registries.operationsRegistry.operations.find((entry) => entry.id === 'random-bytes').semanticContract);
     assert.throws(
-      () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
-      expected,
+      () => verifyV3ProviderMatrix(registries, { validationMode: 'groundwork' }),
+      /random-bytes semantic contract differs from the reviewed standards-grounded contract/,
     );
   }
 });
 
-test('accepted-disabled provider mode rejects a changed audit outcome that remains superficially blocked', async () => {
-  const registries = promoteAcceptedDisabled(await loadRegistries());
+test('provider semantic contracts reject removed, extended, or cosmetically cleared blockers', async () => {
+  const mutations = [
+    (registries) => {
+      delete registries.operationsRegistry.operations.find((entry) => entry.id === 'aes-256-kw-wrap-32').semanticContract;
+    },
+    (registries) => {
+      registries.operationsRegistry.operations.find((entry) => entry.id === 'aes-256-kw-wrap-32').semanticContract.unreviewedAlias = true;
+    },
+    (registries) => {
+      const contract = registries.operationsRegistry.operations.find((entry) => entry.id === 'kmac256-l64').semanticContract;
+      contract.closure = 'complete';
+      contract.blockers = [];
+    },
+    (registries) => {
+      const contract = registries.operationsRegistry.operations.find((entry) => entry.id === 'aes-256-gcm-encrypt').semanticContract;
+      contract.qvPlaintextMaximumBytesPerInvocation = 1048576;
+      contract.closure = 'complete';
+      contract.blockers = [];
+    },
+  ];
+  for (const mutate of mutations) {
+    const registries = await loadRegistries();
+    mutate(registries);
+    assert.throws(
+      () => verifyV3ProviderMatrix(registries, { validationMode: 'groundwork' }),
+      /lacks an exact semantic contract|semantic contract differs from the reviewed standards-grounded contract/,
+    );
+  }
+});
+
+test('provider semantic contracts reject AES-KW variant and no-output downgrades', async () => {
+  const mutations = [
+    (contract) => { contract.kekBytes = 16; },
+    (contract) => { contract.defaultInitialValueHex = '0000000000000000'; },
+    (contract) => { contract.alternativeInitialValueAllowed = true; },
+    (contract) => { contract.paddingVariantAllowed = true; },
+    (contract) => { contract.integrityFailure = 'return-candidate-key-with-warning'; },
+    (contract) => { contract.partialKeyDataPolicy = 'return-before-integrity-check'; },
+    (contract) => { contract.assuranceBoundary = 'final-qv-authentication'; },
+    (contract) => { contract.unwrapOutput = 'external-dek-output'; },
+    (contract) => { contract.candidateDekAcceptance = 'accepted-after-unwrap'; },
+    (contract) => { contract.candidateDekExposure = 'export-for-rewrap'; },
+    (contract) => { contract.openPathPlaintextRelease = 'release-before-gcm'; },
+    (contract) => { contract.rewrapPath = 'rewrite-payload-and-inherit-approvals'; },
+    (contract) => { contract.rewrapPath = contract.rewrapPath.replace('retained-byte-identical-slots-may-retain-exact-bytes', 'regenerate-every-slot'); },
+    (contract) => { contract.nistRevisionDisposition = 'SP-800-38F-Rev.1-draft'; },
+    (contract) => { contract.rfcErrataDisposition = 'latest'; },
+  ];
+  for (const mutate of mutations) {
+    const registries = await loadRegistries();
+    mutate(registries.operationsRegistry.operations.find((entry) => entry.id === 'aes-256-kw-unwrap-32').semanticContract);
+    assert.throws(
+      () => verifyV3ProviderMatrix(registries, { validationMode: 'groundwork' }),
+      /aes-256-kw-unwrap-32 semantic contract differs from the reviewed standards-grounded contract/,
+    );
+  }
+});
+
+test('provider semantic contracts reject ML-KEM geometry, validation, randomness, and implicit-rejection drift', async () => {
+  const mutations = [
+    ['ml-kem-1024-keygen', (contract) => { contract.decapsulationKeyBytes = 3167; }],
+    ['ml-kem-1024-keygen', (contract) => { contract.productionRandomness = 'caller-supplied-seed'; }],
+    ['ml-kem-1024-keygen', (contract) => { contract.primitiveOutputBoundary = 'portable-expanded-key'; }],
+    ['ml-kem-1024-keygen', (contract) => { contract.pairwiseConsistencyTest = 'none'; }],
+    ['ml-kem-1024-keygen', (contract) => { contract.returnedEmbeddedEncapsulationKeyConsistency = 'unchecked'; }],
+    ['ml-kem-1024-keygen', (contract) => { contract.potentialUpdateDisposition = 'silently-inherit-future-update'; }],
+    ['ml-kem-1024-encapsulate', (contract) => { contract.encapsulationKeyModulusCheck = 'length-only'; }],
+    ['ml-kem-1024-encapsulate', (contract) => { contract.artifactOrCallerControlledRandomness = 'allowed'; }],
+    ['ml-kem-1024-encapsulate', (contract) => { contract.sharedSecretBytes = 64; }],
+    ['ml-kem-1024-decapsulate', (contract) => { contract.ciphertextTypeCheck = 'once-at-import'; }],
+    ['ml-kem-1024-decapsulate', (contract) => { contract.sameLengthCiphertextMismatch = 'throw-authentication-error'; }],
+    ['ml-kem-1024-decapsulate', (contract) => { contract.implicitRejectionMeaning = 'successful-key-match'; }],
+  ];
+  for (const [operationId, mutate] of mutations) {
+    const registries = await loadRegistries();
+    mutate(registries.operationsRegistry.operations.find((entry) => entry.id === operationId).semanticContract);
+    assert.throws(
+      () => verifyV3ProviderMatrix(registries, { validationMode: 'groundwork' }),
+      new RegExp(`${operationId} semantic contract differs from the reviewed standards-grounded contract`),
+    );
+  }
+});
+
+test('provider semantic contracts reject GCM authentication release and SHA3 stream-partition drift', async () => {
+  const mutations = [
+    ['aes-256-gcm-decrypt', (contract) => { contract.authenticationFailure = 'return-unauthenticated-plaintext'; }],
+    ['aes-256-gcm-encrypt', (contract) => { contract.nonceBytes = 16; }],
+    ['aes-256-gcm-encrypt', (contract) => { contract.outputRepresentation = 'provider-defined'; }],
+    ['aes-256-gcm-encrypt', (contract) => { contract.standardEdition = 'latest'; }],
+    ['aes-256-gcm-encrypt', (contract) => { contract.laterRevisionDisposition = 'latest-draft'; }],
+    ['sha3-512-one-shot', (contract) => { contract.outputBytes = 32; }],
+    ['sha3-512-one-shot', (contract) => { contract.byteAlignedDelimitedSuffixHex = '03'; }],
+    ['sha3-512-one-shot', (contract) => { contract.bitPacking = 'msb-first'; }],
+    ['sha3-512-stream', (contract) => { contract.partitionParity = 'implementation-defined'; }],
+    ['sha3-512-stream', (contract) => { contract.postFinalization = 'updates-allowed'; }],
+    ['sha3-512-stream', (contract) => { contract.padding = 'none'; }],
+  ];
+  for (const [operationId, mutate] of mutations) {
+    const registries = await loadRegistries();
+    mutate(registries.operationsRegistry.operations.find((entry) => entry.id === operationId).semanticContract);
+    assert.throws(
+      () => verifyV3ProviderMatrix(registries, { validationMode: 'groundwork' }),
+      new RegExp(`${operationId} semantic contract differs from the reviewed standards-grounded contract`),
+    );
+  }
+});
+
+test('provider groundwork rejects a changed audit outcome that remains superficially blocked', async () => {
+  const registries = await loadRegistries();
   registries.auditRegistry.records[0].independentAuditStatus = 'fail-no-independent-audit';
   assert.throws(
-    () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
+    () => verifyV3ProviderMatrix(registries, { validationMode: 'groundwork' }),
     /audit transition-invariant provider registry contract digest mismatch/,
   );
 });
 
-test('accepted-disabled registry cannot claim qualification while the hard audit predicate is open', async () => {
-  const registries = promoteAcceptedDisabled(await loadRegistries());
+test('provider groundwork cannot claim qualification while the hard audit predicate is open', async () => {
+  const registries = await loadRegistries();
   const provider = registries.candidatesRegistry.providers.find((entry) => entry.id === 'browser-noble-hashes-kmac-2.3.0');
   provider.qualification = 'qualified';
   assert.throws(
-    () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
+    () => verifyV3ProviderMatrix(registries, { validationMode: 'groundwork' }),
     /must not claim qualification in groundwork|must fail qualification while its audit predicate is open/,
   );
 });
 
-test('accepted-disabled provider status cannot be relabeled as operational acceptance', async () => {
-  const registries = promoteAcceptedDisabled(await loadRegistries());
+test('disabled provider status cannot be relabeled as operational acceptance', async () => {
+  const registries = await loadRegistries();
   registries.operationsRegistry.operations.find(
     (entry) => entry.id === 'sha3-512-one-shot',
   ).status = 'accepted';
   assert.throws(
-    () => verifyV3ProviderMatrix(registries, { validationMode: 'accepted-disabled' }),
+    () => verifyV3ProviderMatrix(registries, { validationMode: 'groundwork' }),
     /is not disabled with a phase-consistent decision status/,
   );
 });
