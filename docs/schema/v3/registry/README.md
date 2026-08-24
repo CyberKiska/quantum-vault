@@ -21,6 +21,8 @@ Each private ADR 000–015 owns an explicit `Grammar/preimage applicability` hea
 
 Run `npm run v3:review-state` to select the predicate for the recorded phase. Phase format v3 uses `groundworkBaselineRef` to name one immutable SHA3-512/path-level baseline record; the record binds file modes, byte lengths, per-file SHA3-512 digests, the fixed protected roots, and clean Git source provenance. G0 phases require exact current-tree equality. The exploratory phase instead verifies the committed phase control, baseline source ancestry, and the baseline's exact source-tree manifest while treating later implementation changes as unapproved successors. Git object IDs are provenance locators, not the cryptographic integrity primitive. Earlier phase formats are rejected.
 
+`npm run v3:development-readiness` is the exploratory predicate. It requires the committed `m1-exploratory` phase, historical baseline fixity, proposed/disabled registries, zero construction byte paths, zero qualified or release-supported providers, zero enabled browser modes, blocked review sign-offs, and proposed-disabled release profiles. It deliberately does not require authority inputs or report G0 acceptance.
+
 The baseline record `digestValue` is SHA3-512 over RFC 8785 serialization of `subject`. New record files and `--emit-record` use RFC 8785 serialization of the complete record, while a separately pinned whole-file digest binds those exact transport bytes.
 
 The baseline proves reproducibility and historical fixity; it does not authorize a change, accept an ADR, or convert exploratory code into conforming implementation. A reviewed baseline update creates new evidence and must not rewrite its predecessor.

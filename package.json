@@ -59,6 +59,7 @@
     "v3:review-bundle:verify": "node scripts/build-v3-private-review-bundle.mjs --verify-recorded",
     "v3:review-packet": "node scripts/build-v3-private-review-packet.mjs",
     "v3:review-state": "node scripts/verify-v3-review-state.mjs",
+    "v3:development-readiness": "node scripts/verify-v3-development-readiness.mjs",
     "v3:g0-readiness": "node scripts/verify-v3-g0-readiness.mjs",
     "v3:preimage-sources": "node scripts/verify-v3-preimage-sources.mjs",
     "v3:preimage-kats": "node scripts/verify-v3-preimage-kats.mjs",
@@ -79,7 +80,7 @@
     "v3:resource-measure:node": "node scripts/benchmark-v3-resources.mjs --runtime=node",
     "v3:resource-measure:browser": "node scripts/benchmark-v3-resources.mjs --runtime=browser",
     "dependencies:check": "npm ls --all",
-    "check": "npm run test:core && npm run test:cli && npm run test:parity && npm run selftest && npm run cli:selftest && npm run schema:fixtures && npm run corpus:verify && npm run v3:review-state && npm run v3:dependencies && npm run v3:registries && npm run v3:preimage-sources && npm run v3:preimage-kats && npm run v3:corpus-manifest && npm run v3:construction-gates && npm run v3:browser-contract && npm run v3:provider-matrix && npm run v3:crypto-suite-composition && npm run v3:crypto-suite-composition-kat && npm run v3:ml-kem-key-profile && npm run v3:ml-kem-key-kat && npm run v3:release-evidence && npm run v3:release-evidence-instances && npm run v3:resource-plan && npm run build",
+    "check": "npm run test:core && npm run test:cli && npm run test:parity && npm run selftest && npm run cli:selftest && npm run schema:fixtures && npm run corpus:verify && npm run v3:review-state && npm run v3:development-readiness && npm run v3:dependencies && npm run v3:registries && npm run v3:preimage-sources && npm run v3:preimage-kats && npm run v3:corpus-manifest && npm run v3:construction-gates && npm run v3:browser-contract && npm run v3:provider-matrix && npm run v3:crypto-suite-composition && npm run v3:crypto-suite-composition-kat && npm run v3:ml-kem-key-profile && npm run v3:ml-kem-key-kat && npm run v3:release-evidence && npm run v3:release-evidence-instances && npm run v3:resource-plan && npm run build",
     "release:check": "npm run dependencies:check && npm run check && npm run release:repro && npm run release:verify && npm run test:browser",
     "deploy": "npm run build"
   },
