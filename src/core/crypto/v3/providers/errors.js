@@ -1,0 +1,33 @@
+export const V3_PROVIDER_ERROR_CODES = Object.freeze({
+  CANCELLED: 'provider-cancelled',
+  INVALID_CONTRACT: 'provider-contract-invalid',
+  PROBE_FAILED: 'provider-probe-failed',
+  UNSUPPORTED: 'provider-unsupported',
+});
+
+const ERROR_MESSAGES = Object.freeze({
+  [V3_PROVIDER_ERROR_CODES.CANCELLED]: 'V3 provider work was cancelled',
+  [V3_PROVIDER_ERROR_CODES.INVALID_CONTRACT]: 'V3 provider contract is invalid',
+  [V3_PROVIDER_ERROR_CODES.PROBE_FAILED]: 'V3 provider capability probe failed',
+  [V3_PROVIDER_ERROR_CODES.UNSUPPORTED]: 'V3 provider operation is unsupported',
+});
+
+export class V3ProviderBoundaryError extends Error {
+  constructor(code) {
+    if (!Object.hasOwn(ERROR_MESSAGES, code)) {
+      throw new TypeError('unknown V3 provider error code');
+    }
+    super(ERROR_MESSAGES[code]);
+    this.name = 'V3ProviderBoundaryError';
+    this.code = code;
+  }
+}
+
+export function createV3ProviderBoundaryError(code) {
+  return new V3ProviderBoundaryError(code);
+}
+
+export function normalizeV3ProviderProbeFailure(error) {
+  if (error instanceof V3ProviderBoundaryError) return error;
+  return createV3ProviderBoundaryError(V3_PROVIDER_ERROR_CODES.PROBE_FAILED);
+}
