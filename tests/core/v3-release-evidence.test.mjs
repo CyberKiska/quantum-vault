@@ -75,7 +75,7 @@ function promoteReleaseEvidenceStatusOnly(inputs) {
 test('live v3 release-evidence state is valid for the declared review phase', async () => {
   const { phase } = JSON.parse(await readFile('docs/schema/v3/registry/review-phase.json', 'utf8'));
   const report = await runV3ReleaseEvidenceCheck();
-  if (phase === 'g0-groundwork') {
+  if (phase === 'g0-groundwork' || phase === 'm1-exploratory') {
     assert.deepEqual(report, {
       nodes: 10,
       schemas: 13,

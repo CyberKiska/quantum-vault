@@ -4,11 +4,12 @@ import { parseJsonBytesStrict } from './strict-json.mjs';
 import { V3_GROUNDWORK_BASELINE_PROFILE } from './v3-groundwork-baseline.mjs';
 import { V3_M1_PROTECTED_ROOTS } from './v3-g0-transition.mjs';
 
-export const V3_REVIEW_PHASE_FORMAT = 'quantum-vault-v3-review-phase/v2';
+export const V3_REVIEW_PHASE_FORMAT = 'quantum-vault-v3-review-phase/v3';
 
 export const V3_REVIEW_PHASES = Object.freeze([
   'g0-groundwork',
   'g0-review',
+  'm1-exploratory',
   'm1-implementation',
 ]);
 
@@ -34,7 +35,10 @@ export const V3_GROUNDWORK_PROTECTED_PATHS = Object.freeze([
 export const V3_REVIEW_PHASE_CLAIM_LIMITS = Object.freeze([
   'g0-groundwork permits decision correction validators review evidence and explicitly nonconforming provider or resource probes but no v3 implementation path or conforming bytes',
   'g0-review permits truthful incremental ownership review and disposition progress while the protected code baseline remains unchanged',
+  'm1-exploratory permits nonconforming implementation and test work without an authority policy approval receipts authenticated g0-review or a G0 checkpoint',
+  'm1-exploratory keeps candidate decisions providers conforming bytes production enablement release claims and secret-bearing persistence disabled',
   'while either G0 phase is active the exact protected code baseline must match; any change is explicit through a reviewed baseline update and never authorizes M1',
+  'the groundwork baseline remains immutable historical evidence and exploratory deltas are unapproved successor work rather than accepted G0 evidence',
   'changing to m1-implementation makes the G0 readiness predicate mandatory in ordinary CI',
   'the phase marker never substitutes for accepted ADRs review-revision binding finding dispositions or G0 sign-off',
 ]);
@@ -91,7 +95,7 @@ export function assertV3ReviewPhaseRecord(record) {
 
 export function validationModeForV3Phase(phase) {
   if (!PHASE_SET.has(phase)) throw new Error(`unknown v3 review phase ${JSON.stringify(phase)}`);
-  if (phase === 'g0-groundwork') return 'groundwork';
+  if (phase === 'g0-groundwork' || phase === 'm1-exploratory') return 'groundwork';
   if (phase === 'g0-review') return 'progress';
   return 'accepted-disabled';
 }

@@ -947,7 +947,7 @@ export async function runV3ReleaseEvidenceCheck({ evidenceDir, rootDir, phase } 
   const resolvedEvidenceDir = evidenceDir || resolve(resolvedRoot, 'docs/schema/v3/release-evidence');
   const readJson = async (path) => readJsonStrict(path);
   const resolvedPhase = await readV3ReviewPhase({ rootDir: resolvedRoot, phase });
-  if (resolvedPhase !== 'g0-groundwork') {
+  if (!['g0-groundwork', 'm1-exploratory'].includes(resolvedPhase)) {
     const registry = await readJson(resolve(resolvedEvidenceDir, 'registry.json'));
     const schemaNames = (await readdir(resolvedEvidenceDir))
       .filter((name) => name.endsWith('.schema.json'))

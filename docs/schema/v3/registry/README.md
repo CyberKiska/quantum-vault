@@ -1,6 +1,6 @@
 # Quantum Vault v3 registries and review state
 
-Status: proposed G0 groundwork; **NO-GO for `R3-M1-00` and conforming v3 creation**
+Status: exploratory implementation permitted; **NO-GO for conforming v3 creation, production enablement, or release**
 
 These registries preserve candidate identifiers, immutable review findings, mutable dispositions, decision dependencies, provider/construction blockers, and ownership boundaries for committed checks. Registry presence never changes an ADR status, authenticates a reviewer, qualifies a provider, or enables an operation.
 
@@ -15,18 +15,19 @@ Each private ADR 000–015 owns an explicit `Grammar/preimage applicability` hea
 `docs/schema/v3/registry/review-phase.json` is the machine phase record:
 
 - `g0-groundwork` requires the honest initial blocked snapshot and the exact protected-code baseline;
-- `g0-review` permits truthful incremental ownership/review/disposition progress while M1 roots remain absent and the protected-code baseline remains unchanged; and
+- `g0-review` permits truthful incremental ownership/review/disposition progress while M1 roots remain absent and the protected-code baseline remains unchanged;
+- `m1-exploratory` permits nonconforming implementation and test work without an authority policy, approval receipts, authenticated review transition, or G0 checkpoint, while retaining the proposed/disabled registry state and every no-bytes/no-release boundary; and
 - `m1-implementation` invokes the complete G0 readiness predicate before M1 is permitted.
 
-Run `npm run v3:review-state` to select the predicate for the recorded phase. Phase format v2 uses `groundworkBaselineRef` to name one immutable SHA3-512/path-level baseline record; the record binds file modes, byte lengths, per-file SHA3-512 digests, the fixed protected roots, and clean Git source provenance. The verifier derives the record path from its digest, reconstructs the protected manifest from the claimed ancestor Git tree with replacement refs disabled, compares it with the current hardened filesystem capture, and rejects legacy v1 phase records. Git object IDs are provenance locators, not the cryptographic integrity primitive. The earlier aggregate v1 value is historically opaque and is not treated as a verified predecessor or migration edge.
+Run `npm run v3:review-state` to select the predicate for the recorded phase. Phase format v3 uses `groundworkBaselineRef` to name one immutable SHA3-512/path-level baseline record; the record binds file modes, byte lengths, per-file SHA3-512 digests, the fixed protected roots, and clean Git source provenance. G0 phases require exact current-tree equality. The exploratory phase instead verifies the committed phase control, baseline source ancestry, and the baseline's exact source-tree manifest while treating later implementation changes as unapproved successors. Git object IDs are provenance locators, not the cryptographic integrity primitive. Earlier phase formats are rejected.
 
 The baseline record `digestValue` is SHA3-512 over RFC 8785 serialization of `subject`. New record files and `--emit-record` use RFC 8785 serialization of the complete record, while a separately pinned whole-file digest binds those exact transport bytes.
 
-The baseline proves reproducibility and exact protected-tree equality; it does not authorize a change, accept an ADR, or grant M1 mutation authority. A reviewed baseline update creates new evidence and must not rewrite its predecessor. No principal—human or automated—may authorize its own unreviewed change.
+The baseline proves reproducibility and historical fixity; it does not authorize a change, accept an ADR, or convert exploratory code into conforming implementation. A reviewed baseline update creates new evidence and must not rewrite its predecessor.
 
 `npm run v3:g0-readiness` is the intentionally fail-closed final predicate. It requires, among other things, accepted/accepted-disabled G0 registry state; accepted ADRs 000–015; exact private-source and canonical-principal agreement; accountable principals; independent semantic review; complete active-core preimages; immutable G0 finding dispositions with exact bundle-bound evidence; ADR 015's complete ten-role release-evidence graph; an accepted G0 sign-off; and offline cryptographic verification of signed approvals from the exact owner/reviewer principals. Human, automated, and mixed deployment-local principals are permitted, but names, booleans, populated digest fields, self-signatures, or artifact-carried keys cannot establish authority. A nonzero result before final acceptance is expected and must not be suppressed.
 
-The release-evidence validator is phase-aware. During G0 it validates the honestly incomplete/disabled candidate. In the M1 transition it must validate the complete accepted-disabled graph and G0 readiness. Satisfying one phase by lying about the other is a failure.
+The release-evidence validator is phase-aware. During G0 and exploratory development it validates the honestly incomplete/disabled candidate. In the authenticated M1 transition it must validate the complete accepted-disabled graph and G0 readiness. Satisfying one phase by lying about the other is a failure.
 
 ## Immutable findings and mutable outcomes
 
@@ -68,4 +69,4 @@ The private ADR packet under `docs/internal/` is currently Git-ignored, while `g
 - Opt-in public-data probes are `npm run --silent v3:provider-probe:node`, `npm run --silent v3:provider-probe:browser -- --browser=chromium`, and `npm run --silent v3:provider-probe:openssl`. Their ephemeral results are not a G0-accepted `LocalCapabilityReport`, production qualification, or implementation authorization.
 - `npm run v3:corpus-manifest` validates the public corpus plan; the internal form checks private invariant mappings. Planned vectors are not two-reader evidence.
 
-The full private acceptance sequence and stop rules are in `docs/internal/rework-v3/g0-acceptance-process.md`. Until that sequence passes in the selected clean-checkout lane, `R3-M1-00`, M1 implementation paths, and conforming-v3 output remain prohibited. Gate records may be produced by human, automated, or mixed technical principals only when the exact principal/key/role is authorized by an independently pinned deployment-local policy, the required quorum and separation hold, and the verifier recomputes every bound input. Quantum Vault supplies no mandatory CA, server, vendor key, or artifact-carried trust bootstrap.
+The exploratory phase permits `R3-M1-00` development without representing that work as G0-accepted. Conforming-v3 output, production provider enablement, release claims, and the authenticated `m1-implementation` phase remain prohibited until the strict acceptance sequence passes. Quantum Vault supplies no mandatory CA, server, vendor key, or artifact-carried trust bootstrap.

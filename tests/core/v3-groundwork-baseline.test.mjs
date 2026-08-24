@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 import {
   captureV3GroundworkBaseline,
+  verifyV3GroundworkBaselineHistoryAgainstRepository,
   verifyV3GroundworkBaselineSourceAgainstRepository,
   writeV3GroundworkBaselineRecord,
 } from '../../scripts/capture-v3-groundwork-baseline.mjs';
@@ -394,6 +395,18 @@ test('baseline-source verification rejects committed protected drift hidden by l
     () => verifyV3GroundworkBaselineSourceAgainstRepository({ rootDir: root, record }),
     /current Git HEAD protected manifest differs from pinned Git tree: .*changed=src\/core\.js/,
   );
+});
+
+test('historical baseline verification permits exploratory protected drift while preserving source ancestry and fixity', async () => {
+  const root = await gitFixtureRoot();
+  const record = await captureV3GroundworkBaseline({ rootDir: root });
+  await writeFile(join(root, 'src', 'core.js'), 'export const core = "exploratory HEAD";\n');
+  await git(root, 'add', 'src/core.js');
+  await git(root, 'commit', '--quiet', '-m', 'exploratory protected change');
+  await writeFile(join(root, 'src', 'core.js'), 'export const core = "exploratory working tree";\n');
+  const report = await verifyV3GroundworkBaselineHistoryAgainstRepository({ rootDir: root, record });
+  assert.equal(report.sourceGitCommit, record.subject.source.gitCommit);
+  assert.notEqual(report.currentGitCommit, report.sourceGitCommit);
 });
 
 test('baseline-source verification rejects staged protected drift even when live bytes match HEAD', async () => {

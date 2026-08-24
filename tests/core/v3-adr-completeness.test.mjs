@@ -22,7 +22,7 @@ async function loadInputs() {
 
 test('live v3 ADR state is valid for the declared review phase', async () => {
   const { phase } = JSON.parse(await readFile('docs/schema/v3/registry/review-phase.json', 'utf8'));
-  if (phase === 'g0-groundwork') {
+  if (phase === 'g0-groundwork' || phase === 'm1-exploratory') {
     const report = await runV3AdrCompletenessCheck();
     assert.deepEqual(report, {
       adrs: 16,

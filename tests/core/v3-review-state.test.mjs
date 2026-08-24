@@ -84,7 +84,7 @@ async function writeBaselineRecord(directory, filenameDigest, record) {
   return path;
 }
 
-test('phase v2 accepts only its verifier-owned closed shape and fixed policy sets', () => {
+test('phase v3 accepts only its verifier-owned closed shape and fixed policy sets', () => {
   const record = phaseRecord('g0-groundwork');
   assert.equal(assertV3ReviewPhaseRecord(record), record);
   const mutations = [
@@ -102,7 +102,7 @@ test('phase v2 accepts only its verifier-owned closed shape and fixed policy set
     assert.throws(() => assertV3ReviewPhaseRecord(changed));
   }
   const legacy = structuredClone(record);
-  legacy.format = 'quantum-vault-v3-review-phase/v1';
+  legacy.format = 'quantum-vault-v3-review-phase/v2';
   assert.throws(() => assertV3ReviewPhaseRecord(legacy), /unsupported v3 review phase format/);
 });
 
@@ -160,6 +160,7 @@ test('M1 phase still requires an acceptance checkpoint and an exact predecessor 
     phase: 'm1-implementation',
     requireBlockedSnapshot: false,
     requireProgressState: false,
+    requireExploratoryReadiness: false,
     requireG0Readiness: true,
     requireG0AcceptanceCheckpoint: true,
     detectedImplementationRoots: [],
@@ -181,9 +182,30 @@ test('G0 review permits consistent incremental review but still forbids implemen
     phase: 'g0-review',
     requireBlockedSnapshot: false,
     requireProgressState: true,
+    requireExploratoryReadiness: false,
     requireG0Readiness: false,
     requireG0AcceptanceCheckpoint: false,
     detectedImplementationRoots: [],
+  });
+});
+
+test('exploratory phase permits M1 roots and protected-tree drift without claiming G0 readiness', () => {
+  const baseline = baselineRecord();
+  const changed = structuredClone(baseline.subject.manifest);
+  changed.files[0].sha3_512 = '4'.repeat(128);
+  assert.deepEqual(evaluateV3ReviewPhase({
+    currentGroundworkManifest: changed,
+    detectedImplementationRoots: ['src/core/crypto/v3'],
+    groundworkBaselineRecord: baseline,
+    phaseRecord: phaseRecord('m1-exploratory', baseline),
+  }), {
+    phase: 'm1-exploratory',
+    requireBlockedSnapshot: false,
+    requireProgressState: false,
+    requireExploratoryReadiness: true,
+    requireG0Readiness: false,
+    requireG0AcceptanceCheckpoint: false,
+    detectedImplementationRoots: ['src/core/crypto/v3'],
   });
 });
 

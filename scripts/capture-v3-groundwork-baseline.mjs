@@ -445,6 +445,64 @@ export async function verifyV3GroundworkBaselineSourceAgainstRepository({ rootDi
   };
 }
 
+// Exploratory development keeps the groundwork baseline as immutable historical
+// evidence without claiming that an evolving implementation tree still equals
+// that predecessor. The committed phase control remains pinned and the baseline
+// source must still resolve exactly, be an ancestor, and reproduce its manifest.
+export async function verifyV3GroundworkBaselineHistoryAgainstRepository({ rootDir, record } = {}) {
+  assert(typeof rootDir === 'string' && rootDir.length > 0, 'groundwork baseline verification rootDir must be a nonempty string');
+  const recordSnapshot = snapshotGroundworkBaselineRecord(record, 'groundwork baseline verification record');
+  const resolvedRoot = resolve(rootDir);
+  await assertExpectedGitRepository(resolvedRoot);
+  const beforeHead = await readGitHeadAndTree(resolvedRoot, 'before historical baseline verification');
+  const currentHeadControlManifest = await buildPinnedGitManifest(
+    resolvedRoot,
+    beforeHead.gitTree,
+    [V3_REVIEW_PHASE_PATH],
+  );
+  const initialLiveControlManifest = await buildV3GroundworkProtectedTree({
+    rootDir: resolvedRoot,
+    paths: [V3_REVIEW_PHASE_PATH],
+  });
+  assertMatchesPinnedGitTree(
+    currentHeadControlManifest,
+    initialLiveControlManifest,
+    'current live review-phase control',
+  );
+  const source = await readGitRevisionAndTree(
+    resolvedRoot,
+    recordSnapshot.subject.source.gitCommit,
+    'for the historical groundwork baseline source',
+  );
+  assert(source.gitCommit === recordSnapshot.subject.source.gitCommit, 'groundwork baseline source commit does not resolve exactly');
+  assert(source.gitTree === recordSnapshot.subject.source.gitTree, 'groundwork baseline source Git tree mismatch');
+  await assertGitAncestor(resolvedRoot, source.gitCommit, beforeHead.gitCommit);
+  const pinnedManifest = await buildPinnedGitManifest(
+    resolvedRoot,
+    source.gitTree,
+    recordSnapshot.subject.manifest.paths,
+  );
+  assertMatchesPinnedGitTree(recordSnapshot.subject.manifest, pinnedManifest, 'groundwork baseline source manifest');
+  const afterHead = await readGitHeadAndTree(resolvedRoot, 'after historical baseline verification');
+  assert(afterHead.gitCommit === beforeHead.gitCommit, 'Git HEAD changed during historical groundwork baseline verification');
+  assert(afterHead.gitTree === beforeHead.gitTree, 'Git tree changed during historical groundwork baseline verification');
+  const finalLiveControlManifest = await buildV3GroundworkProtectedTree({
+    rootDir: resolvedRoot,
+    paths: [V3_REVIEW_PHASE_PATH],
+  });
+  assertMatchesPinnedGitTree(
+    currentHeadControlManifest,
+    finalLiveControlManifest,
+    'final live review-phase control',
+  );
+  return {
+    currentGitCommit: afterHead.gitCommit,
+    currentGitTree: afterHead.gitTree,
+    sourceGitCommit: source.gitCommit,
+    sourceGitTree: source.gitTree,
+  };
+}
+
 function assertMatchesPinnedGitTree(pinned, live, label) {
   const comparison = compareV3ProtectedTrees(pinned, live);
   assert(comparison.matchesExactly, `${label} differs from pinned Git tree: removed=${comparison.removed.join(',') || '-'} changed=${comparison.changed.join(',') || '-'} added=${comparison.added.join(',') || '-'}`);

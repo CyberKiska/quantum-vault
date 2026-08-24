@@ -19,7 +19,10 @@ import {
 } from './lib/v3-phase.mjs';
 import { parseJsonBytesStrict, readJsonStrict } from './lib/strict-json.mjs';
 import { readBoundedV3ReviewFile } from './build-v3-private-review-bundle.mjs';
-import { verifyV3GroundworkBaselineSourceAgainstRepository } from './capture-v3-groundwork-baseline.mjs';
+import {
+  verifyV3GroundworkBaselineHistoryAgainstRepository,
+  verifyV3GroundworkBaselineSourceAgainstRepository,
+} from './capture-v3-groundwork-baseline.mjs';
 
 const GROUNDWORK_BASELINE_DIRECTORY = 'docs/schema/v3/registry/groundwork-baselines';
 const ALLOWED_REPOSITORY_ROOT_ENTRIES = new Set([
@@ -27,6 +30,7 @@ const ALLOWED_REPOSITORY_ROOT_ENTRIES = new Set([
   'CONTRIBUTING.md', 'LICENSE', 'README.md', 'bin', 'dist', 'docs', 'examples', 'index.html',
   'node_modules', 'package-lock.json', 'package.json', 'playwright-report', 'playwright.config.mjs',
   'public', 'scripts', 'src', 'style.css', 'test-results', 'tests',
+  'rust', 'rust-toolchain.toml',
 ]);
 
 function assert(condition, message) {
@@ -93,14 +97,17 @@ export function evaluateV3ReviewPhase({
     && groundworkBaselineRecord.digestValue === phaseRecord.groundworkBaselineRef.digestValue,
   'groundwork baseline record does not match the review phase reference');
   assert(JSON.stringify(groundworkBaselineRecord.subject.manifest.paths) === JSON.stringify(V3_GROUNDWORK_PROTECTED_PATHS), 'groundwork baseline record paths differ from the verifier-owned closed set');
-  verifyV3GroundworkBaselineAgainstCurrent(groundworkBaselineRecord, currentGroundworkManifest);
-  if (phaseRecord.phase !== 'm1-implementation' && detectedImplementationRoots.length > 0) {
+  if (phaseRecord.phase !== 'm1-exploratory') {
+    verifyV3GroundworkBaselineAgainstCurrent(groundworkBaselineRecord, currentGroundworkManifest);
+  }
+  if (['g0-groundwork', 'g0-review'].includes(phaseRecord.phase) && detectedImplementationRoots.length > 0) {
     throw new Error(`M1 implementation exists before G0 acceptance: ${detectedImplementationRoots.join(', ')}`);
   }
   return {
     phase: phaseRecord.phase,
     requireBlockedSnapshot: phaseRecord.phase === 'g0-groundwork',
     requireProgressState: phaseRecord.phase === 'g0-review',
+    requireExploratoryReadiness: phaseRecord.phase === 'm1-exploratory',
     requireG0Readiness: phaseRecord.phase === 'm1-implementation',
     requireG0AcceptanceCheckpoint: phaseRecord.phase === 'm1-implementation',
     detectedImplementationRoots: [...detectedImplementationRoots],
@@ -165,7 +172,10 @@ export async function runV3ReviewStateCheck({ rootDir } = {}) {
     rootDir: resolvedRoot,
     reference: phaseRecord.groundworkBaselineRef,
   });
-  const initialSource = await verifyV3GroundworkBaselineSourceAgainstRepository({
+  const baselineSourceVerifier = phaseRecord.phase === 'm1-exploratory'
+    ? verifyV3GroundworkBaselineHistoryAgainstRepository
+    : verifyV3GroundworkBaselineSourceAgainstRepository;
+  const initialSource = await baselineSourceVerifier({
     record: initialBaseline.record,
     rootDir: resolvedRoot,
   });
@@ -180,7 +190,7 @@ export async function runV3ReviewStateCheck({ rootDir } = {}) {
     groundworkBaselineRecord: initialBaseline.record,
     phaseRecord,
   });
-  if (phase.requireBlockedSnapshot) {
+  if (phase.requireBlockedSnapshot || phase.requireExploratoryReadiness) {
     await runV3AdrCompletenessCheck({ registryDir: resolve(resolvedRoot, 'docs/schema/v3/registry') });
     await runV3ReviewDispositionCheck({
       registryDir: resolve(resolvedRoot, 'docs/schema/v3/registry'),
@@ -217,7 +227,7 @@ export async function runV3ReviewStateCheck({ rootDir } = {}) {
       rootDir: resolvedRoot,
       paths: [...V3_GROUNDWORK_PROTECTED_PATHS],
     }),
-    verifyV3GroundworkBaselineSourceAgainstRepository({
+    baselineSourceVerifier({
       record: initialBaseline.record,
       rootDir: resolvedRoot,
     }),
@@ -245,7 +255,9 @@ async function main() {
     ? 'G0 acceptance checkpoint and readiness required'
     : report.requireProgressState
       ? 'consistent partial G0 review required'
-      : 'blocked groundwork snapshot required';
+      : report.requireExploratoryReadiness
+        ? 'exploratory disabled-state contract required'
+        : 'blocked groundwork snapshot required';
   console.log(`V3 review state: VALID (${report.phase}; ${predicate}; ${report.detectedImplementationRoots.length} M1 roots present)`);
 }
 
