@@ -86,6 +86,7 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/verify-v3-crypto-suite-composition-kat.mjs',
   'scripts/verify-v3-crypto-suite-composition.mjs',
   'scripts/verify-v3-decision-dependencies.mjs',
+  'scripts/verify-v3-development-readiness.mjs',
   'scripts/verify-v3-g0-readiness.mjs',
   'scripts/verify-v3-ml-kem-key-kat.mjs',
   'scripts/verify-v3-ml-kem-key-profile.mjs',

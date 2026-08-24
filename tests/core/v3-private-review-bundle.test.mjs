@@ -21,6 +21,7 @@ test('private review bundle is deterministic and binds gate-defining sources', a
     '.gitattributes',
     'scripts/lib/strict-json.mjs',
     'scripts/lib/v3-phase.mjs',
+    'scripts/verify-v3-development-readiness.mjs',
     'scripts/verify-v3-g0-readiness.mjs',
   ]) assert(paths.includes(required), `private bundle omits ${required}`);
   assert.equal(paths.includes('docs/schema/v3/registry/review-dispositions.json'), false);
