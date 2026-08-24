@@ -523,14 +523,12 @@ test('live G0 readiness result is consistent with the declared review phase', as
     'ADR_INDEPENDENT_REVIEW_INCOMPLETE',
     'REVIEW_REVISION_UNBOUND',
     'G0_FINDINGS_NOT_DISPOSITIONED',
-    'G0_PREIMAGES_INCOMPLETE',
     'G0_RELEASE_EVIDENCE_GRAPH_INCOMPLETE',
     'G0_REVIEW_PHASE_NOT_BOUND',
     'G0_ACCEPTANCE_SNAPSHOT_UNAVAILABLE',
   ]) {
     assert(codes.has(code), `missing expected blocker ${code}`);
   }
-  assert(report.blockers.find((blocker) => blocker.code === 'G0_PREIMAGES_INCOMPLETE').subjects.includes('packageSnapshotId'));
 });
 
 test('G0 remains fail-closed after structural completion until every unavailable gate mechanism exists', async () => {
@@ -1005,7 +1003,7 @@ test('digest-pinned private packet clears only implemented offline mechanism blo
   });
   assert.equal(inputs.reviewInputVerification.status, 'verified-whole-packet-runtime-closure');
   assert.equal(inputs.preimageSourceVerification.status, 'verified-bundled-source-contract');
-  assert.equal(inputs.preimageSourceVerification.residualPreimages, 9);
+  assert.equal(inputs.preimageSourceVerification.residualPreimages, 0);
   assert.equal(inputs.releaseEvidenceVerifierVerification.status, 'verified-bundled-negative-only-schema-relationship-contract');
   const codes = new Set(evaluateV3G0Readiness(inputs).blockers.map((entry) => entry.code));
   for (const implemented of [
@@ -1016,7 +1014,6 @@ test('digest-pinned private packet clears only implemented offline mechanism blo
   for (const unresolved of [
     'G0_ACCEPTANCE_SNAPSHOT_UNAVAILABLE',
     'G0_PROTECTED_BASELINE_MANIFEST_UNAVAILABLE',
-    'G0_PREIMAGES_INCOMPLETE',
     'G0_RELEASE_EVIDENCE_GRAPH_INCOMPLETE',
     'G0_RELEASE_EVIDENCE_INSTANCE_VERIFIER_UNAVAILABLE',
     'G0_REVIEW_PHASE_NOT_BOUND',

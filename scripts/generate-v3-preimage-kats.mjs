@@ -14,14 +14,23 @@ const CORE_PREIMAGE_REGISTRY_PATH = 'docs/schema/v3/registry/preimages.json';
 const EXPECTED_PREIMAGES = Object.freeze([
   'buildArtifactId',
   'ceremonyResultId',
+  'closureCommitment',
   'cohortId',
+  'envelopeId',
+  'fragmentCommitment',
   'merkleLeafHash',
   'merkleNodeHash',
   'merkleRoot',
   'packageObjectId',
+  'packageSnapshotId',
   'participantSetId',
+  'payloadId',
+  'publicDescriptionRef',
   'publicKeyRef',
   'recoveryRouteId',
+  'representationManifestRef',
+  'shareCommitment',
+  'signatureRequestMatchingDigest',
   'stateId',
 ]);
 
@@ -180,14 +189,110 @@ function packageObjectSource() {
   };
 }
 
-function sourceCases() {
+function referenceKey(reference) {
+  return `${reference.objectType}\0${reference.digestAlgorithm}\0${reference.digestValue}`;
+}
+
+function sortReferences(references) {
+  return references.sort((left, right) => {
+    const leftKey = referenceKey(left);
+    const rightKey = referenceKey(right);
+    return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+  });
+}
+
+function recoveryClosureSource() {
+  const roots = [
+    { reference: ref('custody-cohort', 'c1'), role: 'cohort' },
+    { reference: ref('envelope', 'c2'), role: 'envelope' },
+    { reference: ref('recovery-route', 'c3'), role: 'recovery-route' },
+    { reference: ref('representation-manifest', 'c4'), role: 'representation-manifest' },
+    { reference: ref('archive-state', 'c5'), role: 'state' },
+  ];
+  return {
+    archiveId: '11'.repeat(32),
+    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1',
+    dependencies: sortReferences(roots.map((root) => structuredClone(root.reference))),
+    requiredRoots: roots,
+    schema: 'quantum-vault-recovery-closure/v3',
+    version: 3,
+  };
+}
+
+function packageSnapshotSource() {
+  const criticalRoots = [
+    { reference: ref('custody-cohort', 'd2'), role: 'custody-cohort' },
+    { reference: ref('archive-state', 'd1'), role: 'state' },
+  ];
+  return {
+    criticalRoots,
+    inventory: sortReferences(criticalRoots.map((root) => structuredClone(root.reference))),
+    predecessorSnapshotRef: null,
+    schema: 'quantum-vault-archive-package-snapshot-manifest/v3',
+    snapshotProfileId: 'QV-PACKAGE-SNAPSHOT-PRE-ACCEPTANCE-v1',
+    snapshotStage: 'pre-acceptance',
+    version: 3,
+  };
+}
+
+function representationManifestSource() {
+  return {
+    entries: [
+      { digest: ref('representation-entry', 'e1'), length: 0, logicalName: 'a.txt', mediaType: 'text/plain' },
+      { digest: ref('representation-entry', 'e2'), length: 3, logicalName: 'b.bin', mediaType: null },
+    ],
+    profile: 'QV-PRIVATE-REPRESENTATION-v1',
+    salt: 'e3'.repeat(32),
+    schema: 'quantum-vault-private-representation-manifest/v3',
+    version: 3,
+  };
+}
+
+function signatureInputSource() {
+  return {
+    authorizationContext: {
+      actionContextRef: null,
+      governanceRootRef: null,
+      policyRef: null,
+    },
+    formatGeneration: 3,
+    purpose: 'custody-ceremony-result-attestation',
+    schema: 'quantum-vault-signature-input/v3',
+    signatureSuite: 'ML-DSA-87-FIPS204-PURE-v1',
+    signerKeyRef: ref('public-key', 'f1'),
+    target: ref('custody-ceremony-result', 'f2'),
+    version: 3,
+  };
+}
+
+function sourceCases(compositionKat) {
+  const payloadFrame = Buffer.from(compositionKat.expected.payloadFrameHex, 'hex');
+  const envelopeFrame = Buffer.from(compositionKat.expected.envelopeFrameHex, 'hex');
+  const shareBytes = Buffer.concat([
+    Buffer.from('QVSH', 'ascii'),
+    Buffer.from([0, 1, 0, 0, 1]),
+    Buffer.from('a5'.repeat(32), 'hex'),
+  ]);
   return new Map([
     ['buildArtifactId', {
       artifactBytes: Buffer.from('Quantum Vault v3 preimage KAT\n', 'utf8'),
       source: { artifactProfileId: 'QV-BUILD-ARTIFACT-BYTES-v1' },
     }],
     ['ceremonyResultId', { artifactBytes: null, source: ceremonyResultSource() }],
+    ['closureCommitment', { artifactBytes: null, source: recoveryClosureSource() }],
     ['cohortId', { artifactBytes: null, source: cohortSource() }],
+    ['envelopeId', {
+      artifactBytes: envelopeFrame,
+      source: { envelopeFrameProfileId: 'QV-ENVELOPE-FRAME-v1' },
+    }],
+    ['fragmentCommitment', {
+      artifactBytes: payloadFrame,
+      source: {
+        encodedLength: payloadFrame.byteLength,
+        fragmentIndex: 0,
+        fragmentProfileId: 'QV-IDENTITY-PAYLOAD-FRAGMENT-v1',
+      },
+    }],
     ['merkleLeafHash', { artifactBytes: null, source: leafSource() }],
     ['merkleNodeHash', {
       artifactBytes: null,
@@ -203,7 +308,23 @@ function sourceCases() {
       },
     }],
     ['packageObjectId', { artifactBytes: null, source: packageObjectSource() }],
+    ['packageSnapshotId', { artifactBytes: null, source: packageSnapshotSource() }],
     ['participantSetId', { artifactBytes: null, source: participantSetSource() }],
+    ['payloadId', {
+      artifactBytes: payloadFrame,
+      source: { payloadFrameProfileId: 'QV-PAYLOAD-FRAME-v1' },
+    }],
+    ['publicDescriptionRef', {
+      artifactBytes: null,
+      source: {
+        description: 'Public test description',
+        disclosureAcknowledged: true,
+        mediaTypeHint: null,
+        schema: 'quantum-vault-public-description/v3',
+        title: 'Quantum Vault v3 public KAT',
+        version: 3,
+      },
+    }],
     ['publicKeyRef', {
       artifactBytes: null,
       source: {
@@ -224,6 +345,16 @@ function sourceCases() {
         version: 3,
       },
     }],
+    ['representationManifestRef', { artifactBytes: null, source: representationManifestSource() }],
+    ['shareCommitment', {
+      artifactBytes: shareBytes,
+      source: {
+        encodedLength: shareBytes.byteLength,
+        shareCoordinate: 1,
+        shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1',
+      },
+    }],
+    ['signatureRequestMatchingDigest', { artifactBytes: null, source: signatureInputSource() }],
     ['stateId', { artifactBytes: null, source: stateSource() }],
   ]);
 }
@@ -315,7 +446,8 @@ export async function generateV3PreimageKats({ rootDir = process.cwd() } = {}) {
   const resolvedRoot = resolve(rootDir);
   const contract = await loadV3PreimageSourceContract({ rootDir: resolvedRoot });
   const contractSummary = summarizeV3PreimageSourceContract(contract);
-  const cases = sourceCases();
+  const compositionKat = JSON.parse(await readFile(resolve(resolvedRoot, 'docs/schema/corpus/v3/crypto-suite/composition.kat.json'), 'utf8'));
+  const cases = sourceCases(compositionKat);
   assert(JSON.stringify([...cases.keys()]) === JSON.stringify(EXPECTED_PREIMAGES), 'preimage KAT source set is not the exact extractable set');
   assert(JSON.stringify([...contract.entriesById.keys()]) === JSON.stringify(EXPECTED_PREIMAGES), 'source contract extractable set differs from the KAT source set');
 

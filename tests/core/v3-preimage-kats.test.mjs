@@ -14,27 +14,26 @@ const CORE_PATH = 'docs/schema/v3/registry/preimages.json';
 const EXPECTED_EXTRACTABLE = [
   'buildArtifactId',
   'ceremonyResultId',
+  'closureCommitment',
   'cohortId',
+  'envelopeId',
+  'fragmentCommitment',
   'merkleLeafHash',
   'merkleNodeHash',
   'merkleRoot',
   'packageObjectId',
-  'participantSetId',
-  'publicKeyRef',
-  'recoveryRouteId',
-  'stateId',
-];
-const EXPECTED_RESIDUALS = [
-  'closureCommitment',
-  'envelopeId',
-  'fragmentCommitment',
   'packageSnapshotId',
+  'participantSetId',
   'payloadId',
   'publicDescriptionRef',
+  'publicKeyRef',
+  'recoveryRouteId',
   'representationManifestRef',
   'shareCommitment',
   'signatureRequestMatchingDigest',
+  'stateId',
 ];
+const EXPECTED_RESIDUALS = [];
 
 let contract;
 let coreBytes;
@@ -84,12 +83,12 @@ test.before(async () => {
   })));
 });
 
-test('all eleven source-derived KATs bind source, exact frame, and SHA3-512 without enabling a format', async () => {
+test('all twenty source-derived KATs bind source, exact frame, and SHA3-512 without enabling a format', async () => {
   const report = await verifyV3PreimageKats();
   assert.equal(report.status, 'verified-proposed-disabled-source-derived-kats');
   assert.deepEqual(report.extractablePreimages, EXPECTED_EXTRACTABLE);
   assert.deepEqual(report.residualPreimages, EXPECTED_RESIDUALS);
-  assert.equal(report.vectors, 11);
+  assert.equal(report.vectors, 20);
 
   for (const id of EXPECTED_EXTRACTABLE) {
     const entry = coreRegistry.entries.find((candidate) => candidate.id === id);

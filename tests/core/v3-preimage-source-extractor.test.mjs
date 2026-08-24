@@ -188,27 +188,26 @@ test('v3 preimage source contract is pinned and classifies the complete G0 set',
   assert.deepEqual(summary.extractablePreimages, [
     'buildArtifactId',
     'ceremonyResultId',
+    'closureCommitment',
     'cohortId',
+    'envelopeId',
+    'fragmentCommitment',
     'merkleLeafHash',
     'merkleNodeHash',
     'merkleRoot',
     'packageObjectId',
-    'participantSetId',
-    'publicKeyRef',
-    'recoveryRouteId',
-    'stateId',
-  ]);
-  assert.deepEqual(summary.residuals.map((entry) => entry.preimageId), [
-    'closureCommitment',
-    'envelopeId',
-    'fragmentCommitment',
     'packageSnapshotId',
+    'participantSetId',
     'payloadId',
     'publicDescriptionRef',
+    'publicKeyRef',
+    'recoveryRouteId',
     'representationManifestRef',
     'shareCommitment',
     'signatureRequestMatchingDigest',
+    'stateId',
   ]);
+  assert.deepEqual(summary.residuals, []);
 
   const mutatedRegistry = clone(contract.registry);
   mutatedRegistry.entries.find((entry) => entry.preimageId === 'merkleNodeHash').purpose = 'cohort-merkle-node/v2';
@@ -588,12 +587,58 @@ test('package-object dispatch validates the exact role schema before deriving ei
   assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'packageObjectId', sourceBytes: jsonBytes(injected) }), /additional property/);
 });
 
-test('unresolved preimages fail with the exact machine-readable decisions instead of a guessed frame', () => {
-  const summary = summarizeV3PreimageSourceContract(contract);
-  for (const residual of summary.residuals) {
-    assert.throws(
-      () => extractV3PreimageSource({ contract, preimageId: residual.preimageId, sourceBytes: jsonBytes({}) }),
-      new RegExp(`preimage ${residual.preimageId} is unresolved`),
-    );
+test('the G0 preimage contract has no guessed or residual frame', () => {
+  assert.deepEqual(summarizeV3PreimageSourceContract(contract).residuals, []);
+});
+
+test('all nine formerly residual preimages reject structural substitution or change identity', async () => {
+  const loadCase = async (id) => {
+    const vector = JSON.parse(await readFile(`docs/schema/corpus/v3/preimages/${id}.source.json`, 'utf8'));
+    return {
+      artifactBytes: vector.artifactBytesHex === null ? undefined : Buffer.from(vector.artifactBytesHex, 'hex'),
+      source: vector.source,
+    };
+  };
+  const extract = (id, value) => extractV3PreimageSource({
+    artifactBytes: value.artifactBytes,
+    contract,
+    preimageId: id,
+    sourceBytes: jsonBytes(value.source),
+  });
+
+  const closure = await loadCase('closureCommitment');
+  closure.source.dependencies.pop();
+  assert.throws(() => extract('closureCommitment', closure), /absent from dependencies/);
+
+  for (const id of ['envelopeId', 'payloadId']) {
+    const framed = await loadCase(id);
+    framed.artifactBytes = Buffer.concat([framed.artifactBytes, Buffer.from([0])]);
+    assert.throws(() => extract(id, framed), /length mismatch|trailing bytes/);
   }
+
+  const fragment = await loadCase('fragmentCommitment');
+  fragment.source.encodedLength += 1;
+  assert.throws(() => extract('fragmentCommitment', fragment), /encoded length differs/);
+
+  const snapshot = await loadCase('packageSnapshotId');
+  snapshot.source.snapshotStage = 'post-acceptance';
+  assert.throws(() => extract('packageSnapshotId', snapshot), /stage\/profile pair is unregistered/);
+
+  const description = await loadCase('publicDescriptionRef');
+  description.source.disclosureAcknowledged = false;
+  assert.throws(() => extract('publicDescriptionRef', description), /expected const true/);
+
+  const representation = await loadCase('representationManifestRef');
+  representation.source.entries[0].logicalName = '../escape';
+  assert.throws(() => extract('representationManifestRef', representation), /forbidden path segment/);
+
+  const share = await loadCase('shareCommitment');
+  share.artifactBytes[8] = 2;
+  assert.throws(() => extract('shareCommitment', share), /body coordinate differs/);
+
+  const request = await loadCase('signatureRequestMatchingDigest');
+  const originalRequest = extract('signatureRequestMatchingDigest', request);
+  request.source.purpose = 'archive-state-approval';
+  const substitutedRequest = extract('signatureRequestMatchingDigest', request);
+  assert.notEqual(substitutedRequest.digestValue, originalRequest.digestValue);
 });

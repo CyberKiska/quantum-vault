@@ -91,7 +91,29 @@
       "ownerAdr": "011",
       "eligibility": "proposed-disabled",
       "dependsOn": [],
-      "fields": null
+      "fields": [
+        {
+          "encoding": "RFC8785",
+          "id": 1,
+          "semantic": "exact closed RecoveryClosure canonical bytes",
+          "source": {
+            "kind": "canonical-source-object"
+          },
+          "type": "CANONICAL_JCS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "831789c56cbbaeb08c35463f73bde5fd1b701f3340655acbec233ca9b9760f453299af7d5ab0bbb83cc7c246dfa062a667e03f6b8bd7ea6e0d2b1982ac5ed517",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "closureCommitment"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/closureCommitment.kat.json",
+        "bundleSha3_512": "1b15b41092243127fab2c51e9591e6479d9e04ea028b24e3d04d50d92cc16af522b5778d61004e65de5cec21a7c3e2de29281447dd6e69da715be04f9973fb16",
+        "expectedDigestValue": "d7a72f6875f003ebcabc5834ebd5f8bc8190f6c32bea95277eb8b8c8a4b11522555ea86f5c90e56f1d9d1c55e48ea7e6a46d99b974092acebc6b24fe0069b430",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
     },
     {
       "id": "cohortId",
@@ -153,7 +175,41 @@
         "publicKeyRef",
         "recoveryRouteId"
       ],
-      "fields": null
+      "fields": [
+        {
+          "encoding": "ASCII",
+          "id": 1,
+          "semantic": "exact envelope frame profile identifier",
+          "source": {
+            "kind": "member-ascii",
+            "member": "envelopeFrameProfileId"
+          },
+          "type": "ASCII_ID"
+        },
+        {
+          "encoding": "RAW-OCTETS",
+          "id": 2,
+          "semantic": "exact complete validated envelope frame bytes",
+          "source": {
+            "kind": "external-artifact-bytes",
+            "maximumBytes": 1048588,
+            "minimumBytes": 14
+          },
+          "type": "OCTETS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "9542e2946b37ba2b8e17b5815e8a7442a46b993e04eeb9d9989dc1d949910481238fb71281e39e91ac1727782c5f09d5cc685e899df31d1876606c4e60c614b6",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "envelopeId"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/envelopeId.kat.json",
+        "bundleSha3_512": "2608efe07f691b6614db5de7b81fc09712b2ea071e329aa90cb69bab43641a3c08bc354dd09608bae8d03ec64c8b3eb68d11beb8cfea0338b19772a57e8c6826",
+        "expectedDigestValue": "13a2fc067b032e6ff850aa45261fdc08decf273cc85f462fedf6367c9b1a5c06d153026f7cf31a0a543a6d29ce215c41d24883584ebbafcb64f3c9310f6ffebb",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
     },
     {
       "id": "fragmentCommitment",
@@ -164,7 +220,61 @@
       "dependsOn": [
         "payloadId"
       ],
-      "fields": null
+      "fields": [
+        {
+          "encoding": "ASCII",
+          "id": 1,
+          "semantic": "exact registered fragment profile identifier",
+          "source": {
+            "kind": "member-ascii",
+            "member": "fragmentProfileId"
+          },
+          "type": "ASCII_ID"
+        },
+        {
+          "encoding": "UINT64-BE",
+          "id": 2,
+          "semantic": "fragment index",
+          "source": {
+            "kind": "member-uint64",
+            "member": "fragmentIndex"
+          },
+          "type": "UINT64"
+        },
+        {
+          "encoding": "UINT64-BE",
+          "id": 3,
+          "semantic": "exact encoded fragment length",
+          "source": {
+            "kind": "member-uint64",
+            "member": "encodedLength"
+          },
+          "type": "UINT64"
+        },
+        {
+          "encoding": "RAW-OCTETS",
+          "id": 4,
+          "semantic": "exact complete fragment bytes",
+          "source": {
+            "kind": "external-artifact-bytes",
+            "maximumBytes": 17181311004,
+            "minimumBytes": 0
+          },
+          "type": "OCTETS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "733d243721741fc98541dba7def0b22c563a5a07a6f8c8c9bed06d63219a6f384631cca40314242d513bdae2e01b8f286962177530e9dac320abce844141d10f",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "fragmentCommitment"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/fragmentCommitment.kat.json",
+        "bundleSha3_512": "ea2d7291bb774047fbbf6ad46c46864e844a3ce6349ece966e13b6690ba51d73e252900137c6cc7689342d4d49cc5d4533bd5686473354cd7b764efa7d551422",
+        "expectedDigestValue": "1fb4d5a28b3765027d061c30eba562cdd4251b135d888ff67acaa8f4ebefaed3e3e186ebe49a2216050d81da113372a79b5fec4a8d246c9c6c744a576c0ce505",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
     },
     {
       "id": "merkleLeafHash",
@@ -383,7 +493,17 @@
       "dependsOn": [
         "packageObjectId"
       ],
-      "fields": null,
+      "fields": [
+        {
+          "encoding": "RFC8785",
+          "id": 1,
+          "semantic": "exact closed ArchivePackageSnapshotManifest canonical bytes",
+          "source": {
+            "kind": "canonical-source-object"
+          },
+          "type": "CANONICAL_JCS"
+        }
+      ],
       "canonicalManifestMembers": [
         "criticalRoots",
         "inventory",
@@ -394,7 +514,19 @@
         "version"
       ],
       "forbiddenIdentity": "inventory-only",
-      "excludesOwnReference": true
+      "excludesOwnReference": true,
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "33c6c7a190bdc8b9c9a6292b2780e755703254e6055a75d35306cc1e5336cf79f6d17d96a841d409b5eee02ba827b258edac88e23ff43cd36e6a6aecffc42e84",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "packageSnapshotId"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/packageSnapshotId.kat.json",
+        "bundleSha3_512": "37ed6d293d76bab4bdced5cd4213b679a2542e42bdcd658e869ff64900a4f3470ab1931014cfaeed3bf45980241cca922ad6d53368891e7a3836dfb74972c67b",
+        "expectedDigestValue": "0618112979a50361f0dd216ab625202ca6af5ead4c9cc8389b19f6501764293e5c33102dc442c7744c8982b2db295fa764cd68d6cb6737ea7f992452b9042bd0",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
     },
     {
       "id": "participantSetId",
@@ -436,7 +568,41 @@
       "ownerAdr": "009",
       "eligibility": "proposed-disabled",
       "dependsOn": [],
-      "fields": null
+      "fields": [
+        {
+          "encoding": "ASCII",
+          "id": 1,
+          "semantic": "exact immutable payload frame profile identifier",
+          "source": {
+            "kind": "member-ascii",
+            "member": "payloadFrameProfileId"
+          },
+          "type": "ASCII_ID"
+        },
+        {
+          "encoding": "RAW-OCTETS",
+          "id": 2,
+          "semantic": "exact complete validated immutable payload frame bytes",
+          "source": {
+            "kind": "external-artifact-bytes",
+            "maximumBytes": 17181311004,
+            "minimumBytes": 40
+          },
+          "type": "OCTETS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "0947a83d60372b6cc6fbfc2b68758e17c43db92763d3eeb3df55991501a192bf6d9a2810f839208847cc4e1fedff84317ceba4b3d1b8fc828ec971f5f686c6b1",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "payloadId"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/payloadId.kat.json",
+        "bundleSha3_512": "234fc82c5e3e0aa837d39f73857b9c39e9930c2af7809a42edcccbd5f05bbae3c81ecaef326bae1b50c29d1e29329adf1688584fcd4bcab8b4133de39fa2ccc3",
+        "expectedDigestValue": "5692d374b2c1000d67bc5eaa39fb17e4b7308bed2f91d8b14885ed9fac8892a5d742d6e8a340270cbd17c460e0c85aecee73fc72b5c131b2d5697e9639e77f1d",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
     },
     {
       "id": "publicDescriptionRef",
@@ -445,7 +611,29 @@
       "ownerAdr": "007",
       "eligibility": "proposed-disabled",
       "dependsOn": [],
-      "fields": null
+      "fields": [
+        {
+          "encoding": "RFC8785",
+          "id": 1,
+          "semantic": "exact explicitly disclosed PublicDescription canonical bytes",
+          "source": {
+            "kind": "canonical-source-object"
+          },
+          "type": "CANONICAL_JCS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "1a862303b76a8af2739bcf27f07e537b3d30e8dfc453e4e5203815599298c4e7a3e70a208a007ea42a754d8ad5fe9264128d12b21c164c4b5dec7b8476076dbe",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "publicDescriptionRef"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/publicDescriptionRef.kat.json",
+        "bundleSha3_512": "3de64583a241182fbd61b9cb7892f6e625d0abc6fa623dfbcc3d2ec35c05856007c6cf3e2895ae2880ca7f36c51329ea9050f2978b01cf12164f6cad07876bc4",
+        "expectedDigestValue": "c92f9468893b2983e0834ffb1c655b605db6b6df6df04af0c5bb102ccb31e59874f7819135b4724d3f1c8dda5081395fce5c6f4a1cf11d69ef404e5f04a79227",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
     },
     {
       "id": "publicKeyRef",
@@ -547,7 +735,49 @@
       "ownerAdr": "007",
       "eligibility": "proposed-disabled",
       "dependsOn": [],
-      "fields": null
+      "fields": [
+        {
+          "encoding": "ASCII",
+          "id": 1,
+          "semantic": "exact private representation profile identifier",
+          "source": {
+            "kind": "member-ascii",
+            "member": "profile"
+          },
+          "type": "ASCII_ID"
+        },
+        {
+          "encoding": "RAW-OCTETS",
+          "id": 2,
+          "semantic": "exact 32-byte representation salt",
+          "source": {
+            "kind": "member-hex-octets",
+            "member": "salt"
+          },
+          "type": "OCTETS"
+        },
+        {
+          "encoding": "RFC8785",
+          "id": 3,
+          "semantic": "exact closed private representation manifest canonical bytes",
+          "source": {
+            "kind": "canonical-source-object"
+          },
+          "type": "CANONICAL_JCS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "946f83d27c2e6a93472cc7795ebb67858fe3b89c817c4e07ea7dc87086f6f2ebd439189dd6db07020525efdd666f660448292ab0c1b7854d0d10dc3f1aea1dd0",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "representationManifestRef"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/representationManifestRef.kat.json",
+        "bundleSha3_512": "71f5c436a61f99464931565786b729793935f019c41232b0551e680456391afc1ce9111570ebfc5e1ff8f2ab569ba5fcf126a089c88848845a4c52d8b0c68881",
+        "expectedDigestValue": "713a17991c444eaa379d7760d1da649e557ed06bbb8ef678383cbf5d08764459730b569049ec02130505bf746b853bf202d4ce01fee620ee230873b705838c13",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
     },
     {
       "id": "shareCommitment",
@@ -556,7 +786,61 @@
       "ownerAdr": "011",
       "eligibility": "proposed-disabled",
       "dependsOn": [],
-      "fields": null
+      "fields": [
+        {
+          "encoding": "ASCII",
+          "id": 1,
+          "semantic": "exact registered share profile identifier",
+          "source": {
+            "kind": "member-ascii",
+            "member": "shareProfileId"
+          },
+          "type": "ASCII_ID"
+        },
+        {
+          "encoding": "UINT64-BE",
+          "id": 2,
+          "semantic": "nonzero GF(256) share coordinate",
+          "source": {
+            "kind": "member-uint64",
+            "member": "shareCoordinate"
+          },
+          "type": "UINT64"
+        },
+        {
+          "encoding": "UINT64-BE",
+          "id": 3,
+          "semantic": "exact encoded share length",
+          "source": {
+            "kind": "member-uint64",
+            "member": "encodedLength"
+          },
+          "type": "UINT64"
+        },
+        {
+          "encoding": "RAW-OCTETS",
+          "id": 4,
+          "semantic": "exact complete fixed-width share bytes",
+          "source": {
+            "kind": "external-artifact-bytes",
+            "maximumBytes": 41,
+            "minimumBytes": 41
+          },
+          "type": "OCTETS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "43e05fb75adbefdfd272e227f2f2d708bc3821f8b7d355e2b2e8df25b70916f0d82ce1537d4cb74c7c00257e5925188a61766adeedacc4bc825c7c6817f88184",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "shareCommitment"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/shareCommitment.kat.json",
+        "bundleSha3_512": "00bcee367581e6cb6c49d6080a0782561e6d98dccf1bed2a8cdbd4afb59a2846d51fe9f666576e73b79e820c199e2952798feb81ee2347fb92764be60e18b123",
+        "expectedDigestValue": "1aa2d6e92d8e61ed681f80e1ed4ece0f673153d01279b0c791b67677225de91d5b527b39f5f640e9ec03f8979b03549e4022d834a59cf9ab7750446eb06b285c",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
     },
     {
       "id": "signatureRequestMatchingDigest",
@@ -567,7 +851,39 @@
       "dependsOn": [
         "publicKeyRef"
       ],
-      "fields": null
+      "fields": [
+        {
+          "encoding": "ASCII",
+          "id": 1,
+          "semantic": "exact signing-request transport profile identifier",
+          "source": {
+            "kind": "literal-ascii",
+            "value": "QV-SIGNATURE-REQUEST-v1"
+          },
+          "type": "ASCII_ID"
+        },
+        {
+          "encoding": "RFC8785",
+          "id": 2,
+          "semantic": "exact canonical SignatureInput bytes; transport matching only and never a signature prehash",
+          "source": {
+            "kind": "canonical-source-object"
+          },
+          "type": "CANONICAL_JCS"
+        }
+      ],
+      "sourceContract": {
+        "bundlePath": "docs/schema/v3/preimage-sources/registry.json",
+        "entrySha3_512": "786cc2b3bb01cd1b786df4977a2ae56b4da501bfa85eeca7276d24603034b291866429cb312ea528983e08718f4a2c015500c9b305843fea3815b7c024df7c18",
+        "format": "quantum-vault-v3-preimage-source-registry/v1",
+        "preimageId": "signatureRequestMatchingDigest"
+      },
+      "conformanceVector": {
+        "bundlePath": "docs/schema/corpus/v3/preimages/signatureRequestMatchingDigest.kat.json",
+        "bundleSha3_512": "13ba70ea7f52dfa33b2bab895a7f787e36bd67ba740c245056970ac73a7507cab32b64f6386311dd4bc9d10a3f4c0aa9c1e210148ec9f760d454bcd57220f8b4",
+        "expectedDigestValue": "d587bf7e41190aa5f6de0785ace16e86da58a04e2776b4499e7bc05e0fccc9e9927146b8f42b8f2412c76696e371159c5a684a0d8a12e3d997714aada344c296",
+        "vectorProfile": "QV-PREIMAGE-KAT-v1"
+      }
     },
     {
       "id": "sourceEvidenceId",

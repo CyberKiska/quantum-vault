@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/share-commitment-source.schema.json",
+  "title": "Quantum Vault v3 proposed-disabled recovery-share commitment source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["encodedLength", "shareCoordinate", "shareProfileId"],
+  "properties": {
+    "encodedLength": { "const": 41 },
+    "shareCoordinate": { "type": "integer", "minimum": 1, "maximum": 255 },
+    "shareProfileId": { "const": "QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1" }
+  }
+}

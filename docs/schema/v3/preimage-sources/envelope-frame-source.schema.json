@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/envelope-frame-source.schema.json",
+  "title": "Quantum Vault v3 proposed-disabled envelope identity source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["envelopeFrameProfileId"],
+  "properties": {
+    "envelopeFrameProfileId": { "const": "QV-ENVELOPE-FRAME-v1" }
+  }
+}

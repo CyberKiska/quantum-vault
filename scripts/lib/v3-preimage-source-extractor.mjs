@@ -7,18 +7,23 @@ import { createSchemaRegistry } from './json-schema-lite.mjs';
 import { encodeV3PreimageKatFrame } from './v3-preimage-kat.mjs';
 import { parseJsonBytesStrict } from './strict-json.mjs';
 import { validateV3MlKem1024RawEncapsulationKey } from './v3-ml-kem-key-profile.mjs';
+import {
+  parseV3CandidateEnvelopeFrame,
+  parseV3CandidatePayloadFrame,
+} from './v3-crypto-suite-composition.mjs';
 
 const SOURCE_REGISTRY_PATH = 'docs/schema/v3/preimage-sources/registry.json';
 const PREIMAGE_REGISTRY_PATH = 'docs/schema/v3/registry/preimages.json';
 const OBJECT_TYPE_REGISTRY_PATH = 'docs/schema/v3/registry/object-types.json';
 const CONTROL_REGISTRY_MAX_BYTES = 1024 * 1024;
 const SOURCE_SCHEMA_MAX_BYTES = 16 * 1024 * 1024;
-const SOURCE_REGISTRY_TRANSITION_SHA3_512 = 'cb6995dd1a4ebcd6c2e4680af1d59a772392ee1480781f4d002517646519b7892bdb5c29868b8f46c2fb1630f69d2ddb826b7149a8d518af7e00bed5265c53a4';
+const SOURCE_REGISTRY_TRANSITION_SHA3_512 = 'be5bdcad0c9b9a39fede1a559243db817d52f6887e9200db07b5e8141e65c1e51e7794cb06efa9023b9371d21cecf25b199d1d2a8668f6676011c3b61316a7f8';
 const SOURCE_PATH = /^docs\/schema\/v3\/[A-Za-z0-9._/-]+\.schema\.json$/;
 const CONTROL_PATH = /^docs\/schema\/v3\/[A-Za-z0-9._/-]+\.json$/;
 const SHA3_512_HEX = /^[0-9a-f]{128}$/;
 const ASCII_ID = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
 const WHOLE_HEX = /^(?:[0-9a-f]{2})*$/;
+const MAX_STREAMED_PREIMAGE_BYTES = 64 * 1024 * 1024 * 1024;
 const EXPECTED_G0_PREIMAGES = Object.freeze([
   'buildArtifactId',
   'ceremonyResultId',
@@ -248,7 +253,7 @@ function validateFieldSource(field, label) {
     assertExactKeys(source, ['kind', 'maximumBytes', 'minimumBytes'], `${label}.source`);
     assert(field.type === 'OCTETS', `${label} artifact source must use OCTETS`);
     assert(Number.isSafeInteger(source.minimumBytes) && source.minimumBytes >= 0, `${label}.source.minimumBytes is invalid`);
-    assert(Number.isSafeInteger(source.maximumBytes) && source.maximumBytes >= source.minimumBytes && source.maximumBytes <= 16 * 1024 * 1024, `${label}.source.maximumBytes is invalid`);
+    assert(Number.isSafeInteger(source.maximumBytes) && source.maximumBytes >= source.minimumBytes && source.maximumBytes <= MAX_STREAMED_PREIMAGE_BYTES, `${label}.source.maximumBytes is invalid`);
   } else {
     throw new Error(`${label}.source.kind is unsupported`);
   }
@@ -259,7 +264,22 @@ function validateEntry(entry, index) {
   assertExactKeys(entry, ['fields', 'objectType', 'preimageId', 'purpose', 'semanticValidator', 'source'], label);
   assert(typeof entry.preimageId === 'string' && entry.preimageId.length > 0, `${label}.preimageId is invalid`);
   assert(ASCII_ID.test(entry.objectType) && ASCII_ID.test(entry.purpose), `${label} objectType or purpose is invalid`);
-  assert(['none', 'ceremony-result-v1', 'cohort-merkle-leaf-v1', 'custody-cohort-v1', 'ml-kem-1024-public-key-v1', 'participant-set-v1'].includes(entry.semanticValidator), `${label}.semanticValidator is unsupported`);
+  assert([
+    'none',
+    'ceremony-result-v1',
+    'cohort-merkle-leaf-v1',
+    'custody-cohort-v1',
+    'envelope-frame-v1',
+    'ml-kem-1024-public-key-v1',
+    'package-snapshot-v1',
+    'participant-set-v1',
+    'payload-fragment-v1',
+    'payload-frame-v1',
+    'recovery-closure-v1',
+    'recovery-share-v1',
+    'representation-manifest-v1',
+    'signature-input-v1',
+  ].includes(entry.semanticValidator), `${label}.semanticValidator is unsupported`);
   if (entry.source?.kind === 'fixed-schema') validateFixedSourceDescriptor(entry.source, `${label}.source`);
   else validateDispatchSourceDescriptor(entry.source, `${label}.source`);
   if (entry.preimageId === 'packageObjectId') {
@@ -527,13 +547,136 @@ function validateMlKem1024PublicKey(source) {
   validateV3MlKem1024RawEncapsulationKey(Buffer.from(source.canonicalPublicKeyBytes, 'hex'));
 }
 
+function typedReferenceKey(reference) {
+  return `${reference.objectType}\0${reference.digestAlgorithm}\0${reference.digestValue}`;
+}
+
+function assertStrictlySortedUnique(values, keyFor, label) {
+  let previous = null;
+  const seen = new Set();
+  for (const value of values) {
+    const key = keyFor(value);
+    assert(!seen.has(key), `${label} contains a duplicate`);
+    assert(previous === null || compareText(previous, key) < 0, `${label} must be strictly sorted`);
+    seen.add(key);
+    previous = key;
+  }
+}
+
+function validateRecoveryClosure(source) {
+  assertStrictlySortedUnique(source.dependencies, typedReferenceKey, 'RecoveryClosure dependencies');
+  assertStrictlySortedUnique(source.requiredRoots, (root) => root.role, 'RecoveryClosure required roots');
+  const expectedTypes = new Map([
+    ['cohort', 'custody-cohort'],
+    ['envelope', 'envelope'],
+    ['recovery-route', 'recovery-route'],
+    ['representation-manifest', 'representation-manifest'],
+    ['state', 'archive-state'],
+  ]);
+  assert(source.requiredRoots.length === expectedTypes.size, 'RecoveryClosure must contain the exact five required roots');
+  const dependencyKeys = new Set(source.dependencies.map(typedReferenceKey));
+  for (const root of source.requiredRoots) {
+    assert(expectedTypes.get(root.role) === root.reference.objectType, `RecoveryClosure root ${root.role} has the wrong object type`);
+    assert(dependencyKeys.has(typedReferenceKey(root.reference)), `RecoveryClosure root ${root.role} is absent from dependencies`);
+  }
+  assert(source.dependencies.every((reference) => reference.objectType !== 'recovery-closure'), 'RecoveryClosure cannot depend on a recovery closure');
+}
+
+function validatePackageSnapshot(source) {
+  assertStrictlySortedUnique(source.inventory, typedReferenceKey, 'ArchivePackageSnapshot inventory');
+  assertStrictlySortedUnique(source.criticalRoots, (root) => root.role, 'ArchivePackageSnapshot critical roots');
+  const inventory = new Set(source.inventory.map(typedReferenceKey));
+  for (const root of source.criticalRoots) {
+    assert(inventory.has(typedReferenceKey(root.reference)), `ArchivePackageSnapshot critical root ${root.role} is absent from inventory`);
+  }
+  const profiles = new Map([
+    ['evidence-renewal', 'QV-PACKAGE-SNAPSHOT-EVIDENCE-RENEWAL-v1'],
+    ['post-acceptance', 'QV-PACKAGE-SNAPSHOT-POST-ACCEPTANCE-v1'],
+    ['pre-acceptance', 'QV-PACKAGE-SNAPSHOT-PRE-ACCEPTANCE-v1'],
+  ]);
+  assert(profiles.get(source.snapshotStage) === source.snapshotProfileId, 'ArchivePackageSnapshot stage/profile pair is unregistered');
+  if (source.snapshotStage === 'pre-acceptance') {
+    assert(source.predecessorSnapshotRef === null, 'pre-acceptance snapshot predecessor must be null');
+  } else {
+    assert(source.predecessorSnapshotRef?.objectType === 'archive-package-snapshot', 'successor snapshot requires an archive-package-snapshot predecessor');
+  }
+}
+
+function validateRepresentationManifest(source) {
+  let previous = null;
+  const names = new Set();
+  let aggregate = 0;
+  for (const entry of source.entries) {
+    const nameBytes = Buffer.from(entry.logicalName, 'utf8');
+    assert(nameBytes.byteLength <= 255 && nameBytes.every((byte) => byte >= 0x20 && byte <= 0x7e), 'representation logical name must be at most 255 printable ASCII bytes');
+    const segments = entry.logicalName.split('/');
+    assert(segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..'), 'representation logical name contains a forbidden path segment');
+    assert(!entry.logicalName.includes('\\') && !entry.logicalName.startsWith('/') && !/^[A-Za-z]:/.test(entry.logicalName), 'representation logical name is not a relative forward-slash path');
+    assert(!names.has(entry.logicalName), 'representation logical names must be unique');
+    assert(previous === null || Buffer.compare(previous, nameBytes) < 0, 'representation logical names must be strictly unsigned-byte sorted');
+    names.add(entry.logicalName);
+    previous = nameBytes;
+    aggregate += entry.length;
+    assert(Number.isSafeInteger(aggregate) && aggregate <= 17179869184, 'representation aggregate length exceeds the payload profile');
+  }
+}
+
+function validateShare(source, context) {
+  const bytes = context.artifactBytes;
+  assert(bytes instanceof Uint8Array && bytes.byteLength === source.encodedLength, 'recovery-share encoded length differs from exact share bytes');
+  assert(Buffer.from(bytes.subarray(0, 4)).equals(Buffer.from('QVSH', 'ascii'))
+    && bytes[4] === 0 && bytes[5] === 1
+    && bytes[6] === 0 && bytes[7] === 0, 'recovery-share magic, version, or reserved flags are invalid');
+  assert(bytes[8] === source.shareCoordinate, 'recovery-share body coordinate differs from commitment source');
+}
+
+function validateFragment(source, context) {
+  assert(context.artifactBytes instanceof Uint8Array && context.artifactBytes.byteLength === source.encodedLength, 'payload-fragment encoded length differs from exact fragment bytes');
+  assert(source.fragmentProfileId === 'QV-IDENTITY-PAYLOAD-FRAGMENT-v1' && source.fragmentIndex === 0, 'initial identity fragment profile permits only index zero');
+}
+
+function supportSchema(context, path) {
+  return schemaValueFor(context.schemaDocumentsByPath, path);
+}
+
+function validatePayloadFrame(_source, context) {
+  assert(context.artifactBytes instanceof Uint8Array, 'payload identity requires exact frame bytes');
+  parseV3CandidatePayloadFrame({
+    bytes: context.artifactBytes,
+    payloadSchema: supportSchema(context, 'docs/schema/v3/crypto-suite/payload-header.schema.json'),
+    schemaRegistry: context.schemaRegistry,
+  });
+}
+
+function validateEnvelopeFrame(_source, context) {
+  assert(context.artifactBytes instanceof Uint8Array, 'envelope identity requires exact frame bytes');
+  parseV3CandidateEnvelopeFrame({
+    bytes: context.artifactBytes,
+    envelopeSchema: supportSchema(context, 'docs/schema/v3/crypto-suite/envelope.schema.json'),
+    schemaRegistry: context.schemaRegistry,
+  });
+}
+
+function validateSignatureInput(source) {
+  assert(source.signerKeyRef.objectType === 'public-key', 'SignatureInput signerKeyRef must identify a public key');
+  assert(typedReferenceKey(source.signerKeyRef) !== typedReferenceKey(source.target), 'SignatureInput signer and target references must be role-distinct');
+}
+
 const SEMANTIC_VALIDATORS = Object.freeze({
   'none': () => {},
   'ceremony-result-v1': validateCeremonyResult,
   'cohort-merkle-leaf-v1': validateMerkleLeaf,
   'custody-cohort-v1': validateCustodyCohort,
+  'envelope-frame-v1': validateEnvelopeFrame,
   'ml-kem-1024-public-key-v1': validateMlKem1024PublicKey,
+  'package-snapshot-v1': validatePackageSnapshot,
   'participant-set-v1': validateParticipantSet,
+  'payload-fragment-v1': validateFragment,
+  'payload-frame-v1': validatePayloadFrame,
+  'recovery-closure-v1': validateRecoveryClosure,
+  'recovery-share-v1': validateShare,
+  'representation-manifest-v1': validateRepresentationManifest,
+  'signature-input-v1': validateSignatureInput,
 });
 
 function selectSourceSchema(contract, entry, source) {
@@ -611,7 +754,11 @@ export function extractV3PreimageSource({ contract, preimageId, sourceBytes, art
   const selectedSchema = schemaValueFor(verified.schemaDocumentsByPath, selectedSchemaPath);
   verified.schemaRegistry.validate(selectedSchema.$id, source);
   const canonicalSourceBytes = assertCanonicalSize(source, entry.source.maximumJsonBytes, `preimage ${preimageId}`);
-  SEMANTIC_VALIDATORS[entry.semanticValidator](source);
+  SEMANTIC_VALIDATORS[entry.semanticValidator](source, {
+    artifactBytes: artifactSnapshot,
+    schemaDocumentsByPath: verified.schemaDocumentsByPath,
+    schemaRegistry: verified.schemaRegistry,
+  });
   const needsArtifact = entry.fields.some((field) => field.source.kind === 'external-artifact-bytes');
   assert(needsArtifact || artifactSnapshot === undefined, `preimage ${preimageId} forbids hand-injected artifact bytes`);
   const fields = entry.fields.map((field) => deriveField(field, source, canonicalSourceBytes, artifactSnapshot));

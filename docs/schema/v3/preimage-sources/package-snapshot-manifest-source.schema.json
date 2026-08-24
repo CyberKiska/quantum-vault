@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/package-snapshot-manifest-source.schema.json",
+  "title": "Quantum Vault v3 proposed-disabled archive package snapshot manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["criticalRoots", "inventory", "predecessorSnapshotRef", "schema", "snapshotProfileId", "snapshotStage", "version"],
+  "properties": {
+    "criticalRoots": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/criticalRoot" }
+    },
+    "inventory": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4096,
+      "items": { "$ref": "../common-types.schema.json#/$defs/typedReference" }
+    },
+    "predecessorSnapshotRef": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "allOf": [
+            { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+            { "properties": { "objectType": { "const": "archive-package-snapshot" } } }
+          ]
+        }
+      ]
+    },
+    "schema": { "const": "quantum-vault-archive-package-snapshot-manifest/v3" },
+    "snapshotProfileId": { "$ref": "../common-types.schema.json#/$defs/asciiId" },
+    "snapshotStage": { "enum": ["evidence-renewal", "post-acceptance", "pre-acceptance"] },
+    "version": { "const": 3 }
+  },
+  "$defs": {
+    "criticalRoot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reference", "role"],
+      "properties": {
+        "reference": { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        "role": { "$ref": "../common-types.schema.json#/$defs/asciiId" }
+      }
+    }
+  }
+}

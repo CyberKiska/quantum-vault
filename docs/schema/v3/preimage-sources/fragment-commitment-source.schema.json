@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/fragment-commitment-source.schema.json",
+  "title": "Quantum Vault v3 proposed-disabled payload-fragment commitment source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["encodedLength", "fragmentIndex", "fragmentProfileId"],
+  "properties": {
+    "encodedLength": { "type": "integer", "minimum": 0, "maximum": 17181311004 },
+    "fragmentIndex": { "type": "integer", "minimum": 0, "maximum": 254 },
+    "fragmentProfileId": { "const": "QV-IDENTITY-PAYLOAD-FRAGMENT-v1" }
+  }
+}

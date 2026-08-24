@@ -9,6 +9,14 @@
       "sha3_512": "d4f76d1348249ade2cf2396cbe300d1c2ad4877471307b420f3a5fc605713af6d1a3640fd7b79c4a24dd3a2dd9c22e539912a6ad8254eb63cf54177854d60994"
     },
     {
+      "bundlePath": "docs/schema/v3/crypto-suite/envelope.schema.json",
+      "sha3_512": "83bfaeb95f16d69f48caeff313682526f5eea920ba4c310555ac3e4fa6c79258fcf46cfba1f91ba8ab6ac53998e86847e9b5d0425487eadc62ace510d98b27a8"
+    },
+    {
+      "bundlePath": "docs/schema/v3/crypto-suite/payload-header.schema.json",
+      "sha3_512": "68859f48c612a3c17b2a80e848a7415c0c57ed563c7185dc55332961ea475caaba34ce16fd03dd2f2f523cdb0c00104e8c44dadce818f6aa242d614c940f71a7"
+    },
+    {
       "bundlePath": "docs/schema/v3/release-evidence/common.schema.json",
       "sha3_512": "ee2a31f76be2cab6f6021c03b2401dffbaa6c70a6fd00771f412c91b73aa86c2925753dc77ee4e278cff225971e52fb472b67335025c760c85986b6d7b7b750f"
     }
@@ -46,6 +54,21 @@
       ]
     },
     {
+      "preimageId": "closureCommitment",
+      "objectType": "recovery-closure",
+      "purpose": "recovery-closure-id/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 1048576,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/recovery-closure-source.schema.json",
+        "schemaSha3_512": "9e4394530781dfc0368b301dddbd3d0a929bee9dde2d3325a0e234c5d426fc26322555d411c818f228d57ead445cf0ec594bcb42eb982e9e308e6784c31b3257"
+      },
+      "semanticValidator": "recovery-closure-v1",
+      "fields": [
+        { "id": 1, "type": "CANONICAL_JCS", "source": { "kind": "canonical-source-object" } }
+      ]
+    },
+    {
       "preimageId": "cohortId",
       "objectType": "custody-cohort",
       "purpose": "custody-cohort-id/v1",
@@ -58,6 +81,40 @@
       "semanticValidator": "custody-cohort-v1",
       "fields": [
         { "id": 1, "type": "CANONICAL_JCS", "source": { "kind": "canonical-source-object" } }
+      ]
+    },
+    {
+      "preimageId": "envelopeId",
+      "objectType": "envelope",
+      "purpose": "envelope-id/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 4096,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/envelope-frame-source.schema.json",
+        "schemaSha3_512": "c3d03f36722bae894787957e374f2807f322d20f80e43329af156da15122cd1abb03f117a202ecee8bfa53f047c23a55062088fd30732ada0322d0fe56f6cd62"
+      },
+      "semanticValidator": "envelope-frame-v1",
+      "fields": [
+        { "id": 1, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "envelopeFrameProfileId" } },
+        { "id": 2, "type": "OCTETS", "source": { "kind": "external-artifact-bytes", "maximumBytes": 1048588, "minimumBytes": 14 } }
+      ]
+    },
+    {
+      "preimageId": "fragmentCommitment",
+      "objectType": "payload-fragment",
+      "purpose": "payload-fragment-commitment/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 4096,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/fragment-commitment-source.schema.json",
+        "schemaSha3_512": "234cc90bd395b93f9ab85ebbd5c61f913c9a0d0109bcdb05768d530545a450007295ced2bd8fc0ccb8f0eed580d15135069fea6c177669199657f79d1c0a2c66"
+      },
+      "semanticValidator": "payload-fragment-v1",
+      "fields": [
+        { "id": 1, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "fragmentProfileId" } },
+        { "id": 2, "type": "UINT64", "source": { "kind": "member-uint64", "member": "fragmentIndex" } },
+        { "id": 3, "type": "UINT64", "source": { "kind": "member-uint64", "member": "encodedLength" } },
+        { "id": 4, "type": "OCTETS", "source": { "kind": "external-artifact-bytes", "maximumBytes": 17181311004, "minimumBytes": 0 } }
       ]
     },
     {
@@ -139,6 +196,21 @@
       ]
     },
     {
+      "preimageId": "packageSnapshotId",
+      "objectType": "archive-package-snapshot",
+      "purpose": "package-snapshot-id/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 1048576,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/package-snapshot-manifest-source.schema.json",
+        "schemaSha3_512": "7dacd148c3ed464c132ce1cf241670b2d39a4ca67f46f57c4d6b3938ec884a79a1a17f658b8637581f88d358024b3e6f19c6e44c13792cfbaf3111dc15ed3cec"
+      },
+      "semanticValidator": "package-snapshot-v1",
+      "fields": [
+        { "id": 1, "type": "CANONICAL_JCS", "source": { "kind": "canonical-source-object" } }
+      ]
+    },
+    {
       "preimageId": "participantSetId",
       "objectType": "participant-set",
       "purpose": "participant-set-id/v1",
@@ -149,6 +221,37 @@
         "schemaSha3_512": "512d8c915be01660bf071e137405a262eb9430819a3b689efeb3342b1bf43c9704c0ac51496e79278c308de4159a6fd04a9bd08b8c227803687f95dc13b5b035"
       },
       "semanticValidator": "participant-set-v1",
+      "fields": [
+        { "id": 1, "type": "CANONICAL_JCS", "source": { "kind": "canonical-source-object" } }
+      ]
+    },
+    {
+      "preimageId": "payloadId",
+      "objectType": "immutable-payload",
+      "purpose": "payload-id/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 4096,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/payload-frame-source.schema.json",
+        "schemaSha3_512": "0c98a9ed508918e2041d383ae4da9761207a0bf7b976b3d703a45cc08957c32ce65dc44e72af221ab1f94b340300df0a0e4c040a3a1030fb7ab8b8537753dbd6"
+      },
+      "semanticValidator": "payload-frame-v1",
+      "fields": [
+        { "id": 1, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "payloadFrameProfileId" } },
+        { "id": 2, "type": "OCTETS", "source": { "kind": "external-artifact-bytes", "maximumBytes": 17181311004, "minimumBytes": 40 } }
+      ]
+    },
+    {
+      "preimageId": "publicDescriptionRef",
+      "objectType": "public-description",
+      "purpose": "public-description-id/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 8192,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/public-description-source.schema.json",
+        "schemaSha3_512": "2ec32869cd6d2170d733b6da53d96e3571400d3e9ca1c6a831736cd0cb64d498cb7452202d2012cd23eeb6f2e71498b7a7205ddd926204923839c5805edcf208"
+      },
+      "semanticValidator": "none",
       "fields": [
         { "id": 1, "type": "CANONICAL_JCS", "source": { "kind": "canonical-source-object" } }
       ]
@@ -187,6 +290,57 @@
       ]
     },
     {
+      "preimageId": "representationManifestRef",
+      "objectType": "representation-manifest",
+      "purpose": "representation-manifest-commitment/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 1048576,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/representation-manifest-source.schema.json",
+        "schemaSha3_512": "4cf98a3c141aba8a42757c8fb85970854b02a23aa1459dd8bf062fe63b3f9a9a493d9842654d2f0c6d443addd28cc3f2efeb2de1b3791db0a68886a43360b234"
+      },
+      "semanticValidator": "representation-manifest-v1",
+      "fields": [
+        { "id": 1, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "profile" } },
+        { "id": 2, "type": "OCTETS", "source": { "kind": "member-hex-octets", "member": "salt" } },
+        { "id": 3, "type": "CANONICAL_JCS", "source": { "kind": "canonical-source-object" } }
+      ]
+    },
+    {
+      "preimageId": "shareCommitment",
+      "objectType": "recovery-share",
+      "purpose": "recovery-share-commitment/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 4096,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/share-commitment-source.schema.json",
+        "schemaSha3_512": "005e84943c082e5f9f40a4b6f09740302c66f73dbf5b88e92ece61f2642e553ac24406cde6ee2a420ad6fcc55af587624fccdbfdc6ddef402e4349fb0050d35b"
+      },
+      "semanticValidator": "recovery-share-v1",
+      "fields": [
+        { "id": 1, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "shareProfileId" } },
+        { "id": 2, "type": "UINT64", "source": { "kind": "member-uint64", "member": "shareCoordinate" } },
+        { "id": 3, "type": "UINT64", "source": { "kind": "member-uint64", "member": "encodedLength" } },
+        { "id": 4, "type": "OCTETS", "source": { "kind": "external-artifact-bytes", "maximumBytes": 41, "minimumBytes": 41 } }
+      ]
+    },
+    {
+      "preimageId": "signatureRequestMatchingDigest",
+      "objectType": "signature-request-match",
+      "purpose": "signature-request-match/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 1048576,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/signature-input-source.schema.json",
+        "schemaSha3_512": "8fa69edf9070fa217d36c2d7f1bc973beee8c79f716a3fdef16bfb4806c71fc16c74104f9ec3b524e90723b40b92bf2345572d964da8e895a3ea34d422454170"
+      },
+      "semanticValidator": "signature-input-v1",
+      "fields": [
+        { "id": 1, "type": "ASCII_ID", "source": { "kind": "literal-ascii", "value": "QV-SIGNATURE-REQUEST-v1" } },
+        { "id": 2, "type": "CANONICAL_JCS", "source": { "kind": "canonical-source-object" } }
+      ]
+    },
+    {
       "preimageId": "stateId",
       "objectType": "archive-state",
       "purpose": "archive-state-id/v1",
@@ -202,15 +356,5 @@
       ]
     }
   ],
-  "residuals": [
-    { "preimageId": "closureCommitment", "ownerAdr": "011", "blockingDecisions": ["exact closed RecoveryClosure schema", "exact numeric field table"] },
-    { "preimageId": "envelopeId", "ownerAdr": "009", "blockingDecisions": ["exact envelope binary grammar", "exact numeric field table"] },
-    { "preimageId": "fragmentCommitment", "ownerAdr": "011", "blockingDecisions": ["accepted fragment profile and codec", "exact numeric field table"] },
-    { "preimageId": "packageSnapshotId", "ownerAdr": "006", "blockingDecisions": ["exact snapshot stage and critical-root profiles", "exact closed manifest schema", "exact numeric field table"] },
-    { "preimageId": "payloadId", "ownerAdr": "009", "blockingDecisions": ["exact payload binary grammar", "exact numeric field table"] },
-    { "preimageId": "publicDescriptionRef", "ownerAdr": "007", "blockingDecisions": ["exact closed PublicDescription schema", "exact numeric field table"] },
-    { "preimageId": "representationManifestRef", "ownerAdr": "007", "blockingDecisions": ["exact logical-name normalization profile", "exact numeric field table"] },
-    { "preimageId": "shareCommitment", "ownerAdr": "011", "blockingDecisions": ["exact GF(256) share profile and encoding", "exact numeric field table"] },
-    { "preimageId": "signatureRequestMatchingDigest", "ownerAdr": "010", "blockingDecisions": ["exact request profile", "exact numeric field table"] }
-  ]
+  "residuals": []
 }
