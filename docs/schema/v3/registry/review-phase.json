@@ -24,7 +24,7 @@
   ],
   "groundworkBaselineRef": {
     "digestAlgorithm": "SHA3-512",
-    "digestValue": "7591e6163c71a1e39f7c677a2455ebad6766c5a35f11cea6e2f65d1d5708de97c32163e319608f4c124945d083332fdcd359392bcbdb5c86cf6816350d65dbcb",
+    "digestValue": "329f917348aac4df529fed80f8d244796ac8cce49be90591afacc7fec3cb757f831fa7e777b532f8836a73fae9d573488f410717bf07b8a14c4c4dc8e0711e9e",
     "preimageProfile": "QV-G0-CODE-BASELINE-JCS-v2"
   },
   "claimLimits": [
