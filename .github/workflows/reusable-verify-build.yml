@@ -139,6 +139,9 @@ jobs:
       - name: Browser tests
         run: npm run test:browser
 
+      - name: V3 offline browser digest benchmark
+        run: npm run v3:digest-benchmark:browser
+
       - name: Upload artifact
         if: ${{ inputs.upload-pages-artifact }}
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
@@ -170,6 +173,9 @@ jobs:
 
       - name: Run exact Node provider KATs
         run: npm run v3:provider-selftest:require-exact-node
+
+      - name: Run exact Node digest benchmark
+        run: npm run v3:digest-benchmark
 
       - name: Run V3 composition KATs on exact Node
         run: npm run v3:crypto-suite-composition-kat

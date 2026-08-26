@@ -19,6 +19,7 @@ test('private review bundle is deterministic and binds gate-defining sources', a
     'docs/schema/v3/registry/review-findings.json',
     'docs/schema/v3/registry/review-phase.json',
     '.gitattributes',
+    'scripts/benchmark-digest-profile.mjs',
     'scripts/lib/strict-json.mjs',
     'scripts/lib/v3-phase.mjs',
     'scripts/provider-matrix.mjs',

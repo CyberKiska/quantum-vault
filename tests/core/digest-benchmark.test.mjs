@@ -5,6 +5,7 @@ import { before, test } from 'node:test';
 import { V3_PAYLOAD_MAXIMUM_BYTES } from '../../src/core/crypto/constants.js';
 import {
   V3_DIGEST_BENCHMARK_BOUNDARY_BYTES,
+  V3_DIGEST_BENCHMARK_BROWSER_NETWORK_POLICY,
   V3_DIGEST_BENCHMARK_FORMAT,
   V3_DIGEST_BENCHMARK_STATUS,
   createV3DigestBenchmarkConfiguration,
@@ -73,6 +74,7 @@ test('digest benchmark covers primitive/framed boundaries, partitions, throughpu
   assert.equal(report.productionEligible, false);
   assert.equal(report.releaseEligible, false);
   assert.equal(report.conformingBytesEnabled, false);
+  assert.equal(new Date(report.measuredAt).toISOString(), report.measuredAt);
   assert.deepEqual(report.persistencePolicy, {
     contentAddressed: false,
     exportedByDefault: false,
@@ -143,4 +145,31 @@ test('digest benchmark rejects forged provider enablement before provider execut
     (error) => error?.code === 'provider-contract-invalid',
   );
   assert.equal(called, false);
+});
+
+test('digest benchmark rejects insecure or network-active browser runtimes', async () => {
+  const runtime = {
+    browser: 'test-browser',
+    browserVersion: '1.0.0',
+    kind: 'browser',
+    networkPolicy: V3_DIGEST_BENCHMARK_BROWSER_NETWORK_POLICY,
+    networkRequests: 0,
+    platform: 'test-platform',
+    secureContext: true,
+    userAgent: 'test-agent',
+  };
+  for (const mutation of [
+    { secureContext: false },
+    { networkRequests: 1 },
+    { networkPolicy: 'allow-network' },
+  ]) {
+    await assert.rejects(
+      () => runV3DigestProfileBenchmark({
+        configuration: testConfiguration(),
+        digestProvider: provider,
+        runtime: { ...runtime, ...mutation },
+      }),
+      TypeError,
+    );
+  }
 });

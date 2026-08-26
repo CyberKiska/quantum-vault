@@ -18,6 +18,8 @@ import {
 export const V3_DIGEST_BENCHMARK_FORMAT =
   'quantum-vault-v3-digest-profile-benchmark-report/v1';
 export const V3_DIGEST_BENCHMARK_STATUS = 'observational-exploratory-disabled';
+export const V3_DIGEST_BENCHMARK_BROWSER_NETWORK_POLICY =
+  'locally-fulfilled-loopback-harness-abort-all-other-requests';
 export const V3_DIGEST_BENCHMARK_BOUNDARY_BYTES = Object.freeze([0, 71, 72, 73]);
 
 const PUBLIC_INPUT_BYTE = 0xa5;
@@ -70,23 +72,28 @@ function normalizeRuntime(runtime) {
   if (!runtime || typeof runtime !== 'object' || Array.isArray(runtime)) fail('runtime is invalid');
   if (runtime.kind === 'node') {
     exactKeys(runtime, [
-      'architecture', 'kind', 'nodeVersion', 'npmVersion', 'opensslVersion', 'platform',
+      'architecture', 'kind', 'nodeVersion', 'opensslVersion', 'packageManager', 'platform',
     ], 'Node runtime');
     return Object.freeze({
       architecture: boundedRuntimeString(runtime.architecture, 'runtime architecture'),
       kind: 'node',
       nodeVersion: boundedRuntimeString(runtime.nodeVersion, 'Node version'),
-      npmVersion: boundedRuntimeString(runtime.npmVersion, 'npm version'),
       opensslVersion: boundedRuntimeString(runtime.opensslVersion, 'OpenSSL version'),
+      packageManager: boundedRuntimeString(runtime.packageManager, 'package manager'),
       platform: boundedRuntimeString(runtime.platform, 'runtime platform'),
     });
   }
   if (runtime.kind === 'browser') {
     exactKeys(runtime, [
       'browser', 'browserVersion', 'kind', 'networkPolicy', 'networkRequests', 'platform',
-      'userAgent',
+      'secureContext', 'userAgent',
     ], 'browser runtime');
     safeInteger(runtime.networkRequests, 'runtime networkRequests');
+    if (runtime.networkPolicy !== V3_DIGEST_BENCHMARK_BROWSER_NETWORK_POLICY) {
+      fail('browser runtime network policy is invalid');
+    }
+    if (runtime.networkRequests !== 0) fail('browser runtime attempted network access');
+    if (runtime.secureContext !== true) fail('browser runtime must be a secure context');
     return Object.freeze({
       browser: boundedRuntimeString(runtime.browser, 'browser name'),
       browserVersion: boundedRuntimeString(runtime.browserVersion, 'browser version'),
@@ -94,6 +101,7 @@ function normalizeRuntime(runtime) {
       networkPolicy: boundedRuntimeString(runtime.networkPolicy, 'browser network policy'),
       networkRequests: runtime.networkRequests,
       platform: boundedRuntimeString(runtime.platform, 'browser platform'),
+      secureContext: true,
       userAgent: boundedRuntimeString(runtime.userAgent, 'browser user agent'),
     });
   }
@@ -591,6 +599,7 @@ export async function runV3DigestProfileBenchmark({
         checkedConfiguration.maximumArtifactMeasuredBytes === V3_PAYLOAD_MAXIMUM_BYTES,
       preflight: checkMaximumPreflight(),
     }),
+    measuredAt: new Date().toISOString(),
     operationallyEnabled: false,
     partitions,
     persistencePolicy: Object.freeze({
