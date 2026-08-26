@@ -65,7 +65,7 @@
     "v3:preimage-kats": "node scripts/verify-v3-preimage-kats.mjs",
     "v3:preimage-kats:generate": "node scripts/generate-v3-preimage-kats.mjs",
     "v3:browser-contract": "node scripts/verify-v3-browser-contract.mjs",
-    "v3:provider-matrix": "node scripts/verify-v3-provider-matrix.mjs",
+    "v3:provider-matrix": "node scripts/provider-matrix.mjs",
     "v3:provider-boundary": "node scripts/verify-crypto-provider-boundary.mjs",
     "v3:provider-selftest": "node scripts/provider-selftest.mjs",
     "v3:provider-selftest:require-exact-node": "node scripts/provider-selftest.mjs --require-exact-node",

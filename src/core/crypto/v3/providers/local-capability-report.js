@@ -1,3 +1,4 @@
+import { canonicalizeJsonToBytes } from '../../manifest/jcs.js';
 import { parseJsonBytesStrict } from '../../manifest/strict-json.js';
 import {
   V3_PROVIDER_ERROR_CODES,
@@ -151,4 +152,8 @@ export function createV3LocalCapabilityReport({
 export function parseV3LocalCapabilityReport(bytes) {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > 1024 * 1024) failContract();
   return validateV3LocalCapabilityReport(parseJsonBytesStrict(bytes, { maxDepth: 16 }));
+}
+
+export function serializeV3LocalCapabilityReport(report) {
+  return canonicalizeJsonToBytes(validateV3LocalCapabilityReport(report));
 }

@@ -9,6 +9,7 @@ import { bindExploratoryPlanToImplementationManifest } from '../../src/core/cryp
 import {
   createV3LocalCapabilityReport,
   parseV3LocalCapabilityReport,
+  serializeV3LocalCapabilityReport,
 } from '../../src/core/crypto/v3/providers/local-capability-report.js';
 import {
   buildNodeV3ExploratoryPlan,
@@ -94,9 +95,11 @@ test('ephemeral LocalCapabilityReport round-trips strict JSON without becoming r
     persistedByDefault: false,
   });
   assert.equal(Object.isFrozen(report), true);
-  const parsed = parseV3LocalCapabilityReport(new TextEncoder().encode(JSON.stringify(report)));
+  const serialized = serializeV3LocalCapabilityReport(report);
+  const parsed = parseV3LocalCapabilityReport(serialized);
   assert.equal(JSON.stringify(parsed), JSON.stringify(report));
   assert.equal(Object.getPrototypeOf(parsed), null);
+  assert.deepEqual(serializeV3LocalCapabilityReport(parsed), serialized);
   const forged = structuredClone(report);
   forged.persistencePolicy.persistedByDefault = true;
   assert.throws(() => parseV3LocalCapabilityReport(new TextEncoder().encode(JSON.stringify(forged))));

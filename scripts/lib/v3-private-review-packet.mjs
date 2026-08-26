@@ -73,6 +73,7 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/lib/v3-release-evidence-graph.mjs',
   'scripts/lib/v3-resource-measurement-core.mjs',
   'scripts/probe-v3-provider-candidates.mjs',
+  'scripts/provider-matrix.mjs',
   'scripts/provider-selftest.mjs',
   'scripts/schema-fixtures.mjs',
   'scripts/selftest.mjs',
