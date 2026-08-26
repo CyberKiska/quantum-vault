@@ -1193,7 +1193,7 @@ function buildDecoratedSignatureEnvelope(txXdr, publicKeyBytes, signatureBytes) 
   return writer.finish();
 }
 
-async function buildStellarXdrSignatureFixture(messageBytes, signerMaterial = null) {
+export async function buildStellarXdrSignatureFixture(messageBytes, signerMaterial = null) {
   const material = signerMaterial || await createStellarSignerMaterial();
   const { hashes, digestEntries } = await buildStellarDigestFixture(messageBytes);
   const txXdr = buildStellarManageDataTransaction(material.publicKeyBytes, digestEntries);
