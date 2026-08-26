@@ -94,6 +94,9 @@ jobs:
       - name: V3 candidate registries
         run: npm run v3:registries
 
+      - name: V3 digest architecture boundary
+        run: npm run v3:digest-boundary
+
       - name: V3 corpus manifest
         run: npm run v3:corpus-manifest
 

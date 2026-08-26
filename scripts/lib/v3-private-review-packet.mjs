@@ -82,6 +82,7 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/test-browser.mjs',
   'scripts/verify-build.mjs',
   'scripts/verify-crypto-provider-boundary.mjs',
+  'scripts/verify-digest-boundary.mjs',
   'scripts/verify-reproducible-build.mjs',
   'scripts/verify-v3-adr-completeness.mjs',
   'scripts/verify-v3-browser-contract.mjs',

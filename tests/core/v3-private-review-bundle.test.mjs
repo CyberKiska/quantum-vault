@@ -25,6 +25,7 @@ test('private review bundle is deterministic and binds gate-defining sources', a
     'scripts/provider-matrix.mjs',
     'scripts/provider-selftest.mjs',
     'scripts/verify-crypto-provider-boundary.mjs',
+    'scripts/verify-digest-boundary.mjs',
     'scripts/verify-v3-development-readiness.mjs',
     'scripts/verify-v3-g0-readiness.mjs',
   ]) assert(paths.includes(required), `private bundle omits ${required}`);

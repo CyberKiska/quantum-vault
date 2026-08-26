@@ -48,6 +48,7 @@
     "corpus:verify": "node scripts/corpus-verify.mjs",
     "v3:dependencies": "node scripts/verify-v3-decision-dependencies.mjs",
     "v3:dependencies:internal": "node scripts/verify-v3-decision-dependencies.mjs --internal",
+    "v3:digest-boundary": "node scripts/verify-digest-boundary.mjs",
     "v3:adr-completeness": "node scripts/verify-v3-adr-completeness.mjs",
     "v3:adr-completeness:internal": "node scripts/verify-v3-adr-completeness.mjs --internal",
     "v3:registries": "node scripts/verify-v3-registries.mjs",
@@ -86,7 +87,7 @@
     "v3:digest-benchmark:full": "node scripts/benchmark-digest-profile.mjs --runtime=node --full",
     "v3:digest-benchmark:browser": "node scripts/benchmark-digest-profile.mjs --runtime=browser --browser=chromium --quick",
     "dependencies:check": "npm ls --all",
-    "check": "npm run test:core && npm run test:cli && npm run test:parity && npm run selftest && npm run cli:selftest && npm run schema:fixtures && npm run corpus:verify && npm run v3:review-state && npm run v3:development-readiness && npm run v3:dependencies && npm run v3:registries && npm run v3:preimage-sources && npm run v3:preimage-kats && npm run v3:corpus-manifest && npm run v3:construction-gates && npm run v3:browser-contract && npm run v3:provider-matrix && npm run v3:provider-boundary && npm run v3:provider-selftest && npm run v3:crypto-suite-composition && npm run v3:crypto-suite-composition-kat && npm run v3:ml-kem-key-profile && npm run v3:ml-kem-key-kat && npm run v3:release-evidence && npm run v3:release-evidence-instances && npm run v3:resource-plan && npm run build",
+    "check": "npm run test:core && npm run test:cli && npm run test:parity && npm run selftest && npm run cli:selftest && npm run schema:fixtures && npm run corpus:verify && npm run v3:review-state && npm run v3:development-readiness && npm run v3:dependencies && npm run v3:registries && npm run v3:digest-boundary && npm run v3:preimage-sources && npm run v3:preimage-kats && npm run v3:corpus-manifest && npm run v3:construction-gates && npm run v3:browser-contract && npm run v3:provider-matrix && npm run v3:provider-boundary && npm run v3:provider-selftest && npm run v3:crypto-suite-composition && npm run v3:crypto-suite-composition-kat && npm run v3:ml-kem-key-profile && npm run v3:ml-kem-key-kat && npm run v3:release-evidence && npm run v3:release-evidence-instances && npm run v3:resource-plan && npm run build",
     "release:check": "npm run dependencies:check && npm run check && npm run release:repro && npm run release:verify && npm run test:browser",
     "deploy": "npm run build"
   },
