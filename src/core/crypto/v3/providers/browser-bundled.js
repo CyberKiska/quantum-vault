@@ -7,6 +7,10 @@ import {
 } from './contract.js';
 import { defineExploratoryRuntimeAdapter } from './runtime-adapter.js';
 import {
+  assertResolvedDigestProvider,
+  defineExploratoryDigestProvider,
+} from './digest-operation.js';
+import {
   V3_PROVIDER_PUBLIC_TEST_VECTORS,
   bytesFromProviderTestHex,
 } from './public-test-vectors.js';
@@ -190,4 +194,16 @@ export function createBrowserBundledExploratoryAdapters() {
       ],
     }),
   ]);
+}
+
+export function createBrowserBundledExploratoryDigestProvider({ resolved }) {
+  const descriptor = assertResolvedDigestProvider(
+    resolved,
+    V3_BROWSER_BUNDLED_PROVIDER_IDS.sha3,
+  );
+  return defineExploratoryDigestProvider({
+    descriptor,
+    createDigestState: () => sha3_512.create(),
+    digestOneShot: (bytes) => sha3_512(bytes),
+  });
 }

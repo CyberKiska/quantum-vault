@@ -4,10 +4,19 @@ import {
 } from './contract.js';
 import { defineExploratoryRuntimeAdapter } from './runtime-adapter.js';
 import {
+  assertResolvedDigestProvider,
+  defineExploratoryDigestProvider,
+} from './digest-operation.js';
+import {
+  V3_PROVIDER_ERROR_CODES,
+  createV3ProviderBoundaryError,
+} from './errors.js';
+import {
   V3_PROVIDER_PUBLIC_TEST_VECTORS,
   bytesFromProviderTestHex,
 } from './public-test-vectors.js';
 import {
+  V3_NODE_EXACT_RUNTIME,
   assertNotCancelled,
   assertPublicTestHex,
   assertPublicTestLength,
@@ -194,5 +203,24 @@ export function createNodeNativeExploratoryAdapter({
           streaming: operationId === 'sha3-512-stream',
         }),
     })),
+  });
+}
+
+export function createNodeNativeExploratoryDigestProvider({
+  cryptoModule,
+  resolved,
+  runtimeVersion = globalThis.process?.version,
+}) {
+  if (runtimeVersion !== V3_NODE_EXACT_RUNTIME) {
+    throw createV3ProviderBoundaryError(V3_PROVIDER_ERROR_CODES.UNSUPPORTED);
+  }
+  const descriptor = assertResolvedDigestProvider(resolved, V3_NODE_NATIVE_PROVIDER_ID);
+  if (!cryptoModule || typeof cryptoModule.createHash !== 'function') {
+    throw createV3ProviderBoundaryError(V3_PROVIDER_ERROR_CODES.UNSUPPORTED);
+  }
+  return defineExploratoryDigestProvider({
+    descriptor,
+    createDigestState: () => cryptoModule.createHash('sha3-512'),
+    digestOneShot: (bytes) => cryptoModule.createHash('sha3-512').update(bytes).digest(),
   });
 }

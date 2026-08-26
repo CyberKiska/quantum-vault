@@ -1,15 +1,11 @@
-import { sha3_512 } from '@noble/hashes/sha3.js';
 import { assertExploratoryProviderDescriptor } from './contract.js';
 import {
   V3_PROVIDER_ERROR_CODES,
   createV3ProviderBoundaryError,
   normalizeV3ProviderOperationFailure,
 } from './errors.js';
-import { V3_BROWSER_BUNDLED_PROVIDER_IDS } from './browser-bundled.js';
-import { V3_NODE_NATIVE_PROVIDER_ID } from './node-native.js';
 import { V3_EXPLORATORY_PROVIDER_PLAN_FORMAT } from './registry.js';
 import { assertExploratoryRuntimeAdapter } from './runtime-adapter.js';
-import { V3_NODE_EXACT_RUNTIME } from './provider-test-helpers.js';
 
 export const V3_EXPLORATORY_DIGEST_PROVIDER_FORMAT =
   'quantum-vault-v3-exploratory-digest-provider/v1';
@@ -49,7 +45,7 @@ function copyDigestOutput(output) {
   return new Uint8Array(output);
 }
 
-function assertResolvedDigestProvider(resolved, expectedProviderId) {
+export function assertResolvedDigestProvider(resolved, expectedProviderId) {
   exactKeys(resolved, [
     'adapters',
     'capabilityObservations',
@@ -82,7 +78,7 @@ function assertResolvedDigestProvider(resolved, expectedProviderId) {
   return adapter.descriptor;
 }
 
-function defineExploratoryDigestProvider({ descriptor, digestOneShot, createDigestState }) {
+export function defineExploratoryDigestProvider({ descriptor, digestOneShot, createDigestState }) {
   assertExploratoryProviderDescriptor(descriptor);
   if (!DIGEST_OPERATION_IDS.every((operationId) => descriptor.operationIds.includes(operationId))
     || typeof digestOneShot !== 'function'
@@ -198,35 +194,4 @@ export function assertV3ExploratoryDigestProvider(provider) {
     fail(V3_PROVIDER_ERROR_CODES.INVALID_CONTRACT);
   }
   return provider;
-}
-
-export function createBrowserBundledExploratoryDigestProvider({ resolved }) {
-  const descriptor = assertResolvedDigestProvider(
-    resolved,
-    V3_BROWSER_BUNDLED_PROVIDER_IDS.sha3,
-  );
-  return defineExploratoryDigestProvider({
-    descriptor,
-    createDigestState: () => sha3_512.create(),
-    digestOneShot: (bytes) => sha3_512(bytes),
-  });
-}
-
-export function createNodeNativeExploratoryDigestProvider({
-  cryptoModule,
-  resolved,
-  runtimeVersion = globalThis.process?.version,
-}) {
-  if (runtimeVersion !== V3_NODE_EXACT_RUNTIME) {
-    fail(V3_PROVIDER_ERROR_CODES.UNSUPPORTED);
-  }
-  const descriptor = assertResolvedDigestProvider(resolved, V3_NODE_NATIVE_PROVIDER_ID);
-  if (!cryptoModule || typeof cryptoModule.createHash !== 'function') {
-    fail(V3_PROVIDER_ERROR_CODES.UNSUPPORTED);
-  }
-  return defineExploratoryDigestProvider({
-    descriptor,
-    createDigestState: () => cryptoModule.createHash('sha3-512'),
-    digestOneShot: (bytes) => cryptoModule.createHash('sha3-512').update(bytes).digest(),
-  });
 }

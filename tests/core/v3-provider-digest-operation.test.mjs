@@ -5,9 +5,9 @@ import { toHex } from '../../src/core/crypto/bytes.js';
 import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
 import {
   V3_SHA3_512_ONE_SHOT_MAXIMUM_BYTES,
-  createBrowserBundledExploratoryDigestProvider,
-  createNodeNativeExploratoryDigestProvider,
 } from '../../src/core/crypto/v3/providers/digest-operation.js';
+import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
+import { createNodeNativeExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/node-native.js';
 
 async function providerFixture() {
   const resolved = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
