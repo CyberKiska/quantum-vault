@@ -1,10 +1,13 @@
-// Key derivation (KMAC256) and key commitment (SHA3-256)
+// Legacy/prototype key derivation (KMAC256) and key commitment (SHA3-256).
+// V3 object identity/fixity is owned by v3/digest-profile.js and must never
+// call this key-commitment helper as a substitute.
 
 import { sha3_256 } from '@noble/hashes/sha3.js';
 import { timingSafeEqual } from './bytes.js';
 import { kmac256, KMAC256_DEFAULT_DKLEN } from './kmac.js';
 
 export const AES_KEY_SIZE = 32;
+export const LEGACY_KEY_COMMITMENT_ALGORITHM = 'SHA3-256';
 const KENC_LABEL = new Uint8Array([1]);
 const KIV_LABEL = new Uint8Array([2]);
 
@@ -91,7 +94,7 @@ export function clearKeys(...keys) {
     });
 }
 
-// Compute key commitment: SHA3-256(Kenc)
+// Compute the legacy/prototype key commitment: SHA3-256(Kenc).
 export function computeKeyCommitment(Kenc) {
     if (!(Kenc instanceof Uint8Array) || Kenc.length !== 32) {
         throw new Error('Kenc must be 32-byte Uint8Array');

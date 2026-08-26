@@ -4,6 +4,10 @@ import {
   IV_DOMAIN_V2,
   KENC_DOMAIN_V2,
   KIV_DOMAIN_V2,
+  V3_CORE_DIGEST_ALGORITHM_ID,
+  V3_CORE_DIGEST_BYTES,
+  V3_FORMAT_GENERATION,
+  V3_HASH_FRAME_PROFILE_ID,
 } from './constants.js';
 
 export const CRYPTO_PROFILE_ID_V2 = 'QV-MLKEM1024-KMAC256-AES256GCM-SHA3_512-v2';
@@ -14,6 +18,19 @@ export const AAD_POLICY_ID_V1 = 'QV-AAD-HEADER-CHUNK-v1';
 export const NONCE_MODE_RANDOM96 = 'random96';
 export const NONCE_MODE_KMAC_CTR32 = 'kmac-prefix64-ctr32';
 export const VENDORED_ERASURE_JS_SHA3_512 = 'deefaa417ef6be3b5ef9332ada03bd27c6e9c73163017e51dd755dc16b417f7e458d4bdfbb82b784c8ea91706308919f49446feb9a74abac81f6b820f8454641';
+
+// Candidate V3 identity policy is deliberately separate from PROFILE_REGISTRY,
+// whose default remains the legacy/prototype v2 archive suite.
+export const V3_EXPLORATORY_DIGEST_PROFILE = Object.freeze({
+  conformingBytesEnabled: false,
+  digestAlgorithmId: V3_CORE_DIGEST_ALGORITHM_ID,
+  formatGeneration: V3_FORMAT_GENERATION,
+  outputBytes: V3_CORE_DIGEST_BYTES,
+  preimageProfileId: V3_HASH_FRAME_PROFILE_ID,
+  productionEligible: false,
+  releaseEligible: false,
+  status: 'exploratory-disabled',
+});
 
 export const PROFILE_REGISTRY = Object.freeze({
   [CRYPTO_PROFILE_ID_V2]: Object.freeze({

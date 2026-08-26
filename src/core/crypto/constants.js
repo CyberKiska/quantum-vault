@@ -15,8 +15,10 @@ export const IV_DOMAIN_V2 = 'quantum-vault:chunk-iv:v2';
 export const KENC_DOMAIN_V2 = 'quantum-vault:kenc:v2';
 export const KIV_DOMAIN_V2 = 'quantum-vault:kiv:v2';
 
-// Key commitment (SHA3-256 of Kenc) size in bytes
-export const KEY_COMMITMENT_SIZE = 32;
+// Legacy/prototype key commitment (SHA3-256 of Kenc) size in bytes. This is
+// not a V3 object identity or fixity width.
+export const KEY_COMMITMENT_SIZE_V2 = 32;
+export const KEY_COMMITMENT_SIZE = KEY_COMMITMENT_SIZE_V2;
 
 // Current container format version
 export const FORMAT_VERSION = 'QVv1-5-0';
@@ -28,3 +30,13 @@ export const DEFAULT_ARCHIVE_AUTH_POLICY_LEVEL = PRO_DEFAULT_AUTH_POLICY_LEVEL;
 
 // Maximum plaintext file size before allocation (1 GiB)
 export const MAX_FILE_SIZE = 1024 * 1024 * 1024;
+
+// V3 candidate digest/profile constants. These describe exploratory-disabled
+// semantics only; they are not added to the legacy/default creation profile.
+export const V3_FORMAT_GENERATION = 'qv-v3';
+export const V3_HASH_FRAME_PROFILE_ID = 'qv-hash-frame-v1';
+export const V3_CORE_DIGEST_ALGORITHM_ID = 'QV-DIGEST-SHA3-512-v1';
+export const V3_CORE_DIGEST_BYTES = 64;
+export const V3_HASH_FRAME_MAXIMUM_FIELDS = 64;
+export const V3_HASH_FRAME_CONTROL_MAXIMUM_BYTES = 1024 * 1024;
+export const V3_CRITICAL_ASCII_ID_MAXIMUM_BYTES = 128;
