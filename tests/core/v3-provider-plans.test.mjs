@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import * as nodeCrypto from 'node:crypto';
+import test from 'node:test';
+import {
+  buildBrowserV3ExploratoryPlan,
+  runBrowserV3ExploratoryPublicSelfTest,
+} from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
+import { bindExploratoryPlanToImplementationManifest } from '../../src/core/crypto/v3/providers/implementation-manifest-binding.js';
+import {
+  createV3LocalCapabilityReport,
+  parseV3LocalCapabilityReport,
+} from '../../src/core/crypto/v3/providers/local-capability-report.js';
+import {
+  buildNodeV3ExploratoryPlan,
+  runNodeV3ExploratoryPublicSelfTest,
+} from '../../src/core/crypto/v3/providers/node-v3-plan.js';
+import { executeExploratoryProviderPublicTestPlan } from '../../src/core/crypto/v3/providers/public-test-plan.js';
+
+test('browser V3 plan resolves the whole suite before public tests and stays disabled', async () => {
+  const resolved = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
+  assert.equal(resolved.plan.status, 'resolved-disabled');
+  assert.equal(resolved.plan.assignments.length, 12);
+  assert.equal(resolved.plan.operationallyEnabled, false);
+  assert.equal(resolved.plan.productionEligible, false);
+  assert.equal(resolved.plan.releaseEligible, false);
+  assert.equal(resolved.plan.conformingBytesEnabled, false);
+  const report = await executeExploratoryProviderPublicTestPlan({
+    adapters: resolved.adapters,
+    plan: resolved.plan,
+  });
+  assert.equal(report.status, 'passed-nonqualifying');
+  assert.equal(report.results.length, 12);
+  assert.equal(report.results.every((result) => result.result === 'passed'), true);
+});
+
+test('Node V3 plan is unsupported on the live non-pinned runtime before provider execution', async () => {
+  const resolved = await buildNodeV3ExploratoryPlan();
+  if (process.version === 'v24.19.0') {
+    assert.equal(resolved.plan.status, 'resolved-disabled');
+  } else {
+    assert.equal(resolved.plan.status, 'unsupported');
+    assert.deepEqual(resolved.plan.assignments, []);
+    const report = await runNodeV3ExploratoryPublicSelfTest();
+    assert.equal(report.status, 'unsupported');
+    assert.equal(report.results.length, 0);
+  }
+});
+
+test('public-test plan never falls back after the selected provider fails', async () => {
+  const resolved = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
+  const selected = resolved.plan.assignments[0];
+  let selectedCalls = 0;
+  let otherCalls = 0;
+  const adapters = resolved.adapters.map((adapter) => {
+    if (adapter.descriptor.id === selected.providerId) {
+      return Object.freeze({
+        ...adapter,
+        async executePublicTest(input) {
+          selectedCalls += 1;
+          if (input.operationId === selected.operationId) throw new Error('injected operational failure');
+          return adapter.executePublicTest(input);
+        },
+      });
+    }
+    return Object.freeze({
+      ...adapter,
+      async executePublicTest(input) {
+        otherCalls += 1;
+        return adapter.executePublicTest(input);
+      },
+    });
+  });
+  await assert.rejects(
+    () => executeExploratoryProviderPublicTestPlan({ adapters, plan: resolved.plan }),
+    (error) => error.code === 'provider-operation-failed'
+      && !error.message.includes('injected operational failure'),
+  );
+  assert.equal(selectedCalls, 1);
+  assert.equal(otherCalls, 0);
+});
+
+test('ephemeral LocalCapabilityReport round-trips strict JSON without becoming release evidence', async () => {
+  const resolved = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
+  const report = createV3LocalCapabilityReport({
+    capabilityObservations: resolved.capabilityObservations,
+    generatedAt: '2026-08-26T00:00:00.000Z',
+    runtime: { kind: 'browser', name: 'test-browser', version: '1.0.0' },
+  });
+  assert.equal(report.status, 'complete');
+  assert.equal(report.operationResults.length, 16);
+  assert.deepEqual(report.persistencePolicy, {
+    contentAddressed: false,
+    exportedByDefault: false,
+    persistedByDefault: false,
+  });
+  assert.equal(Object.isFrozen(report), true);
+  const parsed = parseV3LocalCapabilityReport(new TextEncoder().encode(JSON.stringify(report)));
+  assert.equal(JSON.stringify(parsed), JSON.stringify(report));
+  assert.equal(Object.getPrototypeOf(parsed), null);
+  const forged = structuredClone(report);
+  forged.persistencePolicy.persistedByDefault = true;
+  assert.throws(() => parseV3LocalCapabilityReport(new TextEncoder().encode(JSON.stringify(forged))));
+});
+
+test('ImplementationManifest provider rows must exactly match the disabled plan and cannot be replaced by local facts', async () => {
+  const resolved = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
+  const target = 'browser-production-bundle';
+  const cryptoProviders = resolved.plan.assignments.map(({ operationId, providerId }) => ({
+    binaryRef: null,
+    configurationRef: null,
+    implementationVersion: '0.0.0-exploratory',
+    operationId,
+    providerId,
+    sourceRef: { objectType: 'build-artifact' },
+    target,
+  }));
+  const manifest = {
+    cryptoProviders,
+    generation: 3,
+    manifestProfile: 'QV-IMPLEMENTATION-MANIFEST-CANDIDATE-v1',
+    objectType: 'implementation-manifest',
+  };
+  assert.deepEqual(bindExploratoryPlanToImplementationManifest({ manifest, plan: resolved.plan, target }), {
+    conformingBytesEnabled: false,
+    operationCount: 12,
+    operationallyEnabled: false,
+    productionEligible: false,
+    releaseEligible: false,
+    status: 'matched-disabled',
+    target,
+  });
+  const substituted = structuredClone(manifest);
+  substituted.cryptoProviders[0].providerId = 'local-capability-report';
+  assert.throws(() => bindExploratoryPlanToImplementationManifest({
+    manifest: substituted,
+    plan: resolved.plan,
+    target,
+  }));
+});
+
+test('browser and exact-API Node public self-test reports never claim enablement', async () => {
+  const browser = await runBrowserV3ExploratoryPublicSelfTest({ runtimeCrypto: nodeCrypto.webcrypto });
+  const node = await runNodeV3ExploratoryPublicSelfTest({
+    cryptoModule: nodeCrypto,
+    runtimeCrypto: nodeCrypto.webcrypto,
+    runtimeVersion: 'v24.19.0',
+  });
+  for (const report of [browser, node]) {
+    assert.equal(report.status, 'passed-nonqualifying');
+    assert.equal(report.operationallyEnabled, false);
+    assert.equal(report.productionEligible, false);
+    assert.equal(report.releaseEligible, false);
+    assert.equal(report.conformingBytesEnabled, false);
+  }
+});
