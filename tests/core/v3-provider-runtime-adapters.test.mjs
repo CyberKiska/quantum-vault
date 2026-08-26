@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import * as nodeCrypto from 'node:crypto';
+import test from 'node:test';
+import { createBrowserBundledExploratoryAdapters } from '../../src/core/crypto/v3/providers/browser-bundled.js';
+import { createBrowserWebCryptoExploratoryAdapter } from '../../src/core/crypto/v3/providers/browser-webcrypto.js';
+import { createNodeNativeExploratoryAdapter } from '../../src/core/crypto/v3/providers/node-native.js';
+import {
+  createNodeWebCryptoExploratoryAdapter,
+  nodeKmacOperationParameters,
+} from '../../src/core/crypto/v3/providers/node-webcrypto.js';
+import { runExploratoryCapabilityProbe } from '../../src/core/crypto/v3/providers/capability-probe.js';
+
+async function executeEveryPublicTest(adapter) {
+  return Promise.all(adapter.descriptor.operationIds.map((operationId) => adapter.executePublicTest({
+    operationId,
+    providerId: adapter.descriptor.id,
+    signal: undefined,
+  })));
+}
+
+test('bundled browser adapters run exact SHA3, KMAC, and ML-KEM public KATs while signatures stay disabled', async () => {
+  const adapters = createBrowserBundledExploratoryAdapters();
+  assert.equal(adapters.length, 3);
+  const results = (await Promise.all(adapters.map(executeEveryPublicTest))).flat();
+  const byOperation = new Map(results.map((result) => [result.operationId, result]));
+  for (const operationId of [
+    'kmac256-l256',
+    'kmac256-l64',
+    'ml-kem-1024-decapsulate',
+    'ml-kem-1024-encapsulate',
+    'ml-kem-1024-keygen',
+    'sha3-512-one-shot',
+    'sha3-512-stream',
+  ]) assert.equal(byOperation.get(operationId)?.result, 'passed', operationId);
+  for (const operationId of ['ml-dsa-sign', 'ml-dsa-verify', 'slh-dsa-sign', 'slh-dsa-verify']) {
+    assert.equal(byOperation.get(operationId)?.result, 'unsupported', operationId);
+  }
+  assert.equal(adapters.every((adapter) => adapter.status === 'exploratory-disabled'), true);
+});
+
+test('browser Web Crypto adapter runs AES-GCM, AES-KW, and quota boundary KATs', async () => {
+  const adapter = createBrowserWebCryptoExploratoryAdapter({ runtimeCrypto: nodeCrypto.webcrypto });
+  const results = await executeEveryPublicTest(adapter);
+  assert.equal(results.every((result) => result.result === 'passed'), true);
+  assert.equal(results.some((result) => result.evidence.includes('nist-sp-800-38d-aes-256-gcm-kat')), true);
+  assert.equal(results.some((result) => result.evidence.includes('rfc-3394-aes-256-kw-kat')), true);
+});
+
+test('Node adapters reject every operation before KAT execution outside exact Node 24.19.0', async () => {
+  const poisonedCrypto = new Proxy({}, {
+    get() { throw new Error('provider must not be touched'); },
+  });
+  const adapters = [
+    createNodeNativeExploratoryAdapter({ cryptoModule: poisonedCrypto, runtimeVersion: 'v24.18.0' }),
+    createNodeWebCryptoExploratoryAdapter({ runtimeCrypto: poisonedCrypto, runtimeVersion: 'v26.7.0' }),
+  ];
+  for (const adapter of adapters) {
+    const results = await executeEveryPublicTest(adapter);
+    assert.equal(results.every((result) => result.result === 'unsupported'), true);
+    assert.equal(results.every((result) => result.evidence.includes('exact-node-24.19.0-required')
+      || result.evidence.includes('reserved-signature-operation-disabled')), true);
+  }
+});
+
+test('exact Node 24.19 API-shape tests run native SHA3/ML-KEM and Web Crypto AES/KMAC/random KATs', async () => {
+  const native = createNodeNativeExploratoryAdapter({
+    cryptoModule: nodeCrypto,
+    runtimeVersion: 'v24.19.0',
+  });
+  const webcrypto = createNodeWebCryptoExploratoryAdapter({
+    runtimeCrypto: nodeCrypto.webcrypto,
+    runtimeVersion: 'v24.19.0',
+  });
+  const nativeResults = await executeEveryPublicTest(native);
+  const webcryptoResults = await executeEveryPublicTest(webcrypto);
+  assert.equal(nativeResults.filter((result) => !result.operationId.includes('dsa')).every((result) => result.result === 'passed'), true);
+  assert.equal(webcryptoResults.every((result) => result.result === 'passed'), true);
+  assert.deepEqual(nodeKmacOperationParameters('kmac256-l64', 'v24.19.0'), { outputLength: 64, outputBytes: 8 });
+  assert.deepEqual(nodeKmacOperationParameters('kmac256-l256', 'v24.19.0'), { outputLength: 256, outputBytes: 32 });
+  for (const runtime of ['v24.14.1', 'v24.15.0', 'v24.18.0', 'v25.9.0', 'v26.7.0']) {
+    assert.equal(nodeKmacOperationParameters('kmac256-l64', runtime), null);
+  }
+});
+
+test('capability observations consume adapter probes without exposing KAT outputs', async () => {
+  const adapter = createBrowserWebCryptoExploratoryAdapter({ runtimeCrypto: nodeCrypto.webcrypto });
+  const observation = await runExploratoryCapabilityProbe({
+    descriptor: adapter.descriptor,
+    probeOperation: adapter.probeOperation,
+  });
+  assert.equal(observation.operationResults.every((result) => result.result === 'supported'), true);
+  assert.equal(JSON.stringify(observation).includes('ciphertext'), false);
+  assert.equal(JSON.stringify(observation).includes('sharedSecret'), false);
+  assert.equal(observation.productionEligible, false);
+  assert.equal(observation.releaseEligible, false);
+  assert.equal(observation.conformingBytesEnabled, false);
+});
