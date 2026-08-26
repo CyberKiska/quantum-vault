@@ -47,6 +47,20 @@ export default defineConfig({
         browserName: 'chromium',
       },
     },
+    {
+      name: 'firefox-v3-provider',
+      testMatch: /v3-provider-boundary\.spec\.js/,
+      use: {
+        browserName: 'firefox',
+      },
+    },
+    {
+      name: 'webkit-v3-provider',
+      testMatch: /v3-provider-boundary\.spec\.js/,
+      use: {
+        browserName: 'webkit',
+      },
+    },
   ],
   webServer: {
     command: `node scripts/serve-dist.mjs --port ${port}`,

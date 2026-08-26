@@ -85,6 +85,9 @@ jobs:
       - name: V3 review phase and G0 gate
         run: npm run v3:review-state
 
+      - name: V3 exploratory development readiness
+        run: npm run v3:development-readiness
+
       - name: V3 decision dependencies
         run: npm run v3:dependencies
 
@@ -102,6 +105,12 @@ jobs:
 
       - name: V3 provider candidate matrix
         run: npm run v3:provider-matrix
+
+      - name: V3 provider implementation boundary
+        run: npm run v3:provider-boundary
+
+      - name: V3 local provider self-test
+        run: npm run v3:provider-selftest
 
       - name: V3 release evidence candidates
         run: npm run v3:release-evidence
@@ -124,8 +133,8 @@ jobs:
       - name: Verify build manifest
         run: npm run release:verify
 
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium firefox webkit
 
       - name: Browser tests
         run: npm run test:browser
@@ -135,3 +144,35 @@ jobs:
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist
+
+  v3-node-provider-kat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup exact Node provider runtime
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24.19.0
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Verify V3 provider boundary
+        run: npm run v3:provider-boundary
+
+      - name: Run exact Node provider KATs
+        run: npm run v3:provider-selftest:require-exact-node
+
+      - name: Run V3 composition KATs on exact Node
+        run: npm run v3:crypto-suite-composition-kat
+
+      - name: Run V3 ML-KEM key KATs on exact Node
+        run: npm run v3:ml-kem-key-kat

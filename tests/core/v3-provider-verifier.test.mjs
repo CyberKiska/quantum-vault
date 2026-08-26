@@ -10,7 +10,7 @@ test('V3 provider boundary verifier binds adapters to registries with zero enabl
     enabledOperations: 0,
     registeredAdapters: 6,
     requiredOperations: 12,
-    sourceFileCount: 18,
+    sourceFileCount: 19,
     status: 'exploratory-disabled',
   });
 });

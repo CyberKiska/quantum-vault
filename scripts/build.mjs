@@ -244,7 +244,17 @@ export async function buildProject({
   console.log(`Verified erasure.js integrity (SHA-256: ${erasureHash.slice(0, 16)}…)`);
 
   const browserBuild = await build({
-    entryPoints: { main: path.join(srcDir, 'main.js') },
+    entryPoints: {
+      main: path.join(srcDir, 'main.js'),
+      'v3-provider-selftest': path.join(
+        srcDir,
+        'core',
+        'crypto',
+        'v3',
+        'providers',
+        'browser-selftest-entry.js',
+      ),
+    },
     outdir: assetsDir,
     bundle: true,
     splitting: true,
