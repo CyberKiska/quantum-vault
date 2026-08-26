@@ -35,7 +35,7 @@ async function verifyProviderSourceBoundary(root) {
     const source = await readFile(resolve(providerRoot, file), 'utf8');
     const nodeImport = source.includes("from 'node:crypto'");
     const nobleImport = source.includes("from '@noble/");
-    assert(!nodeImport || file === 'node-v3-plan.js', `direct node:crypto import escapes the Node plan boundary: ${file}`);
+    assert(!nodeImport, `direct node:crypto import escapes the runtime-neutral V3 provider core: ${file}`);
     assert(!nobleImport || file === 'browser-bundled.js', `direct bundled-provider import escapes browser-bundled.js: ${file}`);
     assert(!forbiddenNetworkOrPersistence.test(source), `network or persistence surface appears in V3 provider boundary: ${file}`);
   }

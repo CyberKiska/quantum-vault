@@ -1,12 +1,11 @@
-import * as defaultNodeCrypto from 'node:crypto';
 import { createNodeNativeExploratoryAdapter } from './node-native.js';
 import { createNodeWebCryptoExploratoryAdapter } from './node-webcrypto.js';
 import { buildExploratoryV3ProviderPlan } from './plan-builder.js';
 import { executeExploratoryProviderPublicTestPlan } from './public-test-plan.js';
 
 export async function buildNodeV3ExploratoryPlan({
-  cryptoModule = defaultNodeCrypto,
-  runtimeCrypto = defaultNodeCrypto.webcrypto,
+  cryptoModule,
+  runtimeCrypto,
   runtimeVersion = globalThis.process?.version,
   signal,
 } = {}) {

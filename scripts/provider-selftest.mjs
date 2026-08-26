@@ -1,3 +1,4 @@
+import * as nodeCrypto from 'node:crypto';
 import { buildNodeV3ExploratoryPlan } from '../src/core/crypto/v3/providers/node-v3-plan.js';
 import { executeExploratoryProviderPublicTestPlan } from '../src/core/crypto/v3/providers/public-test-plan.js';
 
@@ -10,7 +11,10 @@ function parseArguments(args) {
 export async function runV3NodeProviderSelfTest({
   requireExactNode = false,
 } = {}) {
-  const resolved = await buildNodeV3ExploratoryPlan();
+  const resolved = await buildNodeV3ExploratoryPlan({
+    cryptoModule: nodeCrypto,
+    runtimeCrypto: nodeCrypto.webcrypto,
+  });
   if (resolved.plan.status !== 'resolved-disabled') {
     if (requireExactNode) throw new Error('exact Node v24.19.0 provider plan is required');
     return Object.freeze({

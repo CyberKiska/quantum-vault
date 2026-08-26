@@ -35,13 +35,17 @@ test('browser V3 plan resolves the whole suite before public tests and stays dis
 });
 
 test('Node V3 plan is unsupported on the live non-pinned runtime before provider execution', async () => {
-  const resolved = await buildNodeV3ExploratoryPlan();
+  const runtimeOptions = {
+    cryptoModule: nodeCrypto,
+    runtimeCrypto: nodeCrypto.webcrypto,
+  };
+  const resolved = await buildNodeV3ExploratoryPlan(runtimeOptions);
   if (process.version === 'v24.19.0') {
     assert.equal(resolved.plan.status, 'resolved-disabled');
   } else {
     assert.equal(resolved.plan.status, 'unsupported');
     assert.deepEqual(resolved.plan.assignments, []);
-    const report = await runNodeV3ExploratoryPublicSelfTest();
+    const report = await runNodeV3ExploratoryPublicSelfTest(runtimeOptions);
     assert.equal(report.status, 'unsupported');
     assert.equal(report.results.length, 0);
   }
