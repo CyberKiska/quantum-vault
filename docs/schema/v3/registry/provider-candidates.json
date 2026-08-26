@@ -67,13 +67,13 @@
       "auditScopeId": "audit-browser-webcrypto"
     },
     {
-      "id": "node-native-24.19.0",
+      "id": "node-native-24.20.0",
       "runtimeKind": "node",
       "providerKind": "platform-api",
       "role": "production-primary-candidate",
       "qualification": "pending-executable-evidence",
       "releaseDisposition": "unsupported-for-release",
-      "exactRuntime": "v24.19.0",
+      "exactRuntime": "v24.20.0",
       "operationIds": [
         "ml-dsa-sign",
         "ml-dsa-verify",
@@ -85,16 +85,16 @@
         "slh-dsa-sign",
         "slh-dsa-verify"
       ],
-      "auditScopeId": "audit-node-native-24.19.0"
+      "auditScopeId": "audit-node-native-24.20.0"
     },
     {
-      "id": "node-webcrypto-24.19.0",
+      "id": "node-webcrypto-24.20.0",
       "runtimeKind": "node",
       "providerKind": "platform-api",
       "role": "production-primary-candidate",
       "qualification": "pending-executable-evidence",
       "releaseDisposition": "unsupported-for-release",
-      "exactRuntime": "v24.19.0",
+      "exactRuntime": "v24.20.0",
       "operationIds": [
         "aes-256-gcm-decrypt",
         "aes-256-gcm-encrypt",
@@ -104,7 +104,7 @@
         "kmac256-l64",
         "random-bytes"
       ],
-      "auditScopeId": "audit-node-webcrypto-24.19.0"
+      "auditScopeId": "audit-node-webcrypto-24.20.0"
     },
     {
       "id": "openssl-3.5-unpinned",

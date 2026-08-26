@@ -34,6 +34,7 @@ import {
 import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
 import { createNodeNativeExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/node-native.js';
 import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
+import { buildNodeV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/node-v3-plan.js';
 
 let provider;
 let resolved;
@@ -193,6 +194,37 @@ test('central kernel reproduces every active source-derived frame and digest KAT
     const frame = encodeExploratoryV3HashFrame({ fields, purpose });
     assert.equal(toHex(frame), vector.expectedFrameHex, `${entry.id} frame`);
     const digest = digestExploratoryV3HashFrame({ digestProvider: provider, fields, purpose });
+    assert.equal(toHex(digest), vector.expectedDigestValue, `${entry.id} digest`);
+    verified += 1;
+  }
+  assert.equal(verified, 20);
+});
+
+test('exact Node 24.20 native provider reproduces every active digest KAT', {
+  skip: process.version !== 'v24.20.0',
+}, async () => {
+  const nodeResolved = await buildNodeV3ExploratoryPlan({
+    cryptoModule: nodeCrypto,
+    runtimeCrypto: nodeCrypto.webcrypto,
+  });
+  const nodeProvider = createNodeNativeExploratoryDigestProvider({
+    cryptoModule: nodeCrypto,
+    resolved: nodeResolved,
+    runtimeVersion: process.version,
+  });
+  assert.equal(nodeProvider.providerId, 'node-native-24.20.0');
+  assert.equal(nodeProvider.status, 'exploratory-disabled');
+  const registry = JSON.parse(await readFile('docs/schema/v3/registry/preimages.json', 'utf8'));
+  let verified = 0;
+  for (const entry of registry.entries) {
+    if (!entry.conformanceVector) continue;
+    const vector = JSON.parse(await readFile(entry.conformanceVector.bundlePath, 'utf8'));
+    const fields = vector.fields.map(decodeKatField);
+    const digest = digestExploratoryV3HashFrame({
+      digestProvider: nodeProvider,
+      fields,
+      purpose: V3_DIGEST_PURPOSES[entry.id],
+    });
     assert.equal(toHex(digest), vector.expectedDigestValue, `${entry.id} digest`);
     verified += 1;
   }
@@ -439,7 +471,7 @@ test('provider binding rejects an altered whole-suite assignment and non-pinned 
     () => createNodeNativeExploratoryDigestProvider({
       cryptoModule: poisoned,
       resolved,
-      runtimeVersion: 'v26.7.0',
+      runtimeVersion: 'v26.8.0',
     }),
     (error) => error?.code === 'provider-unsupported',
   );

@@ -27,7 +27,7 @@ import {
   wipeProviderTestBytes,
 } from './provider-test-helpers.js';
 
-export const V3_NODE_NATIVE_PROVIDER_ID = 'node-native-24.19.0';
+export const V3_NODE_NATIVE_PROVIDER_ID = 'node-native-24.20.0';
 
 const OPERATION_IDS = Object.freeze([
   'ml-dsa-sign',

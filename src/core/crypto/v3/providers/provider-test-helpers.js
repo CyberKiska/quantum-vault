@@ -7,7 +7,7 @@ import {
   hexFromProviderTestBytes,
 } from './public-test-vectors.js';
 
-export const V3_NODE_EXACT_RUNTIME = 'v24.19.0';
+export const V3_NODE_EXACT_RUNTIME = 'v24.20.0';
 
 export function passedPublicTest(id, operationId, evidence) {
   return {
@@ -29,7 +29,7 @@ export function unsupportedPublicTest(id, operationId, evidence) {
 
 export function unsupportedUnlessExactNodeRuntime(runtimeVersion, id, operationId) {
   if (runtimeVersion === V3_NODE_EXACT_RUNTIME) return null;
-  return unsupportedPublicTest(id, operationId, ['exact-node-24.19.0-required']);
+  return unsupportedPublicTest(id, operationId, ['exact-node-24.20.0-required']);
 }
 
 export function assertNotCancelled(signal) {

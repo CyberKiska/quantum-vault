@@ -40,7 +40,7 @@ test('Node V3 plan is unsupported on the live non-pinned runtime before provider
     runtimeCrypto: nodeCrypto.webcrypto,
   };
   const resolved = await buildNodeV3ExploratoryPlan(runtimeOptions);
-  if (process.version === 'v24.19.0') {
+  if (process.version === 'v24.20.0') {
     assert.equal(resolved.plan.status, 'resolved-disabled');
   } else {
     assert.equal(resolved.plan.status, 'unsupported');
@@ -150,7 +150,7 @@ test('browser and exact-API Node public self-test reports never claim enablement
   const node = await runNodeV3ExploratoryPublicSelfTest({
     cryptoModule: nodeCrypto,
     runtimeCrypto: nodeCrypto.webcrypto,
-    runtimeVersion: 'v24.19.0',
+    runtimeVersion: 'v24.20.0',
   });
   for (const report of [browser, node]) {
     assert.equal(report.status, 'passed-nonqualifying');

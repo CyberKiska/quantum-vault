@@ -16,7 +16,7 @@ export async function runV3NodeProviderSelfTest({
     runtimeCrypto: nodeCrypto.webcrypto,
   });
   if (resolved.plan.status !== 'resolved-disabled') {
-    if (requireExactNode) throw new Error('exact Node v24.19.0 provider plan is required');
+    if (requireExactNode) throw new Error('exact Node v24.20.0 provider plan is required');
     return Object.freeze({
       enabledOperations: 0,
       issueCount: resolved.plan.issues.length,

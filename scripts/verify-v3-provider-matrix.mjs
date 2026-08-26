@@ -38,8 +38,8 @@ const AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512 = Object.freeze({
   'sha3-512-stream': '9e0b4ffc508235d36cf06e2e85797c30c0e57a5e07a8c7a2f15cd92e6a1bb82dc764ef05d5c98560f12360fa110b73a48ba64b74dd8e0a64552541615e20688b',
 });
 const AUTHORITATIVE_PROVIDER_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
-  audit: '0e4243312195e24647fde7702eacbdea9a739784113ee8dfd5995e137596d307ddc251ed6b292bf24e7fa1e823cbdba4dddc2e183ac1ccc17ba47cdef8fb548a',
-  candidates: '9f12d0d482dc05912c36b34890edbb9976c28f209d64dc7e7c198088832a2068d584c96e08de78e030167c217a13bcf418c4798fc2d938173ae7c023944d752f',
+  audit: '8fed653116c445f7a8ec5beb5ed9e1af6dc926b1b639dbbfe09348d18b32d50855f4efa5febcbcb2c579303bb129a9cee14ce3dc57b78a18a379d9c8edd540d5',
+  candidates: '969021444e98f66812070474d0cc063a9dcbe327b52f2b247520d06b523d316e7ae61b492f255e514e4f830b9d7a8c86bf767b73639f829857000435290a3cae',
   operations: '2dd875176b202bd3f90a5683f3f42b888d03fcc59ced3e9e5b537122274835a6df1c97d153342a4bbc11e92b4af22f3b93d49587804d22c66561158f15142c6c',
   probes: '73f38fa8b4b64285d9f157f8e14b6ead007c0956cab88b8735da80f4be67030502c8ab592607ddc383ac9ea220c0381fb9a33e5ca037652f331d4fa25a332109',
 });
@@ -490,7 +490,7 @@ export function verifyV3ProviderMatrix(
     for (const operationId of provider.operationIds) assert(operationIds.has(operationId), `${provider.id} references unknown operation ${operationId}`);
     assert(provider.qualification !== 'qualified', `${provider.id} must not claim qualification in groundwork`);
     assert(provider.releaseDisposition === 'unsupported-for-release', `${provider.id} must remain unsupported for release`);
-    if (provider.exactRuntime) assert(provider.exactRuntime === 'v24.19.0', `${provider.id} uses an unexpected Node qualification runtime`);
+    if (provider.exactRuntime) assert(provider.exactRuntime === 'v24.20.0', `${provider.id} uses an unexpected Node qualification runtime`);
     if (provider.importedSubpaths) assertSortedUnique(provider.importedSubpaths, `${provider.id}.importedSubpaths`);
   }
   for (const runtimeKind of ['browser', 'node']) {

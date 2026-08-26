@@ -52,30 +52,30 @@ test('browser Web Crypto adapter runs AES-GCM, AES-KW, and quota boundary KATs',
   assert.equal(byOperation.get('random-bytes').evidence.includes('one-over-limit-rejected-before-provider'), true);
 });
 
-test('Node adapters reject every operation before KAT execution outside exact Node 24.19.0', async () => {
+test('Node adapters reject every operation before KAT execution outside exact Node 24.20.0', async () => {
   const poisonedCrypto = new Proxy({}, {
     get() { throw new Error('provider must not be touched'); },
   });
   const adapters = [
     createNodeNativeExploratoryAdapter({ cryptoModule: poisonedCrypto, runtimeVersion: 'v24.18.0' }),
-    createNodeWebCryptoExploratoryAdapter({ runtimeCrypto: poisonedCrypto, runtimeVersion: 'v26.7.0' }),
+    createNodeWebCryptoExploratoryAdapter({ runtimeCrypto: poisonedCrypto, runtimeVersion: 'v26.8.0' }),
   ];
   for (const adapter of adapters) {
     const results = await executeEveryPublicTest(adapter);
     assert.equal(results.every((result) => result.result === 'unsupported'), true);
-    assert.equal(results.every((result) => result.evidence.includes('exact-node-24.19.0-required')
+    assert.equal(results.every((result) => result.evidence.includes('exact-node-24.20.0-required')
       || result.evidence.includes('reserved-signature-operation-disabled')), true);
   }
 });
 
-test('exact Node 24.19 API-shape tests run native SHA3/ML-KEM and Web Crypto AES/KMAC/random KATs', async () => {
+test('exact Node 24.20 API-shape tests run native SHA3/ML-KEM and Web Crypto AES/KMAC/random KATs', async () => {
   const native = createNodeNativeExploratoryAdapter({
     cryptoModule: nodeCrypto,
-    runtimeVersion: 'v24.19.0',
+    runtimeVersion: 'v24.20.0',
   });
   const webcrypto = createNodeWebCryptoExploratoryAdapter({
     runtimeCrypto: nodeCrypto.webcrypto,
-    runtimeVersion: 'v24.19.0',
+    runtimeVersion: 'v24.20.0',
   });
   const nativeResults = await executeEveryPublicTest(native);
   const webcryptoResults = await executeEveryPublicTest(webcrypto);
@@ -85,9 +85,9 @@ test('exact Node 24.19 API-shape tests run native SHA3/ML-KEM and Web Crypto AES
   const webcryptoByOperation = new Map(webcryptoResults.map((result) => [result.operationId, result]));
   assert.equal(nativeByOperation.get('ml-kem-1024-decapsulate').evidence.includes('fips-203-implicit-rejection-negative'), true);
   assert.equal(webcryptoByOperation.get('kmac256-l64').evidence.includes('wrong-unit-output-negative'), true);
-  assert.deepEqual(nodeKmacOperationParameters('kmac256-l64', 'v24.19.0'), { outputLength: 64, outputBytes: 8 });
-  assert.deepEqual(nodeKmacOperationParameters('kmac256-l256', 'v24.19.0'), { outputLength: 256, outputBytes: 32 });
-  for (const runtime of ['v24.14.1', 'v24.15.0', 'v24.18.0', 'v25.9.0', 'v26.7.0']) {
+  assert.deepEqual(nodeKmacOperationParameters('kmac256-l64', 'v24.20.0'), { outputLength: 64, outputBytes: 8 });
+  assert.deepEqual(nodeKmacOperationParameters('kmac256-l256', 'v24.20.0'), { outputLength: 256, outputBytes: 32 });
+  for (const runtime of ['v24.14.1', 'v24.15.0', 'v24.18.0', 'v24.19.0', 'v25.9.0', 'v26.8.0']) {
     assert.equal(nodeKmacOperationParameters('kmac256-l64', runtime), null);
   }
 });

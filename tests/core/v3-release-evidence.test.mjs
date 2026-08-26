@@ -545,7 +545,7 @@ test('release-evidence schemas reject contradictory success claims', async () =>
       exportedByDefault: false,
       persistedByDefault: false,
     },
-    runtime: { kind: 'node', name: 'node', version: '24.19.0' },
+    runtime: { kind: 'node', name: 'node', version: '24.20.0' },
     status: 'complete',
   };
   const capabilityUri = inputs.schemas['local-capability-report.schema.json'].$id;

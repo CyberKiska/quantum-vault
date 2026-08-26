@@ -53,7 +53,7 @@ function qualificationSummary({ kind, exactVersionCandidate, publicProbes }) {
     result: 'unsupported-for-release',
     reasons: [
       ...(probeFailure ? ['one-or-more-public-probes-failed'] : []),
-      ...(kind === 'node' && !exactRuntimeMatched ? ['runtime-is-not-exact-node-24.19.0'] : []),
+      ...(kind === 'node' && !exactRuntimeMatched ? ['runtime-is-not-exact-node-24.20.0'] : []),
       ...(kind === 'openssl' ? [
         'openssl-runtime-candidate-is-unpinned-and-unselected',
         'complete-openssl-operation-and-cross-provider-corpus-absent',
@@ -159,7 +159,7 @@ async function runNodeProbe() {
     publicProbes,
     qualification: qualificationSummary({
       kind: 'node',
-      exactVersionCandidate: 'v24.19.0',
+      exactVersionCandidate: 'v24.20.0',
       publicProbes,
     }),
   };

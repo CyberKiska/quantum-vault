@@ -158,7 +158,7 @@ jobs:
       - name: Setup exact Node provider runtime
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24.19.0
+          node-version: 24.20.0
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -176,3 +176,32 @@ jobs:
 
       - name: Run V3 ML-KEM key KATs on exact Node
         run: npm run v3:ml-kem-key-kat
+
+  v3-node-current-canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node Current compatibility canary
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 26.8.0
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Run core compatibility tests
+        run: npm run test:core
+
+      - name: Verify V3 provider boundary
+        run: npm run v3:provider-boundary
+
+      - name: Confirm unqualified runtime fails closed
+        run: npm run v3:provider-selftest

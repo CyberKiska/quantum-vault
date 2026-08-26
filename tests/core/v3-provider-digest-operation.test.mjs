@@ -84,7 +84,7 @@ test('Node SHA3 operation provider rejects unpinned runtimes before crypto acces
     () => createNodeNativeExploratoryDigestProvider({
       cryptoModule: poisoned,
       resolved,
-      runtimeVersion: 'v26.7.0',
+      runtimeVersion: 'v26.8.0',
     }),
     (error) => error?.code === 'provider-unsupported',
   );
