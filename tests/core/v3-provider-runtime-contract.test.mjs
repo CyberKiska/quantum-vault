@@ -121,6 +121,33 @@ test('runtime adapter cancellation and provider failures release no partial test
     providerId: 'node-native-test',
     signal: undefined,
   }), { supported: false });
+
+  const cancelledDuringProviderWork = new AbortController();
+  const abortingAdapter = defineExploratoryRuntimeAdapter({
+    descriptor: descriptor(),
+    publicTests: [{
+      id: 'sha3-512-fips202-empty',
+      operationId: 'sha3-512-one-shot',
+      async run() {
+        cancelledDuringProviderWork.abort();
+        return {
+          evidence: ['must-not-be-released'],
+          id: 'sha3-512-fips202-empty',
+          operationId: 'sha3-512-one-shot',
+          result: 'passed',
+        };
+      },
+    }],
+  });
+  await assert.rejects(
+    () => abortingAdapter.executePublicTest({
+      operationId: 'sha3-512-one-shot',
+      providerId: 'node-native-test',
+      signal: cancelledDuringProviderWork.signal,
+    }),
+    (error) => error.code === V3_PROVIDER_ERROR_CODES.CANCELLED
+      && !error.message.includes('must-not-be-released'),
+  );
 });
 
 test('operation errors distinguish invalid, authentication, integrity, operational, and unsupported lanes', () => {

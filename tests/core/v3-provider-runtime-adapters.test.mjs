@@ -35,6 +35,8 @@ test('bundled browser adapters run exact SHA3, KMAC, and ML-KEM public KATs whil
   for (const operationId of ['ml-dsa-sign', 'ml-dsa-verify', 'slh-dsa-sign', 'slh-dsa-verify']) {
     assert.equal(byOperation.get(operationId)?.result, 'unsupported', operationId);
   }
+  assert.equal(byOperation.get('kmac256-l64').evidence.includes('wrong-unit-output-negative'), true);
+  assert.equal(byOperation.get('ml-kem-1024-decapsulate').evidence.includes('fips-203-implicit-rejection-negative'), true);
   assert.equal(adapters.every((adapter) => adapter.status === 'exploratory-disabled'), true);
 });
 
@@ -44,6 +46,10 @@ test('browser Web Crypto adapter runs AES-GCM, AES-KW, and quota boundary KATs',
   assert.equal(results.every((result) => result.result === 'passed'), true);
   assert.equal(results.some((result) => result.evidence.includes('nist-sp-800-38d-aes-256-gcm-kat')), true);
   assert.equal(results.some((result) => result.evidence.includes('rfc-3394-aes-256-kw-kat')), true);
+  const byOperation = new Map(results.map((result) => [result.operationId, result]));
+  assert.equal(byOperation.get('aes-256-gcm-decrypt').evidence.includes('altered-tag-no-plaintext-negative'), true);
+  assert.equal(byOperation.get('aes-256-kw-unwrap-32').evidence.includes('altered-integrity-no-key-negative'), true);
+  assert.equal(byOperation.get('random-bytes').evidence.includes('one-over-limit-rejected-before-provider'), true);
 });
 
 test('Node adapters reject every operation before KAT execution outside exact Node 24.19.0', async () => {
@@ -75,6 +81,10 @@ test('exact Node 24.19 API-shape tests run native SHA3/ML-KEM and Web Crypto AES
   const webcryptoResults = await executeEveryPublicTest(webcrypto);
   assert.equal(nativeResults.filter((result) => !result.operationId.includes('dsa')).every((result) => result.result === 'passed'), true);
   assert.equal(webcryptoResults.every((result) => result.result === 'passed'), true);
+  const nativeByOperation = new Map(nativeResults.map((result) => [result.operationId, result]));
+  const webcryptoByOperation = new Map(webcryptoResults.map((result) => [result.operationId, result]));
+  assert.equal(nativeByOperation.get('ml-kem-1024-decapsulate').evidence.includes('fips-203-implicit-rejection-negative'), true);
+  assert.equal(webcryptoByOperation.get('kmac256-l64').evidence.includes('wrong-unit-output-negative'), true);
   assert.deepEqual(nodeKmacOperationParameters('kmac256-l64', 'v24.19.0'), { outputLength: 64, outputBytes: 8 });
   assert.deepEqual(nodeKmacOperationParameters('kmac256-l256', 'v24.19.0'), { outputLength: 256, outputBytes: 32 });
   for (const runtime of ['v24.14.1', 'v24.15.0', 'v24.18.0', 'v25.9.0', 'v26.7.0']) {

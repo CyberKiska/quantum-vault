@@ -84,6 +84,8 @@ function mlKemPublicTest({ cryptoModule, id, operationId, runtimeVersion }) {
     let sharedKey;
     let recovered;
     let ciphertext;
+    let rejectionSecret;
+    let corruptedCiphertext;
     try {
       const publicDigest = new Uint8Array(cryptoModule.createHash('sha3-512').update(material.rawPublicKey).digest());
       assertPublicTestHex(publicDigest, V3_PROVIDER_PUBLIC_TEST_VECTORS.mlKem1024.publicKeySha3_512);
@@ -96,11 +98,22 @@ function mlKemPublicTest({ cryptoModule, id, operationId, runtimeVersion }) {
         recovered = new Uint8Array(cryptoModule.decapsulate(material.privateKey, ciphertext));
         assertPublicTestLength(recovered, 32);
         if (!equalPublicTestBytes(sharedKey, recovered)) throw new Error('provider ML-KEM pairwise mismatch');
+        corruptedCiphertext = ciphertext.slice();
+        corruptedCiphertext[0] ^= 1;
+        rejectionSecret = new Uint8Array(
+          cryptoModule.decapsulate(material.privateKey, corruptedCiphertext),
+        );
+        assertPublicTestLength(rejectionSecret, 32);
+        if (equalPublicTestBytes(sharedKey, rejectionSecret)) {
+          throw new Error('provider ML-KEM implicit-rejection KAT mismatch');
+        }
       }
       assertNotCancelled(signal);
       return passedPublicTest(id, operationId, [
         'fips-203-public-key-kat',
-        ...(operationId === 'ml-kem-1024-keygen' ? ['rfc-9935-seed-spki-profile'] : ['ml-kem-randomized-pairwise-test']),
+        ...(operationId === 'ml-kem-1024-keygen'
+          ? ['rfc-9935-seed-spki-profile']
+          : ['ml-kem-randomized-pairwise-test', 'fips-203-implicit-rejection-negative']),
       ]);
     } finally {
       wipeProviderTestBytes(
@@ -111,6 +124,8 @@ function mlKemPublicTest({ cryptoModule, id, operationId, runtimeVersion }) {
         ciphertext,
         sharedKey,
         recovered,
+        rejectionSecret,
+        corruptedCiphertext,
       );
     }
   };

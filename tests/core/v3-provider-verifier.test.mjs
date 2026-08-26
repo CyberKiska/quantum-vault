@@ -7,6 +7,7 @@ test('V3 provider boundary verifier binds adapters to registries with zero enabl
   const report = await runV3CryptoProviderBoundaryCheck();
   assert.deepEqual(report, {
     browserPublicTests: 12,
+    bundledAuditBlockedAdapters: 3,
     enabledOperations: 0,
     registeredAdapters: 6,
     requiredOperations: 12,

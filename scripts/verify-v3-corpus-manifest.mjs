@@ -3,6 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
+import { V3_PROVIDER_PUBLIC_TEST_VECTORS } from '../src/core/crypto/v3/providers/public-test-vectors.js';
 import { parseJsonBytesStrict, readJsonStrict } from './lib/strict-json.mjs';
 import { readV3ReviewPhase, validationModeForV3Phase } from './lib/v3-phase.mjs';
 
@@ -27,10 +28,27 @@ const REQUIRED_CRITICAL_COVERAGE = [
 const PREIMAGE_VECTOR_INDEX_PATH = 'docs/schema/corpus/v3/preimages/index.json';
 const COMPOSITION_KAT_PATH = 'docs/schema/corpus/v3/crypto-suite/composition.kat.json';
 const KEY_OBJECT_KAT_PATH = 'docs/schema/corpus/v3/key-objects/ml-kem-1024.kat.json';
+const PROVIDER_KAT_PATH = 'docs/schema/corpus/v3/providers/public-kats.json';
 const RELEASE_EVIDENCE_INSTANCE_INDEX_PATH = 'docs/schema/corpus/v3/release-evidence/index.json';
 const RELEASE_EVIDENCE_POSITIVE_CARRIER_PATH = 'docs/schema/corpus/v3/release-evidence/positive.qvre';
 const PREIMAGE_VECTOR_PATH = /^docs\/schema\/corpus\/v3\/preimages\/[A-Za-z0-9._-]+\.(?:kat|source)\.json$/;
 const SHA3_512_HEX = /^[0-9a-f]{128}$/;
+const REQUIRED_PROVIDER_NEGATIVE_CASE_IDS = Object.freeze([
+  'aes-gcm-altered-tag',
+  'aes-gcm-key-geometry',
+  'aes-kw-altered-integrity',
+  'aes-kw-kek-geometry',
+  'kmac-outputlength-256-as-bytes',
+  'kmac-outputlength-32-as-bits',
+  'kmac-outputlength-64-as-bytes',
+  'kmac-outputlength-8-as-bits',
+  'ml-kem-same-length-ciphertext-mismatch',
+  'node-outputlength-byte-era',
+  'node-runtime-version-mismatch',
+  'provider-operational-failure',
+  'random-bytes-one-over-limit',
+  'selftest-cancellation',
+]);
 
 function compareText(left, right) {
   if (left < right) return -1;
@@ -106,6 +124,12 @@ export function verifyV3CorpusManifest(index, reviewInvariantIds) {
     && SHA3_512_HEX.test(index.keyObjectKat.sha3_512)
     && index.keyObjectKat.status === 'proposed-disabled-public-test-data',
   'v3 corpus key-object KAT record mismatch');
+  assert(index.providerKat && sameJson(Object.keys(index.providerKat).sort(compareText), ['format', 'path', 'sha3_512', 'status']), 'v3 corpus provider KAT record has an invalid member set');
+  assert(index.providerKat.format === 'quantum-vault-v3-provider-public-kat-corpus/v1'
+    && index.providerKat.path === PROVIDER_KAT_PATH
+    && SHA3_512_HEX.test(index.providerKat.sha3_512)
+    && index.providerKat.status === 'proposed-disabled-public-test-data',
+  'v3 corpus provider KAT record mismatch');
   assert(index.releaseEvidenceInstances && sameJson(
     Object.keys(index.releaseEvidenceInstances).sort(compareText),
     ['carrierPath', 'carrierSha3_512', 'format', 'indexPath', 'indexSha3_512', 'status'],
@@ -172,6 +196,36 @@ export function verifyV3CorpusManifest(index, reviewInvariantIds) {
     plannedCases: caseIds.size,
     criticalCases: criticalIds.length,
   };
+}
+
+export function verifyV3ProviderKatCorpus(corpus) {
+  assert(corpus && typeof corpus === 'object' && !Array.isArray(corpus), 'v3 provider KAT corpus must be an object');
+  assert(sameJson(Object.keys(corpus).sort(compareText), ['format', 'negativeCases', 'status', 'vectors']), 'v3 provider KAT corpus has an invalid member set');
+  assert(corpus.format === 'quantum-vault-v3-provider-public-kat-corpus/v1'
+    && corpus.status === 'proposed-disabled-public-test-data',
+  'v3 provider KAT corpus identity/status mismatch');
+  assert(sameJson(corpus.vectors, V3_PROVIDER_PUBLIC_TEST_VECTORS), 'v3 provider KAT corpus differs from executable public vectors');
+  assert(Array.isArray(corpus.negativeCases), 'v3 provider KAT negativeCases must be an array');
+  const ids = corpus.negativeCases.map((entry) => entry?.id);
+  assert(sameJson(ids, REQUIRED_PROVIDER_NEGATIVE_CASE_IDS), 'v3 provider KAT negative-case inventory mismatch');
+  assert(new Set(ids).size === ids.length, 'v3 provider KAT negative-case IDs must be unique');
+  const expectedResults = new Set([
+    'authentication-failed-no-plaintext',
+    'cancelled-no-partial-report',
+    'implicit-rejection-32-byte-secret-not-success',
+    'invalid-input-before-operation',
+    'invalid-input-before-provider-call',
+    'kat-mismatch',
+    'key-wrap-integrity-failed-no-key',
+    'operation-failed-no-fallback-no-partial-report',
+    'unsupported-before-provider-access',
+  ]);
+  for (const entry of corpus.negativeCases) {
+    assert(sameJson(Object.keys(entry).sort(compareText), ['expected', 'id', 'operationId']), `v3 provider KAT negative case has an invalid member set: ${entry?.id}`);
+    assert(expectedResults.has(entry.expected), `v3 provider KAT negative case has an invalid expectation: ${entry.id}`);
+    assert(typeof entry.operationId === 'string' && /^[a-z0-9][a-z0-9.-]{0,127}$/.test(entry.operationId), `v3 provider KAT negative case has an invalid operation ID: ${entry.id}`);
+  }
+  return { negativeCases: corpus.negativeCases.length, vectors: Object.keys(corpus.vectors).length };
 }
 
 export function verifyV3PreimageVectorIndex(index) {
@@ -317,6 +371,15 @@ export async function runV3CorpusManifestCheck({
   assert(keyObjectKat.format === index.keyObjectKat.format
     && keyObjectKat.status === index.keyObjectKat.status,
   'v3 key-object KAT identity/status mismatch');
+  const providerKatBytes = await readFile(resolve(resolvedRoot, index.providerKat.path));
+  assert(createHash('sha3-512').update(providerKatBytes).digest('hex') === index.providerKat.sha3_512,
+    'v3 provider KAT digest mismatch');
+  const providerKat = parseJsonBytesStrict(providerKatBytes, {
+    maxBytes: 1024 * 1024,
+    maxDepth: 64,
+    source: index.providerKat.path,
+  });
+  const providerKatReport = verifyV3ProviderKatCorpus(providerKat);
   const releaseInstanceIndexBytes = await readFile(resolve(resolvedRoot, index.releaseEvidenceInstances.indexPath));
   assert(createHash('sha3-512').update(releaseInstanceIndexBytes).digest('hex')
     === index.releaseEvidenceInstances.indexSha3_512, 'v3 release-evidence instance-index digest mismatch');
@@ -339,6 +402,7 @@ export async function runV3CorpusManifestCheck({
     'index.json',
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.compositionKat.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.keyObjectKat.path)),
+    relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.providerKat.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.preimageVectorIndexPath)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.releaseEvidenceInstances.indexPath)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.releaseEvidenceInstances.carrierPath)),
@@ -351,6 +415,8 @@ export async function runV3CorpusManifestCheck({
   report.preimageVectors = preimageReport.vectors;
   report.compositionKats = 1;
   report.keyObjectKats = 1;
+  report.providerKats = providerKatReport.vectors;
+  report.providerNegativeCases = providerKatReport.negativeCases;
   report.releaseEvidenceInstances = 1;
   report.internalVerified = false;
   if (internalReviewBriefPath) {
@@ -372,7 +438,7 @@ async function main() {
   const report = await runV3CorpusManifestCheck(verifyInternal ? {
     internalReviewBriefPath: resolve(rootDir, 'docs/internal/rework-v3/review-brief.md'),
   } : undefined);
-  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT, ${report.keyObjectKats} key-object KAT, ${report.releaseEvidenceInstances} release-evidence instance set; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
+  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT, ${report.keyObjectKats} key-object KAT, ${report.providerKats} provider vector families/${report.providerNegativeCases} negatives, ${report.releaseEvidenceInstances} release-evidence instance set; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

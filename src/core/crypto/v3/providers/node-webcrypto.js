@@ -10,6 +10,7 @@ import {
 import {
   assertNotCancelled,
   assertPublicTestHex,
+  equalPublicTestBytes,
   passedPublicTest,
   unsupportedPublicTest,
   unsupportedUnlessExactNodeRuntime,
@@ -56,6 +57,8 @@ function nodeKmacTest({ id, operationId, runtimeCrypto, runtimeVersion }) {
     const expected = operationId === 'kmac256-l64' ? vector.l64Hex : vector.l256Hex;
     let output;
     let longOutput;
+    let wrongBitUnitOutput;
+    let wrongByteUnitOutput;
     try {
       const key = await subtle.importKey('raw-secret', keyBytes, { name: 'KMAC256' }, false, ['sign']);
       output = new Uint8Array(await subtle.sign({
@@ -70,6 +73,20 @@ function nodeKmacTest({ id, operationId, runtimeCrypto, runtimeVersion }) {
         outputLength: 512,
       }, key, message));
       assertPublicTestHex(longOutput, vector.l512Hex);
+      wrongBitUnitOutput = new Uint8Array(await subtle.sign({
+        customization,
+        name: 'KMAC256',
+        outputLength: outputBits === 64 ? 8 : 32,
+      }, key, message));
+      wrongByteUnitOutput = new Uint8Array(await subtle.sign({
+        customization,
+        name: 'KMAC256',
+        outputLength: outputBits * 8,
+      }, key, message));
+      if (equalPublicTestBytes(output, wrongBitUnitOutput)
+        || equalPublicTestBytes(output, wrongByteUnitOutput)) {
+        throw new Error('KMAC outputLength unit mismatch was not detected');
+      }
       const prefix = longOutput.subarray(0, output.byteLength);
       if (prefix.every((byte, index) => byte === output[index])) throw new Error('KMAC fixed output was truncated from a longer output');
       assertNotCancelled(signal);
@@ -78,9 +95,18 @@ function nodeKmacTest({ id, operationId, runtimeCrypto, runtimeVersion }) {
         'node-24.19-outputlength-bits',
         'non-prefix-non-truncation',
         'raw-secret-key-format',
+        'wrong-unit-output-negative',
       ]);
     } finally {
-      wipeProviderTestBytes(keyBytes, message, customization, output, longOutput);
+      wipeProviderTestBytes(
+        keyBytes,
+        message,
+        customization,
+        output,
+        longOutput,
+        wrongBitUnitOutput,
+        wrongByteUnitOutput,
+      );
     }
   });
 }

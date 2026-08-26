@@ -51,11 +51,19 @@ function kmacTest(id, operationId) {
     const expected = operationId === 'kmac256-l64' ? vector.l64Hex : vector.l256Hex;
     let output;
     let longOutput;
+    let wrongByteUnitOutput;
     try {
       output = kmac256(key, message, { dkLen: outputBytes, personalization: customization });
       longOutput = kmac256(key, message, { dkLen: 64, personalization: customization });
+      wrongByteUnitOutput = kmac256(key, message, {
+        dkLen: outputBytes === 8 ? 1 : 4,
+        personalization: customization,
+      });
       assertPublicTestHex(output, expected);
       assertPublicTestHex(longOutput, vector.l512Hex);
+      if (equalPublicTestBytes(output, wrongByteUnitOutput)) {
+        throw new Error('KMAC accepted a bit count as a byte count');
+      }
       if (longOutput.subarray(0, output.byteLength).every((byte, index) => byte === output[index])) {
         throw new Error('KMAC fixed output was truncated from a longer output');
       }
@@ -63,9 +71,10 @@ function kmacTest(id, operationId) {
       return passedPublicTest(id, operationId, [
         'sp-800-185-kmac256-fixed-output',
         'non-prefix-non-truncation',
+        'wrong-unit-output-negative',
       ]);
     } finally {
-      wipeProviderTestBytes(key, message, customization, output, longOutput);
+      wipeProviderTestBytes(key, message, customization, output, longOutput, wrongByteUnitOutput);
     }
   };
 }
@@ -81,6 +90,8 @@ function mlKemTest(id, operationId) {
     let cipherText;
     let sharedSecret;
     let recovered;
+    let rejectionSecret;
+    let corruptedCipherText;
     try {
       ({ publicKey, secretKey } = ml_kem1024.keygen(seed));
       assertPublicTestHex(sha3_512(publicKey), vector.publicKeySha3_512);
@@ -90,16 +101,32 @@ function mlKemTest(id, operationId) {
         assertPublicTestHex(sharedSecret, vector.sharedSecretHex);
         recovered = ml_kem1024.decapsulate(cipherText, secretKey);
         if (!equalPublicTestBytes(recovered, sharedSecret)) throw new Error('ML-KEM pairwise mismatch');
+        corruptedCipherText = cipherText.slice();
+        corruptedCipherText[0] ^= 1;
+        rejectionSecret = ml_kem1024.decapsulate(corruptedCipherText, secretKey);
+        if (rejectionSecret.byteLength !== 32 || equalPublicTestBytes(rejectionSecret, sharedSecret)) {
+          throw new Error('ML-KEM implicit-rejection KAT mismatch');
+        }
       }
       assertNotCancelled(signal);
       return passedPublicTest(id, operationId, [
         'fips-203-seed-public-key-kat',
         ...(operationId === 'ml-kem-1024-keygen'
           ? []
-          : ['fips-203-deterministic-pairwise-kat']),
+          : ['fips-203-deterministic-pairwise-kat', 'fips-203-implicit-rejection-negative']),
       ]);
     } finally {
-      wipeProviderTestBytes(seed, message, publicKey, secretKey, cipherText, sharedSecret, recovered);
+      wipeProviderTestBytes(
+        seed,
+        message,
+        publicKey,
+        secretKey,
+        cipherText,
+        sharedSecret,
+        recovered,
+        rejectionSecret,
+        corruptedCipherText,
+      );
     }
   };
 }

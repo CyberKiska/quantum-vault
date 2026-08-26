@@ -44,12 +44,14 @@ async function verifyProviderSourceBoundary(root) {
 
 export async function runV3CryptoProviderBoundaryCheck({ root = process.cwd() } = {}) {
   const registryRoot = resolve(root, 'docs/schema/v3/registry');
-  const [candidateRegistry, operationRegistry] = await Promise.all([
+  const [auditRegistry, candidateRegistry, operationRegistry] = await Promise.all([
+    readJson(resolve(registryRoot, 'provider-audit-scopes.json')),
     readJson(resolve(registryRoot, 'provider-candidates.json')),
     readJson(resolve(registryRoot, 'provider-operations.json')),
   ]);
   assert(candidateRegistry.status === 'proposed-disabled', 'provider candidates must remain proposed-disabled');
   assert(operationRegistry.status === 'proposed-disabled', 'provider operations must remain proposed-disabled');
+  assert(auditRegistry.status === 'proposed-blocker-ledger', 'provider audit scopes must retain their blocker ledger');
 
   const adapters = [
     createBrowserWebCryptoExploratoryAdapter({ runtimeCrypto: webcrypto }),
@@ -58,11 +60,22 @@ export async function runV3CryptoProviderBoundaryCheck({ root = process.cwd() } 
     createNodeWebCryptoExploratoryAdapter(),
   ];
   const candidates = new Map(candidateRegistry.providers.map((provider) => [provider.id, provider]));
+  const audits = new Map(auditRegistry.records.map((record) => [record.id, record]));
+  let bundledAuditBlockedAdapters = 0;
   for (const adapter of adapters) {
     const candidate = candidates.get(adapter.descriptor.id);
     assert(candidate, `runtime adapter has no registered provider candidate: ${adapter.descriptor.id}`);
     assert(candidate.runtimeKind === adapter.descriptor.runtimeKind, `runtime kind mismatch for ${candidate.id}`);
     assert(candidate.releaseDisposition === 'unsupported-for-release', `provider adapter is prematurely release-eligible: ${candidate.id}`);
+    const audit = audits.get(candidate.auditScopeId);
+    assert(audit?.providerId === candidate.id
+      && audit.releaseDisposition === 'unsupported-for-release', `provider audit binding is incomplete: ${candidate.id}`);
+    if (candidate.providerKind === 'bundled-library') {
+      assert(audit.hardPredicateApplies === true
+        && candidate.qualification === 'fail'
+        && audit.findingDispositionStatus === 'incomplete', `bundled provider audit gap was bypassed: ${candidate.id}`);
+      bundledAuditBlockedAdapters += 1;
+    }
     assertExactArray(adapter.descriptor.operationIds, candidate.operationIds, `${candidate.id} operation inventory`);
     assert(adapter.status === 'exploratory-disabled'
       && adapter.descriptor.productionEligible === false
@@ -86,6 +99,7 @@ export async function runV3CryptoProviderBoundaryCheck({ root = process.cwd() } 
   const sourceFileCount = await verifyProviderSourceBoundary(root);
   return Object.freeze({
     browserPublicTests: publicTests.results.length,
+    bundledAuditBlockedAdapters,
     enabledOperations: 0,
     registeredAdapters: adapters.length,
     requiredOperations: V3_EXPLORATORY_REQUIRED_OPERATION_IDS.length,

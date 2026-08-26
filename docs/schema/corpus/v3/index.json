@@ -14,6 +14,12 @@
     "sha3_512": "8804ae32ff50a4ab459aca10da225977f4229403fa215240fcc135bdf5cd7961b466311abd022ecd6955419cdf0ebdc1cc9856972c2acc2d02ed31758a6f59d7",
     "status": "proposed-disabled-public-test-data"
   },
+  "providerKat": {
+    "format": "quantum-vault-v3-provider-public-kat-corpus/v1",
+    "path": "docs/schema/corpus/v3/providers/public-kats.json",
+    "sha3_512": "f182f3ad09eb74176c64edf7e59f9ab5b6c6bac6e93037119267f2cb25206eb90e6f5d507306bce91abf3e103f4ac20442faef027e71a2e1e45662e41622f058",
+    "status": "proposed-disabled-public-test-data"
+  },
   "releaseEvidenceInstances": {
     "carrierPath": "docs/schema/corpus/v3/release-evidence/positive.qvre",
     "carrierSha3_512": "fb4f01a6ea938e2d003d5b2a251e705cae150762393481a48b4f17c21de360c9924f84ce5a8c51198bae9f50898ca015946aa176c30114e0dbd86296d2e2fedd",

@@ -6,6 +6,7 @@ import {
   runV3CorpusManifestCheck,
   verifyV3CorpusManifest,
   verifyV3PreimageVectorIndex,
+  verifyV3ProviderKatCorpus,
 } from '../../scripts/verify-v3-corpus-manifest.mjs';
 
 async function loadInputs() {
@@ -22,7 +23,22 @@ test('v3 corpus manifest covers every review invariant and all three lanes', asy
   assert.equal(report.preimageVectors, 20);
   assert.equal(report.compositionKats, 1);
   assert.equal(report.keyObjectKats, 1);
+  assert.equal(report.providerKats, 5);
+  assert.equal(report.providerNegativeCases, 14);
   assert.equal(report.releaseEvidenceInstances, 1);
+});
+
+test('provider KAT corpus is byte-bound to executable vectors and a closed negative inventory', async () => {
+  const corpus = JSON.parse(await readFile('docs/schema/corpus/v3/providers/public-kats.json', 'utf8'));
+  assert.deepEqual(verifyV3ProviderKatCorpus(corpus), { negativeCases: 14, vectors: 5 });
+
+  const mutated = structuredClone(corpus);
+  mutated.vectors.kmac.l64Hex = '00'.repeat(8);
+  assert.throws(() => verifyV3ProviderKatCorpus(mutated), /differs from executable public vectors/);
+
+  const missingNegative = structuredClone(corpus);
+  missingNegative.negativeCases.pop();
+  assert.throws(() => verifyV3ProviderKatCorpus(missingNegative), /negative-case inventory mismatch/);
 });
 
 test('preimage corpus index rejects duplicate file and source-schema bindings', async () => {
