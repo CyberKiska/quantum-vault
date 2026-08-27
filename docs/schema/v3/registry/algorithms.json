@@ -3,6 +3,20 @@
   "status": "proposed",
   "algorithms": [
     {
+      "id": "ML-DSA-87-FIPS204-PURE-v1",
+      "kind": "signature-suite",
+      "ownerAdr": "010",
+      "eligibility": "proposed-disabled",
+      "standardEdition": "NIST-FIPS-204-final-2024-08-13",
+      "parameterSet": "ML-DSA-87",
+      "mode": "Pure-ML-DSA",
+      "nativeContextHex": "",
+      "prehashAllowed": false,
+      "publicKeyBytes": 2592,
+      "signatureBytes": 4627,
+      "keyObjectProfile": "quantum-vault-v3-ml-dsa-87-key-profile/v1"
+    },
+    {
       "id": "QV-ARCHIVE-CRYPTO-SUITE-v3-candidate-1",
       "kind": "archive-suite",
       "ownerAdr": "009",

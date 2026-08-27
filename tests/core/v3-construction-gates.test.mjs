@@ -112,6 +112,16 @@ test('construction gate verification rejects prototype erasure behavior as norma
   );
 });
 
+test('construction gate verification rejects drift in the selected disabled QSIG suite', async () => {
+  const inputs = await loadInputs();
+  const gate = inputs.gateRegistry.gates.find((entry) => entry.id === 'signature-suite');
+  gate.candidate.nativeContextHex = '5156';
+  assert.throws(
+    () => verifyV3ConstructionGates(inputs),
+    /signature gate candidate suite, key, and wrapper contract mismatch|transition-invariant registry contract digest mismatch/,
+  );
+});
+
 test('construction gate verification rejects any premature byte enablement', async () => {
   const inputs = await loadInputs();
   inputs.gateRegistry.gates[0].bytesEnabled = true;

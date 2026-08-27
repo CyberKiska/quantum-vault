@@ -16,12 +16,13 @@ const OPEN_STATUSES = new Set([
   'blocked-portable-key-profile-unqualified',
   'blocked-portable-key-profile-unselected',
   'blocked-profile-unselected',
+  'blocked-provider-and-purpose-qualification',
   'blocked-suite-unselected',
   'deferred-owner-decisions-absent',
   'partial-public-probe-only',
 ]);
 const AUTHORITATIVE_CONSTRUCTION_GATE_TRANSITION_SHA3_512 =
-  '843ebbe6c7fb89aa535ffc4974a74a6768d7369254a83d2aad12ba15a1348c25d04dd0448e99bb6bc23d714abb08e2f6ba94b2698f38d63bfa9edd9546fd193f';
+  '88977a5627f423e89b1c3e8dca93794a5b520c9359043aa81983e288a70b68aa765fd0db27f4608a62a8ed87f43d1576436e0dcd76ad98f94110e945b9e6ecc3';
 
 function compareText(left, right) {
   if (left < right) return -1;
@@ -107,7 +108,21 @@ export function verifyV3ConstructionGates(
       `${id} must remain disabled with a phase-consistent decision status while AES-KW is gated`,
     );
   }
-  assert(!algorithms.algorithms.some((entry) => /(?:ML|SLH)-DSA/.test(entry.id)), 'signature algorithms must not be registered before suite selection');
+  const mlDsaAlgorithm = algorithmEntries.get('ML-DSA-87-FIPS204-PURE-v1');
+  assert(candidateDecisionStatuses.includes(mlDsaAlgorithm?.eligibility),
+    'ML-DSA-87 suite must remain disabled with a phase-consistent decision status');
+  assert(mlDsaAlgorithm?.kind === 'signature-suite'
+    && mlDsaAlgorithm?.standardEdition === 'NIST-FIPS-204-final-2024-08-13'
+    && mlDsaAlgorithm?.parameterSet === 'ML-DSA-87'
+    && mlDsaAlgorithm?.mode === 'Pure-ML-DSA'
+    && mlDsaAlgorithm?.nativeContextHex === ''
+    && mlDsaAlgorithm?.prehashAllowed === false
+    && mlDsaAlgorithm?.publicKeyBytes === 2592
+    && mlDsaAlgorithm?.signatureBytes === 4627
+    && mlDsaAlgorithm?.keyObjectProfile === 'quantum-vault-v3-ml-dsa-87-key-profile/v1',
+  'ML-DSA-87 suite registry contract mismatch');
+  assert(!algorithms.algorithms.some((entry) => /SLH-DSA/.test(entry.id)),
+    'SLH-DSA must remain unregistered while its exact suite is unselected');
   const allowedPurposeEligibility = [...candidateDecisionStatuses, 'reserved-disabled'];
   assert(signaturePurposes.purposes.every((entry) => allowedPurposeEligibility.includes(entry.eligibility)), 'signature purpose row became enabled or retained a phase-inconsistent decision status before suite acceptance');
 
@@ -118,7 +133,11 @@ export function verifyV3ConstructionGates(
       `${id} must remain disabled with a phase-consistent decision status`,
     );
   }
-  for (const id of ['ml-dsa-sign', 'ml-dsa-verify', 'slh-dsa-sign', 'slh-dsa-verify']) {
+  for (const id of ['ml-dsa-sign', 'ml-dsa-verify']) {
+    assert(candidateDecisionStatuses.includes(operationIndex.get(id)?.status),
+      `${id} must remain disabled with a phase-consistent decision status`);
+  }
+  for (const id of ['slh-dsa-sign', 'slh-dsa-verify']) {
     assert(operationIndex.get(id)?.status === 'reserved-disabled', `${id} must remain reserved-disabled`);
   }
 
@@ -141,6 +160,28 @@ export function verifyV3ConstructionGates(
   const controlClosure = gateRegistry.gates.find((gate) => gate.id === 'control-closure-carrier');
   assert(controlClosure.ownerAdrs.includes('110') && controlClosure.ownerAdrs.includes('120'), 'later control/evidence carriers must retain future owner gates');
   assert(controlClosure.candidate === null, 'future control-closure carrier bytes must remain unselected');
+  const signature = gateRegistry.gates.find((gate) => gate.id === 'signature-suite');
+  assert(signature.status === 'blocked-provider-and-purpose-qualification',
+    'signature gate must distinguish selected semantics from provider and purpose qualification');
+  assert(signature.candidate.suiteId === 'ML-DSA-87-FIPS204-PURE-v1'
+    && signature.candidate.suiteCode === 1
+    && signature.candidate.standardEdition === 'NIST-FIPS-204-final-2024-08-13'
+    && signature.candidate.parameterSet === 'ML-DSA-87'
+    && signature.candidate.mode === 'Pure-ML-DSA'
+    && signature.candidate.nativeContextHex === ''
+    && signature.candidate.prehashAllowed === false
+    && signature.candidate.publicKeyBytes === 2592
+    && signature.candidate.signatureBytes === 4627
+    && signature.candidate.keyObjectGenerationId === 'QV-KEY-OBJECT-GENERATION-1'
+    && signature.candidate.canonicalPublicEncodingId === 'ML-DSA-87-RAW-PK-v1'
+    && signature.candidate.publicImportWrapperEncodingId === 'ML-DSA-87-RFC9881-SPKI-DER-v1'
+    && signature.candidate.wrapperMagicAscii === 'QVSG'
+    && signature.candidate.wrapperVersion === 1
+    && signature.candidate.formatGeneration === 3
+    && signature.candidate.producerContractId === 'QV-QUANTUM-SIGNER-ML-DSA-87-v1',
+  'signature gate candidate suite, key, and wrapper contract mismatch');
+  assert(!signature.blockers.some((blocker) => /unselected/.test(blocker)),
+    'signature gate cannot retain a closed selection blocker');
 
   assertAuthoritativeConstructionGateTransitionContract(gateRegistry);
 

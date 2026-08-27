@@ -30,6 +30,8 @@ const AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512 = Object.freeze({
   'aes-256-kw-wrap-32': '4fd2951c11d66aaafbbdf6b3253013e40a92108c1656e39a67dde04675fead5af277eaa689124b3ae4cc77ef412e9d71384d54e80126945c3d37c56d4d76ae96',
   'kmac256-l256': '0cc16c70d3d9238e009f53dab17e3df999a861213c4ccdc9f700f0609aec82a6ec3804077b0b0fb112b293700baf8c55b0e592e08f9a67730de62abd262bd4cf',
   'kmac256-l64': 'a7196f8b12fff3bd6c4f2370aa04073336fcb441fa9b41b9c903bc1dc97c3596ccaa54bd2497cd7541f2af63403a94fe1168efc96b852422b39c9cffee8463b4',
+  'ml-dsa-sign': '97076cd81fb1708607b58be1558dfdc8ce616aefceae485e91bfca1ea241af6063096d6a3ff868b52fdcadef0c49aa8af027294f7841100de48a3c1920f26bc3',
+  'ml-dsa-verify': 'bb04463d88138f2f6f532a458a3f011986c9fed25958dc3dbaf85576f059ad1b3df29e3436a292cbc4d382b3d5773e7270fc29d599b3613e7a493db407f35892',
   'ml-kem-1024-decapsulate': '446f2b12a760e154ea4d6c124844f9ba4a9daa9abe40339b4dc30f1333a52f4093526c790e876bbf7721f425c73542d00589211fc4356ad78a0962fddd2e569f',
   'ml-kem-1024-encapsulate': 'cd4e969aa2e9b3a63eede067bfea88f9de6d4c4e1966d689a4e2b179c515bf08f1af22fb2c56b4d356da54ba3929454a8d1c1bde3be83cf5ebd16d6c4f6420f9',
   'ml-kem-1024-keygen': '7536359b74eebbe3f516c07bb7e7f6a5f6dc733728432caa17a764da651a4410ec0f42280e5620dc4b18c5b42b51446663fe0acafac0226260616968d3c99f4f',
@@ -40,7 +42,7 @@ const AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512 = Object.freeze({
 const AUTHORITATIVE_PROVIDER_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
   audit: '8fed653116c445f7a8ec5beb5ed9e1af6dc926b1b639dbbfe09348d18b32d50855f4efa5febcbcb2c579303bb129a9cee14ce3dc57b78a18a379d9c8edd540d5',
   candidates: '969021444e98f66812070474d0cc063a9dcbe327b52f2b247520d06b523d316e7ae61b492f255e514e4f830b9d7a8c86bf767b73639f829857000435290a3cae',
-  operations: '2dd875176b202bd3f90a5683f3f42b888d03fcc59ced3e9e5b537122274835a6df1c97d153342a4bbc11e92b4af22f3b93d49587804d22c66561158f15142c6c',
+  operations: '7c20ba5fac46f44838a58febbce2ea23f01bc870085bd884b783f4975e945071bacb23ab4cb59d1d52ccd3938742ba98bdb4a08353f5b2ca16ff2d0c08886a20',
   probes: '73f38fa8b4b64285d9f157f8e14b6ead007c0956cab88b8735da80f4be67030502c8ab592607ddc383ac9ea220c0381fb9a33e5ca037652f331d4fa25a332109',
 });
 
@@ -424,6 +426,46 @@ export function verifyV3ProviderMatrix(
     'AES-KW unwrap rewrap path must distinguish fresh new/replaced slots from retained byte-identical slots while replacing tag, envelope, and state without approval inheritance',
   );
   assert(aesKwUnwrap?.integrityFailure === 'normalized-key-wrap-integrity-failed-no-key-output', 'AES-KW unwrap integrity failure must release no key bytes');
+
+  const mlDsa = new Map(operationsRegistry.operations
+    .filter((operation) => operation.id.startsWith('ml-dsa-'))
+    .map((operation) => [operation.id, operation.semanticContract]));
+  for (const contract of mlDsa.values()) {
+    assert(contract?.standardEdition === 'NIST-FIPS-204-final-2024-08-13'
+      && contract?.algorithm === 'ML-DSA'
+      && contract?.parameterSet === 'ML-DSA-87'
+      && contract?.signatureSuiteId === 'ML-DSA-87-FIPS204-PURE-v1',
+    'ML-DSA operations must bind the dated final FIPS 204 ML-DSA-87 suite');
+    assert(contract?.keyObjectProfile === 'quantum-vault-v3-ml-dsa-87-key-profile/v1'
+      && contract?.publicKeyBytes === 2592
+      && contract?.signatureBytes === 4627,
+    'ML-DSA operations must bind the exact key profile and FIPS 204 geometry');
+    assert(contract?.message === 'exact-rfc8785-canonical-signature-input-octets'
+      && contract?.messageMinimumBytes === 1
+      && contract?.messageMaximumBytes === 16384,
+    'ML-DSA operations must bind exact bounded canonical SignatureInput bytes');
+    assert(contract?.mode === 'Pure-ML-DSA'
+      && contract?.prehashAllowed === false
+      && contract?.nativeContextHex === ''
+      && contract?.alternateNativeContextAllowed === false,
+    'ML-DSA operations must bind Pure ML-DSA with the deliberately empty native context');
+    assert(contract?.requestMatchingDigestSignedInstead === false,
+      'ML-DSA must not substitute the transport request-matching digest for the signed message');
+    assert(contract?.providerSerializationAuthority === false,
+      'ML-DSA provider serialization must not become format authority');
+  }
+  const mlDsaSign = mlDsa.get('ml-dsa-sign');
+  const mlDsaVerify = mlDsa.get('ml-dsa-verify');
+  assert(mlDsaSign?.productionRandomness === 'provider-owned-fips-204-randomized-signing-required-fail-closed'
+    && mlDsaSign?.callerOrArtifactControlledRandomness === 'prohibited'
+    && mlDsaSign?.deterministicSigning === 'test-vector-producer-only-never-production-api',
+  'ML-DSA signing must require provider-owned randomized production signing and isolate deterministic vectors');
+  assert(mlDsaSign?.privateKeyBoundary === 'provider-owned-nonexported-or-explicit-external-signer-never-persisted-by-quantum-vault',
+    'ML-DSA signing must keep private keys outside Quantum Vault persistence');
+  assert(mlDsaVerify?.publicKeyEncoding === 'ML-DSA-87-RAW-PK-v1'
+    && mlDsaVerify?.result === 'mathematical-valid-or-invalid-only'
+    && mlDsaVerify?.validResultMeaning === 'does-not-establish-signer-identity-authority-approval-time-or-trust',
+  'ML-DSA verification must preserve raw-key identity and mathematical-result separation');
 
   const mlKem = new Map(operationsRegistry.operations
     .filter((operation) => operation.id.startsWith('ml-kem-1024-'))

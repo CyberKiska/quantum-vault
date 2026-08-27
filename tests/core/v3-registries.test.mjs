@@ -28,7 +28,7 @@ async function loadDocuments() {
 
 test('v3 candidate registries are closed and cross-consistent', async () => {
   const report = await runV3RegistryCheck();
-  assert.equal(report.algorithms, 6);
+  assert.equal(report.algorithms, 7);
   assert.equal(report.profiles, 5);
   assert.equal(report.objectTypes, 51);
   assert.equal(report.preimages, 22);

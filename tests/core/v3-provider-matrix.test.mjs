@@ -224,6 +224,27 @@ test('provider semantic contracts reject ML-KEM geometry, validation, randomness
   }
 });
 
+test('provider semantic contracts reject ML-DSA mode, context, key, randomness, and authority drift', async () => {
+  const mutations = [
+    ['ml-dsa-sign', (contract) => { contract.parameterSet = 'ML-DSA-65'; }],
+    ['ml-dsa-sign', (contract) => { contract.productionRandomness = 'caller-supplied-coins'; }],
+    ['ml-dsa-sign', (contract) => { contract.deterministicSigning = 'production-option'; }],
+    ['ml-dsa-sign', (contract) => { contract.privateKeyBoundary = 'persisted-exported-key'; }],
+    ['ml-dsa-verify', (contract) => { contract.prehashAllowed = true; }],
+    ['ml-dsa-verify', (contract) => { contract.nativeContextHex = '5156'; }],
+    ['ml-dsa-verify', (contract) => { contract.publicKeyEncoding = 'provider-spki-export'; }],
+    ['ml-dsa-verify', (contract) => { contract.validResultMeaning = 'authorizes-request'; }],
+  ];
+  for (const [operationId, mutate] of mutations) {
+    const registries = await loadRegistries();
+    mutate(registries.operationsRegistry.operations.find((entry) => entry.id === operationId).semanticContract);
+    assert.throws(
+      () => verifyV3ProviderMatrix(registries, { validationMode: 'groundwork' }),
+      new RegExp(`${operationId} semantic contract differs from the reviewed standards-grounded contract`),
+    );
+  }
+});
+
 test('provider semantic contracts reject GCM authentication release and SHA3 stream-partition drift', async () => {
   const mutations = [
     ['aes-256-gcm-decrypt', (contract) => { contract.authenticationFailure = 'return-unauthenticated-plaintext'; }],
@@ -296,7 +317,7 @@ test('disabled-candidate evaluation cannot risk-accept a failed bundled-browser 
   assert.match(evaluation.issues.join('\n'), /fails its audit\/release-disposition predicate/);
 });
 
-test('disabled-candidate evaluation rejects the forged bundled-browser reserved-operation bypass', async () => {
+test('disabled-candidate evaluation rejects a forged bundled-browser audit bypass', async () => {
   const { operationsRegistry, candidatesRegistry, auditRegistry } = await loadRegistries();
   const providers = structuredClone(candidatesRegistry.providers);
   const provider = providers.find((entry) => entry.id === 'browser-noble-pq-0.7.0');
@@ -310,7 +331,7 @@ test('disabled-candidate evaluation rejects the forged bundled-browser reserved-
 
   const reserved = evaluateDisabledCandidateProviderPlan({
     runtimeKind: 'browser',
-    operationIds: ['ml-dsa-sign'],
+    operationIds: ['slh-dsa-sign'],
     operations: operationsRegistry.operations,
     providers,
     auditRecords,
