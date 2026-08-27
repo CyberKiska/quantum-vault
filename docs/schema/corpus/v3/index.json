@@ -20,6 +20,12 @@
     "sha3_512": "f182f3ad09eb74176c64edf7e59f9ab5b6c6bac6e93037119267f2cb25206eb90e6f5d507306bce91abf3e103f4ac20442faef027e71a2e1e45662e41622f058",
     "status": "proposed-disabled-public-test-data"
   },
+  "qsigCorpus": {
+    "format": "quantum-vault-v3-qsig-vector/v1",
+    "path": "docs/schema/corpus/v3/vectors/qsig/ml-dsa-87-node-24.20.0.json",
+    "sha3_512": "f41e2c84ac9b0fa8baf6c5779e75ee4e7626e02994b127f0a692fa68fe9f80255a8167c8db504b5b366d88add836f7fce4c7aff61bb1c47f24148fbd3b410035",
+    "status": "proposed-disabled-public-verification-vector"
+  },
   "formatDecoderCorpus": {
     "format": "quantum-vault-v3-format-decoder-corpus/v1",
     "path": "docs/schema/corpus/v3/vectors/format-decoder.json",

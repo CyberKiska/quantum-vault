@@ -1,0 +1,96 @@
+{
+  "format": "quantum-vault-v3-qsig-profile/v1",
+  "status": "proposed-disabled",
+  "ownerAdr": "010",
+  "standards": [
+    "NIST-FIPS-204-final-2024-08-13",
+    "RFC-8785-2020-06",
+    "RFC-9881-2025-10"
+  ],
+  "carrier": {
+    "magicAscii": "QVSG",
+    "magicHex": "51565347",
+    "wrapperVersion": 1,
+    "formatGeneration": 3,
+    "byteOrder": "big-endian",
+    "headerBytes": 24,
+    "fields": [
+      { "name": "magic", "offset": 0, "bytes": 4, "encoding": "fixed-octets" },
+      { "name": "wrapperVersion", "offset": 4, "bytes": 2, "encoding": "u16be" },
+      { "name": "formatGeneration", "offset": 6, "bytes": 2, "encoding": "u16be" },
+      { "name": "flags", "offset": 8, "bytes": 2, "encoding": "u16be" },
+      { "name": "signatureSuiteCode", "offset": 10, "bytes": 2, "encoding": "u16be" },
+      { "name": "signatureInputLength", "offset": 12, "bytes": 4, "encoding": "u32be" },
+      { "name": "signatureLength", "offset": 16, "bytes": 4, "encoding": "u32be" },
+      { "name": "publicKeyLength", "offset": 20, "bytes": 4, "encoding": "u32be" }
+    ],
+    "bodyOrder": ["exactCanonicalSignatureInput", "exactRawSignature", "optionalExactRawPublicKey"],
+    "flags": [
+      { "bit": 0, "id": "embedded-raw-public-key", "requiredPublicKeyBytes": 2592 }
+    ],
+    "unknownFlagsAllowed": false,
+    "trailingBytesAllowed": false,
+    "signatureInputMaximumBytes": 16384,
+    "carrierMaximumBytes": 23627
+  },
+  "suite": {
+    "code": 1,
+    "id": "ML-DSA-87-FIPS204-PURE-v1",
+    "parameterSet": "ML-DSA-87",
+    "mode": "Pure-ML-DSA",
+    "nativeContextHex": "",
+    "nativeContextChoice": "deliberately-empty-and-bound-by-suite-id",
+    "publicKeyBytes": 2592,
+    "signatureBytes": 4627,
+    "canonicalPublicKeyEncodingId": "ML-DSA-87-RAW-PK-v1",
+    "productionSigningRandomization": "required-provider-owned-randomness",
+    "deterministicSigning": "test-vector-producer-only-never-production-api",
+    "prehashAllowed": false,
+    "alternateNativeContextAllowed": false
+  },
+  "signedMessage": {
+    "bytes": "exact-rfc-8785-canonical-signature-input",
+    "requestMatchingDigestSignedInstead": false,
+    "prototypeFingerprintIncluded": false,
+    "prototypeAuthMetadataDigestIncluded": false,
+    "filenameOrWallClockIncluded": false
+  },
+  "quantumSignerProducerContract": {
+    "id": "QV-QUANTUM-SIGNER-ML-DSA-87-v1",
+    "status": "proposed-disabled-golden-producer",
+    "request": "exact-canonical-signature-input-bytes-plus-nonsigned-transport-metadata",
+    "signatureOperation": "fips-204-pure-ml-dsa-87-randomized-empty-native-context",
+    "response": "exact-4627-octet-raw-signature-and-optionally-exact-2592-octet-raw-public-key",
+    "requiredImportMatches": [
+      "authorization-context",
+      "exact-canonical-input-bytes",
+      "native-context-mode",
+      "purpose-and-target-reference",
+      "signer-key-reference",
+      "suite-code-and-signed-suite"
+    ],
+    "networkKeyDiscovery": false,
+    "privateKeyExportRequired": false,
+    "privateKeyPersistenceByQuantumVault": false
+  },
+  "failureOrder": [
+    "bound-total-carrier-size",
+    "magic-wrapper-generation",
+    "known-flags-and-suite-code",
+    "component-lengths-before-body-slicing",
+    "exact-total-length-no-trailing-bytes",
+    "canonical-signature-input-and-purpose-context-row",
+    "outer-signed-suite-equality",
+    "embedded-or-local-raw-public-key-reference-equality",
+    "signature-mathematics",
+    "separate-local-identity-and-authorization-evaluation"
+  ],
+  "claims": {
+    "conformingV3Bytes": false,
+    "productionEnabled": false,
+    "releaseEnabled": false,
+    "reservedPurposeCanCreateAuthorizeOrCount": false,
+    "validSignatureEstablishesIdentityAuthorityApprovalTimeOrTrust": false,
+    "packageCarriedKeyIsTrustAnchor": false
+  }
+}

@@ -31,6 +31,7 @@ const KEY_OBJECT_KAT_PATH = 'docs/schema/corpus/v3/key-objects/ml-kem-1024.kat.j
 const PROVIDER_KAT_PATH = 'docs/schema/corpus/v3/providers/public-kats.json';
 const FORMAT_DECODER_CORPUS_PATH = 'docs/schema/corpus/v3/vectors/format-decoder.json';
 const MERKLE_CORPUS_PATH = 'docs/schema/corpus/v3/vectors/merkle/cohort-merkle.json';
+const QSIG_CORPUS_PATH = 'docs/schema/corpus/v3/vectors/qsig/ml-dsa-87-node-24.20.0.json';
 const RELEASE_EVIDENCE_INSTANCE_INDEX_PATH = 'docs/schema/corpus/v3/release-evidence/index.json';
 const RELEASE_EVIDENCE_POSITIVE_CARRIER_PATH = 'docs/schema/corpus/v3/release-evidence/positive.qvre';
 const PREIMAGE_VECTOR_PATH = /^docs\/schema\/corpus\/v3\/preimages\/[A-Za-z0-9._-]+\.(?:kat|source)\.json$/;
@@ -150,6 +151,15 @@ export function verifyV3CorpusManifest(index, reviewInvariantIds) {
     && SHA3_512_HEX.test(index.merkleCorpus.sha3_512)
     && index.merkleCorpus.status === 'proposed-disabled-public-test-data',
   'v3 Merkle corpus record mismatch');
+  assert(index.qsigCorpus && sameJson(
+    Object.keys(index.qsigCorpus).sort(compareText),
+    ['format', 'path', 'sha3_512', 'status'],
+  ), 'v3 QSIG corpus record has an invalid member set');
+  assert(index.qsigCorpus.format === 'quantum-vault-v3-qsig-vector/v1'
+    && index.qsigCorpus.path === QSIG_CORPUS_PATH
+    && SHA3_512_HEX.test(index.qsigCorpus.sha3_512)
+    && index.qsigCorpus.status === 'proposed-disabled-public-verification-vector',
+  'v3 QSIG corpus record mismatch');
   assert(index.releaseEvidenceInstances && sameJson(
     Object.keys(index.releaseEvidenceInstances).sort(compareText),
     ['carrierPath', 'carrierSha3_512', 'format', 'indexPath', 'indexSha3_512', 'status'],
@@ -438,6 +448,21 @@ export async function runV3CorpusManifestCheck({
   assert(createHash('sha3-512').update(merkleGeneratorBytes).digest('hex')
     === merkleCorpus.referenceGenerator.sha3_512,
   'v3 Merkle reference-generator digest mismatch');
+  const qsigCorpusBytes = await readFile(resolve(resolvedRoot, index.qsigCorpus.path));
+  assert(createHash('sha3-512').update(qsigCorpusBytes).digest('hex')
+    === index.qsigCorpus.sha3_512, 'v3 QSIG corpus digest mismatch');
+  const qsigCorpus = parseJsonBytesStrict(qsigCorpusBytes, {
+    maxBytes: 128 * 1024,
+    maxDepth: 24,
+    source: index.qsigCorpus.path,
+  });
+  assert(qsigCorpus.format === index.qsigCorpus.format
+    && qsigCorpus.status === index.qsigCorpus.status
+    && qsigCorpus.vectorId === 'QSIG-ML-DSA-87-NODE-24.20.0-OPENSSL-3.5.7-001'
+    && qsigCorpus.producer?.contractId === 'QV-QUANTUM-SIGNER-ML-DSA-87-v1'
+    && qsigCorpus.claims?.conformingV3Bytes === false
+    && qsigCorpus.claims?.privateKeyPersisted === false,
+  'v3 QSIG corpus identity/status/claim limits mismatch');
   const releaseInstanceIndexBytes = await readFile(resolve(resolvedRoot, index.releaseEvidenceInstances.indexPath));
   assert(createHash('sha3-512').update(releaseInstanceIndexBytes).digest('hex')
     === index.releaseEvidenceInstances.indexSha3_512, 'v3 release-evidence instance-index digest mismatch');
@@ -463,6 +488,7 @@ export async function runV3CorpusManifestCheck({
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.providerKat.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.formatDecoderCorpus.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.merkleCorpus.path)),
+    relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.qsigCorpus.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.preimageVectorIndexPath)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.releaseEvidenceInstances.indexPath)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.releaseEvidenceInstances.carrierPath)),
@@ -484,6 +510,7 @@ export async function runV3CorpusManifestCheck({
     0,
   );
   report.merkleNegativeCases = merkleCorpus.negativeCases.length;
+  report.qsigVectors = 1;
   report.releaseEvidenceInstances = 1;
   report.internalVerified = false;
   if (internalReviewBriefPath) {
@@ -505,7 +532,7 @@ async function main() {
   const report = await runV3CorpusManifestCheck(verifyInternal ? {
     internalReviewBriefPath: resolve(rootDir, 'docs/internal/rework-v3/review-brief.md'),
   } : undefined);
-  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT, ${report.keyObjectKats} key-object KAT, ${report.providerKats} provider vector families/${report.providerNegativeCases} negatives, ${report.formatDecoderCases} format-decoder cases, ${report.merkleTrees} Merkle trees/${report.merkleProofs} proofs/${report.merkleNegativeCases} negatives, ${report.releaseEvidenceInstances} release-evidence instance set; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
+  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT, ${report.keyObjectKats} key-object KAT, ${report.providerKats} provider vector families/${report.providerNegativeCases} negatives, ${report.formatDecoderCases} format-decoder cases, ${report.merkleTrees} Merkle trees/${report.merkleProofs} proofs/${report.merkleNegativeCases} negatives, ${report.qsigVectors} QSIG vector, ${report.releaseEvidenceInstances} release-evidence instance set; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
