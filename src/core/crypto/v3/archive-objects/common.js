@@ -105,6 +105,17 @@ export function requireV3Hex64(value) {
   return value;
 }
 
+export function requireV3LowerHex(value, bytes) {
+  if (!Number.isSafeInteger(bytes)
+    || bytes < 1
+    || typeof value !== 'string'
+    || value.length !== bytes * 2
+    || !/^[0-9a-f]+$/.test(value)) {
+    failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID);
+  }
+  return value;
+}
+
 export function requireV3AsciiId(value) {
   if (typeof value !== 'string'
     || !ASCII_ID.test(value)
@@ -161,6 +172,21 @@ export function createV3DisabledArchiveObjectResult({
     operationallyEnabled: false,
     productionEligible: false,
     reference,
+    releaseEligible: false,
+    status: V3_ARCHIVE_OBJECT_STATUS,
+    value,
+  });
+}
+
+export function createV3DisabledParsedObjectResult({ canonicalBytes, details = {}, metrics, value }) {
+  const canonicalSnapshot = Uint8Array.from(canonicalBytes);
+  return Object.freeze({
+    ...details,
+    get canonicalBytes() { return Uint8Array.from(canonicalSnapshot); },
+    conformingBytesEnabled: false,
+    metrics,
+    operationallyEnabled: false,
+    productionEligible: false,
     releaseEligible: false,
     status: V3_ARCHIVE_OBJECT_STATUS,
     value,
