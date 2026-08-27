@@ -23,7 +23,7 @@
   "qsigCorpus": {
     "format": "quantum-vault-v3-qsig-vector/v1",
     "path": "docs/schema/corpus/v3/vectors/qsig/ml-dsa-87-node-24.20.0.json",
-    "sha3_512": "f41e2c84ac9b0fa8baf6c5779e75ee4e7626e02994b127f0a692fa68fe9f80255a8167c8db504b5b366d88add836f7fce4c7aff61bb1c47f24148fbd3b410035",
+    "sha3_512": "e0a60330f853803e3518bbe4b60280116db5a928c11d3ceda10d99e240070deee3d2672ec1b93dae26226a11abc315f89ff5d2ad9aabc2143abc113b9b54dbab",
     "status": "proposed-disabled-public-verification-vector"
   },
   "formatDecoderCorpus": {

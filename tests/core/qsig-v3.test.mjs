@@ -17,6 +17,7 @@ import {
   V3QsigError,
   encodeExploratoryV3QsigVector,
   inspectExploratoryV3Qsig,
+  verifyMatchedExploratoryV3QsigResponse,
   verifyExploratoryV3Qsig,
 } from '../../src/core/crypto/v3/auth/qsig.js';
 import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
@@ -86,6 +87,16 @@ test('public QSIG profile exactly freezes the exploratory-disabled wire and suit
   assert.equal(profile.suite.nativeContextHex, '');
   assert.equal(profile.suite.signatureBytes, V3_QSIG_ML_DSA_87_SIGNATURE_BYTES);
   assert.equal(profile.suite.productionSigningRandomization, 'required-provider-owned-randomness');
+  assert.deepEqual(profile.responseImport, {
+    comparison: 'length-then-timing-safe-byte-equality',
+    matchingDigestRole: 'nonsigned-transport-correlation-only',
+    matchingDigestSignedInstead: false,
+    matchingPrecedesSignatureMathematics: true,
+    mismatchError: V3_QSIG_ERROR_CODES.REQUEST_RESPONSE_MISMATCH,
+    networkKeyDiscovery: false,
+    operationallyEnabled: false,
+    outstandingRequestInput: 'exact-canonical-signature-input-bytes',
+  });
   assert.equal(profile.claims.conformingV3Bytes, false);
   assert.equal(profile.claims.productionEnabled, false);
 });
@@ -135,6 +146,42 @@ test('Node 24 native FIPS 204 verification checks exact canonical bytes with emp
     validSignatureCanAuthorize: false,
     verifierId: 'node-native-24.20.0-ml-dsa-87-pure-empty-context',
   });
+});
+
+test('external response import matches the exact outstanding canonical request before mathematics', async () => {
+  const verifier = createNodeNativeV3MlDsa87VerificationProvider({ cryptoModule: nodeCrypto });
+  const report = await verifyMatchedExploratoryV3QsigResponse({
+    bytes: bytes('carrierHex'),
+    digestProvider,
+    outstandingSignatureInputBytes: bytes('signatureInputHex'),
+    verifier,
+  });
+  assert.equal(report.requestMatched, true);
+  assert.deepEqual(report.requestMatchingReference, vector.expected.requestMatchingReference);
+  assert.equal(report.signatureInputBytesSignedExactly, true);
+  assert.equal(report.transportMatchingDigestSignedInstead, false);
+  assert.equal(report.signatureMath, 'valid');
+  assert.equal(report.importOperationallyEnabled, false);
+  assert.equal(report.validSignatureCanAuthorize, false);
+
+  const otherRequest = structuredClone(vector.signatureInput);
+  otherRequest.target.digestValue = `0${otherRequest.target.digestValue.slice(1)}`;
+  let verifierCalled = false;
+  await assert.rejects(
+    verifyMatchedExploratoryV3QsigResponse({
+      bytes: bytes('carrierHex'),
+      digestProvider,
+      outstandingSignatureInputBytes: canonicalizeJsonToBytes(otherRequest),
+      verifier: {
+        id: 'must-not-run-on-unmatched-response',
+        networkKeyDiscovery: false,
+        offline: true,
+        verify: async () => { verifierCalled = true; return true; },
+      },
+    }),
+    assertQsigError(V3_QSIG_ERROR_CODES.REQUEST_RESPONSE_MISMATCH),
+  );
+  assert.equal(verifierCalled, false);
 });
 
 test('signature mathematics fails on message or signature substitution without becoming authorization', async () => {
@@ -270,6 +317,18 @@ test('canonical message and exact purpose row are mandatory; request digest cann
   assert.throws(
     () => inspectExploratoryV3Qsig({ bytes: requestDigestCarrier, digestProvider }),
     assertQsigError(V3_QSIG_ERROR_CODES.PURPOSE_CONTEXT_INVALID),
+  );
+
+  const oversizedPurpose = structuredClone(vector.signatureInput);
+  oversizedPurpose.purpose = 'a'.repeat(129);
+  const oversizedPurposeCarrier = encodeExploratoryV3QsigVector({
+    embeddedPublicKeyBytes: bytes('publicKeyHex'),
+    signatureBytes: bytes('signatureHex'),
+    signatureInputBytes: canonicalizeJsonToBytes(oversizedPurpose),
+  });
+  assert.throws(
+    () => inspectExploratoryV3Qsig({ bytes: oversizedPurposeCarrier, digestProvider }),
+    assertQsigError(V3_QSIG_ERROR_CODES.RESOURCE_LIMIT),
   );
 });
 

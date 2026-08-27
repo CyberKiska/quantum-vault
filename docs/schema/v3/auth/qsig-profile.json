@@ -73,6 +73,16 @@
     "privateKeyExportRequired": false,
     "privateKeyPersistenceByQuantumVault": false
   },
+  "responseImport": {
+    "outstandingRequestInput": "exact-canonical-signature-input-bytes",
+    "comparison": "length-then-timing-safe-byte-equality",
+    "mismatchError": "request-response-mismatch",
+    "matchingPrecedesSignatureMathematics": true,
+    "matchingDigestSignedInstead": false,
+    "matchingDigestRole": "nonsigned-transport-correlation-only",
+    "networkKeyDiscovery": false,
+    "operationallyEnabled": false
+  },
   "failureOrder": [
     "bound-total-carrier-size",
     "magic-wrapper-generation",
@@ -82,6 +92,7 @@
     "canonical-signature-input-and-purpose-context-row",
     "outer-signed-suite-equality",
     "embedded-or-local-raw-public-key-reference-equality",
+    "exact-outstanding-request-byte-equality-before-math-when-importing-a-response",
     "signature-mathematics",
     "separate-local-identity-and-authorization-evaluation"
   ],

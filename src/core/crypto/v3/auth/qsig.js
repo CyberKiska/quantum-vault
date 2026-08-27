@@ -28,6 +28,7 @@ export const V3_QSIG_ERROR_CODES = Object.freeze({
   FORMAT_INVALID: 'format-invalid',
   KEY_REFERENCE_MISMATCH: 'key-reference-mismatch',
   PURPOSE_CONTEXT_INVALID: 'purpose-context-invalid',
+  REQUEST_RESPONSE_MISMATCH: 'request-response-mismatch',
   RESOURCE_LIMIT: 'resource-limit',
   UNSUPPORTED_GENERATION: 'unsupported-generation',
   UNSUPPORTED_SUITE: 'unsupported-suite',
@@ -37,6 +38,7 @@ const ERROR_MESSAGES = Object.freeze({
   [V3_QSIG_ERROR_CODES.FORMAT_INVALID]: 'V3 QSIG format is invalid',
   [V3_QSIG_ERROR_CODES.KEY_REFERENCE_MISMATCH]: 'V3 QSIG public-key reference does not match',
   [V3_QSIG_ERROR_CODES.PURPOSE_CONTEXT_INVALID]: 'V3 QSIG purpose or authorization context is invalid',
+  [V3_QSIG_ERROR_CODES.REQUEST_RESPONSE_MISMATCH]: 'V3 QSIG response does not match the outstanding request',
   [V3_QSIG_ERROR_CODES.RESOURCE_LIMIT]: 'V3 QSIG resource limit exceeded',
   [V3_QSIG_ERROR_CODES.UNSUPPORTED_GENERATION]: 'V3 QSIG generation is unsupported',
   [V3_QSIG_ERROR_CODES.UNSUPPORTED_SUITE]: 'V3 QSIG suite is unsupported',
@@ -144,6 +146,9 @@ export function inspectExploratoryV3Qsig({ bytes, digestProvider }) {
       digestProvider,
     });
   } catch (error) {
+    if (error?.code === 'archive-object-resource-limit') {
+      fail(V3_QSIG_ERROR_CODES.RESOURCE_LIMIT);
+    }
     if (error?.code === 'archive-object-suite-unsupported') {
       fail(V3_QSIG_ERROR_CODES.UNSUPPORTED_SUITE);
     }
@@ -191,6 +196,18 @@ export function inspectExploratoryV3Qsig({ bytes, digestProvider }) {
     suiteCode: header.suiteCode,
     wrapperVersion: header.wrapperVersion,
   });
+}
+
+function snapshotOutstandingSignatureInput(value) {
+  if (!(value instanceof Uint8Array)
+    || (typeof SharedArrayBuffer !== 'undefined' && value.buffer instanceof SharedArrayBuffer)) {
+    fail(V3_QSIG_ERROR_CODES.PURPOSE_CONTEXT_INVALID);
+  }
+  if (value.byteLength > V3_QSIG_SIGNATURE_INPUT_MAXIMUM_BYTES) {
+    fail(V3_QSIG_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  if (value.byteLength < 1) fail(V3_QSIG_ERROR_CODES.PURPOSE_CONTEXT_INVALID);
+  return Uint8Array.from(value);
 }
 
 function equalPublicKeys(left, right) {
@@ -256,6 +273,35 @@ export async function verifyExploratoryV3Qsig({
     valid: signatureMath === 'valid',
     validSignatureCanAuthorize: false,
     verifierId: typeof verifier.id === 'string' ? verifier.id : 'unidentified-offline-verifier',
+  });
+}
+
+export async function verifyMatchedExploratoryV3QsigResponse({
+  bytes,
+  digestProvider,
+  outstandingSignatureInputBytes,
+  publicKeyBytes = null,
+  verifier,
+}) {
+  const outstanding = snapshotOutstandingSignatureInput(outstandingSignatureInputBytes);
+  const inspected = inspectExploratoryV3Qsig({ bytes, digestProvider });
+  if (outstanding.byteLength !== inspected.signatureInputBytes.byteLength
+    || !timingSafeEqual(outstanding, inspected.signatureInputBytes)) {
+    fail(V3_QSIG_ERROR_CODES.REQUEST_RESPONSE_MISMATCH);
+  }
+  const verification = await verifyExploratoryV3Qsig({
+    bytes: inspected.carrierBytes,
+    digestProvider,
+    publicKeyBytes,
+    verifier,
+  });
+  return Object.freeze({
+    ...verification,
+    importOperationallyEnabled: false,
+    requestMatched: true,
+    requestMatchingReference: inspected.signatureInput.digestReference,
+    signatureInputBytesSignedExactly: true,
+    transportMatchingDigestSignedInstead: false,
   });
 }
 
