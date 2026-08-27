@@ -109,6 +109,13 @@ test.before(async () => {
   packet = createV3PrivateReviewPacket(sourceBundle);
 });
 
+test('closed review bundle inventory includes the live V3 corpus executor', () => {
+  assert.equal(
+    V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS.includes('scripts/verify-v3-live-corpus.mjs'),
+    true,
+  );
+});
+
 test('private review packet is deterministic, content-addressed, and round-trips every verified byte', async () => {
   const second = createV3PrivateReviewPacket(sourceBundle);
   assert.deepEqual(second.bytes, packet.bytes);
