@@ -192,3 +192,31 @@ export function createV3DisabledParsedObjectResult({ canonicalBytes, details = {
     value,
   });
 }
+
+export function createV3DisabledFramedDigestResult({
+  canonicalBytes,
+  details = {},
+  digestBytes,
+  digestReference,
+  frameBytes,
+  metrics,
+  value,
+}) {
+  const canonicalSnapshot = Uint8Array.from(canonicalBytes);
+  const digestSnapshot = Uint8Array.from(digestBytes);
+  const frameSnapshot = Uint8Array.from(frameBytes);
+  return Object.freeze({
+    ...details,
+    get canonicalBytes() { return Uint8Array.from(canonicalSnapshot); },
+    conformingBytesEnabled: false,
+    get digestBytes() { return Uint8Array.from(digestSnapshot); },
+    digestReference,
+    get frameBytes() { return Uint8Array.from(frameSnapshot); },
+    metrics,
+    operationallyEnabled: false,
+    productionEligible: false,
+    releaseEligible: false,
+    status: V3_ARCHIVE_OBJECT_STATUS,
+    value,
+  });
+}
