@@ -1,0 +1,175 @@
+import {
+  V3_DIGEST_PURPOSES,
+  createExploratoryV3TypedReference,
+  digestExploratoryV3HashFrame,
+  encodeExploratoryV3HashFrame,
+} from '../digest-profile.js';
+import {
+  V3_DISCLOSURE_PROFILE_IDS,
+  V3_OPERATING_PROFILE_IDS,
+} from '../disclosure/profiles.js';
+import {
+  V3_ARCHIVE_OBJECT_ERROR_CODES,
+  createV3DisabledArchiveObjectResult,
+  decodeV3ArchiveObject,
+  failV3ArchiveObject,
+  requireV3ExactValue,
+  requireV3Hex32,
+  requireV3Member,
+  requireV3TypedReference,
+} from './common.js';
+
+export const V3_ARCHIVE_STATE_SCHEMA = 'quantum-vault-archive-state/v3';
+export const V3_ARCHIVE_STATE_VERSION = 3;
+export const V3_ARCHIVE_STATE_PROFILE_ID = 'QV-ARCHIVE-STATE-v1';
+export const V3_ARCHIVE_STATE_CANONICALIZATION_PROFILE_ID = 'QV-JSON-RFC8785-v1';
+export const V3_ARCHIVE_STATE_CRYPTO_SUITE_ID = 'QV-ARCHIVE-CRYPTO-SUITE-v3-candidate-1';
+export const V3_ARCHIVE_STATE_DISCLOSURE_POLICY_ID =
+  'QV-DISCLOSURE-FLOOR-SUCCESSOR-ONLY-EXPLICIT-EXPORT-v1';
+export const V3_ARCHIVE_STATE_REPRESENTATION_PROFILE_ID = 'QV-PRIVATE-REPRESENTATION-v1';
+export const V3_ARCHIVE_STATE_MAXIMUM_BYTES = 16_384;
+
+const REQUIRED_FIELDS = Object.freeze([
+  'archiveApprovalPolicyRef',
+  'archiveId',
+  'archiveStateProfileId',
+  'canonicalizationProfileId',
+  'cryptoSuiteId',
+  'disclosurePolicyId',
+  'envelopeRef',
+  'formatGeneration',
+  'governanceRootRef',
+  'minimumDisclosureProfileId',
+  'operatingProfileId',
+  'payloadRef',
+  'publicDescriptionRef',
+  'representationManifestRef',
+  'representationProfileId',
+  'schema',
+  'version',
+]);
+
+const DISCLOSURE_PROFILE_IDS = Object.freeze(Object.values(V3_DISCLOSURE_PROFILE_IDS));
+const OPERATING_PROFILE_IDS = Object.freeze(Object.values(V3_OPERATING_PROFILE_IDS));
+
+function validateProfiles(state) {
+  requireV3ExactValue(
+    state.archiveStateProfileId,
+    V3_ARCHIVE_STATE_PROFILE_ID,
+    V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE,
+  );
+  requireV3ExactValue(
+    state.canonicalizationProfileId,
+    V3_ARCHIVE_STATE_CANONICALIZATION_PROFILE_ID,
+    V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE,
+  );
+  requireV3ExactValue(
+    state.cryptoSuiteId,
+    V3_ARCHIVE_STATE_CRYPTO_SUITE_ID,
+    V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_SUITE,
+  );
+  requireV3ExactValue(
+    state.disclosurePolicyId,
+    V3_ARCHIVE_STATE_DISCLOSURE_POLICY_ID,
+    V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE,
+  );
+  requireV3ExactValue(
+    state.representationProfileId,
+    V3_ARCHIVE_STATE_REPRESENTATION_PROFILE_ID,
+    V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE,
+  );
+  requireV3Member(
+    state.minimumDisclosureProfileId,
+    DISCLOSURE_PROFILE_IDS,
+    V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE,
+  );
+  requireV3Member(
+    state.operatingProfileId,
+    OPERATING_PROFILE_IDS,
+    V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE,
+  );
+}
+
+function validateGovernanceMode(state) {
+  const approvalPolicyRef = requireV3TypedReference(
+    state.archiveApprovalPolicyRef,
+    'archive-approval-policy',
+    { nullable: true },
+  );
+  const governanceRootRef = requireV3TypedReference(
+    state.governanceRootRef,
+    'governance-root',
+    { nullable: true },
+  );
+  const personal = state.operatingProfileId === V3_OPERATING_PROFILE_IDS.personalBackup;
+  if (personal) {
+    if (approvalPolicyRef !== null || governanceRootRef !== null) {
+      failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.RELATIONSHIP_INVALID);
+    }
+    return;
+  }
+  if (approvalPolicyRef === null || governanceRootRef === null) {
+    failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.RELATIONSHIP_INVALID);
+  }
+}
+
+export function readExploratoryV3ArchiveState({ bytes, digestProvider }) {
+  const decoded = decodeV3ArchiveObject(bytes, {
+    maximumArrayItems: 0,
+    maximumBytes: V3_ARCHIVE_STATE_MAXIMUM_BYTES,
+    maximumDepth: 4,
+    maximumObjectMembers: REQUIRED_FIELDS.length,
+    maximumStringUtf8Bytes: 128,
+    requiredFields: REQUIRED_FIELDS,
+  });
+  const state = decoded.value;
+
+  requireV3ExactValue(
+    state.schema,
+    V3_ARCHIVE_STATE_SCHEMA,
+    V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID,
+  );
+  requireV3ExactValue(
+    state.version,
+    V3_ARCHIVE_STATE_VERSION,
+    V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID,
+  );
+  requireV3ExactValue(
+    state.formatGeneration,
+    V3_ARCHIVE_STATE_VERSION,
+    V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID,
+  );
+  requireV3Hex32(state.archiveId);
+  validateProfiles(state);
+  requireV3TypedReference(state.envelopeRef, 'envelope');
+  requireV3TypedReference(state.payloadRef, 'immutable-payload');
+  requireV3TypedReference(state.publicDescriptionRef, 'public-description', { nullable: true });
+  requireV3TypedReference(state.representationManifestRef, 'representation-manifest');
+  validateGovernanceMode(state);
+
+  const fields = Object.freeze([
+    Object.freeze({ id: 1, type: 'CANONICAL_JCS', value: decoded.canonicalBytes }),
+  ]);
+  const identityFrame = encodeExploratoryV3HashFrame({
+    fields,
+    purpose: V3_DIGEST_PURPOSES.stateId,
+  });
+  const identityDigest = digestExploratoryV3HashFrame({
+    digestProvider,
+    fields,
+    purpose: V3_DIGEST_PURPOSES.stateId,
+  });
+  const reference = createExploratoryV3TypedReference({
+    digest: identityDigest,
+    purpose: V3_DIGEST_PURPOSES.stateId,
+  });
+
+  return createV3DisabledArchiveObjectResult({
+    canonicalBytes: decoded.canonicalBytes,
+    identityDigest,
+    identityFrame,
+    metrics: decoded.metrics,
+    reference,
+    value: state,
+  });
+}
