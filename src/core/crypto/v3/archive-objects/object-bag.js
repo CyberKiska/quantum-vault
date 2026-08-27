@@ -13,6 +13,7 @@ import { readExploratoryV3CustodyCohort } from './custody-cohort.js';
 import { readExploratoryV3PackageSnapshot } from './package-snapshot.js';
 import { readExploratoryV3ParticipantSet } from './participant-set.js';
 import { readExploratoryV3PublicDescription } from './public-description.js';
+import { readExploratoryV3RecoveryClosure } from './recovery-closure.js';
 import { readExploratoryV3RecoveryRoute } from './recovery-route.js';
 
 export const V3_OBJECT_BAG_MAXIMUM_RECORDS = 4_096;
@@ -26,6 +27,7 @@ export const V3_ARCHIVE_OBJECT_READERS = Object.freeze({
   'custody-cohort': readExploratoryV3CustodyCohort,
   'participant-set': readExploratoryV3ParticipantSet,
   'public-description': readExploratoryV3PublicDescription,
+  'recovery-closure': readExploratoryV3RecoveryClosure,
   'recovery-route': readExploratoryV3RecoveryRoute,
 });
 
