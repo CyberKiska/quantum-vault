@@ -30,7 +30,10 @@ const ERROR_MESSAGES = Object.freeze({
   [V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_SUITE]: 'V3 archive object suite is unsupported',
 });
 
+const ASCII_ID = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 const LOWER_HEX_32 = /^[0-9a-f]{64}$/;
+const LOWER_HEX_64 = /^[0-9a-f]{128}$/;
+const textEncoder = new TextEncoder();
 
 export class V3ArchiveObjectError extends Error {
   constructor(code) {
@@ -95,6 +98,29 @@ export function requireV3Hex32(value) {
   return value;
 }
 
+export function requireV3Hex64(value) {
+  if (typeof value !== 'string' || !LOWER_HEX_64.test(value)) {
+    failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID);
+  }
+  return value;
+}
+
+export function requireV3AsciiId(value) {
+  if (typeof value !== 'string'
+    || !ASCII_ID.test(value)
+    || textEncoder.encode(value).byteLength > 128) {
+    failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID);
+  }
+  return value;
+}
+
+export function requireV3Integer(value, { maximum, minimum }) {
+  if (!Number.isSafeInteger(value) || value < minimum || value > maximum) {
+    failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID);
+  }
+  return value;
+}
+
 export function requireV3TypedReference(reference, objectType, { nullable = false } = {}) {
   if (nullable && reference === null) return null;
   let normalized;
@@ -115,6 +141,7 @@ export function requireV3TypedReference(reference, objectType, { nullable = fals
 
 export function createV3DisabledArchiveObjectResult({
   canonicalBytes,
+  details = {},
   identityDigest,
   identityFrame,
   metrics,
@@ -125,6 +152,7 @@ export function createV3DisabledArchiveObjectResult({
   const digestSnapshot = Uint8Array.from(identityDigest);
   const frameSnapshot = Uint8Array.from(identityFrame);
   return Object.freeze({
+    ...details,
     get canonicalBytes() { return Uint8Array.from(canonicalSnapshot); },
     conformingBytesEnabled: false,
     get identityDigestBytes() { return Uint8Array.from(digestSnapshot); },
