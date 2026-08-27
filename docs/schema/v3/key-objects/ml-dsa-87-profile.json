@@ -1,0 +1,67 @@
+{
+  "format": "quantum-vault-v3-ml-dsa-87-key-profile/v1",
+  "status": "proposed-disabled",
+  "ownerAdr": "010",
+  "standards": [
+    "NIST-FIPS-204-final-2024-08-13",
+    "RFC-5958-2010-08",
+    "RFC-9881-2025-10"
+  ],
+  "registration": {
+    "keyObjectGeneration": "QV-KEY-OBJECT-GENERATION-1",
+    "publicKeySuiteId": "ML-DSA-87-FIPS204-PURE-v1",
+    "canonicalPublicKeyEncodingId": "ML-DSA-87-RAW-PK-v1",
+    "publicImportWrapperEncodingId": "ML-DSA-87-RFC9881-SPKI-DER-v1",
+    "portablePrivateInterchangeEncodingId": "ML-DSA-87-RFC9881-SEED-ONEASYMMETRICKEY-v1"
+  },
+  "algorithm": {
+    "parameterSet": "ML-DSA-87",
+    "securityCategory": 5,
+    "oid": "2.16.840.1.101.3.4.3.19",
+    "oidDerValueHex": "608648016503040313",
+    "publicKeyBytes": 2592,
+    "signatureBytes": 4627,
+    "seedBytes": 32
+  },
+  "canonicalPublicKey": {
+    "identityBytes": "exact-fips-204-raw-public-key",
+    "wrapperBytesAreIdentity": false,
+    "validation": [
+      "byte-array-exactly-2592-octets",
+      "accepted-provider-must-parse-as-ml-dsa-87-before-mathematical-verification"
+    ],
+    "reference": "qv-hash-frame-v1-public-key-reference/v1-fields-generation-suite-encoding-raw-pk"
+  },
+  "publicImportWrapper": {
+    "syntax": "RFC-9881-SubjectPublicKeyInfo-DER",
+    "totalBytes": 2614,
+    "algorithmIdentifier": "id-ml-dsa-87-with-parameters-absent",
+    "subjectPublicKey": "zero-unused-bits-followed-by-exact-2592-octet-raw-public-key",
+    "completeInputRequired": true,
+    "berOrNonMinimalDerAllowed": false,
+    "trailingDataAllowed": false,
+    "normalization": "discard-wrapper-and-return-validated-raw-public-key"
+  },
+  "portablePrivateInterchange": {
+    "syntax": "RFC-5958-OneAsymmetricKey-DER-containing-RFC-9881-seed-choice",
+    "acceptedChoice": "seed-only",
+    "seedBytes": 32,
+    "expandedPrivateKeyAllowed": false,
+    "bothAllowed": false,
+    "atRestPersistenceByQuantumVault": false,
+    "protectionClaim": "unprotected-sensitive-interchange-never-a-qv-persistence-format"
+  },
+  "normalization": {
+    "providerSerializationAuthority": false,
+    "jwkCoseOrJoseBytesAreIdentity": false,
+    "certificateTrustImported": false,
+    "providerFallback": "none-provider-or-conversion-failure-makes-that-candidate-unsupported",
+    "networkKeyDiscovery": false
+  },
+  "failure": {
+    "partialKeyOutput": false,
+    "privateKeyPersistence": false,
+    "fallbackProviderOrRepresentation": false,
+    "signatureValidityEstablishesIdentityAuthorityOrApproval": false
+  }
+}
