@@ -22,7 +22,10 @@ import {
 } from '../../src/core/crypto/v3/auth/qsig.js';
 import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
 import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
-import { createNodeNativeV3MlDsa87VerificationProvider } from '../../src/core/crypto/v3/providers/node-native-ml-dsa.js';
+import {
+  V3_NODE_ML_DSA_EXACT_RUNTIME,
+  createNodeNativeV3MlDsa87VerificationProvider,
+} from '../../src/core/crypto/v3/providers/node-native-ml-dsa.js';
 
 const VECTOR_PATH = 'docs/schema/corpus/v3/vectors/qsig/ml-dsa-87-node-24.20.0.json';
 const PROFILE_PATH = 'docs/schema/v3/auth/qsig-profile.json';
@@ -30,6 +33,20 @@ const PROFILE_PATH = 'docs/schema/v3/auth/qsig-profile.json';
 let digestProvider;
 let profile;
 let vector;
+const exactMlDsaRuntime = process.version === V3_NODE_ML_DSA_EXACT_RUNTIME;
+
+function verificationProviderForNonMathBoundaryTests() {
+  if (exactMlDsaRuntime) {
+    return createNodeNativeV3MlDsa87VerificationProvider({ cryptoModule: nodeCrypto });
+  }
+  return Object.freeze({
+    id: 'test-only-nonmath-qsig-boundary',
+    networkKeyDiscovery: false,
+    offline: true,
+    status: 'test-only',
+    verify: async () => true,
+  });
+}
 
 before(async () => {
   [profile, vector] = await Promise.all([
@@ -123,7 +140,9 @@ test('Node 24/OpenSSL golden producer carrier parses and reproduces all public f
   }), carrier);
 });
 
-test('Node 24 native FIPS 204 verification checks exact canonical bytes with empty native context', async () => {
+test('Node 24 native FIPS 204 verification checks exact canonical bytes with empty native context', {
+  skip: exactMlDsaRuntime ? false : `requires ${V3_NODE_ML_DSA_EXACT_RUNTIME}`,
+}, async () => {
   const verifier = createNodeNativeV3MlDsa87VerificationProvider({ cryptoModule: nodeCrypto });
   const report = await verifyExploratoryV3Qsig({
     bytes: bytes('carrierHex'),
@@ -149,7 +168,7 @@ test('Node 24 native FIPS 204 verification checks exact canonical bytes with emp
 });
 
 test('external response import matches the exact outstanding canonical request before mathematics', async () => {
-  const verifier = createNodeNativeV3MlDsa87VerificationProvider({ cryptoModule: nodeCrypto });
+  const verifier = verificationProviderForNonMathBoundaryTests();
   const report = await verifyMatchedExploratoryV3QsigResponse({
     bytes: bytes('carrierHex'),
     digestProvider,
@@ -184,7 +203,9 @@ test('external response import matches the exact outstanding canonical request b
   assert.equal(verifierCalled, false);
 });
 
-test('signature mathematics fails on message or signature substitution without becoming authorization', async () => {
+test('signature mathematics fails on message or signature substitution without becoming authorization', {
+  skip: exactMlDsaRuntime ? false : `requires ${V3_NODE_ML_DSA_EXACT_RUNTIME}`,
+}, async () => {
   const verifier = createNodeNativeV3MlDsa87VerificationProvider({ cryptoModule: nodeCrypto });
   const signature = bytes('signatureHex');
   signature[0] ^= 1;
@@ -218,7 +239,7 @@ test('signature mathematics fails on message or signature substitution without b
 });
 
 test('local and embedded raw keys must exactly match the signed four-field reference', async () => {
-  const verifier = createNodeNativeV3MlDsa87VerificationProvider({ cryptoModule: nodeCrypto });
+  const verifier = verificationProviderForNonMathBoundaryTests();
   const detached = encodeExploratoryV3QsigVector({
     signatureBytes: bytes('signatureHex'),
     signatureInputBytes: bytes('signatureInputHex'),

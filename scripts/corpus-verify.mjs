@@ -11,6 +11,7 @@ import { parseOpenTimestampProof, resolveOpenTimestampTarget } from '../src/core
 import { parseLifecycleShard } from '../src/core/crypto/qcont/lifecycle-shard.js';
 import { listRegisteredBinaryCorpusFiles } from './lib/corpus-families.mjs';
 import { parseJsonStrict, readJsonStrict } from './lib/strict-json.mjs';
+import { runV3LiveCorpus } from './verify-v3-live-corpus.mjs';
 
 const thisDir = dirname(fileURLToPath(import.meta.url));
 const corpusDir = resolve(thisDir, '../docs/schema/corpus');
@@ -261,6 +262,22 @@ export async function runCorpusVerify() {
     }
   }
 
+  let v3Results;
+  try {
+    const v3Report = await runV3LiveCorpus({ rootDir: resolve(thisDir, '..') });
+    v3Results = v3Report.results.map((result) => ({
+      error: result.error,
+      name: result.id,
+      ok: result.ok,
+    }));
+  } catch (error) {
+    v3Results = [{
+      error: formatError(error),
+      name: 'manifest-and-handler-registry',
+      ok: false,
+    }];
+  }
+
   const results = [
     ...schemaReport.results.map((result) => ({
       name: `json:${result.name}`,
@@ -269,6 +286,11 @@ export async function runCorpusVerify() {
     })),
     ...binaryResults.map((result) => ({
       name: `binary:${result.name}`,
+      ok: result.ok,
+      error: result.error,
+    })),
+    ...v3Results.map((result) => ({
+      name: `v3:${result.name}`,
       ok: result.ok,
       error: result.error,
     })),

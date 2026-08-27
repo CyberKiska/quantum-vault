@@ -8,6 +8,7 @@ import {
   verifyV3PreimageVectorIndex,
   verifyV3ProviderKatCorpus,
 } from '../../scripts/verify-v3-corpus-manifest.mjs';
+import { runV3LiveCorpus } from '../../scripts/verify-v3-live-corpus.mjs';
 
 async function loadInputs() {
   const index = JSON.parse(await readFile('docs/schema/corpus/v3/index.json', 'utf8'));
@@ -30,6 +31,23 @@ test('v3 corpus manifest covers every review invariant and all three lanes', asy
   assert.equal(report.merkleProofs, 294);
   assert.equal(report.merkleNegativeCases, 15);
   assert.equal(report.releaseEvidenceInstances, 1);
+  assert.equal(report.liveHandlers, 8);
+});
+
+test('live corpus plan rejects a missing implementation handler', async () => {
+  await assert.rejects(
+    runV3LiveCorpus({ handlerRegistry: new Map() }),
+    /v3 live corpus handler mismatch/,
+  );
+});
+
+test('live corpus plan rejects handler-to-vector substitution', async () => {
+  const { index, invariantIds } = await loadInputs();
+  index.liveExecution.handlers[0].path = index.liveExecution.handlers[1].path;
+  assert.throws(
+    () => verifyV3CorpusManifest(index, invariantIds),
+    /handler inventory or result lanes mismatch|not bound to its manifest vector/,
+  );
 });
 
 test('provider KAT corpus is byte-bound to executable vectors and a closed negative inventory', async () => {

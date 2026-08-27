@@ -1,6 +1,6 @@
-# Quantum Vault Binary Corpus
+# Quantum Vault corpus
 
-Status: successor-family conformance corpus for the current baseline
+Status: shipped successor-family conformance plus exploratory-disabled v3 vectors
 
 This directory freezes binary artifact cases for the shipped successor family.
 Each case is a standalone JSON file with committed bytes encoded as base64 and a committed `SHA3-512` digest over those exact bytes.
@@ -29,10 +29,19 @@ Optional `runtime` fields are allowed when the runtime check needs more than a p
 - `runtime.expectedMetaJSON`: subset of `metaJSON` fields to assert for valid `QVqcont-7` shard cases
 - `runtime.signatures`: detached-signature byte fixtures for `.ots` target-linkage cases
 
-`npm run corpus:verify` verifies both layers of the Phase 1 conformance baseline:
+`npm run corpus:verify` verifies three layers:
 
 1. `docs/schema/fixtures/` through `scripts/schema-fixtures.mjs` for canonical JSON lifecycle artifacts
 2. `docs/schema/corpus/` through `scripts/corpus-verify.mjs` for frozen binary artifact cases
+3. `docs/schema/corpus/v3/index.json` through its closed live-handler inventory for exact
+   V3 preimage, composition, key, provider, decoder, Merkle, QSIG, and synthetic
+   release-evidence expectations
+
+The V3 live handlers execute offline under the pinned Node runtime. They fail if a
+handler, manifest record, or vector is missing or substituted. The independent
+Python standard-library Merkle generator must reproduce the committed corpus
+byte-for-byte. Rejections compare public normalized classes; implementation error
+messages are diagnostic only and are never corpus semantics.
 
 Expected digests in this directory must be derived from the committed `bytes` payloads.
 They are not authoritative by themselves; the committed bytes are.

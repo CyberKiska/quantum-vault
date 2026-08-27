@@ -54,6 +54,7 @@
     "v3:registries": "node scripts/verify-v3-registries.mjs",
     "v3:corpus-manifest": "node scripts/verify-v3-corpus-manifest.mjs",
     "v3:corpus-manifest:internal": "node scripts/verify-v3-corpus-manifest.mjs --internal",
+    "v3:live-corpus": "node scripts/verify-v3-live-corpus.mjs",
     "v3:construction-gates": "node scripts/verify-v3-construction-gates.mjs",
     "v3:review-dispositions": "node scripts/verify-v3-review-dispositions.mjs",
     "v3:review-bundle": "node scripts/build-v3-private-review-bundle.mjs",

@@ -2,7 +2,7 @@
 
 Status: partial proposed-disabled identity groundwork; no conforming v3 artifact bytes
 
-`index.json` maps every checked-in v3 review invariant to named positive, boundary, and negative JavaScript/Rust parity expectations. The named critical cases make the highest-risk substitutions and dependency directions explicit.
+`index.json` maps every checked-in v3 review invariant to named positive, boundary, and negative JavaScript/Rust parity expectations. The named critical cases make the highest-risk substitutions and dependency directions explicit. Its closed `liveExecution` plan separately identifies the concrete vector families that the JavaScript corpus gate executes today; broad expectation rows remain planned until their exact vector bytes and normalized results are committed.
 
 `preimages/index.json` separately inventories source-instance and known-answer pairs for all twenty G0 identity preimages. Each source instance remains proposed-disabled, is validated against its pinned closed schema, and is passed through the authoritative extractor before its exact frame and SHA3-512 result are compared with the committed KAT. These vectors enable no archive or container byte path and make no algorithm-qualification claim.
 
@@ -16,6 +16,6 @@ Status: partial proposed-disabled identity groundwork; no conforming v3 artifact
 
 `vectors/merkle/cohort-merkle.json` commits the shared proposed-disabled cohort-Merkle roots and every minimal proof for tree sizes 1, 2, 3, 4, 5, 7, 8, 9, and 255. The corpus is produced by the checked-in standard-library Python reference, whose SHA3-512 is bound in the corpus, and is consumed as immutable expected data by JavaScript and Rust. Membership remains only a dealer-asserted set-membership result; it is not VSS, delivery, possession, availability, authority, or time evidence.
 
-An expectation profile is not evidence that a case passes. A case remains `planned` until independently committed input bytes and expected outputs/rejection classes exist. The source-derived JavaScript identity KATs do not satisfy the planned Rust parity lanes. Rust expectations must be authored from the ADRs and committed values; Rust must not call JavaScript to generate them.
+An expectation profile is not evidence that a case passes. A case remains `planned` until committed input bytes and expected outputs/rejection classes exist and its language handler executes them. Rust expectations must be implemented from the written contracts and committed values; Rust must not call JavaScript to generate them.
 
-Run `npm run v3:corpus-manifest` to detect invariant omissions, missing lanes, duplicate cases, language asymmetry, an undeclared corpus file, a changed KAT/source/carrier/Merkle digest, or loss of a required critical case. Run `npm run v3:release-evidence-instances` to parse and verify the release-evidence carrier plus its adversarial mutations.
+Run `npm run v3:corpus-manifest` to detect invariant omissions, missing lanes, duplicate cases, language asymmetry, an undeclared corpus file, a changed KAT/source/carrier/Merkle digest, a missing live-handler binding, or loss of a required critical case. Run `npm run v3:live-corpus` to execute all declared handlers offline, including byte-for-byte deterministic Merkle regeneration. `npm run corpus:verify` includes that live V3 gate alongside the shipped-format corpus. None of these checks enables providers, conforming V3 bytes, release claims, or production use.

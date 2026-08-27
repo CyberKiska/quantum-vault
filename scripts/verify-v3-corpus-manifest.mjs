@@ -52,6 +52,61 @@ const REQUIRED_PROVIDER_NEGATIVE_CASE_IDS = Object.freeze([
   'random-bytes-one-over-limit',
   'selftest-cancellation',
 ]);
+const REQUIRED_LIVE_HANDLERS = Object.freeze([
+  {
+    id: 'crypto-suite-composition',
+    manifestMember: 'compositionKat',
+    path: COMPOSITION_KAT_PATH,
+    resultLanes: ['exact-byte-match', 'exact-identity-match'],
+  },
+  {
+    id: 'format-decoder',
+    manifestMember: 'formatDecoderCorpus',
+    path: FORMAT_DECODER_CORPUS_PATH,
+    resultLanes: ['accept', 'normalized-rejection'],
+  },
+  {
+    id: 'merkle',
+    manifestMember: 'merkleCorpus',
+    path: MERKLE_CORPUS_PATH,
+    resultLanes: ['exact-root', 'exact-proof', 'normalized-rejection'],
+  },
+  {
+    id: 'ml-kem-key-object',
+    manifestMember: 'keyObjectKat',
+    path: KEY_OBJECT_KAT_PATH,
+    resultLanes: ['exact-key-encoding', 'exact-identity-match', 'pairwise-consistency'],
+  },
+  {
+    id: 'preimage-identities',
+    manifestMember: 'preimageVectorIndexPath',
+    path: PREIMAGE_VECTOR_INDEX_PATH,
+    resultLanes: ['exact-preimage-bytes', 'exact-identity-match'],
+  },
+  {
+    id: 'provider-public-kats',
+    manifestMember: 'providerKat',
+    path: PROVIDER_KAT_PATH,
+    resultLanes: ['exact-public-kat', 'fail-closed-runtime-selection'],
+  },
+  {
+    id: 'qsig',
+    manifestMember: 'qsigCorpus',
+    path: QSIG_CORPUS_PATH,
+    resultLanes: [
+      'exact-carrier',
+      'exact-request-match',
+      'normalized-rejection',
+      'valid-signature-not-authority',
+    ],
+  },
+  {
+    id: 'release-evidence-instances',
+    manifestMember: 'releaseEvidenceInstances',
+    path: RELEASE_EVIDENCE_INSTANCE_INDEX_PATH,
+    resultLanes: ['exact-graph', 'normalized-rejection'],
+  },
+]);
 
 function compareText(left, right) {
   if (left < right) return -1;
@@ -172,6 +227,27 @@ export function verifyV3CorpusManifest(index, reviewInvariantIds) {
     && index.releaseEvidenceInstances.status === 'proposed-disabled-synthetic-test-data-not-release-evidence',
   'v3 corpus release-evidence instance record mismatch');
 
+  assert(index.liveExecution && sameJson(
+    Object.keys(index.liveExecution).sort(compareText),
+    ['format', 'handlers', 'networkPolicy', 'status'],
+  ), 'v3 live corpus plan has an invalid member set');
+  assert(index.liveExecution.format === 'quantum-vault-v3-live-corpus-plan/v1'
+    && index.liveExecution.networkPolicy === 'forbidden'
+    && index.liveExecution.status === 'exploratory-disabled',
+  'v3 live corpus plan identity/status/network policy mismatch');
+  assert(sameJson(index.liveExecution.handlers, REQUIRED_LIVE_HANDLERS),
+    'v3 live corpus handler inventory or result lanes mismatch');
+  for (const handler of index.liveExecution.handlers) {
+    const member = index[handler.manifestMember];
+    const declaredPath = typeof member === 'string'
+      ? member
+      : handler.manifestMember === 'releaseEvidenceInstances'
+        ? member?.indexPath
+        : member?.path;
+    assert(declaredPath === handler.path,
+      `v3 live corpus handler ${handler.id} is not bound to its manifest vector`);
+  }
+
   const profileIds = Object.keys(index.expectationProfiles || {}).sort(compareText);
   assert(sameJson(profileIds, ['accept-parity', 'boundary-parity', 'reject-parity']), 'expectation profiles must be the closed three-lane set');
   for (const id of profileIds) {
@@ -222,6 +298,7 @@ export function verifyV3CorpusManifest(index, reviewInvariantIds) {
   assert(sameJson(cohortFrameKinds, ['boundary', 'positive']), 'cohort frame coverage must name positive and boundary expectations');
 
   return {
+    liveHandlers: index.liveExecution.handlers.length,
     invariants: invariantIds.length,
     plannedCases: caseIds.size,
     criticalCases: criticalIds.length,
@@ -532,7 +609,7 @@ async function main() {
   const report = await runV3CorpusManifestCheck(verifyInternal ? {
     internalReviewBriefPath: resolve(rootDir, 'docs/internal/rework-v3/review-brief.md'),
   } : undefined);
-  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT, ${report.keyObjectKats} key-object KAT, ${report.providerKats} provider vector families/${report.providerNegativeCases} negatives, ${report.formatDecoderCases} format-decoder cases, ${report.merkleTrees} Merkle trees/${report.merkleProofs} proofs/${report.merkleNegativeCases} negatives, ${report.qsigVectors} QSIG vector, ${report.releaseEvidenceInstances} release-evidence instance set; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
+  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.liveHandlers} live handlers, ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT, ${report.keyObjectKats} key-object KAT, ${report.providerKats} provider vector families/${report.providerNegativeCases} negatives, ${report.formatDecoderCases} format-decoder cases, ${report.merkleTrees} Merkle trees/${report.merkleProofs} proofs/${report.merkleNegativeCases} negatives, ${report.qsigVectors} QSIG vector, ${report.releaseEvidenceInstances} release-evidence instance set; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

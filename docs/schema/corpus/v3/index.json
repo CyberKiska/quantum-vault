@@ -46,6 +46,61 @@
     "indexSha3_512": "55d26b2ae8f8fb5145b1ef4847bebe1c74f8353d676d8e8badac685a69498271a0923ff770824feea840408b458d656466b58f18337d40d4699ab000b9a0fbf5",
     "status": "proposed-disabled-synthetic-test-data-not-release-evidence"
   },
+  "liveExecution": {
+    "format": "quantum-vault-v3-live-corpus-plan/v1",
+    "networkPolicy": "forbidden",
+    "status": "exploratory-disabled",
+    "handlers": [
+      {
+        "id": "crypto-suite-composition",
+        "manifestMember": "compositionKat",
+        "path": "docs/schema/corpus/v3/crypto-suite/composition.kat.json",
+        "resultLanes": ["exact-byte-match", "exact-identity-match"]
+      },
+      {
+        "id": "format-decoder",
+        "manifestMember": "formatDecoderCorpus",
+        "path": "docs/schema/corpus/v3/vectors/format-decoder.json",
+        "resultLanes": ["accept", "normalized-rejection"]
+      },
+      {
+        "id": "merkle",
+        "manifestMember": "merkleCorpus",
+        "path": "docs/schema/corpus/v3/vectors/merkle/cohort-merkle.json",
+        "resultLanes": ["exact-root", "exact-proof", "normalized-rejection"]
+      },
+      {
+        "id": "ml-kem-key-object",
+        "manifestMember": "keyObjectKat",
+        "path": "docs/schema/corpus/v3/key-objects/ml-kem-1024.kat.json",
+        "resultLanes": ["exact-key-encoding", "exact-identity-match", "pairwise-consistency"]
+      },
+      {
+        "id": "preimage-identities",
+        "manifestMember": "preimageVectorIndexPath",
+        "path": "docs/schema/corpus/v3/preimages/index.json",
+        "resultLanes": ["exact-preimage-bytes", "exact-identity-match"]
+      },
+      {
+        "id": "provider-public-kats",
+        "manifestMember": "providerKat",
+        "path": "docs/schema/corpus/v3/providers/public-kats.json",
+        "resultLanes": ["exact-public-kat", "fail-closed-runtime-selection"]
+      },
+      {
+        "id": "qsig",
+        "manifestMember": "qsigCorpus",
+        "path": "docs/schema/corpus/v3/vectors/qsig/ml-dsa-87-node-24.20.0.json",
+        "resultLanes": ["exact-carrier", "exact-request-match", "normalized-rejection", "valid-signature-not-authority"]
+      },
+      {
+        "id": "release-evidence-instances",
+        "manifestMember": "releaseEvidenceInstances",
+        "path": "docs/schema/corpus/v3/release-evidence/index.json",
+        "resultLanes": ["exact-graph", "normalized-rejection"]
+      }
+    ]
+  },
   "expectationProfiles": {
     "accept-parity": { "javascript": "accept-and-match-committed-value", "rust": "accept-and-match-committed-value" },
     "boundary-parity": { "javascript": "match-exact-limit-and-one-over-result", "rust": "match-exact-limit-and-one-over-result" },
