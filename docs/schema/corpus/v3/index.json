@@ -26,6 +26,12 @@
     "sha3_512": "91954fc7e119b88dffbd5a385184f3f34cf52b5243aaaf6288690197bc51b35e99be1a96ef6b067b04e7440308553cf5bf48feb2dc3d26c3c6167ec57069ab57",
     "status": "proposed-disabled-public-test-data"
   },
+  "merkleCorpus": {
+    "format": "quantum-vault-v3-cohort-merkle-corpus/v1",
+    "path": "docs/schema/corpus/v3/vectors/merkle/cohort-merkle.json",
+    "sha3_512": "269de89d0aafafcdaba438fbd1a328fbb9e116e911634e764f87abe890b5719c25343c39fd1ee0e034b980f5298d7d17c7221d1f58be67fe5be0fedad462698d",
+    "status": "proposed-disabled-public-test-data"
+  },
   "releaseEvidenceInstances": {
     "carrierPath": "docs/schema/corpus/v3/release-evidence/positive.qvre",
     "carrierSha3_512": "fb4f01a6ea938e2d003d5b2a251e705cae150762393481a48b4f17c21de360c9924f84ce5a8c51198bae9f50898ca015946aa176c30114e0dbd86296d2e2fedd",

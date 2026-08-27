@@ -30,6 +30,7 @@ const COMPOSITION_KAT_PATH = 'docs/schema/corpus/v3/crypto-suite/composition.kat
 const KEY_OBJECT_KAT_PATH = 'docs/schema/corpus/v3/key-objects/ml-kem-1024.kat.json';
 const PROVIDER_KAT_PATH = 'docs/schema/corpus/v3/providers/public-kats.json';
 const FORMAT_DECODER_CORPUS_PATH = 'docs/schema/corpus/v3/vectors/format-decoder.json';
+const MERKLE_CORPUS_PATH = 'docs/schema/corpus/v3/vectors/merkle/cohort-merkle.json';
 const RELEASE_EVIDENCE_INSTANCE_INDEX_PATH = 'docs/schema/corpus/v3/release-evidence/index.json';
 const RELEASE_EVIDENCE_POSITIVE_CARRIER_PATH = 'docs/schema/corpus/v3/release-evidence/positive.qvre';
 const PREIMAGE_VECTOR_PATH = /^docs\/schema\/corpus\/v3\/preimages\/[A-Za-z0-9._-]+\.(?:kat|source)\.json$/;
@@ -140,6 +141,15 @@ export function verifyV3CorpusManifest(index, reviewInvariantIds) {
     && SHA3_512_HEX.test(index.formatDecoderCorpus.sha3_512)
     && index.formatDecoderCorpus.status === 'proposed-disabled-public-test-data',
   'v3 format-decoder corpus record mismatch');
+  assert(index.merkleCorpus && sameJson(
+    Object.keys(index.merkleCorpus).sort(compareText),
+    ['format', 'path', 'sha3_512', 'status'],
+  ), 'v3 Merkle corpus record has an invalid member set');
+  assert(index.merkleCorpus.format === 'quantum-vault-v3-cohort-merkle-corpus/v1'
+    && index.merkleCorpus.path === MERKLE_CORPUS_PATH
+    && SHA3_512_HEX.test(index.merkleCorpus.sha3_512)
+    && index.merkleCorpus.status === 'proposed-disabled-public-test-data',
+  'v3 Merkle corpus record mismatch');
   assert(index.releaseEvidenceInstances && sameJson(
     Object.keys(index.releaseEvidenceInstances).sort(compareText),
     ['carrierPath', 'carrierSha3_512', 'format', 'indexPath', 'indexSha3_512', 'status'],
@@ -403,6 +413,31 @@ export async function runV3CorpusManifestCheck({
     && Array.isArray(formatDecoderCorpus.cases)
     && formatDecoderCorpus.cases.length === 23,
   'v3 format-decoder corpus identity/status/case-count mismatch');
+  const merkleCorpusBytes = await readFile(resolve(resolvedRoot, index.merkleCorpus.path));
+  assert(createHash('sha3-512').update(merkleCorpusBytes).digest('hex')
+    === index.merkleCorpus.sha3_512, 'v3 Merkle corpus digest mismatch');
+  const merkleCorpus = parseJsonBytesStrict(merkleCorpusBytes, {
+    maxBytes: 1024 * 1024,
+    maxDepth: 24,
+    source: index.merkleCorpus.path,
+  });
+  const expectedMerkleCounts = [1, 2, 3, 4, 5, 7, 8, 9, 255];
+  assert(merkleCorpus.format === index.merkleCorpus.format
+    && merkleCorpus.status === index.merkleCorpus.status
+    && sameJson(merkleCorpus.trees?.map((entry) => entry.leafCount), expectedMerkleCounts)
+    && merkleCorpus.trees.every((entry) => entry.proofs?.length === entry.leafCount)
+    && merkleCorpus.negativeCases?.length === 15,
+  'v3 Merkle corpus identity/status/tree/proof inventory mismatch');
+  assert(merkleCorpus.referenceGenerator?.path === 'scripts/generate-v3-merkle-reference.py'
+    && SHA3_512_HEX.test(merkleCorpus.referenceGenerator?.sha3_512),
+  'v3 Merkle reference-generator binding is invalid');
+  const merkleGeneratorBytes = await readFile(resolve(
+    resolvedRoot,
+    merkleCorpus.referenceGenerator.path,
+  ));
+  assert(createHash('sha3-512').update(merkleGeneratorBytes).digest('hex')
+    === merkleCorpus.referenceGenerator.sha3_512,
+  'v3 Merkle reference-generator digest mismatch');
   const releaseInstanceIndexBytes = await readFile(resolve(resolvedRoot, index.releaseEvidenceInstances.indexPath));
   assert(createHash('sha3-512').update(releaseInstanceIndexBytes).digest('hex')
     === index.releaseEvidenceInstances.indexSha3_512, 'v3 release-evidence instance-index digest mismatch');
@@ -427,6 +462,7 @@ export async function runV3CorpusManifestCheck({
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.keyObjectKat.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.providerKat.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.formatDecoderCorpus.path)),
+    relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.merkleCorpus.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.preimageVectorIndexPath)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.releaseEvidenceInstances.indexPath)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.releaseEvidenceInstances.carrierPath)),
@@ -442,6 +478,12 @@ export async function runV3CorpusManifestCheck({
   report.providerKats = providerKatReport.vectors;
   report.providerNegativeCases = providerKatReport.negativeCases;
   report.formatDecoderCases = formatDecoderCorpus.cases.length;
+  report.merkleTrees = merkleCorpus.trees.length;
+  report.merkleProofs = merkleCorpus.trees.reduce(
+    (total, entry) => total + entry.proofs.length,
+    0,
+  );
+  report.merkleNegativeCases = merkleCorpus.negativeCases.length;
   report.releaseEvidenceInstances = 1;
   report.internalVerified = false;
   if (internalReviewBriefPath) {
@@ -463,7 +505,7 @@ async function main() {
   const report = await runV3CorpusManifestCheck(verifyInternal ? {
     internalReviewBriefPath: resolve(rootDir, 'docs/internal/rework-v3/review-brief.md'),
   } : undefined);
-  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT, ${report.keyObjectKats} key-object KAT, ${report.providerKats} provider vector families/${report.providerNegativeCases} negatives, ${report.formatDecoderCases} format-decoder cases, ${report.releaseEvidenceInstances} release-evidence instance set; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
+  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT, ${report.keyObjectKats} key-object KAT, ${report.providerKats} provider vector families/${report.providerNegativeCases} negatives, ${report.formatDecoderCases} format-decoder cases, ${report.merkleTrees} Merkle trees/${report.merkleProofs} proofs/${report.merkleNegativeCases} negatives, ${report.releaseEvidenceInstances} release-evidence instance set; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
