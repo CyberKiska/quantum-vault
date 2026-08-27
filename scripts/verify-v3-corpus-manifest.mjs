@@ -29,6 +29,7 @@ const PREIMAGE_VECTOR_INDEX_PATH = 'docs/schema/corpus/v3/preimages/index.json';
 const COMPOSITION_KAT_PATH = 'docs/schema/corpus/v3/crypto-suite/composition.kat.json';
 const KEY_OBJECT_KAT_PATH = 'docs/schema/corpus/v3/key-objects/ml-kem-1024.kat.json';
 const PROVIDER_KAT_PATH = 'docs/schema/corpus/v3/providers/public-kats.json';
+const FORMAT_DECODER_CORPUS_PATH = 'docs/schema/corpus/v3/vectors/format-decoder.json';
 const RELEASE_EVIDENCE_INSTANCE_INDEX_PATH = 'docs/schema/corpus/v3/release-evidence/index.json';
 const RELEASE_EVIDENCE_POSITIVE_CARRIER_PATH = 'docs/schema/corpus/v3/release-evidence/positive.qvre';
 const PREIMAGE_VECTOR_PATH = /^docs\/schema\/corpus\/v3\/preimages\/[A-Za-z0-9._-]+\.(?:kat|source)\.json$/;
@@ -130,6 +131,15 @@ export function verifyV3CorpusManifest(index, reviewInvariantIds) {
     && SHA3_512_HEX.test(index.providerKat.sha3_512)
     && index.providerKat.status === 'proposed-disabled-public-test-data',
   'v3 corpus provider KAT record mismatch');
+  assert(index.formatDecoderCorpus && sameJson(
+    Object.keys(index.formatDecoderCorpus).sort(compareText),
+    ['format', 'path', 'sha3_512', 'status'],
+  ), 'v3 format-decoder corpus record has an invalid member set');
+  assert(index.formatDecoderCorpus.format === 'quantum-vault-v3-format-decoder-corpus/v1'
+    && index.formatDecoderCorpus.path === FORMAT_DECODER_CORPUS_PATH
+    && SHA3_512_HEX.test(index.formatDecoderCorpus.sha3_512)
+    && index.formatDecoderCorpus.status === 'proposed-disabled-public-test-data',
+  'v3 format-decoder corpus record mismatch');
   assert(index.releaseEvidenceInstances && sameJson(
     Object.keys(index.releaseEvidenceInstances).sort(compareText),
     ['carrierPath', 'carrierSha3_512', 'format', 'indexPath', 'indexSha3_512', 'status'],
@@ -380,6 +390,19 @@ export async function runV3CorpusManifestCheck({
     source: index.providerKat.path,
   });
   const providerKatReport = verifyV3ProviderKatCorpus(providerKat);
+  const formatDecoderCorpusBytes = await readFile(resolve(resolvedRoot, index.formatDecoderCorpus.path));
+  assert(createHash('sha3-512').update(formatDecoderCorpusBytes).digest('hex')
+    === index.formatDecoderCorpus.sha3_512, 'v3 format-decoder corpus digest mismatch');
+  const formatDecoderCorpus = parseJsonBytesStrict(formatDecoderCorpusBytes, {
+    maxBytes: 1024 * 1024,
+    maxDepth: 24,
+    source: index.formatDecoderCorpus.path,
+  });
+  assert(formatDecoderCorpus.format === index.formatDecoderCorpus.format
+    && formatDecoderCorpus.status === index.formatDecoderCorpus.status
+    && Array.isArray(formatDecoderCorpus.cases)
+    && formatDecoderCorpus.cases.length === 23,
+  'v3 format-decoder corpus identity/status/case-count mismatch');
   const releaseInstanceIndexBytes = await readFile(resolve(resolvedRoot, index.releaseEvidenceInstances.indexPath));
   assert(createHash('sha3-512').update(releaseInstanceIndexBytes).digest('hex')
     === index.releaseEvidenceInstances.indexSha3_512, 'v3 release-evidence instance-index digest mismatch');
@@ -403,6 +426,7 @@ export async function runV3CorpusManifestCheck({
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.compositionKat.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.keyObjectKat.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.providerKat.path)),
+    relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.formatDecoderCorpus.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.preimageVectorIndexPath)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.releaseEvidenceInstances.indexPath)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.releaseEvidenceInstances.carrierPath)),
@@ -417,6 +441,7 @@ export async function runV3CorpusManifestCheck({
   report.keyObjectKats = 1;
   report.providerKats = providerKatReport.vectors;
   report.providerNegativeCases = providerKatReport.negativeCases;
+  report.formatDecoderCases = formatDecoderCorpus.cases.length;
   report.releaseEvidenceInstances = 1;
   report.internalVerified = false;
   if (internalReviewBriefPath) {
@@ -438,7 +463,7 @@ async function main() {
   const report = await runV3CorpusManifestCheck(verifyInternal ? {
     internalReviewBriefPath: resolve(rootDir, 'docs/internal/rework-v3/review-brief.md'),
   } : undefined);
-  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT, ${report.keyObjectKats} key-object KAT, ${report.providerKats} provider vector families/${report.providerNegativeCases} negatives, ${report.releaseEvidenceInstances} release-evidence instance set; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
+  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT, ${report.keyObjectKats} key-object KAT, ${report.providerKats} provider vector families/${report.providerNegativeCases} negatives, ${report.formatDecoderCases} format-decoder cases, ${report.releaseEvidenceInstances} release-evidence instance set; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

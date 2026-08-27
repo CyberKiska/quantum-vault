@@ -20,6 +20,12 @@
     "sha3_512": "f182f3ad09eb74176c64edf7e59f9ab5b6c6bac6e93037119267f2cb25206eb90e6f5d507306bce91abf3e103f4ac20442faef027e71a2e1e45662e41622f058",
     "status": "proposed-disabled-public-test-data"
   },
+  "formatDecoderCorpus": {
+    "format": "quantum-vault-v3-format-decoder-corpus/v1",
+    "path": "docs/schema/corpus/v3/vectors/format-decoder.json",
+    "sha3_512": "91954fc7e119b88dffbd5a385184f3f34cf52b5243aaaf6288690197bc51b35e99be1a96ef6b067b04e7440308553cf5bf48feb2dc3d26c3c6167ec57069ab57",
+    "status": "proposed-disabled-public-test-data"
+  },
   "releaseEvidenceInstances": {
     "carrierPath": "docs/schema/corpus/v3/release-evidence/positive.qvre",
     "carrierSha3_512": "fb4f01a6ea938e2d003d5b2a251e705cae150762393481a48b4f17c21de360c9924f84ce5a8c51198bae9f50898ca015946aa176c30114e0dbd86296d2e2fedd",

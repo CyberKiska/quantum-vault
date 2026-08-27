@@ -25,6 +25,7 @@ test('v3 corpus manifest covers every review invariant and all three lanes', asy
   assert.equal(report.keyObjectKats, 1);
   assert.equal(report.providerKats, 5);
   assert.equal(report.providerNegativeCases, 14);
+  assert.equal(report.formatDecoderCases, 23);
   assert.equal(report.releaseEvidenceInstances, 1);
 });
 
