@@ -51,6 +51,7 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/cli-selftest.mjs',
   'scripts/corpus-verify.mjs',
   'scripts/dev.mjs',
+  'scripts/generate-v3-merkle-reference.py',
   'scripts/generate-v3-preimage-kats.mjs',
   'scripts/generate-v3-release-evidence-instances.mjs',
   'scripts/lib/corpus-families.mjs',
