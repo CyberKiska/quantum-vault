@@ -1,0 +1,268 @@
+import assert from 'node:assert/strict';
+import * as nodeCrypto from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { before, test } from 'node:test';
+import { kmac256 } from '@noble/hashes/sha3-addons.js';
+import { fromHex, toHex } from '../../src/core/crypto/bytes.js';
+import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
+import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
+import {
+  V3_PAYLOAD_ERROR_CODES,
+  V3PayloadError,
+  defineExploratoryV3PayloadOperations,
+  encryptExploratoryV3Payload,
+  withExploratoryV3AuthenticatedPayload,
+} from '../../src/core/crypto/v3/qenc/payload.js';
+
+const te = new TextEncoder();
+let digestProvider;
+let kat;
+let operations;
+
+before(async () => {
+  const resolved = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
+  digestProvider = createBrowserBundledExploratoryDigestProvider({ resolved });
+  kat = JSON.parse(await readFile('docs/schema/corpus/v3/crypto-suite/composition.kat.json', 'utf8'));
+  operations = defineExploratoryV3PayloadOperations({
+    decryptRecord: async ({ aad, ciphertext, key, nonce, tag }) => {
+      const cryptoKey = await nodeCrypto.webcrypto.subtle.importKey(
+        'raw', key, 'AES-GCM', false, ['decrypt'],
+      );
+      return new Uint8Array(await nodeCrypto.webcrypto.subtle.decrypt({
+        additionalData: aad,
+        iv: nonce,
+        name: 'AES-GCM',
+        tagLength: 128,
+      }, cryptoKey, Uint8Array.from([...ciphertext, ...tag])));
+    },
+    encryptRecord: async ({ aad, key, nonce, plaintext }) => {
+      const cryptoKey = await nodeCrypto.webcrypto.subtle.importKey(
+        'raw', key, 'AES-GCM', false, ['encrypt'],
+      );
+      const encrypted = new Uint8Array(await nodeCrypto.webcrypto.subtle.encrypt({
+        additionalData: aad,
+        iv: nonce,
+        name: 'AES-GCM',
+        tagLength: 128,
+      }, cryptoKey, plaintext));
+      return {
+        ciphertext: encrypted.slice(0, -16),
+        tag: encrypted.slice(-16),
+      };
+    },
+    kmac256: ({ customization, input, key, outputBytes }) => Uint8Array.from(kmac256(key, input, {
+      dkLen: outputBytes,
+      personalization: te.encode(customization),
+    })),
+  });
+});
+
+function representationRef() {
+  return kat.source.header.representationRootRef;
+}
+
+function payloadRef() {
+  return {
+    digestAlgorithm: 'QV-DIGEST-SHA3-512-v1',
+    digestValue: kat.expected.payloadId,
+    objectType: 'immutable-payload',
+  };
+}
+
+function payloadError(code) {
+  return (error) => error instanceof V3PayloadError
+    && error.code === code
+    && !error.message.includes(kat.inputs.dek)
+    && !error.message.includes(kat.inputs.plaintextHex);
+}
+
+async function encrypt(overrides = {}) {
+  return encryptExploratoryV3Payload({
+    archiveId: kat.inputs.archiveId,
+    dek: fromHex(kat.inputs.dek),
+    digestProvider,
+    operations,
+    payloadDomain: fromHex(kat.inputs.payloadDomain),
+    plaintext: fromHex(kat.inputs.plaintextHex),
+    representationRootRef: representationRef(),
+    ...overrides,
+  });
+}
+
+test('payload encryption reproduces exact KMAC, nonce, GCM, frame, and SHA3-512 KAT output', async () => {
+  const result = await encrypt();
+  assert.equal(toHex(result.frameBytes), kat.expected.payloadFrameHex);
+  assert.equal(result.reference.digestValue, kat.expected.payloadId);
+  assert.equal(result.header.payloadDomain, kat.inputs.payloadDomain);
+  assert.deepEqual({
+    conformingBytesEnabled: result.conformingBytesEnabled,
+    operationallyEnabled: result.operationallyEnabled,
+    productionEligible: result.productionEligible,
+    releaseEligible: result.releaseEligible,
+    status: result.status,
+  }, {
+    conformingBytesEnabled: false,
+    operationallyEnabled: false,
+    productionEligible: false,
+    releaseEligible: false,
+    status: 'exploratory-disabled',
+  });
+});
+
+test('plaintext reaches one callback only after payload authentication, representation validation, and policy', async () => {
+  const encrypted = await encrypt();
+  let retained;
+  let validationCalls = 0;
+  let policyCalls = 0;
+  const result = await withExploratoryV3AuthenticatedPayload({
+    authorizePlaintextRelease: ({ payloadReference, representation }) => {
+      policyCalls += 1;
+      assert.equal(payloadReference.digestValue, kat.expected.payloadId);
+      assert.equal(representation, 'kat-representation');
+      return true;
+    },
+    consume: (plaintext, context) => {
+      retained = plaintext;
+      assert.equal(toHex(plaintext), kat.inputs.plaintextHex);
+      assert.equal(context.payloadAuthenticated, true);
+      assert.equal(context.representationValidated, true);
+      return 'released';
+    },
+    dek: fromHex(kat.inputs.dek),
+    digestProvider,
+    expectedPayloadRef: payloadRef(),
+    operations,
+    payloadFrame: encrypted.frameBytes,
+    validateRepresentation: (plaintext) => {
+      validationCalls += 1;
+      assert.equal(toHex(plaintext), kat.inputs.plaintextHex);
+      return { result: 'kat-representation', valid: true };
+    },
+  });
+  assert.equal(result, 'released');
+  assert.equal(validationCalls, 1);
+  assert.equal(policyCalls, 1);
+  assert.ok(retained.every((value) => value === 0), 'released staging view must be wiped after callback');
+});
+
+test('wrong DEK and ciphertext tamper release no representation or plaintext', async () => {
+  const encrypted = await encrypt();
+  let validationCalls = 0;
+  let releaseCalls = 0;
+  const wrongDek = fromHex(kat.inputs.dek);
+  wrongDek[0] ^= 1;
+  await assert.rejects(
+    withExploratoryV3AuthenticatedPayload({
+      authorizePlaintextRelease: () => { releaseCalls += 1; return true; },
+      consume: () => { releaseCalls += 1; },
+      dek: wrongDek,
+      digestProvider,
+      expectedPayloadRef: payloadRef(),
+      operations,
+      payloadFrame: encrypted.frameBytes,
+      validateRepresentation: () => { validationCalls += 1; return { valid: true }; },
+    }),
+    payloadError(V3_PAYLOAD_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED),
+  );
+
+  const tampered = encrypted.frameBytes;
+  tampered[tampered.length - 1] ^= 1;
+  await assert.rejects(
+    withExploratoryV3AuthenticatedPayload({
+      authorizePlaintextRelease: () => { releaseCalls += 1; return true; },
+      consume: () => { releaseCalls += 1; },
+      dek: fromHex(kat.inputs.dek),
+      digestProvider,
+      expectedPayloadRef: payloadRef(),
+      operations,
+      payloadFrame: tampered,
+      validateRepresentation: () => { validationCalls += 1; return { valid: true }; },
+    }),
+    payloadError(V3_PAYLOAD_ERROR_CODES.FIXITY_FAILED),
+  );
+  assert.equal(validationCalls, 0);
+  assert.equal(releaseCalls, 0);
+});
+
+test('representation and policy failures wipe staging and never call the release consumer', async () => {
+  const encrypted = await encrypt();
+  let releaseCalls = 0;
+  await assert.rejects(
+    withExploratoryV3AuthenticatedPayload({
+      authorizePlaintextRelease: () => true,
+      consume: () => { releaseCalls += 1; },
+      dek: fromHex(kat.inputs.dek),
+      digestProvider,
+      expectedPayloadRef: payloadRef(),
+      operations,
+      payloadFrame: encrypted.frameBytes,
+      validateRepresentation: () => ({ valid: false }),
+    }),
+    payloadError(V3_PAYLOAD_ERROR_CODES.REPRESENTATION_INVALID),
+  );
+  await assert.rejects(
+    withExploratoryV3AuthenticatedPayload({
+      authorizePlaintextRelease: () => false,
+      consume: () => { releaseCalls += 1; },
+      dek: fromHex(kat.inputs.dek),
+      digestProvider,
+      expectedPayloadRef: payloadRef(),
+      operations,
+      payloadFrame: encrypted.frameBytes,
+      validateRepresentation: () => ({ valid: true }),
+    }),
+    payloadError(V3_PAYLOAD_ERROR_CODES.POLICY_INELIGIBLE),
+  );
+  assert.equal(releaseCalls, 0);
+});
+
+test('cancellation after one record schedules no second decrypt or plaintext validation', async () => {
+  const plaintext = new Uint8Array((1024 * 1024) + 1).fill(0x5a);
+  const encrypted = await encrypt({ plaintext });
+  const controller = new AbortController();
+  let decryptCalls = 0;
+  let validationCalls = 0;
+  const cancelling = defineExploratoryV3PayloadOperations({
+    decryptRecord: async (input) => {
+      decryptCalls += 1;
+      const output = await operations.decryptRecord(input);
+      controller.abort();
+      return output;
+    },
+    encryptRecord: operations.encryptRecord,
+    kmac256: operations.kmac256,
+  });
+  await assert.rejects(
+    withExploratoryV3AuthenticatedPayload({
+      authorizePlaintextRelease: () => true,
+      consume: () => assert.fail('cancelled plaintext release'),
+      dek: fromHex(kat.inputs.dek),
+      digestProvider,
+      expectedPayloadRef: encrypted.reference,
+      operations: cancelling,
+      payloadFrame: encrypted.frameBytes,
+      signal: controller.signal,
+      validateRepresentation: () => { validationCalls += 1; return { valid: true }; },
+    }),
+    payloadError(V3_PAYLOAD_ERROR_CODES.CANCELLED),
+  );
+  assert.equal(decryptCalls, 1);
+  assert.equal(validationCalls, 0);
+});
+
+test('in-memory development cap fails before KMAC or GCM provider work', async () => {
+  let providerCalls = 0;
+  const guarded = defineExploratoryV3PayloadOperations({
+    decryptRecord: operations.decryptRecord,
+    encryptRecord: (...args) => { providerCalls += 1; return operations.encryptRecord(...args); },
+    kmac256: (...args) => { providerCalls += 1; return operations.kmac256(...args); },
+  });
+  await assert.rejects(
+    encrypt({
+      operations: guarded,
+      plaintext: new Uint8Array(8 * 1024 * 1024),
+    }),
+    payloadError(V3_PAYLOAD_ERROR_CODES.RESOURCE_LIMIT),
+  );
+  assert.equal(providerCalls, 0);
+});
