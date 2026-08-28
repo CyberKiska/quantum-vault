@@ -186,14 +186,14 @@ function recordNonce(prefix, index) {
   return nonce;
 }
 
-function recordAad(header, index, ciphertextLength, recordCount) {
+function recordAad(header, index, recordLength, recordCount) {
   return encodeExploratoryV3QencContext(
     V3_QENC_CONTEXTS.payloadChunkAad,
     payloadRecordAadFields({
-      ciphertextLength,
+      ciphertextLength: recordLength,
       header,
       index,
-      plaintextLength: header.plaintextLength,
+      plaintextLength: recordLength,
       recordCount,
     }).map(({ value }) => value),
   );

@@ -6,8 +6,10 @@ import { kmac256 } from '@noble/hashes/sha3-addons.js';
 import { fromHex, toHex } from '../../src/core/crypto/bytes.js';
 import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
 import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
+import { V3_QENC_CONTEXTS, encodeExploratoryV3QencContext } from '../../src/core/crypto/v3/qenc/contexts.js';
 import {
   V3_PAYLOAD_ERROR_CODES,
+  V3_PAYLOAD_RECORD_MAXIMUM_BYTES,
   V3PayloadError,
   defineExploratoryV3PayloadOperations,
   encryptExploratoryV3Payload,
@@ -107,6 +109,52 @@ test('payload encryption reproduces exact KMAC, nonce, GCM, frame, and SHA3-512 
     releaseEligible: false,
     status: 'exploratory-disabled',
   });
+});
+
+test('multi-record payload AAD binds each record exact plaintext and ciphertext length', async () => {
+  const plaintext = new Uint8Array(V3_PAYLOAD_RECORD_MAXIMUM_BYTES + 1).fill(0x5a);
+  const encryptAad = [];
+  const decryptAad = [];
+  const observed = defineExploratoryV3PayloadOperations({
+    decryptRecord: (input) => {
+      decryptAad.push(Uint8Array.from(input.aad));
+      return operations.decryptRecord(input);
+    },
+    encryptRecord: (input) => {
+      encryptAad.push(Uint8Array.from(input.aad));
+      return operations.encryptRecord(input);
+    },
+    kmac256: operations.kmac256,
+  });
+  const encrypted = await encrypt({ operations: observed, plaintext });
+  const expectedAad = [V3_PAYLOAD_RECORD_MAXIMUM_BYTES, 1].map((recordLength, index) => (
+    encodeExploratoryV3QencContext(V3_QENC_CONTEXTS.payloadChunkAad, [
+      encrypted.header,
+      index,
+      recordLength,
+      recordLength,
+      2,
+    ])
+  ));
+  assert.deepEqual(encryptAad, expectedAad);
+
+  const result = await withExploratoryV3AuthenticatedPayload({
+    authorizePlaintextRelease: () => true,
+    consume: (opened) => {
+      assert.equal(opened.byteLength, plaintext.byteLength);
+      assert.equal(opened[0], 0x5a);
+      assert.equal(opened[opened.byteLength - 1], 0x5a);
+      return 'opened';
+    },
+    dek: fromHex(kat.inputs.dek),
+    digestProvider,
+    expectedPayloadRef: encrypted.reference,
+    operations: observed,
+    payloadFrame: encrypted.frameBytes,
+    validateRepresentation: () => ({ valid: true }),
+  });
+  assert.equal(result, 'opened');
+  assert.deepEqual(decryptAad, expectedAad);
 });
 
 test('plaintext reaches one callback only after payload authentication, representation validation, and policy', async () => {

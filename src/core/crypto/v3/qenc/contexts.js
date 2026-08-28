@@ -1,4 +1,5 @@
 import { canonicalizeJsonToBytes } from '../../manifest/jcs.js';
+import { decodeV3CanonicalJson } from '../format/canonical-json.js';
 
 const TYPE_CODES = Object.freeze({
   ASCII_ID: 0x02,
@@ -72,7 +73,7 @@ function lengthPrefixedAscii(value) {
   return [prefix, bytes];
 }
 
-function encodeValue(type, value) {
+function encodeValue(type, value, maximumBytes) {
   if (type === 'ASCII_ID') {
     if (typeof value !== 'string' || !ASCII_ID.test(value)) fail();
     return textEncoder.encode(value);
@@ -82,14 +83,23 @@ function encodeValue(type, value) {
     return Uint8Array.from(value);
   }
   if (type === 'UINT64') {
-    const normalized = typeof value === 'bigint' ? value : BigInt(value);
+    if (typeof value !== 'bigint'
+      && (!Number.isSafeInteger(value) || value < 0)) fail();
+    const normalized = BigInt(value);
     if (normalized < 0n || normalized > 0xffff_ffff_ffff_ffffn) fail();
     const bytes = new Uint8Array(8);
     new DataView(bytes.buffer).setBigUint64(0, normalized, false);
     return bytes;
   }
   if (type === 'CANONICAL_JCS') {
-    if (value instanceof Uint8Array) return Uint8Array.from(value);
+    if (value instanceof Uint8Array) {
+      if (value.byteLength > maximumBytes) fail();
+      try {
+        return decodeV3CanonicalJson(value, { maximumBytes }).canonicalBytes;
+      } catch {
+        fail();
+      }
+    }
     return canonicalizeJsonToBytes(value);
   }
   fail();
@@ -108,7 +118,7 @@ export function encodeExploratoryV3QencContext(definition, values) {
   parts.push(count);
   for (let index = 0; index < values.length; index += 1) {
     const type = definition.fields[index];
-    const value = encodeValue(type, values[index]);
+    const value = encodeValue(type, values[index], definition.maximumBytes);
     const header = new Uint8Array(12);
     const view = new DataView(header.buffer);
     view.setUint16(0, index + 1, false);

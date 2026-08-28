@@ -20,6 +20,7 @@ import {
 } from './framing.js';
 
 export const V3_SLOT_OPERATIONS_STATUS = 'exploratory-disabled';
+export const V3_SLOT_LOCAL_KEY_TRIAL_MAXIMUM_COUNT = 64;
 
 export const V3_SLOT_ERROR_CODES = Object.freeze({
   CANCELLED: 'cancelled',
@@ -27,6 +28,7 @@ export const V3_SLOT_ERROR_CODES = Object.freeze({
   FORMAT_INVALID: 'format-invalid',
   OPERATION_FAILED: 'operation-failed',
   POLICY_INELIGIBLE: 'policy-ineligible',
+  RESOURCE_LIMIT: 'resource-limit',
   SLOT_AUTHENTICATION_FAILED: 'slot-authentication-failed',
   SLOT_NOT_OPENED: 'slot-not-opened',
   UNSUPPORTED_SUITE: 'unsupported-suite',
@@ -38,6 +40,7 @@ const ERROR_MESSAGES = Object.freeze({
   [V3_SLOT_ERROR_CODES.FORMAT_INVALID]: 'V3 slot input is invalid',
   [V3_SLOT_ERROR_CODES.OPERATION_FAILED]: 'V3 slot operation failed',
   [V3_SLOT_ERROR_CODES.POLICY_INELIGIBLE]: 'V3 secret work is not authorized',
+  [V3_SLOT_ERROR_CODES.RESOURCE_LIMIT]: 'V3 slot resource limit exceeded',
   [V3_SLOT_ERROR_CODES.SLOT_AUTHENTICATION_FAILED]: 'V3 slot set did not authenticate',
   [V3_SLOT_ERROR_CODES.SLOT_NOT_OPENED]: 'V3 slot did not open',
   [V3_SLOT_ERROR_CODES.UNSUPPORTED_SUITE]: 'V3 slot suite is unsupported',
@@ -276,7 +279,9 @@ function validateSlotSetBeforeCrypto(inputs) {
     fail(V3_SLOT_ERROR_CODES.FORMAT_INVALID);
   }
   for (const input of inputs) validateSlotInput(input);
-  const sorted = [...inputs].sort((left, right) => left.slotId.localeCompare(right.slotId));
+  const sorted = [...inputs].sort((left, right) => (
+    left.slotId < right.slotId ? -1 : left.slotId > right.slotId ? 1 : 0
+  ));
   const ids = new Set();
   const routes = new Set();
   const recipients = new Set();
@@ -411,9 +416,9 @@ export async function buildExploratoryV3Envelope({
 
 async function tryCandidate({ candidate, envelope, operations, payloadRef, signal }) {
   lowerHex(candidate?.slotId, 32);
-  const secret = Uint8Array.from(bytes(candidate?.slotSecret, 32));
   const slot = envelope.manifest.slots.find((entry) => entry.slotId === candidate.slotId);
   if (!slot) return Object.freeze({ status: 'not-opened' });
+  const secret = Uint8Array.from(bytes(candidate?.slotSecret, 32));
   let kek;
   let dek;
   let kekInput;
@@ -434,6 +439,7 @@ async function tryCandidate({ candidate, envelope, operations, payloadRef, signa
         wrappedDek: wrappedInput,
       });
     } catch {
+      checkCancelled(signal);
       return Object.freeze({ status: 'not-opened' });
     }
     checkCancelled(signal);
@@ -473,14 +479,18 @@ export async function withExploratoryV3AuthenticatedDek({
   } catch (error) {
     if (error instanceof V3QencError) {
       if (error.code === V3_QENC_ERROR_CODES.CANCELLED) fail(V3_SLOT_ERROR_CODES.CANCELLED);
+      if (error.code === V3_QENC_ERROR_CODES.RESOURCE_LIMIT) fail(V3_SLOT_ERROR_CODES.RESOURCE_LIMIT);
       if (error.code === V3_QENC_ERROR_CODES.UNSUPPORTED_SUITE) fail(V3_SLOT_ERROR_CODES.UNSUPPORTED_SUITE);
       fail(V3_SLOT_ERROR_CODES.FORMAT_INVALID);
     }
     throw error;
   }
   if (authorizeSecretWork !== true) fail(V3_SLOT_ERROR_CODES.POLICY_INELIGIBLE);
-  if (!Array.isArray(candidates) || candidates.length < 1 || candidates.length > 255
+  if (!Array.isArray(candidates) || candidates.length < 1
     || typeof consume !== 'function') fail(V3_SLOT_ERROR_CODES.FORMAT_INVALID);
+  if (candidates.length > V3_SLOT_LOCAL_KEY_TRIAL_MAXIMUM_COUNT) {
+    fail(V3_SLOT_ERROR_CODES.RESOURCE_LIMIT);
+  }
   const operations = normalizeOperations(candidateOperations);
   for (const candidate of candidates) {
     lowerHex(candidate?.slotId, 32);

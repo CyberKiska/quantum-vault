@@ -91,6 +91,13 @@ function reconstructionError(code) {
     && !error.message.includes(kat.inputs.plaintextHex);
 }
 
+function absentCandidate(index) {
+  return {
+    slotId: (0x2_0000 + index).toString(16).padStart(64, '0'),
+    slotSecret: new Uint8Array(32),
+  };
+}
+
 test('strict QENC reconstruction releases the shared KAT plaintext only through the final consumer', async () => {
   const calls = [];
   const output = await withExploratoryV3ReconstructedPlaintext(request({
@@ -167,6 +174,18 @@ test('wrong slot secret, rejected representation, denied release, and cancellati
       signal: controller.signal,
     })),
     reconstructionError(V3_RECONSTRUCTION_ERROR_CODES.CANCELLED),
+  );
+  assert.equal(consumed, 0);
+});
+
+test('slot candidate resource exhaustion remains resource-limit and releases no plaintext', async () => {
+  let consumed = 0;
+  await assert.rejects(
+    withExploratoryV3ReconstructedPlaintext(request({
+      candidates: Array.from({ length: 65 }, (_, index) => absentCandidate(index)),
+      consume: () => { consumed += 1; },
+    })),
+    reconstructionError(V3_RECONSTRUCTION_ERROR_CODES.RESOURCE_LIMIT),
   );
   assert.equal(consumed, 0);
 });

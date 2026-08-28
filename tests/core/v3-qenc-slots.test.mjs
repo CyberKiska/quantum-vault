@@ -11,6 +11,7 @@ import { V3_QENC_CONTEXTS, encodeExploratoryV3QencContext } from '../../src/core
 import { encodeExploratoryV3EnvelopeFrame } from '../../src/core/crypto/v3/qenc/framing.js';
 import {
   V3_SLOT_ERROR_CODES,
+  V3_SLOT_LOCAL_KEY_TRIAL_MAXIMUM_COUNT,
   V3SlotError,
   buildExploratoryV3Envelope,
   defineExploratoryV3SlotOperations,
@@ -93,6 +94,19 @@ function slotError(code) {
     && !error.message.includes(kat.inputs.recoverySecret);
 }
 
+function declaredOversizeEnvelopeFrame() {
+  const frame = Uint8Array.of(0x51, 0x56, 0x45, 0x4e, 0, 1, 0, 0, 0, 0, 0, 0);
+  new DataView(frame.buffer).setUint32(8, 1_048_577, false);
+  return frame;
+}
+
+function absentCandidate(index) {
+  return {
+    slotId: (0x1_0000 + index).toString(16).padStart(64, '0'),
+    slotSecret: new Uint8Array(32).fill(index),
+  };
+}
+
 async function build(slots = [thresholdInput()]) {
   return buildExploratoryV3Envelope({
     archiveId: kat.inputs.archiveId,
@@ -125,6 +139,51 @@ test('closed QENC context encoder reproduces every ADR 009 slot-tag KAT frame', 
     envelope.envelope.manifest,
   ]);
   assert.equal(toHex(tagInput), kat.expected.slotTagInputHex);
+});
+
+test('closed QENC context encoder rejects UINT64 aliases and noncanonical JCS bytes', async () => {
+  const archiveId = fromHex(kat.inputs.archiveId);
+  const payloadId = fromHex(kat.expected.payloadId);
+  const base = [3, kat.source.header.cryptoSuiteId, 'QV-SLOT-SET-KMAC256-v1', archiveId, payloadId];
+  assert.deepEqual(
+    encodeExploratoryV3QencContext(V3_QENC_CONTEXTS.slotSetTagKey, [3n, ...base.slice(1)]),
+    encodeExploratoryV3QencContext(V3_QENC_CONTEXTS.slotSetTagKey, base),
+  );
+  for (const value of ['3', true, 3.5, -1, Number.MAX_SAFE_INTEGER + 1, -1n, 1n << 64n]) {
+    assert.throws(
+      () => encodeExploratoryV3QencContext(
+        V3_QENC_CONTEXTS.slotSetTagKey,
+        [value, ...base.slice(1)],
+      ),
+      TypeError,
+    );
+  }
+
+  const envelope = await build();
+  const tagValues = [...base, envelope.envelope.manifest];
+  const canonicalManifest = canonicalizeJsonToBytes(envelope.envelope.manifest);
+  assert.deepEqual(
+    encodeExploratoryV3QencContext(V3_QENC_CONTEXTS.slotSetTag, tagValues),
+    encodeExploratoryV3QencContext(
+      V3_QENC_CONTEXTS.slotSetTag,
+      [...base, canonicalManifest],
+    ),
+  );
+  assert.throws(
+    () => encodeExploratoryV3QencContext(
+      V3_QENC_CONTEXTS.slotSetTag,
+      [...base, te.encode('{"b":1,"a":2}')],
+    ),
+    TypeError,
+  );
+  const oversizedJcs = canonicalizeJsonToBytes({ value: 'a'.repeat(4_096) });
+  assert.throws(
+    () => encodeExploratoryV3QencContext(
+      V3_QENC_CONTEXTS.payloadChunkAad,
+      [oversizedJcs, 0, 0, 0, 1],
+    ),
+    TypeError,
+  );
 });
 
 test('threshold slot creation reproduces exact wrapped DEK, tag, envelope bytes, and identity', async () => {
@@ -195,6 +254,114 @@ test('ML-KEM and threshold OR slots use exact distinct contexts and authenticate
     operations,
   });
   assert.equal(calls, 1, 'equal authenticated candidates must produce one secret callback');
+});
+
+test('slot construction uses unsigned decoded-slotId ordering independent of input order', async () => {
+  const prefixes = ['09', '0a', '10', '9f', 'a0', 'ff'];
+  const inputs = prefixes.map((prefix, index) => mlKemInput({
+    kemCiphertext: prefix.repeat(1_568),
+    recipientAcceptanceKeyRef: reference('abcdef'[index]),
+    recipientKeyRef: reference('123456'[index]),
+    slotId: `${prefix}${'00'.repeat(31)}`,
+    slotSecret: new Uint8Array(32).fill(index + 1),
+  }));
+  const forward = await build(inputs);
+  const reverse = await build([...inputs].reverse());
+  assert.deepEqual(
+    forward.envelope.manifest.slots.map((slot) => slot.slotId.slice(0, 2)),
+    prefixes,
+  );
+  assert.equal(toHex(forward.frameBytes), toHex(reverse.frameBytes));
+});
+
+test('local key trials accept exactly 64 candidates and reject 65 before secret provider work', async () => {
+  assert.equal(V3_SLOT_LOCAL_KEY_TRIAL_MAXIMUM_COUNT, 64);
+  const envelope = await build();
+  const accepted = Array.from(
+    { length: V3_SLOT_LOCAL_KEY_TRIAL_MAXIMUM_COUNT - 1 },
+    (_, index) => absentCandidate(index),
+  );
+  accepted.push({ slotId: kat.inputs.slotId, slotSecret: fromHex(kat.inputs.recoverySecret) });
+  assert.equal(await withExploratoryV3AuthenticatedDek({
+    authorizeSecretWork: true,
+    candidates: accepted,
+    consume: () => 'accepted',
+    digestProvider,
+    envelopeFrame: envelope.frameBytes,
+    operations,
+  }), 'accepted');
+
+  let providerCalls = 0;
+  const guarded = defineExploratoryV3SlotOperations({
+    kmac256: (...args) => { providerCalls += 1; return operations.kmac256(...args); },
+    unwrapDek: (...args) => { providerCalls += 1; return operations.unwrapDek(...args); },
+    wrapDek: operations.wrapDek,
+  });
+  await assert.rejects(
+    withExploratoryV3AuthenticatedDek({
+      authorizeSecretWork: true,
+      candidates: Array.from(
+        { length: V3_SLOT_LOCAL_KEY_TRIAL_MAXIMUM_COUNT + 1 },
+        (_, index) => absentCandidate(index),
+      ),
+      consume: () => assert.fail('over-limit consume'),
+      digestProvider,
+      envelopeFrame: envelope.frameBytes,
+      operations: guarded,
+    }),
+    slotError(V3_SLOT_ERROR_CODES.RESOURCE_LIMIT),
+  );
+  assert.equal(providerCalls, 0);
+});
+
+test('envelope resource limits and provider cancellation retain distinct fail-closed errors', async () => {
+  let providerCalls = 0;
+  const guarded = defineExploratoryV3SlotOperations({
+    kmac256: (...args) => { providerCalls += 1; return operations.kmac256(...args); },
+    unwrapDek: (...args) => { providerCalls += 1; return operations.unwrapDek(...args); },
+    wrapDek: operations.wrapDek,
+  });
+  await assert.rejects(
+    withExploratoryV3AuthenticatedDek({
+      authorizeSecretWork: true,
+      candidates: [{ slotId: kat.inputs.slotId, slotSecret: fromHex(kat.inputs.recoverySecret) }],
+      consume: () => assert.fail('oversized consume'),
+      digestProvider,
+      envelopeFrame: declaredOversizeEnvelopeFrame(),
+      operations: guarded,
+    }),
+    slotError(V3_SLOT_ERROR_CODES.RESOURCE_LIMIT),
+  );
+  assert.equal(providerCalls, 0);
+
+  const envelope = await build();
+  const controller = new AbortController();
+  let unwrapCalls = 0;
+  const cancelling = defineExploratoryV3SlotOperations({
+    kmac256: operations.kmac256,
+    unwrapDek: async () => {
+      unwrapCalls += 1;
+      controller.abort();
+      throw new Error('provider cancellation');
+    },
+    wrapDek: operations.wrapDek,
+  });
+  await assert.rejects(
+    withExploratoryV3AuthenticatedDek({
+      authorizeSecretWork: true,
+      candidates: [
+        { slotId: kat.inputs.slotId, slotSecret: fromHex(kat.inputs.recoverySecret) },
+        absentCandidate(99),
+      ],
+      consume: () => assert.fail('cancelled consume'),
+      digestProvider,
+      envelopeFrame: envelope.frameBytes,
+      operations: cancelling,
+      signal: controller.signal,
+    }),
+    slotError(V3_SLOT_ERROR_CODES.CANCELLED),
+  );
+  assert.equal(unwrapCalls, 1);
 });
 
 test('wrong secret, forced wrong KW output, and slot-tag tamper release no DEK', async () => {
