@@ -178,7 +178,11 @@ async function kmac(operations, key, input, customization, signal) {
     wipe(keyInput, messageInput);
   }
   checkCancelled(signal);
-  return bytes(output, 32);
+  if (!(output instanceof Uint8Array) || output.byteLength !== 32) {
+    wipe(output);
+    fail(V3_SLOT_ERROR_CODES.OPERATION_FAILED);
+  }
+  return output;
 }
 
 function validateSlotInput(input) {
@@ -290,6 +294,33 @@ function validateSlotSetBeforeCrypto(inputs) {
   return sorted;
 }
 
+function copyReference(reference) {
+  return Object.freeze({
+    digestAlgorithm: reference.digestAlgorithm,
+    digestValue: reference.digestValue,
+    objectType: reference.objectType,
+  });
+}
+
+function snapshotSlotInput(input) {
+  if (input.slotKind === 'threshold-recovery') {
+    return Object.freeze({
+      recoveryRouteRef: copyReference(input.recoveryRouteRef),
+      slotId: input.slotId,
+      slotKind: input.slotKind,
+      slotSecret: Uint8Array.from(input.slotSecret),
+    });
+  }
+  return Object.freeze({
+    kemCiphertext: input.kemCiphertext,
+    recipientAcceptanceKeyRef: copyReference(input.recipientAcceptanceKeyRef),
+    recipientKeyRef: copyReference(input.recipientKeyRef),
+    slotId: input.slotId,
+    slotKind: input.slotKind,
+    slotSecret: Uint8Array.from(input.slotSecret),
+  });
+}
+
 export async function buildExploratoryV3Envelope({
   archiveId,
   dek,
@@ -304,61 +335,77 @@ export async function buildExploratoryV3Envelope({
   typedReference(payloadRef, 'immutable-payload');
   bytes(dek, 32);
   const operations = normalizeOperations(candidateOperations);
-  const inputs = validateSlotSetBeforeCrypto(slotInputs);
+  const inputs = validateSlotSetBeforeCrypto(slotInputs).map(snapshotSlotInput);
+  const dekSnapshot = Uint8Array.from(dek);
+  const payloadReference = copyReference(payloadRef);
   const slots = [];
-  for (const input of inputs) {
-    checkCancelled(signal);
-    const slot = skeletonSlot(input);
-    let kek;
-    let wrapped;
-    let dekInput;
-    let kekInput;
+  try {
+    for (const input of inputs) {
+      checkCancelled(signal);
+      const slot = skeletonSlot(input);
+      let kek;
+      let wrapped;
+      let dekInput;
+      let kekInput;
+      try {
+        kek = await kmac(operations, input.slotSecret, slotContext({
+          archiveId,
+          payloadRef: payloadReference,
+          slot,
+        }), 'QV-v3 slot KEK', signal);
+        dekInput = Uint8Array.from(dekSnapshot);
+        kekInput = Uint8Array.from(kek);
+        wrapped = await operations.wrapDek({
+          dek: dekInput,
+          kek: kekInput,
+          signal,
+        });
+        checkCancelled(signal);
+        bytes(wrapped, 40);
+        slots.push(Object.freeze({ ...slot, wrappedDEK: toHex(wrapped) }));
+      } catch (error) {
+        if (signal?.aborted) fail(V3_SLOT_ERROR_CODES.CANCELLED);
+        if (error instanceof V3SlotError) throw error;
+        fail(V3_SLOT_ERROR_CODES.OPERATION_FAILED);
+      } finally {
+        wipe(dekInput, kek, kekInput, wrapped);
+      }
+    }
+    const manifest = manifestFor({ archiveId, payloadRef: payloadReference, slots });
+    let tag;
     try {
-      kek = await kmac(operations, input.slotSecret, slotContext({ archiveId, payloadRef, slot }),
-        'QV-v3 slot KEK', signal);
-      dekInput = Uint8Array.from(dek);
-      kekInput = Uint8Array.from(kek);
-      wrapped = await operations.wrapDek({
-        dek: dekInput,
-        kek: kekInput,
+      tag = await calculateSlotSetTag({
+        archiveId,
+        dek: dekSnapshot,
+        manifest,
+        operations,
+        payloadRef: payloadReference,
         signal,
       });
-      checkCancelled(signal);
-      bytes(wrapped, 40);
-      slots.push(Object.freeze({ ...slot, wrappedDEK: toHex(wrapped) }));
-    } catch (error) {
-      if (signal?.aborted) fail(V3_SLOT_ERROR_CODES.CANCELLED);
-      if (error instanceof V3SlotError) throw error;
-      fail(V3_SLOT_ERROR_CODES.OPERATION_FAILED);
+      const envelope = {
+        envelopeProfileId: V3_ENVELOPE_PROFILE_ID,
+        manifest,
+        slotSetTag: toHex(tag),
+      };
+      const frame = encodeExploratoryV3EnvelopeFrame({
+        envelopeBytes: canonicalizeJsonToBytes(envelope),
+      });
+      const parsed = readExploratoryV3EnvelopeFrame({ bytes: frame, digestProvider, signal });
+      return Object.freeze({
+        conformingBytesEnabled: false,
+        envelope,
+        get frameBytes() { return parsed.bytes; },
+        operationallyEnabled: false,
+        productionEligible: false,
+        reference: parsed.reference,
+        releaseEligible: false,
+        status: V3_SLOT_OPERATIONS_STATUS,
+      });
     } finally {
-      wipe(dekInput, kek, kekInput, wrapped);
+      wipe(tag);
     }
-  }
-  const manifest = manifestFor({ archiveId, payloadRef, slots });
-  let tag;
-  try {
-    tag = await calculateSlotSetTag({ archiveId, dek, manifest, operations, payloadRef, signal });
-    const envelope = {
-      envelopeProfileId: V3_ENVELOPE_PROFILE_ID,
-      manifest,
-      slotSetTag: toHex(tag),
-    };
-    const frame = encodeExploratoryV3EnvelopeFrame({
-      envelopeBytes: canonicalizeJsonToBytes(envelope),
-    });
-    const parsed = readExploratoryV3EnvelopeFrame({ bytes: frame, digestProvider, signal });
-    return Object.freeze({
-      conformingBytesEnabled: false,
-      envelope,
-      get frameBytes() { return parsed.bytes; },
-      operationallyEnabled: false,
-      productionEligible: false,
-      reference: parsed.reference,
-      releaseEligible: false,
-      status: V3_SLOT_OPERATIONS_STATUS,
-    });
   } finally {
-    wipe(tag);
+    wipe(dekSnapshot, ...inputs.map((input) => input.slotSecret));
   }
 }
 
@@ -435,11 +482,21 @@ export async function withExploratoryV3AuthenticatedDek({
   if (!Array.isArray(candidates) || candidates.length < 1 || candidates.length > 255
     || typeof consume !== 'function') fail(V3_SLOT_ERROR_CODES.FORMAT_INVALID);
   const operations = normalizeOperations(candidateOperations);
+  for (const candidate of candidates) {
+    lowerHex(candidate?.slotId, 32);
+    bytes(candidate?.slotSecret, 32);
+  }
+  const candidateSnapshots = candidates.map((candidate) => {
+    return Object.freeze({
+      slotId: candidate.slotId,
+      slotSecret: Uint8Array.from(bytes(candidate.slotSecret, 32)),
+    });
+  });
   const envelope = parsed.document.value;
   const authenticated = [];
   let authenticationFailed = false;
   try {
-    for (const candidate of candidates) {
+    for (const candidate of candidateSnapshots) {
       checkCancelled(signal);
       const result = await tryCandidate({
         candidate,
@@ -472,6 +529,9 @@ export async function withExploratoryV3AuthenticatedDek({
       wipe(consumerDek);
     }
   } finally {
-    wipe(...authenticated);
+    wipe(
+      ...authenticated,
+      ...candidateSnapshots.map((candidate) => candidate.slotSecret),
+    );
   }
 }

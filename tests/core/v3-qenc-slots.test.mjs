@@ -315,3 +315,41 @@ test('same ML-KEM and acceptance key role fails before provider work', async () 
   );
   assert.equal(providerCalls, 0);
 });
+
+test('slot creation snapshots caller-owned secrets and references before asynchronous provider work', async () => {
+  let releaseWrap;
+  let signalWrap;
+  const enteredWrap = new Promise((resolve) => { signalWrap = resolve; });
+  const wrapGate = new Promise((resolve) => { releaseWrap = resolve; });
+  const delayed = defineExploratoryV3SlotOperations({
+    kmac256: operations.kmac256,
+    unwrapDek: operations.unwrapDek,
+    wrapDek: async (input) => {
+      signalWrap();
+      await wrapGate;
+      return operations.wrapDek(input);
+    },
+  });
+  const dek = fromHex(kat.inputs.dek);
+  const slot = thresholdInput({
+    recoveryRouteRef: structuredClone(kat.source.slot.recoveryRouteRef),
+    slotSecret: fromHex(kat.inputs.recoverySecret),
+  });
+  const reference = structuredClone(payloadRef());
+  const pending = buildExploratoryV3Envelope({
+    archiveId: kat.inputs.archiveId,
+    dek,
+    digestProvider,
+    operations: delayed,
+    payloadRef: reference,
+    slots: [slot],
+  });
+  await enteredWrap;
+  dek.fill(0);
+  slot.slotSecret.fill(0);
+  slot.recoveryRouteRef.digestValue = 'ff'.repeat(64);
+  reference.digestValue = 'ee'.repeat(64);
+  releaseWrap();
+  const result = await pending;
+  assert.equal(toHex(result.frameBytes), kat.expected.envelopeFrameHex);
+});
