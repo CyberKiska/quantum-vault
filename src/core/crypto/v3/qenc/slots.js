@@ -492,7 +492,8 @@ export async function withExploratoryV3AuthenticatedDek({
       slotSecret: Uint8Array.from(bytes(candidate.slotSecret, 32)),
     });
   });
-  const envelope = parsed.document.value;
+  const { document: parsedDocument } = parsed;
+  const envelope = parsedDocument.value;
   const authenticated = [];
   let authenticationFailed = false;
   try {

@@ -165,9 +165,14 @@ export async function withExploratoryV3ReconstructedPlaintext({
       digestProvider,
       signal,
     });
-    const envelope = parsedEnvelope.document.value;
+    const { document: parsedDocument } = parsedEnvelope;
+    const envelopeDocument = parsedDocument.value;
     if (!sameReference(parsedEnvelope.reference, expectedEnvelopeRef, 'envelope')
-      || !sameReference(envelope.manifest.payloadRef, expectedPayloadRef, 'immutable-payload')) {
+      || !sameReference(
+        envelopeDocument.manifest.payloadRef,
+        expectedPayloadRef,
+        'immutable-payload',
+      )) {
       fail(V3_RECONSTRUCTION_ERROR_CODES.FIXITY_FAILED);
     }
     checkCancelled(signal);
@@ -184,7 +189,9 @@ export async function withExploratoryV3ReconstructedPlaintext({
         payloadFrame,
         signal,
         validateRepresentation: async (plaintext, header) => {
-          if (header.archiveId !== envelope.manifest.archiveId) return Object.freeze({ valid: false });
+          if (header.archiveId !== envelopeDocument.manifest.archiveId) {
+            return Object.freeze({ valid: false });
+          }
           return validateRepresentation(plaintext, header);
         },
       }),
