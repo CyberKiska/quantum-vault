@@ -1,0 +1,317 @@
+import assert from 'node:assert/strict';
+import * as nodeCrypto from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { before, test } from 'node:test';
+import { kmac256 } from '@noble/hashes/sha3-addons.js';
+import { fromHex, toHex } from '../../src/core/crypto/bytes.js';
+import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
+import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
+import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
+import { V3_QENC_CONTEXTS, encodeExploratoryV3QencContext } from '../../src/core/crypto/v3/qenc/contexts.js';
+import { encodeExploratoryV3EnvelopeFrame } from '../../src/core/crypto/v3/qenc/framing.js';
+import {
+  V3_SLOT_ERROR_CODES,
+  V3SlotError,
+  buildExploratoryV3Envelope,
+  defineExploratoryV3SlotOperations,
+  withExploratoryV3AuthenticatedDek,
+} from '../../src/core/crypto/v3/qenc/slots.js';
+
+const te = new TextEncoder();
+let digestProvider;
+let kat;
+let operations;
+
+before(async () => {
+  const resolved = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
+  digestProvider = createBrowserBundledExploratoryDigestProvider({ resolved });
+  kat = JSON.parse(await readFile('docs/schema/corpus/v3/crypto-suite/composition.kat.json', 'utf8'));
+  operations = defineExploratoryV3SlotOperations({
+    kmac256: ({ customization, input, key, outputBytes }) => Uint8Array.from(kmac256(key, input, {
+      dkLen: outputBytes,
+      personalization: te.encode(customization),
+    })),
+    unwrapDek: async ({ kek, wrappedDek }) => {
+      const key = await nodeCrypto.webcrypto.subtle.importKey('raw', kek, 'AES-KW', false, ['unwrapKey']);
+      const unwrapped = await nodeCrypto.webcrypto.subtle.unwrapKey(
+        'raw', wrappedDek, key, 'AES-KW', { name: 'AES-GCM' }, true, ['encrypt'],
+      );
+      return new Uint8Array(await nodeCrypto.webcrypto.subtle.exportKey('raw', unwrapped));
+    },
+    wrapDek: async ({ dek, kek }) => {
+      const key = await nodeCrypto.webcrypto.subtle.importKey('raw', kek, 'AES-KW', false, ['wrapKey']);
+      const carrier = await nodeCrypto.webcrypto.subtle.importKey(
+        'raw', dek, { name: 'AES-GCM' }, true, ['encrypt'],
+      );
+      return new Uint8Array(await nodeCrypto.webcrypto.subtle.wrapKey('raw', carrier, key, 'AES-KW'));
+    },
+  });
+});
+
+function payloadRef() {
+  return {
+    digestAlgorithm: 'QV-DIGEST-SHA3-512-v1',
+    digestValue: kat.expected.payloadId,
+    objectType: 'immutable-payload',
+  };
+}
+
+function thresholdInput(overrides = {}) {
+  return {
+    recoveryRouteRef: kat.source.slot.recoveryRouteRef,
+    slotId: kat.inputs.slotId,
+    slotKind: 'threshold-recovery',
+    slotSecret: fromHex(kat.inputs.recoverySecret),
+    ...overrides,
+  };
+}
+
+function reference(fill) {
+  return {
+    digestAlgorithm: 'QV-DIGEST-SHA3-512-v1',
+    digestValue: fill.repeat(128),
+    objectType: 'public-key',
+  };
+}
+
+function mlKemInput(overrides = {}) {
+  return {
+    kemCiphertext: 'aa'.repeat(1_568),
+    recipientAcceptanceKeyRef: reference('7'),
+    recipientKeyRef: reference('8'),
+    slotId: '22'.repeat(32),
+    slotKind: 'ml-kem-recipient',
+    slotSecret: new Uint8Array(32).fill(0x99),
+    ...overrides,
+  };
+}
+
+function slotError(code) {
+  return (error) => error instanceof V3SlotError
+    && error.code === code
+    && !error.message.includes(kat.inputs.dek)
+    && !error.message.includes(kat.inputs.recoverySecret);
+}
+
+async function build(slots = [thresholdInput()]) {
+  return buildExploratoryV3Envelope({
+    archiveId: kat.inputs.archiveId,
+    dek: fromHex(kat.inputs.dek),
+    digestProvider,
+    operations,
+    payloadRef: payloadRef(),
+    slots,
+  });
+}
+
+test('closed QENC context encoder reproduces every ADR 009 slot-tag KAT frame', async () => {
+  const archiveId = fromHex(kat.inputs.archiveId);
+  const payloadId = fromHex(kat.expected.payloadId);
+  const tagKey = encodeExploratoryV3QencContext(V3_QENC_CONTEXTS.slotSetTagKey, [
+    3,
+    kat.source.header.cryptoSuiteId,
+    'QV-SLOT-SET-KMAC256-v1',
+    archiveId,
+    payloadId,
+  ]);
+  assert.equal(toHex(tagKey), kat.expected.slotTagKeyContextHex);
+  const envelope = await build();
+  const tagInput = encodeExploratoryV3QencContext(V3_QENC_CONTEXTS.slotSetTag, [
+    3,
+    kat.source.header.cryptoSuiteId,
+    'QV-SLOT-SET-KMAC256-v1',
+    archiveId,
+    payloadId,
+    envelope.envelope.manifest,
+  ]);
+  assert.equal(toHex(tagInput), kat.expected.slotTagInputHex);
+});
+
+test('threshold slot creation reproduces exact wrapped DEK, tag, envelope bytes, and identity', async () => {
+  const result = await build();
+  assert.equal(result.envelope.manifest.slots[0].wrappedDEK, kat.expected.wrappedDekHex);
+  assert.equal(result.envelope.slotSetTag, kat.expected.slotSetTagHex);
+  assert.equal(toHex(result.frameBytes), kat.expected.envelopeFrameHex);
+  assert.equal(result.reference.digestValue, kat.expected.envelopeId);
+  assert.deepEqual({
+    conformingBytesEnabled: result.conformingBytesEnabled,
+    operationallyEnabled: result.operationallyEnabled,
+    productionEligible: result.productionEligible,
+    releaseEligible: result.releaseEligible,
+    status: result.status,
+  }, {
+    conformingBytesEnabled: false,
+    operationallyEnabled: false,
+    productionEligible: false,
+    releaseEligible: false,
+    status: 'exploratory-disabled',
+  });
+});
+
+test('authenticated slot release occurs only after complete tag verification and is wiped afterward', async () => {
+  const envelope = await build();
+  let retained;
+  const result = await withExploratoryV3AuthenticatedDek({
+    authorizeSecretWork: true,
+    candidates: [{ slotId: kat.inputs.slotId, slotSecret: fromHex(kat.inputs.recoverySecret) }],
+    consume: (dek, context) => {
+      retained = dek;
+      assert.equal(toHex(dek), kat.inputs.dek);
+      assert.equal(context.slotSetAuthenticated, true);
+      assert.deepEqual({ ...context.payloadReference }, payloadRef());
+      return 'consumed';
+    },
+    digestProvider,
+    envelopeFrame: envelope.frameBytes,
+    operations,
+  });
+  assert.equal(result, 'consumed');
+  assert.ok(retained.every((value) => value === 0), 'consumer DEK view must be wiped after use');
+});
+
+test('ML-KEM and threshold OR slots use exact distinct contexts and authenticate one DEK', async () => {
+  const mlKem = mlKemInput();
+  const envelope = await build([thresholdInput(), mlKem]);
+  assert.deepEqual(
+    envelope.envelope.manifest.slots.map(({ slotId, slotKind }) => ({ slotId, slotKind })),
+    [
+      { slotId: mlKem.slotId, slotKind: 'ml-kem-recipient' },
+      { slotId: kat.inputs.slotId, slotKind: 'threshold-recovery' },
+    ],
+  );
+  let calls = 0;
+  await withExploratoryV3AuthenticatedDek({
+    authorizeSecretWork: true,
+    candidates: [
+      { slotId: mlKem.slotId, slotSecret: mlKem.slotSecret },
+      { slotId: kat.inputs.slotId, slotSecret: fromHex(kat.inputs.recoverySecret) },
+    ],
+    consume: (dek) => {
+      calls += 1;
+      assert.equal(toHex(dek), kat.inputs.dek);
+    },
+    digestProvider,
+    envelopeFrame: envelope.frameBytes,
+    operations,
+  });
+  assert.equal(calls, 1, 'equal authenticated candidates must produce one secret callback');
+});
+
+test('wrong secret, forced wrong KW output, and slot-tag tamper release no DEK', async () => {
+  const envelope = await build();
+  const wrong = fromHex(kat.inputs.recoverySecret);
+  wrong[0] ^= 1;
+  let consumed = 0;
+  await assert.rejects(
+    withExploratoryV3AuthenticatedDek({
+      authorizeSecretWork: true,
+      candidates: [{ slotId: kat.inputs.slotId, slotSecret: wrong }],
+      consume: () => { consumed += 1; },
+      digestProvider,
+      envelopeFrame: envelope.frameBytes,
+      operations,
+    }),
+    slotError(V3_SLOT_ERROR_CODES.SLOT_NOT_OPENED),
+  );
+
+  const forcedOperations = defineExploratoryV3SlotOperations({
+    kmac256: operations.kmac256,
+    unwrapDek: async () => new Uint8Array(32).fill(0xa5),
+    wrapDek: operations.wrapDek,
+  });
+  await assert.rejects(
+    withExploratoryV3AuthenticatedDek({
+      authorizeSecretWork: true,
+      candidates: [{ slotId: kat.inputs.slotId, slotSecret: wrong }],
+      consume: () => { consumed += 1; },
+      digestProvider,
+      envelopeFrame: envelope.frameBytes,
+      operations: forcedOperations,
+    }),
+    slotError(V3_SLOT_ERROR_CODES.SLOT_AUTHENTICATION_FAILED),
+  );
+
+  const tampered = structuredClone(envelope.envelope);
+  tampered.slotSetTag = `${tampered.slotSetTag.slice(0, -2)}00`;
+  const tamperedFrame = encodeExploratoryV3EnvelopeFrame({
+    envelopeBytes: canonicalizeJsonToBytes(tampered),
+  });
+  await assert.rejects(
+    withExploratoryV3AuthenticatedDek({
+      authorizeSecretWork: true,
+      candidates: [{ slotId: kat.inputs.slotId, slotSecret: fromHex(kat.inputs.recoverySecret) }],
+      consume: () => { consumed += 1; },
+      digestProvider,
+      envelopeFrame: tamperedFrame,
+      operations,
+    }),
+    slotError(V3_SLOT_ERROR_CODES.SLOT_AUTHENTICATION_FAILED),
+  );
+  assert.equal(consumed, 0);
+});
+
+test('secret work requires explicit authorization before unwrap or KMAC work', async () => {
+  const envelope = await build();
+  let secretOperations = 0;
+  const guarded = defineExploratoryV3SlotOperations({
+    kmac256: (...args) => { secretOperations += 1; return operations.kmac256(...args); },
+    unwrapDek: (...args) => { secretOperations += 1; return operations.unwrapDek(...args); },
+    wrapDek: operations.wrapDek,
+  });
+  await assert.rejects(
+    withExploratoryV3AuthenticatedDek({
+      authorizeSecretWork: false,
+      candidates: [{ slotId: kat.inputs.slotId, slotSecret: fromHex(kat.inputs.recoverySecret) }],
+      consume: () => assert.fail('unauthorized consume'),
+      digestProvider,
+      envelopeFrame: envelope.frameBytes,
+      operations: guarded,
+    }),
+    slotError(V3_SLOT_ERROR_CODES.POLICY_INELIGIBLE),
+  );
+  assert.equal(secretOperations, 0);
+});
+
+test('duplicate routes and IDs fail before provider work', async () => {
+  let providerCalls = 0;
+  const guarded = defineExploratoryV3SlotOperations({
+    kmac256: (...args) => { providerCalls += 1; return operations.kmac256(...args); },
+    unwrapDek: operations.unwrapDek,
+    wrapDek: (...args) => { providerCalls += 1; return operations.wrapDek(...args); },
+  });
+  const duplicate = thresholdInput();
+  await assert.rejects(
+    buildExploratoryV3Envelope({
+      archiveId: kat.inputs.archiveId,
+      dek: fromHex(kat.inputs.dek),
+      digestProvider,
+      operations: guarded,
+      payloadRef: payloadRef(),
+      slots: [thresholdInput(), duplicate],
+    }),
+    slotError(V3_SLOT_ERROR_CODES.FORMAT_INVALID),
+  );
+  assert.equal(providerCalls, 0);
+});
+
+test('same ML-KEM and acceptance key role fails before provider work', async () => {
+  let providerCalls = 0;
+  const guarded = defineExploratoryV3SlotOperations({
+    kmac256: (...args) => { providerCalls += 1; return operations.kmac256(...args); },
+    unwrapDek: operations.unwrapDek,
+    wrapDek: (...args) => { providerCalls += 1; return operations.wrapDek(...args); },
+  });
+  const recipientKeyRef = reference('9');
+  await assert.rejects(
+    buildExploratoryV3Envelope({
+      archiveId: kat.inputs.archiveId,
+      dek: fromHex(kat.inputs.dek),
+      digestProvider,
+      operations: guarded,
+      payloadRef: payloadRef(),
+      slots: [mlKemInput({ recipientAcceptanceKeyRef: recipientKeyRef, recipientKeyRef })],
+    }),
+    slotError(V3_SLOT_ERROR_CODES.FORMAT_INVALID),
+  );
+  assert.equal(providerCalls, 0);
+});
