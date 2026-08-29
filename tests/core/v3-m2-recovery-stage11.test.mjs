@@ -1,0 +1,216 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { before, test } from 'node:test';
+import {
+  V3_M2_ERROR_CODES,
+  V3M2Error,
+} from '../../src/core/crypto/v3/m2/common.js';
+import { verifyExploratoryV3Qvic } from '../../src/core/crypto/v3/m2/qvic.js';
+import {
+  aggregateExploratoryV3RecoveryCapsules,
+  reconstructExploratoryV3Archive,
+} from '../../src/core/crypto/v3/m2/recovery.js';
+import { buildV3M2RecoveryFixture } from '../helpers/v3-m2-recovery-fixture.mjs';
+
+let fixture;
+let verified;
+
+before(async () => {
+  fixture = await buildV3M2RecoveryFixture();
+  verified = await Promise.all(fixture.capsules.map((bytes) => verifyExploratoryV3Qvic({
+    bytes,
+    digestProvider: fixture.digestProvider,
+  })));
+});
+
+function m2Error(code) {
+  return (error) => error instanceof V3M2Error && error.code === code;
+}
+
+function secretProviderCalls(counter) {
+  return counter.kmacCalls + counter.unwrapCalls + counter.gcmDecryptCalls;
+}
+
+function stage10(capsules) {
+  return aggregateExploratoryV3RecoveryCapsules({
+    capsules,
+    recoveryIntent: { expectedStateRef: fixture.expectedStateRef },
+  });
+}
+
+async function recover(capsules, overrides = {}) {
+  return reconstructExploratoryV3Archive({
+    authorizePlaintextRelease: async () => true,
+    consume: (plaintext, context) => ({
+      entry: context.qvrp.entries[0],
+      qvrpBytes: Uint8Array.from(plaintext),
+      stage11Complete: context.stage11Complete,
+    }),
+    digestProvider: fixture.digestProvider,
+    payloadOperations: fixture.payloadOperations,
+    slotOperations: fixture.slotOperations,
+    stage10: stage10(capsules),
+    ...overrides,
+  });
+}
+
+test('stage 11 completes all nine orders and releases only authenticated QVRP bytes', async () => {
+  const rsWork = {};
+  const shamirWork = {};
+  const result = await recover(verified, {
+    testOnlyRsWorkCounter: rsWork,
+    testOnlyShamirWorkCounter: shamirWork,
+  });
+  assert.deepEqual(result.entry, fixture.expectedEntry);
+  assert.equal(result.stage11Complete, true);
+  assert.equal(result.qvrpBytes.subarray(0, 4).toString(), '81,86,82,80');
+  assert.equal(rsWork.extraFragments, 1);
+  assert.equal(shamirWork.extraEvaluations, 1);
+});
+
+test('stage 11 recovers from every threshold subset and never searches alternate subsets', async () => {
+  for (const subset of [[0, 1], [0, 2], [1, 2]]) {
+    const result = await recover(subset.map((index) => verified[index]));
+    assert.deepEqual(result.entry, fixture.expectedEntry);
+  }
+});
+
+test('stage 11 tests fragment coverage before share coverage and performs no release work', async () => {
+  let releaseCalls = 0;
+  let consumeCalls = 0;
+  await assert.rejects(reconstructExploratoryV3Archive({
+    authorizePlaintextRelease: async () => { releaseCalls += 1; return true; },
+    consume: () => { consumeCalls += 1; },
+    digestProvider: fixture.digestProvider,
+    payloadOperations: fixture.payloadOperations,
+    slotOperations: fixture.slotOperations,
+    stage10: stage10([verified[0]]),
+  }), m2Error(V3_M2_ERROR_CODES.INSUFFICIENT_FRAGMENT_COVERAGE));
+  assert.equal(releaseCalls, 0);
+  assert.equal(consumeCalls, 0);
+});
+
+test('stage 11 release authorization denial leaves the plaintext callback at zero', async () => {
+  let consumeCalls = 0;
+  await assert.rejects(reconstructExploratoryV3Archive({
+    authorizePlaintextRelease: async () => false,
+    consume: () => { consumeCalls += 1; },
+    digestProvider: fixture.digestProvider,
+    payloadOperations: fixture.payloadOperations,
+    slotOperations: fixture.slotOperations,
+    stage10: stage10(verified.slice(0, 2)),
+  }), m2Error(V3_M2_ERROR_CODES.POLICY_INELIGIBLE));
+  assert.equal(consumeCalls, 0);
+});
+
+test('stage 11 cancellation and RS work limits fail before plaintext release', async () => {
+  let consumeCalls = 0;
+  await assert.rejects(reconstructExploratoryV3Archive({
+    authorizePlaintextRelease: async () => true,
+    consume: () => { consumeCalls += 1; },
+    digestProvider: fixture.digestProvider,
+    maximumRsWorkUnits: 1n,
+    payloadOperations: fixture.payloadOperations,
+    slotOperations: fixture.slotOperations,
+    stage10: stage10(verified),
+  }), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(reconstructExploratoryV3Archive({
+    authorizePlaintextRelease: async () => true,
+    consume: () => { consumeCalls += 1; },
+    digestProvider: fixture.digestProvider,
+    payloadOperations: fixture.payloadOperations,
+    signal: controller.signal,
+    slotOperations: fixture.slotOperations,
+    stage10: stage10(verified),
+  }), m2Error(V3_M2_ERROR_CODES.CANCELLED));
+  assert.equal(consumeCalls, 0);
+});
+
+test('stage 11 slot, payload, and QVRP tamper vectors release zero plaintext', async () => {
+  const vectors = [
+    { expectedProviderWorkCount: 4, options: { slotTagTamper: true }, publicErrorClass: V3_M2_ERROR_CODES.SLOT_AUTHENTICATION_FAILED },
+    { expectedProviderWorkCount: 8, options: { payloadTagTamper: true }, publicErrorClass: V3_M2_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED },
+    { expectedProviderWorkCount: 8, options: { qvrpEntryTamper: true }, publicErrorClass: V3_M2_ERROR_CODES.FIXITY_FAILED },
+  ].map((vector) => ({
+    allocationCeilingBytes: 1_048_576,
+    expectedPlaintextCallbackCount: 0,
+    firstFailingStage: 11,
+    ...vector,
+  }));
+  for (const vector of vectors) {
+    for (const field of [
+      'allocationCeilingBytes', 'expectedPlaintextCallbackCount', 'firstFailingStage',
+      'expectedProviderWorkCount', 'publicErrorClass',
+    ]) assert.ok(Object.hasOwn(vector, field));
+    const tampered = await buildV3M2RecoveryFixture(vector.options);
+    const capsules = await Promise.all(tampered.capsules.map((bytes) => (
+      verifyExploratoryV3Qvic({ bytes, digestProvider: tampered.digestProvider })
+    )));
+    const anchored = aggregateExploratoryV3RecoveryCapsules({
+      capsules,
+      recoveryIntent: { expectedStateRef: tampered.expectedStateRef },
+    });
+    let authorizeCalls = 0;
+    let consumeCalls = 0;
+    const beforeProviderCalls = secretProviderCalls(tampered.workCounter);
+    await assert.rejects(reconstructExploratoryV3Archive({
+      authorizePlaintextRelease: async () => { authorizeCalls += 1; return true; },
+      consume: () => { consumeCalls += 1; },
+      digestProvider: tampered.digestProvider,
+      payloadOperations: tampered.payloadOperations,
+      slotOperations: tampered.slotOperations,
+      stage10: anchored,
+    }), m2Error(vector.publicErrorClass));
+    assert.equal(authorizeCalls, 0);
+    assert.equal(consumeCalls, 0);
+    assert.equal(
+      secretProviderCalls(tampered.workCounter) - beforeProviderCalls,
+      vector.expectedProviderWorkCount,
+    );
+  }
+});
+
+test('stage 11 consumes the immutable recovery corpus with exact work and release counts', async () => {
+  const root = 'docs/schema/corpus/v3/m2/recovery-pipeline';
+  const index = JSON.parse(await readFile(`${root}/index.json`, 'utf8'));
+  assert.equal(index.status, 'exploratory-disabled');
+  assert.equal(index.networkResolutionCount, 0);
+  for (const vector of index.vectors) {
+    const capsules = [];
+    for (const item of vector.capsules) {
+      const bytes = Uint8Array.from(await readFile(`${root}/${item.file}`));
+      assert.equal(createHash('sha3-512').update(bytes).digest('hex'), item.sha3_512);
+      capsules.push(await verifyExploratoryV3Qvic({
+        bytes,
+        digestProvider: fixture.digestProvider,
+      }));
+    }
+    const anchored = aggregateExploratoryV3RecoveryCapsules({
+      capsules,
+      recoveryIntent: { expectedStateRef: vector.expectedStateRef },
+    });
+    let callbackCount = 0;
+    const before = secretProviderCalls(fixture.workCounter);
+    const operation = reconstructExploratoryV3Archive({
+      authorizePlaintextRelease: async () => true,
+      consume: (_plaintext, context) => {
+        callbackCount += 1;
+        assert.equal(Buffer.from(context.qvrp.entries[0]).toString('hex'), index.expectedEntryHex);
+      },
+      digestProvider: fixture.digestProvider,
+      payloadOperations: fixture.payloadOperations,
+      slotOperations: fixture.slotOperations,
+      stage10: anchored,
+    });
+    if (vector.outcome === 'positive') await operation;
+    else await assert.rejects(operation, m2Error(vector.publicErrorClass));
+    assert.equal(callbackCount, vector.expectedPlaintextCallbackCount);
+    assert.equal(
+      secretProviderCalls(fixture.workCounter) - before,
+      vector.expectedProviderWorkCount,
+    );
+  }
+});

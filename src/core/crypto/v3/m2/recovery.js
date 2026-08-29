@@ -15,8 +15,28 @@ import {
   failV3M2,
 } from './common.js';
 import { isExploratoryV3VerifiedQvic } from './qvic.js';
+import { withExploratoryV3ReconstructedQvpl } from './qvfr.js';
+import { withExploratoryV3ReconstructedSecret } from './qvsh.js';
+import { readExploratoryV3Qvrp } from './qvrp.js';
+import {
+  V3_QENC_ERROR_CODES,
+  V3QencError,
+  readExploratoryV3PayloadFrame,
+} from '../qenc/framing.js';
+import {
+  V3_SLOT_ERROR_CODES,
+  V3SlotError,
+  withExploratoryV3AuthenticatedDek,
+} from '../qenc/slots.js';
+import {
+  V3_PAYLOAD_ERROR_CODES,
+  V3PayloadError,
+  withExploratoryV3AuthenticatedPayload,
+} from '../qenc/payload.js';
 
 export const V3_RECOVERY_CAPSULE_MAXIMUM_COUNT = 255;
+export const V3_STAGE11_QVPL_LOCAL_MAXIMUM_BYTES = 1_048_576;
+const STAGE10_RESULTS = new WeakSet();
 
 function exactKeys(value, expected) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -101,7 +121,7 @@ export function aggregateExploratoryV3RecoveryCapsules({
     else eligible.push(entry.capsule);
   }
   if (eligible.length === 0) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
-  return disabledV3M2Result({
+  const result = disabledV3M2Result({
     anchored: true,
     disclosureFloorEvaluated: true,
     disclosureRejectedCount,
@@ -110,4 +130,300 @@ export function aggregateExploratoryV3RecoveryCapsules({
     expectedStateRef: Object.freeze({ ...expectedStateRef }),
     stage10Eligible: true,
   });
+  STAGE10_RESULTS.add(result);
+  return result;
+}
+
+function sameReference(left, right) {
+  try { return compareV3TypedReferences(left, right); } catch { return false; }
+}
+
+function recordFor(verified, reference) {
+  return verified.closure.records.find((record) => sameReference(record.reference, reference)) ?? null;
+}
+
+function rawRecordFor(verified, reference) {
+  return verified.capsule.closureCarrier.records.find(
+    (record) => sameReference(record.reference, reference),
+  ) ?? null;
+}
+
+function rootsFor(verified) {
+  return new Map(verified.closure.qvcl.closure.value.requiredRoots.map(
+    ({ reference, role }) => [role, reference],
+  ));
+}
+
+function referenceKey(reference) {
+  return `${reference.objectType}\0${reference.digestAlgorithm}\0${reference.digestValue}`;
+}
+
+function contextFor(verified) {
+  const roots = rootsFor(verified);
+  const state = recordFor(verified, roots.get('state'))?.value;
+  const cohort = recordFor(verified, roots.get('cohort'))?.value;
+  const descriptor = verified.capsule.descriptor;
+  if (!state || !cohort) failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+  return Object.freeze({
+    archiveId: state.archiveId,
+    closureRef: descriptor.closureRef,
+    cohortRef: descriptor.cohortRef,
+    fragmentCount: cohort.fragmentCount,
+    fragmentProfileId: cohort.fragmentProfileId,
+    fragmentRecoveryCount: cohort.fragmentRecoveryCount,
+    packageSnapshotRef: descriptor.packageSnapshotRef,
+    payloadRef: state.payloadRef,
+    recoveryRouteRef: descriptor.recoveryRouteRef,
+    representationManifestRef: state.representationManifestRef,
+    shareCount: cohort.shareCount,
+    shareEpoch: cohort.shareEpoch,
+    shareProfileId: cohort.shareProfileId,
+    shareThreshold: cohort.shareThreshold,
+    stateRef: roots.get('state'),
+  });
+}
+
+function contextKey(context) {
+  return JSON.stringify({
+    ...context,
+    closureRef: referenceKey(context.closureRef),
+    cohortRef: referenceKey(context.cohortRef),
+    packageSnapshotRef: referenceKey(context.packageSnapshotRef),
+    payloadRef: referenceKey(context.payloadRef),
+    recoveryRouteRef: referenceKey(context.recoveryRouteRef),
+    representationManifestRef: referenceKey(context.representationManifestRef),
+    stateRef: referenceKey(context.stateRef),
+  });
+}
+
+function bytesEqual(left, right, signal) {
+  if (left.byteLength !== right.byteLength) return false;
+  let mismatch = 0;
+  for (let index = 0; index < left.byteLength; index += 1) {
+    checkV3M2Cancellation(signal);
+    mismatch |= left[index] ^ right[index];
+  }
+  return mismatch === 0;
+}
+
+function chunksEqual(left, right, signal) {
+  if (left.length !== right.length) return false;
+  return left.every((chunk, index) => bytesEqual(chunk, right[index], signal));
+}
+
+function sameCapsuleBytes(left, right, signal) {
+  return bytesEqual(left.capsule.descriptorBytes, right.capsule.descriptorBytes, signal)
+    && bytesEqual(left.capsule.share.bytes, right.capsule.share.bytes, signal)
+    && bytesEqual(left.capsule.closureCarrierBytes, right.capsule.closureCarrierBytes, signal)
+    && chunksEqual(left.capsule.fragment.frameChunks, right.capsule.fragment.frameChunks, signal);
+}
+
+function normalizeStage11Capsules(stage10, signal) {
+  if (!STAGE10_RESULTS.has(stage10) || stage10.stage10Eligible !== true) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const candidates = Array.from(stage10.eligibleCapsules).sort(
+    (left, right) => left.capsule.descriptor.capsuleIndex
+      - right.capsule.descriptor.capsuleIndex,
+  );
+  const unique = [];
+  const indices = new Map();
+  let expectedContext = null;
+  for (const candidate of candidates) {
+    checkV3M2Cancellation(signal);
+    const context = contextFor(candidate);
+    const key = contextKey(context);
+    if (expectedContext === null) expectedContext = key;
+    else if (key !== expectedContext) failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+    const index = candidate.capsule.descriptor.capsuleIndex;
+    const existing = indices.get(index);
+    if (existing && !sameCapsuleBytes(existing, candidate, signal)) {
+      failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+    }
+    if (!existing) {
+      indices.set(index, candidate);
+      unique.push(candidate);
+    }
+  }
+  return Object.freeze({ capsules: Object.freeze(unique), context: contextFor(unique[0]) });
+}
+
+function concatenateChunks(chunks, maximum, signal) {
+  let total = 0;
+  for (const chunk of chunks) {
+    checkV3M2Cancellation(signal);
+    if (!(chunk instanceof Uint8Array)
+      || chunk.byteLength > maximum - total) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    total += chunk.byteLength;
+  }
+  const output = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return output;
+}
+
+function mapQenc(error) {
+  if (!(error instanceof V3QencError)) throw error;
+  if (error.code === V3_QENC_ERROR_CODES.CANCELLED) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+  if (error.code === V3_QENC_ERROR_CODES.RESOURCE_LIMIT) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  if (error.code === V3_QENC_ERROR_CODES.UNSUPPORTED_SUITE) {
+    failV3M2(V3_M2_ERROR_CODES.UNSUPPORTED_SUITE);
+  }
+  failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+}
+
+function mapSlot(error) {
+  if (!(error instanceof V3SlotError)) throw error;
+  if (error.code === V3_SLOT_ERROR_CODES.CANCELLED) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+  if (error.code === V3_SLOT_ERROR_CODES.RESOURCE_LIMIT) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  if (error.code === V3_SLOT_ERROR_CODES.POLICY_INELIGIBLE) {
+    failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+  }
+  failV3M2(V3_M2_ERROR_CODES.SLOT_AUTHENTICATION_FAILED);
+}
+
+function mapPayload(error) {
+  if (!(error instanceof V3PayloadError)) throw error;
+  if (error.code === V3_PAYLOAD_ERROR_CODES.CANCELLED) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+  if (error.code === V3_PAYLOAD_ERROR_CODES.RESOURCE_LIMIT) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  if (error.code === V3_PAYLOAD_ERROR_CODES.POLICY_INELIGIBLE) {
+    failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+  }
+  if (error.code === V3_PAYLOAD_ERROR_CODES.REPRESENTATION_INVALID
+    || error.code === V3_PAYLOAD_ERROR_CODES.FIXITY_FAILED) {
+    failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+  }
+  failV3M2(V3_M2_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED);
+}
+
+export async function reconstructExploratoryV3Archive({
+  authorizePlaintextRelease,
+  consume,
+  digestProvider,
+  maximumRsWorkUnits,
+  payloadOperations,
+  signal,
+  slotOperations,
+  stage10,
+  testOnlyRsWorkCounter,
+  testOnlyShamirWorkCounter,
+}) {
+  checkV3M2Cancellation(signal);
+  if (typeof authorizePlaintextRelease !== 'function' || typeof consume !== 'function') {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const normalized = normalizeStage11Capsules(stage10, signal);
+  const { capsules, context } = normalized;
+  if (capsules[0].capsule.fragment.originalLength
+    > V3_STAGE11_QVPL_LOCAL_MAXIMUM_BYTES) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  if (capsules.length < context.fragmentRecoveryCount) {
+    failV3M2(V3_M2_ERROR_CODES.INSUFFICIENT_FRAGMENT_COVERAGE);
+  }
+  if (capsules.length < context.shareThreshold) {
+    failV3M2(V3_M2_ERROR_CODES.INSUFFICIENT_SHARE_COVERAGE);
+  }
+  let qvplBytes;
+  let recoverySecret;
+  try {
+    await withExploratoryV3ReconstructedQvpl({
+      authenticatedFragments: capsules.map(({ capsule }) => capsule.fragment),
+      consume: (chunks) => {
+        qvplBytes = concatenateChunks(chunks, V3_STAGE11_QVPL_LOCAL_MAXIMUM_BYTES, signal);
+      },
+      ...(maximumRsWorkUnits === undefined ? {} : { maximumRsWorkUnits }),
+      signal,
+      testOnlyWorkCounter: testOnlyRsWorkCounter,
+    });
+  } catch (error) {
+    throw error;
+  }
+  let payload;
+  try {
+    try {
+      payload = readExploratoryV3PayloadFrame({ bytes: qvplBytes, digestProvider, signal });
+    } catch (error) { mapQenc(error); }
+    if (!sameReference(payload.reference, context.payloadRef)
+      || payload.header.archiveId !== context.archiveId
+      || !sameReference(payload.header.representationRootRef,
+        context.representationManifestRef)) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+
+    withExploratoryV3ReconstructedSecret({
+      authenticatedShares: capsules.map(({ capsule }) => capsule.share),
+      consume: (secret) => { recoverySecret = Uint8Array.from(secret); },
+      shareCount: context.shareCount,
+      signal,
+      testOnlyWorkCounter: testOnlyShamirWorkCounter,
+      threshold: context.shareThreshold,
+    });
+    const first = capsules[0];
+    const roots = rootsFor(first);
+    const envelopeRef = roots.get('envelope');
+    const envelopeFrame = rawRecordFor(first, envelopeRef)?.bytes;
+    const representationBytes = rawRecordFor(first, context.representationManifestRef)?.bytes;
+    const envelope = recordFor(first, envelopeRef)?.value;
+    const matching = envelope?.manifest?.slots?.filter((slot) => (
+      slot.slotKind === 'threshold-recovery'
+        && sameReference(slot.recoveryRouteRef, context.recoveryRouteRef)
+    ));
+    if (!(envelopeFrame instanceof Uint8Array)
+      || !(representationBytes instanceof Uint8Array)
+      || matching?.length !== 1) failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+    let qvrp;
+    try {
+      return await withExploratoryV3AuthenticatedDek({
+        authorizeSecretWork: true,
+        candidates: [{ slotId: matching[0].slotId, slotSecret: recoverySecret }],
+        consume: async (dek) => {
+          try {
+            return await withExploratoryV3AuthenticatedPayload({
+              authorizePlaintextRelease: async (releaseContext) => (
+                authorizePlaintextRelease(Object.freeze({
+                  ...releaseContext,
+                  anchoredStateRef: stage10.expectedStateRef,
+                  disclosureFloorEvaluated: true,
+                }))
+              ),
+              consume: (plaintext, payloadContext) => consume(plaintext, Object.freeze({
+                ...payloadContext,
+                qvrp,
+                stage11Complete: true,
+              })),
+              dek,
+              digestProvider,
+              expectedPayloadRef: context.payloadRef,
+              operations: payloadOperations,
+              payloadFrame: qvplBytes,
+              signal,
+              validateRepresentation: (plaintext) => {
+                qvrp = readExploratoryV3Qvrp({ bytes: plaintext, digestProvider, signal });
+                if (!sameReference(qvrp.representationReference,
+                  context.representationManifestRef)
+                  || !bytesEqual(qvrp.manifestBytes, representationBytes, signal)) {
+                  return Object.freeze({ valid: false });
+                }
+                return Object.freeze({ result: qvrp, valid: true });
+              },
+            });
+          } catch (error) { mapPayload(error); }
+        },
+        digestProvider,
+        envelopeFrame,
+        operations: slotOperations,
+        signal,
+      });
+    } catch (error) { mapSlot(error); }
+    finally { recoverySecret.fill(0); }
+  } finally {
+    recoverySecret?.fill(0);
+    qvplBytes?.fill(0);
+  }
 }
