@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { runV3NodeProviderSelfTest } from './provider-selftest.mjs';
+import * as nodeCrypto from 'node:crypto';
+import { runBrowserV3ExploratoryPublicSelfTest } from '../src/core/crypto/v3/providers/browser-v3-plan.js';
+import { runNodeV3ApiPublicSelfTest } from '../src/core/crypto/v3/providers/node-v3-plan.js';
 import { readJsonStrict } from './lib/strict-json.mjs';
 import { runV3CorpusManifestCheck } from './verify-v3-corpus-manifest.mjs';
 import { runV3CryptoSuiteCompositionKatCheck } from './verify-v3-crypto-suite-composition-kat.mjs';
@@ -106,12 +108,26 @@ function createLiveHandlerRegistry(rootDir) {
       return { cases: report.vectors };
     }],
     ['provider-public-kats', async () => {
-      const report = await runV3NodeProviderSelfTest({ requireExactNode: true });
-      assert(report.status === 'passed-nonqualifying'
-        && report.enabledOperations === 0
-        && report.passedTests > 0,
-      'v3 provider public KAT handler did not pass in disabled mode');
-      return { cases: report.passedTests, enabledOperations: 0, runtime: report.nodeVersion };
+      const nodeReport = await runNodeV3ApiPublicSelfTest({
+        cryptoModule: nodeCrypto,
+        runtimeCrypto: nodeCrypto.webcrypto,
+      });
+      assert(nodeReport.status === 'passed-nonqualifying'
+        && nodeReport.results.length === 12,
+      'exact Node v24.20.0 API public KAT plan is required');
+      const browserReport = await runBrowserV3ExploratoryPublicSelfTest({
+        runtimeCrypto: nodeCrypto.webcrypto,
+      });
+      assert(browserReport.status === 'passed-nonqualifying'
+        && browserReport.results.length === 13,
+      'browser/bundled provider public KAT plan did not pass in disabled mode');
+      return {
+        browserTests: browserReport.results.length,
+        cases: nodeReport.results.length + browserReport.results.length,
+        enabledOperations: 0,
+        nodeTests: nodeReport.results.length,
+        runtime: process.version,
+      };
     }],
     ['qsig', async () => {
       await runNodeTestFile(rootDir, QSIG_TEST_PATH);

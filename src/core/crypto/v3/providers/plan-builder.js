@@ -1,4 +1,5 @@
 import { runExploratoryCapabilityProbe } from './capability-probe.js';
+import { assertExploratoryOperationIds } from './contract.js';
 import {
   createExploratoryProviderRegistry,
   resolveExploratoryProviderPlan,
@@ -21,8 +22,14 @@ export const V3_EXPLORATORY_REQUIRED_OPERATION_IDS = Object.freeze([
   'sha3-512-stream',
 ]);
 
-export async function buildExploratoryV3ProviderPlan({ adapters, signal }) {
+export async function buildExploratoryV3ProviderPlan({
+  adapters,
+  requiredOperationIds = V3_EXPLORATORY_REQUIRED_OPERATION_IDS,
+  signal,
+}) {
   if (!Array.isArray(adapters) || adapters.length === 0) throw new TypeError('V3 provider adapters are required');
+  assertExploratoryOperationIds(requiredOperationIds);
+  const requiredOperations = Object.freeze([...requiredOperationIds]);
   adapters.forEach(assertExploratoryRuntimeAdapter);
   const registry = createExploratoryProviderRegistry(adapters.map((adapter) => adapter.descriptor));
   const capabilityObservations = [];
@@ -36,13 +43,13 @@ export async function buildExploratoryV3ProviderPlan({ adapters, signal }) {
   const plan = resolveExploratoryProviderPlan({
     capabilityObservations,
     registry,
-    requiredOperationIds: V3_EXPLORATORY_REQUIRED_OPERATION_IDS,
+    requiredOperationIds: requiredOperations,
   });
   return Object.freeze({
     adapters: Object.freeze([...adapters]),
     capabilityObservations: Object.freeze(capabilityObservations),
     plan,
     registry,
-    requiredOperationIds: V3_EXPLORATORY_REQUIRED_OPERATION_IDS,
+    requiredOperationIds: requiredOperations,
   });
 }

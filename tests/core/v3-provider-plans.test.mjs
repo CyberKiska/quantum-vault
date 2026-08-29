@@ -12,7 +12,10 @@ import {
   serializeV3LocalCapabilityReport,
 } from '../../src/core/crypto/v3/providers/local-capability-report.js';
 import {
+  V3_NODE_API_PUBLIC_TEST_OPERATION_IDS,
+  buildNodeV3ApiPublicTestPlan,
   buildNodeV3ExploratoryPlan,
+  runNodeV3ApiPublicSelfTest,
   runNodeV3ExploratoryPublicSelfTest,
 } from '../../src/core/crypto/v3/providers/node-v3-plan.js';
 import { executeExploratoryProviderPublicTestPlan } from '../../src/core/crypto/v3/providers/public-test-plan.js';
@@ -49,6 +52,27 @@ test('Node V3 plan is unsupported on the live non-pinned runtime before provider
     assert.equal(report.status, 'unsupported');
     assert.equal(report.results.length, 0);
   }
+});
+
+test('exact Node API KAT lane stays closed to seed expansion while testing its twelve supported operations', async () => {
+  assert.equal(V3_NODE_API_PUBLIC_TEST_OPERATION_IDS.length, 12);
+  assert.equal(V3_NODE_API_PUBLIC_TEST_OPERATION_IDS.includes('ml-kem-1024-seed-expand'), false);
+  const runtimeOptions = {
+    cryptoModule: nodeCrypto,
+    runtimeCrypto: nodeCrypto.webcrypto,
+    runtimeVersion: 'v24.20.0',
+  };
+  const resolved = await buildNodeV3ApiPublicTestPlan(runtimeOptions);
+  assert.equal(resolved.plan.status, 'resolved-disabled');
+  assert.equal(resolved.plan.assignments.length, 12);
+  const report = await runNodeV3ApiPublicSelfTest(runtimeOptions);
+  assert.equal(report.status, 'passed-nonqualifying');
+  assert.equal(report.results.length, 12);
+  assert.equal(report.results.some(({ operationId }) => operationId === 'ml-kem-1024-seed-expand'), false);
+  assert.equal(report.conformingBytesEnabled, false);
+  assert.equal(report.operationallyEnabled, false);
+  assert.equal(report.productionEligible, false);
+  assert.equal(report.releaseEligible, false);
 });
 
 test('public-test plan never falls back after the selected provider fails', async () => {
