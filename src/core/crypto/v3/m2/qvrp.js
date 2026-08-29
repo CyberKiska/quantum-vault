@@ -172,6 +172,27 @@ function manifestReference(manifest, manifestBytes, digestProvider, signal) {
   });
 }
 
+export function readExploratoryV3RepresentationManifest({ bytes, digestProvider, signal }) {
+  checkV3M2Cancellation(signal);
+  requireUnsharedBytes(bytes);
+  let decoded;
+  try {
+    decoded = decodeV3CanonicalJson(bytes, {
+      maximumArrayItems: V3_QVRP_ENTRY_MAXIMUM_COUNT,
+      maximumBytes: V3_QVRP_MANIFEST_MAXIMUM_BYTES,
+      maximumDepth: 4,
+      maximumObjectMembers: 5,
+      maximumStringUtf8Bytes: 1_024,
+    });
+  } catch (error) { mapDecoder(error); }
+  validateManifest(decoded.value, decoded.canonicalBytes);
+  return disabledV3M2Result({
+    get canonicalBytes() { return Uint8Array.from(decoded.canonicalBytes); },
+    manifest: decoded.value,
+    reference: manifestReference(decoded.value, decoded.canonicalBytes, digestProvider, signal),
+  });
+}
+
 function writeU64(view, offset, value) {
   view.setBigUint64(offset, BigInt(value), false);
 }

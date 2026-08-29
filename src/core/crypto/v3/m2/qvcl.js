@@ -1,7 +1,15 @@
 import { timingSafeEqual } from '../../bytes.js';
 import {
   compareV3TypedReferences,
+  V3_DIGEST_ERROR_CODES,
+  V3DigestProfileError,
 } from '../digest-profile.js';
+import { readExploratoryV3ArchiveState } from '../archive-objects/archive-state.js';
+import { readExploratoryV3CeremonyResult } from '../archive-objects/ceremony-result.js';
+import { readExploratoryV3CustodyCohort } from '../archive-objects/custody-cohort.js';
+import { readExploratoryV3ParticipantSet } from '../archive-objects/participant-set.js';
+import { readExploratoryV3PublicDescription } from '../archive-objects/public-description.js';
+import { readExploratoryV3RecoveryRoute } from '../archive-objects/recovery-route.js';
 import {
   V3_ARCHIVE_OBJECT_ERROR_CODES,
   V3ArchiveObjectError,
@@ -13,12 +21,18 @@ import {
   readExploratoryV3RecoveryClosure,
 } from '../archive-objects/recovery-closure.js';
 import {
+  V3_QENC_ERROR_CODES,
+  V3QencError,
+  readExploratoryV3EnvelopeFrame,
+} from '../qenc/framing.js';
+import {
   V3_M2_ERROR_CODES,
   checkV3M2Cancellation,
   disabledV3M2Result,
   failV3M2,
   requireUnsharedBytes,
 } from './common.js';
+import { readExploratoryV3RepresentationManifest } from './qvrp.js';
 
 export const V3_QVCL_HEADER_BYTES = 28;
 export const V3_QVCL_RECORD_MAXIMUM_COUNT = 4_094;
@@ -30,6 +44,62 @@ export const V3_QVCL_WIRE_MAXIMUM_BYTES = 68_190_192;
 export const V3_QVCL_LOCAL_MAXIMUM_BYTES = 8 * 1024 * 1024;
 
 const MAGIC = new Uint8Array([0x51, 0x56, 0x43, 0x4c]);
+const PERSONAL_OPERATING_PROFILE_ID = 'QV-OPERATING-PERSONAL-BACKUP-v1';
+const FORBIDDEN_DEPENDENCY_TYPES = new Set([
+  'archive-package-snapshot',
+  'recovery-closure',
+]);
+const TERMINAL_TYPES = new Set([
+  'immutable-payload',
+  'public-key',
+  'representation-entry',
+]);
+const REGISTERED_RECORD_TYPES = new Set([
+  'archive-state',
+  'custody-ceremony-result',
+  'custody-cohort',
+  'envelope',
+  'participant-set',
+  'public-description',
+  'recovery-route',
+  'representation-manifest',
+]);
+
+function referenceKey(reference) {
+  return `${reference.objectType}\0${reference.digestAlgorithm}\0${reference.digestValue}`;
+}
+
+function compareReferenceKeys(left, right) {
+  const leftKey = referenceKey(left);
+  const rightKey = referenceKey(right);
+  return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+}
+
+function mapRecordReaderError(error) {
+  if (error instanceof V3ArchiveObjectError) {
+    failV3M2(error.code === V3_ARCHIVE_OBJECT_ERROR_CODES.RESOURCE_LIMIT
+      ? V3_M2_ERROR_CODES.RESOURCE_LIMIT
+      : V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (error instanceof V3QencError) {
+    if (error.code === V3_QENC_ERROR_CODES.CANCELLED) {
+      failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+    }
+    failV3M2(error.code === V3_QENC_ERROR_CODES.RESOURCE_LIMIT
+      ? V3_M2_ERROR_CODES.RESOURCE_LIMIT
+      : V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (error instanceof V3DigestProfileError) {
+    if (error.code === V3_DIGEST_ERROR_CODES.CANCELLED) {
+      failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+    }
+    failV3M2(error.code === V3_DIGEST_ERROR_CODES.RESOURCE_LIMIT
+      ? V3_M2_ERROR_CODES.RESOURCE_LIMIT
+      : V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (error?.name === 'V3M2Error') throw error;
+  throw error;
+}
 
 function mapControlError(error) {
   if (!(error instanceof V3ArchiveObjectError)) throw error;
@@ -165,5 +235,242 @@ export function readExploratoryV3Qvcl({ bytes, digestProvider, signal }) {
     snapshot,
     get snapshotBytes() { return Uint8Array.from(snapshotBytes); },
     standaloneFramingValidated: true,
+  });
+}
+
+function typedReferenceShape(value) {
+  return value !== null
+    && typeof value === 'object'
+    && !Array.isArray(value)
+    && Object.keys(value).sort().join(',') === 'digestAlgorithm,digestValue,objectType';
+}
+
+function collectTypedReferencePaths(value, path = '', output = []) {
+  if (typedReferenceShape(value)) {
+    output.push(path);
+    return output;
+  }
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      collectTypedReferencePaths(value[index], `${path}/${index}`, output);
+    }
+  } else if (value !== null && typeof value === 'object') {
+    for (const [key, child] of Object.entries(value)) {
+      collectTypedReferencePaths(child, `${path}/${key}`, output);
+    }
+  }
+  return output;
+}
+
+function recordEdges(objectType, value) {
+  const selected = [];
+  const add = (path, reference) => {
+    if (reference !== null) selected.push(Object.freeze({ path, reference }));
+  };
+  if (objectType === 'archive-state') {
+    add('/envelopeRef', value.envelopeRef);
+    add('/payloadRef', value.payloadRef);
+    add('/publicDescriptionRef', value.publicDescriptionRef);
+    add('/representationManifestRef', value.representationManifestRef);
+  } else if (objectType === 'custody-ceremony-result') {
+    add('/actorAuthenticationKeyRef', value.actorAuthenticationKeyRef);
+    add('/participantSetRef', value.participantSetRef);
+    add('/predecessorCohortRef', value.predecessorCohortRef);
+    add('/recoveryRouteRef', value.recoveryRouteRef);
+    add('/stateRef', value.stateRef);
+  } else if (objectType === 'custody-cohort') {
+    add('/ceremonyResultRef', value.ceremonyResultRef);
+    add('/participantSetRef', value.participantSetRef);
+    add('/recoveryRouteRef', value.recoveryRouteRef);
+    add('/stateRef', value.stateRef);
+  } else if (objectType === 'envelope') {
+    add('/manifest/payloadRef', value.manifest.payloadRef);
+    value.manifest.slots.forEach((slot, index) => {
+      if (slot.slotKind === 'ml-kem-recipient') {
+        add(`/manifest/slots/${index}/recipientAcceptanceKeyRef`, slot.recipientAcceptanceKeyRef);
+        add(`/manifest/slots/${index}/recipientKeyRef`, slot.recipientKeyRef);
+      } else {
+        add(`/manifest/slots/${index}/recoveryRouteRef`, slot.recoveryRouteRef);
+      }
+    });
+  } else if (objectType === 'participant-set') {
+    value.participants.forEach((participant, index) => {
+      add(`/participants/${index}/authenticationKeyRef`, participant.authenticationKeyRef);
+    });
+  } else if (objectType === 'representation-manifest') {
+    value.entries.forEach((entry, index) => add(`/entries/${index}/digest`, entry.digest));
+  }
+  const allowedPaths = new Set(selected.map(({ path }) => path));
+  const actualPaths = collectTypedReferencePaths(value);
+  if (actualPaths.some((path) => !allowedPaths.has(path))) {
+    failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+  }
+  const seen = new Set();
+  return Object.freeze(selected.filter(({ reference }) => {
+    const key = referenceKey(reference);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }));
+}
+
+function parseInventoryRecord({ bytes, digestProvider, reference, signal }) {
+  let parsed;
+  try {
+    if (reference.objectType === 'archive-state') {
+      parsed = readExploratoryV3ArchiveState({ bytes, digestProvider });
+      if (parsed.value.operatingProfileId !== PERSONAL_OPERATING_PROFILE_ID
+        || parsed.value.archiveApprovalPolicyRef !== null
+        || parsed.value.governanceRootRef !== null) {
+        failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+      }
+    } else if (reference.objectType === 'custody-ceremony-result') {
+      parsed = readExploratoryV3CeremonyResult({ bytes, digestProvider });
+    } else if (reference.objectType === 'custody-cohort') {
+      parsed = readExploratoryV3CustodyCohort({ bytes, digestProvider });
+    } else if (reference.objectType === 'envelope') {
+      parsed = readExploratoryV3EnvelopeFrame({ bytes, digestProvider, signal });
+    } else if (reference.objectType === 'participant-set') {
+      parsed = readExploratoryV3ParticipantSet({ bytes, digestProvider });
+    } else if (reference.objectType === 'public-description') {
+      parsed = readExploratoryV3PublicDescription({ bytes, digestProvider });
+    } else if (reference.objectType === 'recovery-route') {
+      parsed = readExploratoryV3RecoveryRoute({ bytes, digestProvider });
+    } else if (reference.objectType === 'representation-manifest') {
+      parsed = readExploratoryV3RepresentationManifest({ bytes, digestProvider, signal });
+    } else {
+      return null;
+    }
+  } catch (error) {
+    mapRecordReaderError(error);
+  }
+  const value = reference.objectType === 'envelope'
+    ? parsed.document.value
+    : reference.objectType === 'representation-manifest'
+      ? parsed.manifest
+      : parsed.value;
+  return Object.freeze({ parsed, reference: parsed.reference, value });
+}
+
+function graphResult({ qvcl, records, signal }) {
+  const inventory = new Map(records.map((record) => [referenceKey(record.expected), record]));
+  const completeEdges = new Map();
+  const extractionTrace = [];
+  for (const record of records) {
+    checkV3M2Cancellation(signal);
+    const source = referenceKey(record.expected);
+    const inventoryEdges = [];
+    for (const edge of recordEdges(record.expected.objectType, record.value)) {
+      checkV3M2Cancellation(signal);
+      extractionTrace.push(Object.freeze({
+        path: edge.path,
+        source: record.expected,
+        target: edge.reference,
+      }));
+      const target = referenceKey(edge.reference);
+      if (FORBIDDEN_DEPENDENCY_TYPES.has(edge.reference.objectType)) {
+        failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+      }
+      if (inventory.has(target)) {
+        inventoryEdges.push(edge.reference);
+      } else if (TERMINAL_TYPES.has(edge.reference.objectType)) {
+        // Exact type/location eligibility was established by the registered reader path.
+      } else if (REGISTERED_RECORD_TYPES.has(edge.reference.objectType)) {
+        failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+      } else {
+        failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+      }
+    }
+    completeEdges.set(source, inventoryEdges.sort(compareReferenceKeys));
+  }
+
+  const visited = new Set();
+  const breadthFirstTrace = [];
+  const queue = qvcl.closure.value.requiredRoots.map(({ reference }) => reference);
+  for (let offset = 0; offset < queue.length; offset += 1) {
+    checkV3M2Cancellation(signal);
+    const current = queue[offset];
+    const key = referenceKey(current);
+    if (visited.has(key)) continue;
+    if (!inventory.has(key)) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+    visited.add(key);
+    breadthFirstTrace.push(current);
+    for (const dependency of completeEdges.get(key)) {
+      if (!visited.has(referenceKey(dependency))) queue.push(dependency);
+    }
+  }
+  if (visited.size !== inventory.size) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+
+  const indegree = new Map([...inventory.keys()].map((key) => [key, 0]));
+  for (const dependencies of completeEdges.values()) {
+    for (const dependency of dependencies) {
+      const key = referenceKey(dependency);
+      indegree.set(key, indegree.get(key) + 1);
+    }
+  }
+  const references = new Map(records.map((record) => [referenceKey(record.expected), record.expected]));
+  const ready = [...indegree.entries()]
+    .filter(([, count]) => count === 0)
+    .map(([key]) => references.get(key))
+    .sort(compareReferenceKeys);
+  const topologicalTrace = [];
+  while (ready.length > 0) {
+    checkV3M2Cancellation(signal);
+    const current = ready.shift();
+    topologicalTrace.push(current);
+    for (const dependency of completeEdges.get(referenceKey(current))) {
+      const key = referenceKey(dependency);
+      const next = indegree.get(key) - 1;
+      indegree.set(key, next);
+      if (next === 0) {
+        ready.push(dependency);
+        ready.sort(compareReferenceKeys);
+      }
+    }
+  }
+  if (topologicalTrace.length !== inventory.size) {
+    failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+  }
+  return Object.freeze({
+    breadthFirstTrace: Object.freeze(breadthFirstTrace),
+    extractionTrace: Object.freeze(extractionTrace),
+    topologicalTrace: Object.freeze(topologicalTrace),
+  });
+}
+
+export function verifyExploratoryV3Qvcl({ bytes, digestProvider, signal }) {
+  checkV3M2Cancellation(signal);
+  const qvcl = readExploratoryV3Qvcl({ bytes, digestProvider, signal });
+  const parsedRecords = [];
+  const unknownRecordTypes = [];
+  for (const record of qvcl.records) {
+    checkV3M2Cancellation(signal);
+    const parsed = parseInventoryRecord({
+      bytes: record.bytes,
+      digestProvider,
+      reference: record.reference,
+      signal,
+    });
+    if (parsed === null) unknownRecordTypes.push(record.reference.objectType);
+    else parsedRecords.push(Object.freeze({
+      ...parsed,
+      expected: record.reference,
+    }));
+  }
+  for (const record of parsedRecords) {
+    checkV3M2Cancellation(signal);
+    if (!compareV3TypedReferences(record.reference, record.expected)) {
+      failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+    }
+  }
+  if (unknownRecordTypes.length > 0) failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+  const graph = graphResult({ qvcl, records: parsedRecords, signal });
+  return disabledV3M2Result({
+    ...graph,
+    graphClosureEvaluated: true,
+    inventoryIdentityEvaluated: true,
+    inventoryRecordsSemanticallyValidated: true,
+    qvcl,
+    recordCount: parsedRecords.length,
   });
 }
