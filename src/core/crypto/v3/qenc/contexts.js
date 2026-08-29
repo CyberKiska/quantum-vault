@@ -17,8 +17,8 @@ const SEALED_CARRIER_OUTER_CORE_BYTES = 1_636;
 const SEALED_CARRIER_HEADER_BYTES = 1_668;
 const SEALED_CARRIER_RECORD_MAXIMUM_BYTES = 1_048_576;
 const SEALED_CARRIER_RECORD_MAXIMUM_COUNT = 12_288;
-const LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES = 1_048_576n;
-const LOCAL_ROLLBACK_SPOOL_LIMITS = Object.freeze({
+export const V3_LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES = 1_048_576n;
+export const V3_LOCAL_ROLLBACK_SPOOL_LIMITS = Object.freeze({
   'authenticated-qvfr-from-qvcs-pass2': Object.freeze({
     maximumCount: 8_193n,
     maximumTotalBytes: 8_590_659_620n,
@@ -32,7 +32,9 @@ const LOCAL_ROLLBACK_SPOOL_LIMITS = Object.freeze({
     maximumTotalBytes: 17_181_311_000n,
   }),
 });
-const LOCAL_ROLLBACK_SPOOL_PURPOSES = Object.freeze(Object.keys(LOCAL_ROLLBACK_SPOOL_LIMITS));
+const LOCAL_ROLLBACK_SPOOL_PURPOSES = Object.freeze(
+  Object.keys(V3_LOCAL_ROLLBACK_SPOOL_LIMITS),
+);
 const SEALED_CARRIER_PADDING_CAPACITIES = Object.freeze([
   65_536n,
   262_144n,
@@ -235,7 +237,10 @@ function assertLocalRollbackSpoolRecordAadValues(values) {
   const recordCount = integerValue(values[3]);
   const currentLength = integerValue(values[4]);
   const totalLength = integerValue(values[5]);
-  const purposeLimits = LOCAL_ROLLBACK_SPOOL_LIMITS[spoolPurpose];
+  const purposeLimits = typeof spoolPurpose === 'string'
+    && Object.hasOwn(V3_LOCAL_ROLLBACK_SPOOL_LIMITS, spoolPurpose)
+    ? V3_LOCAL_ROLLBACK_SPOOL_LIMITS[spoolPurpose]
+    : undefined;
   if (!purposeLimits
     || !(sourceBindingSha3_512 instanceof Uint8Array)
     || sourceBindingSha3_512.byteLength !== 64
@@ -245,13 +250,13 @@ function assertLocalRollbackSpoolRecordAadValues(values) {
     || totalLength < 1n
     || totalLength > purposeLimits.maximumTotalBytes
     || currentLength < 1n
-    || currentLength > LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES) fail();
+    || currentLength > V3_LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES) fail();
   const expectedCount = (
-    totalLength + LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES - 1n
-  ) / LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES;
+    totalLength + V3_LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES - 1n
+  ) / V3_LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES;
   const expectedLength = recordIndex + 1n < recordCount
-    ? LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES
-    : totalLength - (recordIndex * LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES);
+    ? V3_LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES
+    : totalLength - (recordIndex * V3_LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES);
   if (recordCount !== expectedCount || currentLength !== expectedLength) fail();
 }
 
