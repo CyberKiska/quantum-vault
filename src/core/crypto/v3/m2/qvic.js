@@ -64,6 +64,11 @@ const LEAF_FIELDS = Object.freeze([
 ]);
 const LOWER_HEX_32 = /^[0-9a-f]{64}$/;
 const LOWER_HEX_PROOF = /^(?:[0-9a-f]{2})+$/;
+const VERIFIED_CAPSULES = new WeakSet();
+
+export function isExploratoryV3VerifiedQvic(value) {
+  return value !== null && typeof value === 'object' && VERIFIED_CAPSULES.has(value);
+}
 
 function typedReference(value, objectType) {
   try {
@@ -421,11 +426,14 @@ export async function verifyExploratoryV3Qvic({
     throw error;
   }
   trace.push('20.3');
-  return disabledV3M2Result({
+  const verified = disabledV3M2Result({
+    carrierKind,
     capsule,
     closure,
     orderedJoinTrace: Object.freeze(trace),
     orderedJoinsEvaluated: true,
     stage9Eligible: true,
   });
+  VERIFIED_CAPSULES.add(verified);
+  return verified;
 }

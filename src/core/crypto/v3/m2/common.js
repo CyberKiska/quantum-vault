@@ -7,7 +7,14 @@ export const V3_M2_ERROR_CODES = Object.freeze({
   FORMAT_INVALID: 'format-invalid',
   INSUFFICIENT_FRAGMENT_COVERAGE: 'insufficient-fragment-coverage',
   INSUFFICIENT_SHARE_COVERAGE: 'insufficient-share-coverage',
+  LOCKED_OR_CORRUPT: 'locked-or-corrupt',
+  PAYLOAD_AUTHENTICATION_FAILED: 'payload-authentication-failed',
+  POLICY_INELIGIBLE: 'policy-ineligible',
+  PROVIDER_FAILURE: 'provider-failure',
   RESOURCE_LIMIT: 'resource-limit',
+  SLOT_AUTHENTICATION_FAILED: 'slot-authentication-failed',
+  STAGING_FAILED: 'staging-failed',
+  UNANCHORED: 'unanchored',
   UNSUPPORTED_GENERATION: 'unsupported-generation',
   UNSUPPORTED_SUITE: 'unsupported-suite',
 });
@@ -20,7 +27,15 @@ const MESSAGES = Object.freeze({
   [V3_M2_ERROR_CODES.INSUFFICIENT_FRAGMENT_COVERAGE]:
     'V3 M2 fragment coverage is insufficient',
   [V3_M2_ERROR_CODES.INSUFFICIENT_SHARE_COVERAGE]: 'V3 M2 share coverage is insufficient',
+  [V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT]: 'V3 M2 sealed input is locked or corrupt',
+  [V3_M2_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED]:
+    'V3 M2 payload authentication failed',
+  [V3_M2_ERROR_CODES.POLICY_INELIGIBLE]: 'V3 M2 recovery is not policy eligible',
+  [V3_M2_ERROR_CODES.PROVIDER_FAILURE]: 'V3 M2 provider preflight failed',
   [V3_M2_ERROR_CODES.RESOURCE_LIMIT]: 'V3 M2 resource limit exceeded',
+  [V3_M2_ERROR_CODES.SLOT_AUTHENTICATION_FAILED]: 'V3 M2 slot authentication failed',
+  [V3_M2_ERROR_CODES.STAGING_FAILED]: 'V3 M2 plaintext staging failed',
+  [V3_M2_ERROR_CODES.UNANCHORED]: 'V3 M2 recovery state is not independently anchored',
   [V3_M2_ERROR_CODES.UNSUPPORTED_GENERATION]: 'V3 M2 generation is unsupported',
   [V3_M2_ERROR_CODES.UNSUPPORTED_SUITE]: 'V3 M2 suite is unsupported',
 });
