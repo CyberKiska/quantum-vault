@@ -22,6 +22,7 @@ import {
 } from '../src/core/crypto/v3/providers/browser-v3-plan.js';
 
 const OUTPUT = 'docs/schema/corpus/v3/m2/qvcs-open';
+const SEALED_RECOVERY_OUTPUT = 'docs/schema/corpus/v3/m2/sealed-recovery';
 const PRIVATE_PREFIX = Uint8Array.from(Buffer.from(
   '3054020100300b060960864801650304040304428040', 'hex',
 ));
@@ -200,3 +201,56 @@ const index = {
   vectors,
 };
 await writeFile(`${OUTPUT}/index.json`, `${JSON.stringify(index, null, 2)}\n`);
+
+const recoveryIndex = JSON.parse(await readFile(
+  'docs/schema/corpus/v3/m2/recovery-pipeline/index.json',
+  'utf8',
+));
+const transaction = createExploratoryV3QvcsCreationTransaction();
+const sealedCapsules = [];
+await mkdir(SEALED_RECOVERY_OUTPUT, { recursive: true });
+for (let capsuleIndex = 0; capsuleIndex < 3; capsuleIndex += 1) {
+  const innerCapsuleBytes = new Uint8Array(await readFile(
+    `docs/schema/corpus/v3/m2/recovery-pipeline/positive-capsule-${capsuleIndex}.qvic`,
+  ));
+  const bytes = (await createExploratoryV3Qvcs({
+    authorizeCreation: async () => true,
+    creationTransaction: transaction,
+    digestProvider,
+    innerCapsuleBytes,
+    operations,
+    participantBindingKind: 0,
+    participantId: new Uint8Array(32),
+    participantSetReferenceDigest: new Uint8Array(64),
+    recipientPublicKey: keys.publicKey,
+    recipientPublicKeyRef: claimedPublicKeyRef,
+  })).bytes;
+  const file = `capsule-${capsuleIndex}.qvcs`;
+  await writeFile(`${SEALED_RECOVERY_OUTPUT}/${file}`, bytes);
+  sealedCapsules.push({ file, sha3_512: digest(bytes) });
+}
+const sealedRecoveryIndex = {
+  candidate,
+  corpus: 'quantum-vault-v3-m2-sealed-recovery/v1',
+  expectedEntryHex: recoveryIndex.expectedEntryHex,
+  expectedStateRef: recoveryIndex.expectedStateRef,
+  networkResolutionCount: 0,
+  status: 'exploratory-disabled',
+  vectors: [{
+    allocationCeilingBytes: 17 * 1024 * 1024,
+    cancellationInjectionPoint: null,
+    capsules: sealedCapsules,
+    expectedPlaintextCallbackCount: 1,
+    expectedProviderWorkCount: 44,
+    expectedWorkCount: 24_592,
+    firstFailingStage: null,
+    id: 'sealed-three-capsule-stage-11',
+    outcome: 'positive',
+    publicErrorClass: null,
+    quarantineTreatment: 'not-applicable',
+  }],
+};
+await writeFile(
+  `${SEALED_RECOVERY_OUTPUT}/index.json`,
+  `${JSON.stringify(sealedRecoveryIndex, null, 2)}\n`,
+);

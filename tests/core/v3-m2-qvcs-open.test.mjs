@@ -18,6 +18,10 @@ import {
   createExploratoryV3PersonalArchivePackage,
 } from '../../src/core/crypto/v3/m2/archive-package.js';
 import {
+  aggregateExploratoryV3RecoveryCapsules,
+  reconstructExploratoryV3Archive,
+} from '../../src/core/crypto/v3/m2/recovery.js';
+import {
   createExploratoryV3Qvcs,
   createExploratoryV3QvcsCreationTransaction,
   defineExploratoryV3QvcsOperations,
@@ -29,6 +33,7 @@ import {
 import {
   buildBrowserV3ExploratoryPlan,
 } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
+import { buildV3M2RecoveryFixture } from '../helpers/v3-m2-recovery-fixture.mjs';
 
 const PRIVATE_PREFIX = Uint8Array.from(Buffer.from(
   '3054020100300b060960864801650304040304428040', 'hex',
@@ -332,6 +337,48 @@ test('personal sealed archive package creation independently self-checks and reo
   });
   assert.equal(opened.verifiedCapsule.stage9Eligible, true);
   assert.equal(opened.plaintextReleaseEnabled, false);
+});
+
+test('sealed carriers open into the full authenticated stage-11 recovery pipeline', async () => {
+  const root = 'docs/schema/corpus/v3/m2/sealed-recovery';
+  const index = JSON.parse(await readFile(`${root}/index.json`, 'utf8'));
+  const vector = index.vectors[0];
+  const opened = [];
+  let outerProviderWork = 0;
+  for (const capsule of vector.capsules) {
+    const counter = {};
+    opened.push((await openExploratoryV3Qvcs({
+      authorizeSecretWork: async () => true,
+      bytes: Uint8Array.from(await readFile(`${root}/${capsule.file}`)),
+      candidates: [candidate],
+      digestProvider,
+      operations,
+      testOnlyWorkCounter: counter,
+    })).verifiedCapsule);
+    outerProviderWork += Object.values(counter).reduce((sum, count) => sum + count, 0);
+  }
+  const stage10 = aggregateExploratoryV3RecoveryCapsules({
+    capsules: opened,
+    recoveryIntent: { expectedStateRef: index.expectedStateRef },
+  });
+  const fixture = await buildV3M2RecoveryFixture();
+  const rs = {};
+  let callbackCount = 0;
+  await reconstructExploratoryV3Archive({
+    authorizePlaintextRelease: async () => true,
+    consume: (_plaintext, context) => {
+      callbackCount += 1;
+      assert.deepEqual(context.qvrp.entries, [fixture.expectedEntry]);
+    },
+    digestProvider: fixture.digestProvider,
+    payloadOperations: fixture.payloadOperations,
+    slotOperations: fixture.slotOperations,
+    stage10,
+    testOnlyRsWorkCounter: rs,
+  });
+  assert.equal(rs.chargedWorkUnits, BigInt(vector.expectedWorkCount));
+  assert.equal(callbackCount, vector.expectedPlaintextCallbackCount);
+  assert.equal(outerProviderWork + 8, vector.expectedProviderWorkCount);
 });
 
 test('QVCS cancellation after provider return schedules no later secret work', async () => {

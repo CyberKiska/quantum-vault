@@ -121,6 +121,10 @@ function createLiveHandlerRegistry(rootDir) {
       await runNodeTestFile(rootDir, M2_QVCS_OPEN_TEST_PATH);
       return { cases: 3, innerCapsuleCallbacksOnFailure: 0, networkResolutions: 0 };
     }],
+    ['m2-sealed-recovery', async () => {
+      await runNodeTestFile(rootDir, M2_QVCS_OPEN_TEST_PATH);
+      return { cases: 1, networkResolutions: 0, plaintextCallbacksOnFailure: 0 };
+    }],
     ['m2-recovery-pipeline', async () => {
       await runNodeTestFile(rootDir, M2_RECOVERY_PIPELINE_TEST_PATH);
       return { cases: 6, networkResolutions: 0, plaintextCallbacksOnFailure: 0 };
