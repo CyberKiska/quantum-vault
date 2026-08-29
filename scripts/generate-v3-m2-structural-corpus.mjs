@@ -44,6 +44,26 @@ function encodeQvcl(closure, snapshot, records) {
   ]);
 }
 
+function encodeQvcs() {
+  const bytes = new Uint8Array(1_668 + 8 + 65_536 + 16);
+  const view = new DataView(bytes.buffer);
+  bytes.set(text.encode('QVCS'));
+  view.setUint16(4, 3, false);
+  view.setUint16(8, 1, false);
+  view.setUint16(10, 1, false);
+  view.setUint32(12, 1, false);
+  view.setUint32(16, 1_048_576, false);
+  view.setBigUint64(20, 65_536n, false);
+  view.setBigUint64(28, 65_560n, false);
+  view.setUint32(1_672, 65_536, false);
+  bytes.fill(0xa5, 36, 1_604);
+  bytes.fill(0x5a, 1_604, 1_636);
+  bytes.fill(0x3c, 1_636, 1_668);
+  bytes.fill(0x81, 1_676, 1_676 + 65_536);
+  bytes.fill(0x42, bytes.length - 16);
+  return bytes;
+}
+
 async function fixtures() {
   const plan = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
   const digestProvider = createBrowserBundledExploratoryDigestProvider({ resolved: plan });
@@ -171,6 +191,9 @@ async function fixtures() {
   new DataView(badQvfr.buffer).setBigUint64(28, 2n, false);
   const badQvrp = Uint8Array.from(qvrp);
   badQvrp[badQvrp.length - 1] ^= 1;
+  const qvcs = encodeQvcs();
+  const badQvcsIndex = Uint8Array.from(qvcs);
+  new DataView(badQvcsIndex.buffer).setUint32(1_668, 1, false);
   return [
     ['qvrp-positive.qvrp', qvrp, 'positive', null],
     ['qvrp-trailing-byte.qvrp', concatBytes([qvrp, Uint8Array.of(0)]), 'negative', 'format-invalid'],
@@ -186,6 +209,8 @@ async function fixtures() {
     ['qvic-proof-grammar.qvic', badProof, 'negative', 'format-invalid'],
     ['qvct-positive.qvct', qvct, 'positive', null],
     ['qvct-truncated.qvct', qvct.slice(0, -1), 'negative', 'format-invalid'],
+    ['qvcs-positive.qvcs', qvcs, 'positive', null],
+    ['qvcs-record-index.qvcs', badQvcsIndex, 'negative', 'format-invalid'],
   ];
 }
 
@@ -194,13 +219,15 @@ const entries = [];
 for (const [file, bytes, outcome, publicErrorClass] of await fixtures()) {
   await writeFile(`${OUTPUT}/${file}`, bytes);
   entries.push({
-    allocationCeilingBytes: file.startsWith('qvic') || file.startsWith('qvct')
+    allocationCeilingBytes: file.startsWith('qvic')
+      || file.startsWith('qvct')
+      || file.startsWith('qvcs')
       ? 17_825_792 : 8_388_608,
     expectedSecretProviderCallCount: 0,
     expectedWorkCount: 0,
     file,
     firstFailingStage: outcome === 'positive' ? null
-      : file.startsWith('qvct') ? 1
+      : file.startsWith('qvct') || file.startsWith('qvcs') ? 1
         : file.startsWith('qvrp') ? 11 : 9,
     outcome,
     plaintextCallbackCount: 0,

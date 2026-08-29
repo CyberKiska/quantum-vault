@@ -8,6 +8,8 @@ export const V3_M2_ERROR_CODES = Object.freeze({
   INSUFFICIENT_FRAGMENT_COVERAGE: 'insufficient-fragment-coverage',
   INSUFFICIENT_SHARE_COVERAGE: 'insufficient-share-coverage',
   RESOURCE_LIMIT: 'resource-limit',
+  UNSUPPORTED_GENERATION: 'unsupported-generation',
+  UNSUPPORTED_SUITE: 'unsupported-suite',
 });
 
 const MESSAGES = Object.freeze({
@@ -19,6 +21,8 @@ const MESSAGES = Object.freeze({
     'V3 M2 fragment coverage is insufficient',
   [V3_M2_ERROR_CODES.INSUFFICIENT_SHARE_COVERAGE]: 'V3 M2 share coverage is insufficient',
   [V3_M2_ERROR_CODES.RESOURCE_LIMIT]: 'V3 M2 resource limit exceeded',
+  [V3_M2_ERROR_CODES.UNSUPPORTED_GENERATION]: 'V3 M2 generation is unsupported',
+  [V3_M2_ERROR_CODES.UNSUPPORTED_SUITE]: 'V3 M2 suite is unsupported',
 });
 
 export class V3M2Error extends Error {

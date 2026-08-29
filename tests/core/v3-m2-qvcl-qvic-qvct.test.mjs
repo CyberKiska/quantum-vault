@@ -12,6 +12,7 @@ import { readExploratoryV3Qvsh, writeExploratoryV3Qvsh } from '../../src/core/cr
 import { readExploratoryV3Qvrp } from '../../src/core/crypto/v3/m2/qvrp.js';
 import { readExploratoryV3Qvic } from '../../src/core/crypto/v3/m2/qvic.js';
 import { readExploratoryV3Qvct } from '../../src/core/crypto/v3/m2/qvct.js';
+import { readExploratoryV3QvcsStructure } from '../../src/core/crypto/v3/m2/qvcs.js';
 import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
 import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
 
@@ -274,7 +275,9 @@ test('JavaScript consumes the immutable structural corpus with pinned negative m
             ? () => readExploratoryV3Qvcl({ bytes, digestProvider })
             : vector.file.endsWith('.qvic')
               ? () => readExploratoryV3Qvic({ bytes, digestProvider })
-              : () => readExploratoryV3Qvct({ bytes, digestProvider });
+              : vector.file.endsWith('.qvct')
+                ? () => readExploratoryV3Qvct({ bytes, digestProvider })
+                : () => readExploratoryV3QvcsStructure({ bytes });
     if (vector.outcome === 'positive') await parse();
     else await assert.rejects(async () => parse(), m2Error(vector.publicErrorClass));
   }
