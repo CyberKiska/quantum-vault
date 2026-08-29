@@ -5,6 +5,7 @@ export const V3_M2_ERROR_CODES = Object.freeze({
   CONTEXT_MISMATCH: 'context-mismatch',
   FIXITY_FAILED: 'fixity-failed',
   FORMAT_INVALID: 'format-invalid',
+  INSUFFICIENT_FRAGMENT_COVERAGE: 'insufficient-fragment-coverage',
   INSUFFICIENT_SHARE_COVERAGE: 'insufficient-share-coverage',
   RESOURCE_LIMIT: 'resource-limit',
 });
@@ -14,6 +15,8 @@ const MESSAGES = Object.freeze({
   [V3_M2_ERROR_CODES.CONTEXT_MISMATCH]: 'V3 M2 authenticated context does not match',
   [V3_M2_ERROR_CODES.FIXITY_FAILED]: 'V3 M2 authenticated bytes are inconsistent',
   [V3_M2_ERROR_CODES.FORMAT_INVALID]: 'V3 M2 format is invalid',
+  [V3_M2_ERROR_CODES.INSUFFICIENT_FRAGMENT_COVERAGE]:
+    'V3 M2 fragment coverage is insufficient',
   [V3_M2_ERROR_CODES.INSUFFICIENT_SHARE_COVERAGE]: 'V3 M2 share coverage is insufficient',
   [V3_M2_ERROR_CODES.RESOURCE_LIMIT]: 'V3 M2 resource limit exceeded',
 });
