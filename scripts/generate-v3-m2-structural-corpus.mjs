@@ -12,6 +12,7 @@ import { readExploratoryV3ArchiveState } from '../src/core/crypto/v3/archive-obj
 import { readExploratoryV3CustodyCohort } from '../src/core/crypto/v3/archive-objects/custody-cohort.js';
 import { readExploratoryV3PublicDescription } from '../src/core/crypto/v3/archive-objects/public-description.js';
 import { readExploratoryV3RecoveryRoute } from '../src/core/crypto/v3/archive-objects/recovery-route.js';
+import { buildExploratoryV3CohortMerkleTree } from '../src/core/crypto/v3/qcont/cohort-merkle.js';
 import { readExploratoryV3Qvcl } from '../src/core/crypto/v3/m2/qvcl.js';
 import { writeExploratoryV3Qvfr } from '../src/core/crypto/v3/m2/qvfr.js';
 import { writeExploratoryV3Qvsh } from '../src/core/crypto/v3/m2/qvsh.js';
@@ -28,6 +29,7 @@ import { buildBrowserV3ExploratoryPlan } from '../src/core/crypto/v3/providers/b
 
 const OUTPUT = 'docs/schema/corpus/v3/m2/structural-readers';
 const GRAPH_OUTPUT = 'docs/schema/corpus/v3/m2/qvcl-graph';
+const JOIN_OUTPUT = 'docs/schema/corpus/v3/m2/qvic-joins';
 const text = new TextEncoder();
 
 function integer(width, value) {
@@ -364,6 +366,152 @@ async function graphFixtures() {
   ];
 }
 
+function encodeQvic(descriptor, share, closure, fragment) {
+  return concatBytes([
+    text.encode('QVIC'), integer(2, 3), integer(2, 0), integer(4, descriptor.length),
+    integer(2, 41), integer(2, 0), integer(8, closure.length), integer(8, fragment.length),
+    descriptor, share, closure, fragment,
+  ]);
+}
+
+async function joinedCapsuleFixture() {
+  const plan = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
+  const digestProvider = createBrowserBundledExploratoryDigestProvider({ resolved: plan });
+  const sources = await graphSources();
+  const routeBytes = canonicalizeJsonToBytes(sources.route);
+  const route = readExploratoryV3RecoveryRoute({ bytes: routeBytes, digestProvider });
+  const representationBytes = canonicalizeJsonToBytes(sources.representation);
+  const representation = readExploratoryV3RepresentationManifest({
+    bytes: representationBytes,
+    digestProvider,
+  });
+  const stateValue = structuredClone(sources.state);
+  const envelopeValue = structuredClone(sources.envelope);
+  envelopeValue.manifest.archiveId = stateValue.archiveId;
+  envelopeValue.manifest.payloadRef = structuredClone(stateValue.payloadRef);
+  envelopeValue.manifest.slots[0].recoveryRouteRef = structuredClone(route.reference);
+  const envelopeBytes = encodeExploratoryV3EnvelopeFrame({
+    envelopeBytes: canonicalizeJsonToBytes(envelopeValue),
+  });
+  const envelope = readExploratoryV3EnvelopeFrame({ bytes: envelopeBytes, digestProvider });
+  stateValue.envelopeRef = structuredClone(envelope.reference);
+  stateValue.representationManifestRef = structuredClone(representation.reference);
+  const stateBytes = canonicalizeJsonToBytes(stateValue);
+  const state = readExploratoryV3ArchiveState({ bytes: stateBytes, digestProvider });
+
+  const shares = [];
+  const fragments = [];
+  const leaves = [];
+  for (let index = 0; index < 3; index += 1) {
+    const share = writeExploratoryV3Qvsh({
+      coordinate: index + 1,
+      digestProvider,
+      evaluations: new Uint8Array(32).fill(index + 1),
+    });
+    const fragment = await writeExploratoryV3Qvfr({
+      blockCount: 1,
+      body: new Uint8Array(4_096).fill(index),
+      digestProvider,
+      fragmentCount: 3,
+      fragmentIndex: index,
+      originalLength: 1,
+      recoveryCount: 2,
+    });
+    shares.push(share);
+    fragments.push(fragment);
+    leaves.push({
+      capsuleIndex: index,
+      distributionNonce: sources.cohort.distributionNonce,
+      fragmentDigest: fragment.fragmentReference,
+      fragmentIndex: index,
+      fragmentLength: fragment.totalBytes,
+      holderKind: 'personal',
+      leafProfileId: 'QV-STATIC-BINARY-MERKLE-SHA3-512-v1',
+      participantAuthenticationKeyRef: null,
+      participantId: null,
+      participantSetRef: null,
+      shareCoordinate: index + 1,
+      shareDigest: share.shareCommitment,
+      shareLength: share.bytes.byteLength,
+      stateRef: state.reference,
+    });
+  }
+  const merkle = buildExploratoryV3CohortMerkleTree({
+    canonicalLeafEntries: leaves.map(canonicalizeJsonToBytes),
+    digestProvider,
+  });
+  const cohortValue = structuredClone(sources.cohort);
+  cohortValue.archiveId = stateValue.archiveId;
+  cohortValue.recoveryRouteRef = structuredClone(route.reference);
+  cohortValue.rootDescriptor = structuredClone(merkle.descriptor);
+  cohortValue.stateRef = structuredClone(state.reference);
+  const cohortBytes = canonicalizeJsonToBytes(cohortValue);
+  const cohort = readExploratoryV3CustodyCohort({ bytes: cohortBytes, digestProvider });
+  const records = [
+    { bytes: stateBytes, reference: state.reference },
+    { bytes: cohortBytes, reference: cohort.reference },
+    { bytes: envelopeBytes, reference: envelope.reference },
+    { bytes: routeBytes, reference: route.reference },
+    { bytes: representationBytes, reference: representation.reference },
+  ].sort((left, right) => referenceKey(left.reference) < referenceKey(right.reference) ? -1 : 1);
+  const inventory = records.map(({ reference: value }) => value);
+  const roots = [
+    { reference: cohort.reference, role: 'cohort' },
+    { reference: envelope.reference, role: 'envelope' },
+    { reference: route.reference, role: 'recovery-route' },
+    { reference: representation.reference, role: 'representation-manifest' },
+    { reference: state.reference, role: 'state' },
+  ];
+  const closure = canonicalizeJsonToBytes({
+    archiveId: stateValue.archiveId,
+    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1',
+    dependencies: inventory,
+    requiredRoots: roots,
+    schema: 'quantum-vault-recovery-closure/v3',
+    version: 3,
+  });
+  const snapshot = canonicalizeJsonToBytes({
+    criticalRoots: roots,
+    inventory,
+    predecessorSnapshotRef: null,
+    schema: 'quantum-vault-archive-package-snapshot-manifest/v3',
+    snapshotProfileId: 'QV-PACKAGE-SNAPSHOT-PRE-ACCEPTANCE-v1',
+    snapshotStage: 'pre-acceptance',
+    version: 3,
+  });
+  const qvcl = encodeQvcl(closure, snapshot, records.map((record) => record.bytes));
+  const parsed = readExploratoryV3Qvcl({ bytes: qvcl, digestProvider });
+  const descriptorValue = {
+    capsuleIndex: 0,
+    closureRef: parsed.closure.reference,
+    cohortRef: cohort.reference,
+    fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
+    merkleLeaf: leaves[0],
+    merkleProofHex: Buffer.from(merkle.proofs[0]).toString('hex'),
+    packageSnapshotRef: parsed.snapshot.reference,
+    profileId: 'QV-INNER-CAPSULE-v1',
+    recoveryRouteRef: route.reference,
+    schema: 'quantum-vault-inner-capsule-descriptor/v3',
+    shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1',
+    version: 3,
+  };
+  const fragmentBytes = concatBytes(fragments[0].frameChunks);
+  const positive = encodeQvic(
+    canonicalizeJsonToBytes(descriptorValue), shares[0].bytes, qvcl, fragmentBytes,
+  );
+  const wrongCohort = structuredClone(descriptorValue);
+  wrongCohort.cohortRef.digestValue = 'cd'.repeat(64);
+  const wrongShare = structuredClone(descriptorValue);
+  wrongShare.merkleLeaf.shareDigest.digestValue = 'ef'.repeat(64);
+  return [
+    ['personal-three-leaf.qvic', positive, 'positive', null, 31],
+    ['cohort-join.qvic', encodeQvic(canonicalizeJsonToBytes(wrongCohort),
+      shares[0].bytes, qvcl, fragmentBytes), 'negative', 'context-mismatch', 5],
+    ['share-commitment.qvic', encodeQvic(canonicalizeJsonToBytes(wrongShare),
+      shares[0].bytes, qvcl, fragmentBytes), 'negative', 'fixity-failed', 29],
+  ];
+}
+
 await mkdir(OUTPUT, { recursive: true });
 const entries = [];
 for (const [file, bytes, outcome, publicErrorClass] of await fixtures()) {
@@ -415,4 +563,29 @@ await writeFile(`${GRAPH_OUTPUT}/index.json`, `${JSON.stringify({
   networkResolutionCount: 0,
   status: 'exploratory-disabled',
   vectors: graphEntries,
+}, null, 2)}\n`);
+
+await mkdir(JOIN_OUTPUT, { recursive: true });
+const joinEntries = [];
+for (const [file, bytes, outcome, publicErrorClass, expectedWorkCount]
+  of await joinedCapsuleFixture()) {
+  await writeFile(`${JOIN_OUTPUT}/${file}`, bytes);
+  joinEntries.push({
+    allocationCeilingBytes: 17_825_792,
+    expectedSecretProviderCallCount: 0,
+    expectedWorkCount,
+    file,
+    firstFailingStage: outcome === 'positive' ? null : 9,
+    outcome,
+    plaintextCallbackCount: 0,
+    publicErrorClass,
+    sha3_512: createHash('sha3-512').update(bytes).digest('hex'),
+  });
+}
+await writeFile(`${JOIN_OUTPUT}/index.json`, `${JSON.stringify({
+  corpus: 'quantum-vault-v3-m2-qvic-ordered-joins/v1',
+  implementationScope: 'transparent-qvic-stage-9-ordered-joins',
+  networkResolutionCount: 0,
+  status: 'exploratory-disabled',
+  vectors: joinEntries,
 }, null, 2)}\n`);
