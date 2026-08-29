@@ -26,16 +26,17 @@ const MAX_PAYLOAD_FRAME_BYTES = MAX_PAYLOAD_PLAINTEXT_BYTES
   + (MAX_PAYLOAD_RECORD_COUNT * PAYLOAD_RECORD_OVERHEAD_BYTES)
   + MAX_PAYLOAD_HEADER_BYTES
   + PAYLOAD_FRAME_PREFIX_BYTES;
+const MAX_FRAGMENT_FRAME_BYTES = 8_590_659_620;
 const AUTHORITATIVE_CONTROL_SCHEMA_SHA3_512 = Object.freeze({
   archiveState: '46e113f412e2d2dec469524461b268afdc5729aedeb473dfef04399d8321bf4d67f4f2fb975ca68e1b274542dc61c2015cf5010c587c0c489162d066f27772a5',
   commonTypes: 'd4f76d1348249ade2cf2396cbe300d1c2ad4877471307b420f3a5fc605713af6d1a3640fd7b79c4a24dd3a2dd9c22e539912a6ad8254eb63cf54177854d60994',
-  custodyCohort: 'c59c278ca084e23b38e6931507ae126108bdb1355d1aa6ae5e5bd4914af3ea766dbc0dbd6b978cd8c8510e3cc155b0471d433c6acecb3b2af6c499897872cc61',
+  custodyCohort: '28d778c01b1e48cc180a4eabe1efa0caca8e6c2b4c8fd68a0a9fb5948248c5d9bb454088196d21143a1b74e9c5c83278a19e474256d705cd7c3529665e52f48b',
 });
 const AUTHORITATIVE_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
-  algorithms: 'c55c31d2cbc7b9afb8ea5fa7a22a0de43e4c99f37146422a0e31ecdabaf57cd879b0cd72bbbfcb7725da6abbc8838aaa8f3277339d5f2c71c9cf1650ee434da4',
-  errorCodes: '6762e62e9e549dba883124f3763334f594e0fed92571d5c55b520f82109e71cc49dae714053f7411e38944b8d8d63b1a7ebd55309ca81fa9bee395923adcebaf',
-  objectTypes: '4e11c6865012279110fcc825c57fbe3a750e45c07fb9a42322278f53ed99034a5eaeedd2126ee2db5bc04d7988e5a629f3a420120ec10f18f31f232709a9985b',
-  preimages: '359d1ee400898fd3de7fab2cb601aa26cd75a85cefc59e5bd070d8f8ce40c1d281472ddd8c7e70a59dd569aacdeca5c0cbb2d318a962ba0b2d56ed44f78c1efd',
+  algorithms: '68ed68dc10198b7cdd946530a1d95f207d59de4c30a5c1d9e326e8c2ac6e64062079fc6df47aef51a57162d6a16d6b493f95342c5d9c87ca3c7a50850984a696',
+  errorCodes: '2634355677b0af5d3623a793ab0a26d9bd2937cc1d8207f1004549d415304c9bd4a578ec4c1a42517ee0d7f207f1857441742524c0dc33e87200f91c384a7c52',
+  objectTypes: 'cf82d459ef12161093aba60ab61b3953ad95439659546591b43a2ce795cb4b17c4d36e28b881f48ea639de6e24ebad7983b5b737ff4ebb585c20c2173f144008',
+  preimages: 'bcca014298ea6611baf149e0c0622adff10fa1af256b0ab65fe8adc81c35deed52fc8381d7498a5dceaafde25ff20d3be4d85f3e9856242d16e56d3c24fd896f',
   signaturePurposes: 'ea760240d5324b21ff7bea0dc204c30e090758700dd40de785bb889a63bbfe06de46b84b2e293e4712b90ce825740a0ecbe2f88a52a6a0e334500c09dd49ce6e',
 });
 
@@ -389,6 +390,15 @@ export function verifyV3RegistryDocuments(
   validateOwnedEntries(algorithms.profiles, 'profile', allowedEligibility);
   for (const profile of algorithms.profiles) validateClosedMembers(profile, `profile ${profile.id}`);
   assert(algorithmIndex.get('QV-DIGEST-SHA3-512-v1')?.outputBytes === 64, 'core digest must be the exact 64-byte SHA3-512 profile');
+  const sealedCarrierSuite = algorithmIndex.get('QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1');
+  assert(sealedCarrierSuite?.kind === 'sealed-carrier-suite'
+    && sealedCarrierSuite.ownerAdr === '004'
+    && sealedCarrierSuite.suiteCode === 1
+    && sealedCarrierSuite.carrierProfileId === 'QV-DISCLOSURE-SEALED-METADATA-MINIMIZED-v1'
+    && sealedCarrierSuite.sealingContextProfileId === 'QV-SEALED-CAPSULE-CONTEXT-v1'
+    && sealedCarrierSuite.sealingContextCode === 1
+    && sealedCarrierSuite.semanticRegistry === 'docs/schema/v3/m2/sealed-carrier-registry.json',
+  'sealed-carrier suite registration mismatch');
 
   const mlKemSlot = profileIndex.get('ml-kem-recipient');
   assert(mlKemSlot, 'ml-kem-recipient slot profile is missing');
@@ -593,15 +603,44 @@ export function verifyV3RegistryDocuments(
   for (const id of ['fragmentCommitment', 'payloadId']) {
     const externalFields = preimageIndex.get(id)?.fields?.filter((field) => field.source?.kind === 'external-artifact-bytes');
     assert(externalFields?.length === 1, `${id} must bind exactly one external byte sequence`);
-    assert(externalFields[0].source.maximumBytes === MAX_PAYLOAD_FRAME_BYTES, `${id} must use the exact maximum payload-frame length`);
   }
+  const payloadBytes = preimageIndex.get('payloadId').fields.find(
+    (field) => field.source?.kind === 'external-artifact-bytes',
+  ).source;
+  assert(payloadBytes.maximumBytes === MAX_PAYLOAD_FRAME_BYTES,
+    'payloadId must use the exact maximum payload-frame length');
+  const fragmentBytes = preimageIndex.get('fragmentCommitment').fields.find(
+    (field) => field.source?.kind === 'external-artifact-bytes',
+  ).source;
+  assert(fragmentBytes.minimumBytes === 4132
+    && fragmentBytes.maximumBytes === MAX_FRAGMENT_FRAME_BYTES,
+  'fragmentCommitment must use the exact proposed-disabled QVFR frame bounds');
 
   const errorCodeIndex = indexUniqueSorted(errorCodes.errorCodes, (entry) => entry.id, 'errorCodes');
   for (const entry of errorCodes.errorCodes) {
     assert(OWNER_ADR.test(entry.ownerAdr), `error code ${entry.id} has invalid ownerAdr`);
     assert(entry.plaintextRelease === false, `error code ${entry.id} must prohibit plaintext release`);
   }
-  for (const id of ['format-invalid', 'unsupported-suite', 'context-mismatch', 'slot-not-opened', 'slot-authentication-failed', 'conflicting-dek', 'payload-authentication-failed', 'fixity-failed', 'policy-ineligible', 'resource-limit']) {
+  for (const id of [
+    'cancelled',
+    'conflicting-dek',
+    'context-mismatch',
+    'fixity-failed',
+    'format-invalid',
+    'insufficient-fragment-coverage',
+    'insufficient-share-coverage',
+    'locked',
+    'locked-or-corrupt',
+    'payload-authentication-failed',
+    'policy-ineligible',
+    'provider-failure',
+    'resource-limit',
+    'slot-authentication-failed',
+    'slot-not-opened',
+    'staging-failed',
+    'unanchored',
+    'unsupported-suite',
+  ]) {
     assert(errorCodeIndex.has(id), `minimum normalized error code ${id} is missing`);
   }
 

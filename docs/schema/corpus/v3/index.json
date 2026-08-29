@@ -17,7 +17,7 @@
   "providerKat": {
     "format": "quantum-vault-v3-provider-public-kat-corpus/v1",
     "path": "docs/schema/corpus/v3/providers/public-kats.json",
-    "sha3_512": "f182f3ad09eb74176c64edf7e59f9ab5b6c6bac6e93037119267f2cb25206eb90e6f5d507306bce91abf3e103f4ac20442faef027e71a2e1e45662e41622f058",
+    "sha3_512": "cc3aa503b342eff990cccfface6d44e85383b0274d331b64290737265bb28eb38e4a1835ad512c056674e08962f107b850716cea2e366c808a526afab281560f",
     "status": "proposed-disabled-public-test-data"
   },
   "qsigCorpus": {
@@ -35,8 +35,26 @@
   "merkleCorpus": {
     "format": "quantum-vault-v3-cohort-merkle-corpus/v1",
     "path": "docs/schema/corpus/v3/vectors/merkle/cohort-merkle.json",
-    "sha3_512": "269de89d0aafafcdaba438fbd1a328fbb9e116e911634e764f87abe890b5719c25343c39fd1ee0e034b980f5298d7d17c7221d1f58be67fe5be0fedad462698d",
+    "sha3_512": "900e38ee30d035e411f42b90ef88eeac69ca4a9e729727651cc071620b768378371dc153a45ccfe9d7c10d12fc811b57f22e811f6896012d904747f854baa66f",
     "status": "proposed-disabled-public-test-data"
+  },
+  "m2MathematicsKat": {
+    "format": "quantum-vault-v3-m2-mathematics-kat/v1",
+    "path": "docs/schema/corpus/v3/m2/mathematics.kat.json",
+    "sha3_512": "34db047000d2a2581edb08e6560cfa73c1651c271339f36d88f220799b3937a41f7c1f81adb2b5367271d710e1cf3115d9d9234dee80804f52a5869301363ef1",
+    "status": "proposed-disabled-reference-vectors-not-independent-evidence"
+  },
+  "m2LocalSpoolContextKat": {
+    "format": "quantum-vault-v3-m2-local-spool-context-kat/v1",
+    "path": "docs/schema/corpus/v3/m2/local-spool-contexts.kat.json",
+    "sha3_512": "cec003ad7996ba3e513ce1b861ac8934c645684177217e10fa6d1871c63de66dced88fc6e62e4384f92ed77d4f949e51e74c27af439073c953d2b6336fd15316",
+    "status": "proposed-disabled-public-test-constants-not-independent-evidence"
+  },
+  "m2SealedCarrierContextKat": {
+    "format": "quantum-vault-v3-m2-sealed-carrier-context-kat/v1",
+    "path": "docs/schema/corpus/v3/m2/sealed-carrier-contexts.kat.json",
+    "sha3_512": "263bebbf8922a387c79e3f7a27779258610f897bfbd50723321ec31e15cf13834be33b80862ccdc3c7747b3292a5c2e699101e288974f8d344b066e78d9dbdd8",
+    "status": "proposed-disabled-reference-vectors-not-independent-evidence"
   },
   "releaseEvidenceInstances": {
     "carrierPath": "docs/schema/corpus/v3/release-evidence/positive.qvre",

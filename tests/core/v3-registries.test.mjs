@@ -28,25 +28,30 @@ async function loadDocuments() {
 
 test('v3 candidate registries are closed and cross-consistent', async () => {
   const report = await runV3RegistryCheck();
-  assert.equal(report.algorithms, 7);
+  assert.equal(report.algorithms, 8);
   assert.equal(report.profiles, 5);
-  assert.equal(report.objectTypes, 51);
-  assert.equal(report.preimages, 22);
+  assert.equal(report.objectTypes, 52);
+  assert.equal(report.preimages, 23);
   assert.equal(report.signatureRows, 18);
 });
 
-test('payload byte preimages use the exact bounded maximum candidate frame length', async () => {
+test('payload and QVFR preimages use their exact distinct frame bounds', async () => {
   const documents = await loadDocuments();
   const maximumPayloadFrameBytes = (16 * 1024 * 1024 * 1024)
     + (16_384 * (8 + 16))
     + (1024 * 1024)
     + 24;
   assert.equal(maximumPayloadFrameBytes, 17_181_311_000);
-  for (const id of ['fragmentCommitment', 'payloadId']) {
-    const entry = documents.preimages.entries.find((candidate) => candidate.id === id);
-    const artifactField = entry.fields.find((field) => field.source?.kind === 'external-artifact-bytes');
-    assert.equal(artifactField.source.maximumBytes, maximumPayloadFrameBytes);
-  }
+  const payloadField = documents.preimages.entries.find((entry) => entry.id === 'payloadId')
+    .fields.find((field) => field.source?.kind === 'external-artifact-bytes');
+  assert.equal(payloadField.source.maximumBytes, maximumPayloadFrameBytes);
+  const fragmentField = documents.preimages.entries.find((entry) => entry.id === 'fragmentCommitment')
+    .fields.find((field) => field.source?.kind === 'external-artifact-bytes');
+  assert.deepEqual(fragmentField.source, {
+    kind: 'external-artifact-bytes',
+    maximumBytes: 8_590_659_620,
+    minimumBytes: 4_132,
+  });
 
   const mutation = await loadDocuments();
   mutation.preimages.entries.find((entry) => entry.id === 'payloadId')
@@ -310,25 +315,25 @@ test('v3 candidate schemas accept exact personal state/cohort shapes and reject 
     ceremonyResultRef: null,
     custodySchemeId: 'dealer-shamir',
     distributionNonce: '01'.repeat(32),
-    fragmentCount: 1,
-    fragmentProfileId: 'candidate-fragment',
-    fragmentRecoveryCount: 1,
+    fragmentCount: 3,
+    fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
+    fragmentRecoveryCount: 2,
     indexProfileId: 'QV-CONTIGUOUS-CAPSULE-INDEX-v1',
-    outputCardinality: 1,
+    outputCardinality: 3,
     participantSetRef: null,
     recoveryRouteRef: ref('recovery-route'),
     recoverySecretProfileId: 'QV-RECOVERY-SECRET-32-v1',
     rootDescriptor: {
       hashAlgorithmId: 'QV-DIGEST-SHA3-512-v1',
-      leafCount: 1,
+      leafCount: 3,
       root: digestValue,
       treeProfileId: 'QV-STATIC-BINARY-MERKLE-SHA3-512-v1',
     },
     schema: 'quantum-vault-custody-cohort/v3',
-    shareCount: 1,
+    shareCount: 3,
     shareEpoch: 0,
-    shareProfileId: 'candidate-share',
-    shareThreshold: 1,
+    shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1',
+    shareThreshold: 2,
     stateRef: ref('archive-state'),
     version: 3,
   };

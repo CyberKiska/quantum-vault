@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/m2/inner-capsule-descriptor.schema.json",
+  "title": "Quantum Vault v3 proposed-disabled inner capsule descriptor",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "capsuleIndex",
+    "closureRef",
+    "cohortRef",
+    "fragmentProfileId",
+    "merkleLeaf",
+    "merkleProofHex",
+    "packageSnapshotRef",
+    "profileId",
+    "recoveryRouteRef",
+    "schema",
+    "shareProfileId",
+    "version"
+  ],
+  "properties": {
+    "capsuleIndex": { "type": "integer", "minimum": 0, "maximum": 254 },
+    "closureRef": { "$ref": "#/$defs/closureRef" },
+    "cohortRef": { "$ref": "#/$defs/cohortRef" },
+    "fragmentProfileId": { "const": "QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1" },
+    "merkleLeaf": { "$ref": "../preimage-sources/cohort-merkle-leaf-source.schema.json" },
+    "merkleProofHex": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 1026,
+      "pattern": "^(?:[0-9a-f]{2})+$"
+    },
+    "packageSnapshotRef": { "$ref": "#/$defs/packageSnapshotRef" },
+    "profileId": { "const": "QV-INNER-CAPSULE-v1" },
+    "recoveryRouteRef": { "$ref": "#/$defs/recoveryRouteRef" },
+    "schema": { "const": "quantum-vault-inner-capsule-descriptor/v3" },
+    "shareProfileId": { "const": "QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1" },
+    "version": { "const": 3 }
+  },
+  "$defs": {
+    "closureRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "recovery-closure" } } }
+      ]
+    },
+    "cohortRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "custody-cohort" } } }
+      ]
+    },
+    "packageSnapshotRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "archive-package-snapshot" } } }
+      ]
+    },
+    "recoveryRouteRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "recovery-route" } } }
+      ]
+    }
+  }
+}

@@ -52,21 +52,42 @@
     {
       "id": "erasure-codec-profile",
       "ownerAdrs": ["011"],
-      "status": "blocked-profile-unselected",
+      "status": "blocked-independent-implementation-evidence",
       "bytesEnabled": false,
       "releaseEnabled": false,
-      "candidate": null,
-      "availableEvidence": ["prototype-vendored-rs-regression-vectors"],
+      "candidate": {
+        "profileId": "QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1",
+        "codecCode": 1,
+        "fieldPolynomial": "0x11d",
+        "primitiveElement": "0x02",
+        "generator": "G=inverse(V[:,0..k-1])*V[:,0..n-1]",
+        "sourceSymbolBytes": 4096,
+        "minimumRecoveryCount": 2,
+        "maximumRecoveryCount": 254,
+        "minimumFragmentCount": 3,
+        "maximumFragmentCount": 255,
+        "qvfrMagic": "QVFR",
+        "qvfrHeaderBytes": 36,
+        "fragmentMinimumBytes": 4132,
+        "fragmentMaximumBytes": 8590659620,
+        "profileRegistryPath": "docs/schema/v3/m2/wire-profiles.json",
+        "mathematicsKatPath": "docs/schema/corpus/v3/m2/mathematics.kat.json"
+      },
+      "availableEvidence": [
+        "proposed-disabled-qvfr-wire-profile-and-reference-kats",
+        "prototype-vendored-rs-regression-vectors"
+      ],
       "requiredEvidence": [
-        "exact-codec-symbol-stripe-padding-and-index-profile",
         "honest-executable-loss-bound",
-        "independently-authored-js-rust-vectors",
+        "independently-authored-js-rust-codec-and-vectors",
         "malformed-fragment-and-resource-corpus",
-        "reviewed-decoder-behavior"
+        "reviewed-decoder-behavior",
+        "streaming-resource-cancellation-and-aggregate-output-evidence"
       ],
       "blockers": [
-        "exact-codec-profile-unselected",
+        "independent-js-rust-codec-parity-absent",
         "independent-loss-bound-review-absent",
+        "production-decoder-and-streaming-resource-evidence-absent",
         "prototype-erasure-code-is-not-normative"
       ]
     },

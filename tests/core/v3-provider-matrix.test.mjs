@@ -31,7 +31,7 @@ function promoteAcceptedDisabled(registries) {
 
 test('v3 provider matrix is closed and leaves every production operation disabled', async () => {
   const report = await runV3ProviderMatrixCheck();
-  assert.equal(report.operations, 16);
+  assert.equal(report.operations, 17);
   assert.equal(report.providers, 8);
   assert.equal(report.probes, 19);
   assert.equal(report.auditRecords, 8);
@@ -44,6 +44,7 @@ test('v3 provider matrix is closed and leaves every production operation disable
     'ml-kem-1024-decapsulate',
     'ml-kem-1024-encapsulate',
     'ml-kem-1024-keygen',
+    'ml-kem-1024-seed-expand',
     'sha3-512-one-shot',
     'sha3-512-stream',
     'slh-dsa-sign',
@@ -95,13 +96,18 @@ test('accepted-disabled provider mode cannot retain a proposed operation behind 
 });
 
 test('provider groundwork rejects replacement of a closed KMAC domain string', async () => {
-  const registries = await loadRegistries();
-  const operation = registries.operationsRegistry.operations.find((entry) => entry.id === 'kmac256-l256');
-  operation.semanticContract.registeredCustomizations[0] = 'QV-v3 payload encryption keys';
-  assert.throws(
-    () => verifyV3ProviderMatrix(registries, { validationMode: 'groundwork' }),
-    /kmac256-l256 semantic contract differs from the reviewed standards-grounded contract/,
-  );
+  for (const [operationId, customization] of [
+    ['kmac256-l256', 'QV-v3 sealed carrier record keys'],
+    ['kmac256-l64', 'QV-v3 sealed carrier nonce prefixes'],
+  ]) {
+    const registries = await loadRegistries();
+    const operation = registries.operationsRegistry.operations.find((entry) => entry.id === operationId);
+    operation.semanticContract.registeredCustomizations[operation.semanticContract.registeredCustomizations.length - 1] = customization;
+    assert.throws(
+      () => verifyV3ProviderMatrix(registries, { validationMode: 'groundwork' }),
+      new RegExp(`${operationId} semantic contract differs from the reviewed standards-grounded contract`),
+    );
+  }
 });
 
 test('provider groundwork rejects reversed or widened AES-KW geometry', async () => {
@@ -207,6 +213,9 @@ test('provider semantic contracts reject ML-KEM geometry, validation, randomness
     ['ml-kem-1024-keygen', (contract) => { contract.pairwiseConsistencyTest = 'none'; }],
     ['ml-kem-1024-keygen', (contract) => { contract.returnedEmbeddedEncapsulationKeyConsistency = 'unchecked'; }],
     ['ml-kem-1024-keygen', (contract) => { contract.potentialUpdateDisposition = 'silently-inherit-future-update'; }],
+    ['ml-kem-1024-seed-expand', (contract) => { contract.seedBytes = 63; }],
+    ['ml-kem-1024-seed-expand', (contract) => { contract.randomnessInput = 'caller-supplied'; }],
+    ['ml-kem-1024-seed-expand', (contract) => { contract.useRestriction = 'fresh-key-generation'; }],
     ['ml-kem-1024-encapsulate', (contract) => { contract.encapsulationKeyModulusCheck = 'length-only'; }],
     ['ml-kem-1024-encapsulate', (contract) => { contract.artifactOrCallerControlledRandomness = 'allowed'; }],
     ['ml-kem-1024-encapsulate', (contract) => { contract.sharedSecretBytes = 64; }],
@@ -252,6 +261,10 @@ test('provider semantic contracts reject GCM authentication release and SHA3 str
     ['aes-256-gcm-encrypt', (contract) => { contract.outputRepresentation = 'provider-defined'; }],
     ['aes-256-gcm-encrypt', (contract) => { contract.standardEdition = 'latest'; }],
     ['aes-256-gcm-encrypt', (contract) => { contract.laterRevisionDisposition = 'latest-draft'; }],
+    ['aes-256-gcm-encrypt', (contract) => { contract.compositionBindings[1].encryptionInvocationMaximumCountPerDerivedRecordKey = 2; }],
+    ['aes-256-gcm-encrypt', (contract) => { contract.compositionBindings[1].aadPurpose = 'payload-chunk-aad/v1'; }],
+    ['aes-256-gcm-decrypt', (contract) => { contract.compositionBindings[1].repeatDecryption = 'unbounded-inputs'; }],
+    ['aes-256-gcm-decrypt', (contract) => { contract.compositionBindings[1].failureSchedule = 'continue-after-failure'; }],
     ['sha3-512-one-shot', (contract) => { contract.outputBytes = 32; }],
     ['sha3-512-one-shot', (contract) => { contract.byteAlignedDelimitedSuffixHex = '03'; }],
     ['sha3-512-one-shot', (contract) => { contract.bitPacking = 'msb-first'; }],

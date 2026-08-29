@@ -30,6 +30,7 @@ export const V3_PROVIDER_PUBLIC_TEST_VECTORS = deepFreeze({
   },
   mlKem1024: {
     ciphertextSha3_512: '0b9ddac8f64ab278f35b9ee6e86235cfd5dee3a259b525c02aa93c121194f2e1a31a6d7126272541dfda9fc61a7ad7ca9bfed3013a04b0d69971a9992463713b',
+    decapsulationKeySha3_512: 'a1d0bd1cc897b8d250bb45a124abb059df5a3d8f26430675c57b3a46417e053667b3682c7940768e2c8e44a5e016c34ee9dd4a10ba80d89c6d5ae3cdc63cf3af',
     messageHex: 'a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5',
     provenance: 'fips-203-seed-key-and-deterministic-pairwise-qv-public-kat',
     publicKeySha3_512: '51557ffe635255199247df6ce698ff688c3f56e5def423533d543e34dce39d02930b358c150f4300920df104d85b9f62f3a0f525d11c9bb88162a21d36d5af6f',

@@ -51,6 +51,9 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/cli-selftest.mjs',
   'scripts/corpus-verify.mjs',
   'scripts/dev.mjs',
+  'scripts/generate-v3-m2-local-spool-kats.mjs',
+  'scripts/generate-v3-m2-math-kats.mjs',
+  'scripts/generate-v3-m2-sealed-context-kats.mjs',
   'scripts/generate-v3-merkle-reference.py',
   'scripts/generate-v3-preimage-kats.mjs',
   'scripts/generate-v3-release-evidence-instances.mjs',
@@ -95,6 +98,8 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/verify-v3-development-readiness.mjs',
   'scripts/verify-v3-g0-readiness.mjs',
   'scripts/verify-v3-live-corpus.mjs',
+  'scripts/verify-v3-m2-sealed-carrier-registry.mjs',
+  'scripts/verify-v3-m2-wire-profiles.mjs',
   'scripts/verify-v3-ml-kem-key-kat.mjs',
   'scripts/verify-v3-ml-kem-key-profile.mjs',
   'scripts/verify-v3-preimage-kats.mjs',
@@ -106,6 +111,11 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/verify-v3-resource-plan.mjs',
   'scripts/verify-v3-review-dispositions.mjs',
   'scripts/verify-v3-review-state.mjs',
+]);
+export const V3_PRIVATE_REVIEW_BUNDLED_SOURCE_PATHS = Object.freeze([
+  'src/core/crypto/manifest/jcs.js',
+  'src/core/crypto/manifest/strict-json.js',
+  'src/core/crypto/v3/qenc/contexts.js',
 ]);
 
 const PACKET_MAGIC = Buffer.from('QV3PRP01', 'ascii');
@@ -128,8 +138,7 @@ const REQUIRED_PATHS = Object.freeze([
   'package-lock.json',
   'package.json',
   ...V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS,
-  'src/core/crypto/manifest/jcs.js',
-  'src/core/crypto/manifest/strict-json.js',
+  ...V3_PRIVATE_REVIEW_BUNDLED_SOURCE_PATHS,
   'tests/core/v3-release-evidence-graph.test.mjs',
 ]);
 const APPROVED_EXACT_PATHS = new Set(REQUIRED_PATHS);

@@ -17,6 +17,7 @@ import {
   loadV3PrivateReviewPacketFile,
   summarizeV3PrivateReviewPacket,
   V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS,
+  V3_PRIVATE_REVIEW_BUNDLED_SOURCE_PATHS,
   V3_PRIVATE_REVIEW_MAX_FILE_BYTES,
   V3_PRIVATE_REVIEW_MAX_FILES,
   V3_PRIVATE_REVIEW_MAX_MANIFEST_BYTES,
@@ -109,9 +110,15 @@ test.before(async () => {
   packet = createV3PrivateReviewPacket(sourceBundle);
 });
 
-test('closed review bundle inventory includes the live V3 corpus executor', () => {
+test('closed review bundle inventory includes live and M2 corpus executors', () => {
+  for (const path of [
+    'scripts/verify-v3-live-corpus.mjs',
+    'scripts/generate-v3-m2-local-spool-kats.mjs',
+    'scripts/generate-v3-m2-sealed-context-kats.mjs',
+    'scripts/verify-v3-m2-sealed-carrier-registry.mjs',
+  ]) assert.equal(V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS.includes(path), true);
   assert.equal(
-    V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS.includes('scripts/verify-v3-live-corpus.mjs'),
+    V3_PRIVATE_REVIEW_BUNDLED_SOURCE_PATHS.includes('src/core/crypto/v3/qenc/contexts.js'),
     true,
   );
 });

@@ -6,11 +6,11 @@ import { runV3CryptoProviderBoundaryCheck } from '../../scripts/verify-crypto-pr
 test('V3 provider boundary verifier binds adapters to registries with zero enablement', async () => {
   const report = await runV3CryptoProviderBoundaryCheck();
   assert.deepEqual(report, {
-    browserPublicTests: 12,
+    browserPublicTests: 13,
     bundledAuditBlockedAdapters: 3,
     enabledOperations: 0,
     registeredAdapters: 6,
-    requiredOperations: 12,
+    requiredOperations: 13,
     sourceFileCount: 21,
     status: 'exploratory-disabled',
   });
@@ -20,8 +20,8 @@ test('live Node provider self-test is nonqualifying or fails closed on a non-pin
   const report = await runV3NodeProviderSelfTest();
   assert.equal(report.enabledOperations, 0);
   if (process.version === 'v24.20.0') {
-    assert.equal(report.status, 'passed-nonqualifying');
-    assert.equal(report.passedTests, 12);
+    assert.equal(report.status, 'unsupported-provider-plan');
+    assert.equal(report.passedTests, 0);
   } else {
     assert.equal(report.status, 'unsupported-exact-runtime-mismatch');
     assert.equal(report.passedTests, 0);

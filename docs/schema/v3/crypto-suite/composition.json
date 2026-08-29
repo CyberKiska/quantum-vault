@@ -76,7 +76,7 @@
     "aadFields": [
       "1:CANONICAL_JCS:exact-payload-header",
       "2:UINT64:record-index",
-      "3:UINT64:plaintext-length",
+      "3:UINT64:current-record-plaintext-length-equal-to-current-record-ciphertext-length",
       "4:UINT64:ciphertext-length-excluding-tag",
       "5:UINT64:record-count"
     ],

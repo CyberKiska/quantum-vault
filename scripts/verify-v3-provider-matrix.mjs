@@ -19,30 +19,39 @@ const BASE_EXECUTABLE_PROBES = [
 const KMAC256_L256_CUSTOMIZATIONS = Object.freeze([
   'QV-v3 payload encryption key',
   'QV-v3 payload IV key',
+  'QV-v3 sealed carrier key check',
+  'QV-v3 sealed carrier record root',
+  'QV-v3 sealed carrier IV key',
+  'QV-v3 sealed carrier record key',
   'QV-v3 slot KEK',
   'QV-v3 slot-set tag',
   'QV-v3 slot-set tag key',
 ]);
+const KMAC256_L64_CUSTOMIZATIONS = Object.freeze([
+  'QV-v3 payload nonce prefix',
+  'QV-v3 sealed carrier nonce prefix',
+]);
 const AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512 = Object.freeze({
-  'aes-256-gcm-decrypt': 'b255e6872c19af3b19500226c61f0e84ed1e3e634c7d2138fb84b791d6befa8e6f08a07bb6484d0d3b954c7b364dba68a8e3a9f96135c8601b5427e40338b662',
-  'aes-256-gcm-encrypt': 'ed54a88452f1e190dd8155a63016a3542168909af9bb2a78bcda7d8d9c7a85d2ce2e42b452b2a08a005c8559d85cb5e52a8232557973713ddf1d29ac66fc0768',
+  'aes-256-gcm-decrypt': '1592f247a65c0a86ca13b27c808b71ea57a8d4698867669c97b62edcaa6d15c931430f768d0433ac2fa2d2babbc883da1eb5a7f7fc15aa81bc018a95375621d5',
+  'aes-256-gcm-encrypt': 'b59714315e85e57a4769f97f4ad8d991d04e602964abc93827d305661badc15001c2145204fdeb1cc0bb7468822a36a547fcb9c9910179aa04c6cf12f0bf0ade',
   'aes-256-kw-unwrap-32': '4297c683127368cccad6de2a66ddb7311e8a4119a266e34da7db557bf7670c058a034a5ef9acee26a11f04237b84565b702ba350c19ab265f23e2ddbbfcd706f',
   'aes-256-kw-wrap-32': '4fd2951c11d66aaafbbdf6b3253013e40a92108c1656e39a67dde04675fead5af277eaa689124b3ae4cc77ef412e9d71384d54e80126945c3d37c56d4d76ae96',
-  'kmac256-l256': '0cc16c70d3d9238e009f53dab17e3df999a861213c4ccdc9f700f0609aec82a6ec3804077b0b0fb112b293700baf8c55b0e592e08f9a67730de62abd262bd4cf',
-  'kmac256-l64': 'a7196f8b12fff3bd6c4f2370aa04073336fcb441fa9b41b9c903bc1dc97c3596ccaa54bd2497cd7541f2af63403a94fe1168efc96b852422b39c9cffee8463b4',
+  'kmac256-l256': '0ce7b1e24e360ca2db6657ad865361be993ecf48627e3822e1c600e5676f1647a44b539323164baac8e254008f8fcd805759e9259cf5b835b83b6c9eadad5da7',
+  'kmac256-l64': '32d39b630569f52492a39cb5e69baa9e3c515c1dc22489042a1b7d1fe10141e0cdd0f4d583f3ec6669842b58621905afc63c4bb94c8374e09f9b8add9fc800c8',
   'ml-dsa-sign': '97076cd81fb1708607b58be1558dfdc8ce616aefceae485e91bfca1ea241af6063096d6a3ff868b52fdcadef0c49aa8af027294f7841100de48a3c1920f26bc3',
   'ml-dsa-verify': 'bb04463d88138f2f6f532a458a3f011986c9fed25958dc3dbaf85576f059ad1b3df29e3436a292cbc4d382b3d5773e7270fc29d599b3613e7a493db407f35892',
   'ml-kem-1024-decapsulate': '446f2b12a760e154ea4d6c124844f9ba4a9daa9abe40339b4dc30f1333a52f4093526c790e876bbf7721f425c73542d00589211fc4356ad78a0962fddd2e569f',
   'ml-kem-1024-encapsulate': 'cd4e969aa2e9b3a63eede067bfea88f9de6d4c4e1966d689a4e2b179c515bf08f1af22fb2c56b4d356da54ba3929454a8d1c1bde3be83cf5ebd16d6c4f6420f9',
   'ml-kem-1024-keygen': '7536359b74eebbe3f516c07bb7e7f6a5f6dc733728432caa17a764da651a4410ec0f42280e5620dc4b18c5b42b51446663fe0acafac0226260616968d3c99f4f',
+  'ml-kem-1024-seed-expand': '7601db38270d87cec5e01e1d382b010f879ee082844436669faa7cd9bfe185999d7422e29cc833665e2fde1ee7c968d3ae8c269976d07cb83db20e0b1ffd856a',
   'random-bytes': 'c888d29ecb07f9762b6847c4166361d01bdcc73887a7641ae493281474e587d890bab9f8deceb32cbc9a5106826883a7db938745653948678f3bde9238521643',
   'sha3-512-one-shot': '7b7cbc574929a7c5c798d273eaf1189efc2df5fb77173480bcd4ec981c31b9c4dd72f1c97d50ebe18b736e0218f58e2b7614d9f3a919726ff8e4f158f0ccc38b',
   'sha3-512-stream': '9e0b4ffc508235d36cf06e2e85797c30c0e57a5e07a8c7a2f15cd92e6a1bb82dc764ef05d5c98560f12360fa110b73a48ba64b74dd8e0a64552541615e20688b',
 });
 const AUTHORITATIVE_PROVIDER_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
   audit: '8fed653116c445f7a8ec5beb5ed9e1af6dc926b1b639dbbfe09348d18b32d50855f4efa5febcbcb2c579303bb129a9cee14ce3dc57b78a18a379d9c8edd540d5',
-  candidates: '969021444e98f66812070474d0cc063a9dcbe327b52f2b247520d06b523d316e7ae61b492f255e514e4f830b9d7a8c86bf767b73639f829857000435290a3cae',
-  operations: '7c20ba5fac46f44838a58febbce2ea23f01bc870085bd884b783f4975e945071bacb23ab4cb59d1d52ccd3938742ba98bdb4a08353f5b2ca16ff2d0c08886a20',
+  candidates: 'fd3cd30140a01e58e3efe780c48a41bf9b7543ea174fa4c9ca235747175c7b4953161a2018a542048a5790c8d66a26b681ec1b239ee7b0ef0f906c3c41f6a942',
+  operations: '14179933d284128e74e27141b7841dda95ab75afe2f813b811508f974b5533a17ae8b2f0ccfde67baedbe5c8d585cd784e0a904a825fa0a273ba36377e61436a',
   probes: '73f38fa8b4b64285d9f157f8e14b6ead007c0956cab88b8735da80f4be67030502c8ab592607ddc383ac9ea220c0381fb9a33e5ca037652f331d4fa25a332109',
 });
 
@@ -341,25 +350,107 @@ export function verifyV3ProviderMatrix(
       'AES-GCM must classify both SP 800-38D Rev. 1 pre-draft calls without incorporating nonexistent draft bytes',
     );
     assert(contract?.qvAadMaximumBytesPerInvocation === 4096
-      && contract?.qvInvocationMaximumCountPerKey === 16384
-      && contract?.qvChunkIndexMaximum === 16383
       && contract?.resourceProfile === 'quantum-vault-v3-resource-limit-profile/v1',
     'AES-GCM must bind the exact ADR 008 resource profile');
-    assert(contract?.compositionProfile === 'quantum-vault-v3-crypto-suite-composition/v1'
-      && contract?.aadPurpose === 'payload-chunk-aad/v1'
-      && contract?.aadFieldTable === '1:CANONICAL_JCS:exact-payload-header;2:UINT64:record-index;3:UINT64:plaintext-length;4:UINT64:ciphertext-length-excluding-tag;5:UINT64:record-count'
-      && contract?.nonceConstruction === 'kmac256-derived-8-byte-prefix-concatenated-with-u32be-record-index'
-      && contract?.recordBody === 'ciphertext-exact-declared-length-then-16-byte-tag',
-    'AES-GCM must bind the exact ADR 009 record, nonce, and AAD contract');
+    assert(sameJson(contract?.compositionBindings?.map(({ id }) => id), [
+      'payload-records-v1',
+      'sealed-carrier-records-v1',
+      'local-rollback-spool-records-v1',
+    ]), 'AES-GCM must expose exactly the payload, sealed-carrier, and local-spool composition bindings');
+    const payload = contract.compositionBindings[0];
+    const sealed = contract.compositionBindings[1];
+    const localSpool = contract.compositionBindings[2];
+    assert(payload.status === 'proposed-disabled'
+      && payload.compositionProfile === 'quantum-vault-v3-crypto-suite-composition/v1'
+      && payload.aadPurpose === 'payload-chunk-aad/v1'
+      && payload.aadFieldTable === '1:CANONICAL_JCS:exact-payload-header;2:UINT64:record-index;3:UINT64:plaintext-length;4:UINT64:ciphertext-length-excluding-tag;5:UINT64:record-count'
+      && payload.nonceConstruction === 'kmac256-derived-8-byte-prefix-concatenated-with-u32be-record-index'
+      && payload.recordBody === 'ciphertext-exact-declared-length-then-16-byte-tag'
+      && payload.recordIndexMaximum === 16383,
+    'AES-GCM payload composition binding mismatch');
+    assert(sealed.status === 'proposed-disabled'
+      && sealed.compositionProfile === 'quantum-vault-v3-m2-sealed-carrier-registry/v1'
+      && sealed.compositionRegistry === 'docs/schema/v3/m2/sealed-carrier-registry.json'
+      && sealed.recordKeyContextPurpose === 'sealed-carrier-record-key-context/v1'
+      && sealed.aadPurpose === 'sealed-carrier-record-aad/v1'
+      && sealed.aadFieldTable === '1:OCTETS:exact-complete-1668-byte-QVCS-header;2:UINT64:record-index;3:UINT64:plaintext-length;4:UINT64:ciphertext-length-excluding-tag;5:UINT64:record-count'
+      && sealed.nonceConstruction === 'sealed-key-context-derived-8-byte-prefix-concatenated-with-u32be-record-index'
+      && sealed.recordBody === 'ciphertext-exact-declared-length-then-16-byte-tag'
+      && sealed.recordIndexMaximum === 12287,
+    'AES-GCM sealed-carrier composition binding mismatch');
+    assert(localSpool.status === 'proposed-disabled'
+      && localSpool.compositionProfile === 'quantum-vault-v3-m2-wire-profile-registry/v1'
+      && localSpool.compositionRegistry === 'docs/schema/v3/m2/wire-profiles.json'
+      && localSpool.aadContextId === 'localRollbackSpoolRecordAad'
+      && localSpool.aadPurpose === 'local-spool-record-aad/v1'
+      && localSpool.aadFieldTable === '1:ASCII_ID:spool-purpose;2:OCTETS:purpose-specific-source-binding-SHA3-512-exact-64;3:UINT64:record-index;4:UINT64:record-count;5:UINT64:current-record-plaintext-length;6:UINT64:total-plaintext-length'
+      && localSpool.nonceConstruction === 'fresh-qualified-CSPRNG-8-byte-spool-prefix-concatenated-with-u32be-record-index-under-one-fresh-32-byte-spool-key'
+      && localSpool.recordBody === 'local-prefix-u32be-index-u32be-plaintext-length-then-ciphertext-of-identical-length-then-16-byte-tag'
+      && localSpool.recordIndexMaximum === 16385,
+    'AES-GCM local rollback-spool composition binding mismatch');
   }
   const aesGcmEncrypt = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-gcm-encrypt')?.semanticContract;
   const aesGcmDecrypt = operationsRegistry.operations.find((operation) => operation.id === 'aes-256-gcm-decrypt')?.semanticContract;
+  const payloadEncrypt = aesGcmEncrypt?.compositionBindings?.[0];
+  const sealedEncrypt = aesGcmEncrypt?.compositionBindings?.[1];
+  const localSpoolEncrypt = aesGcmEncrypt?.compositionBindings?.[2];
+  const payloadDecrypt = aesGcmDecrypt?.compositionBindings?.[0];
+  const sealedDecrypt = aesGcmDecrypt?.compositionBindings?.[1];
+  const localSpoolDecrypt = aesGcmDecrypt?.compositionBindings?.[2];
   assert(aesGcmEncrypt?.qvPlaintextMaximumBytesPerInvocation === 1048576
-    && aesGcmEncrypt?.qvTotalPlaintextBytesPerKey === 17179869184,
+    && payloadEncrypt?.plaintextMinimumBytesPerInvocation === 0
+    && payloadEncrypt?.plaintextMaximumBytesPerInvocation === 1048576
+    && payloadEncrypt?.totalDistinctPlaintextBytesPerKey === 17179869184
+    && payloadEncrypt?.distinctMessageMaximumCountPerKey === 16384
+    && payloadEncrypt?.encryptionInvocationMaximumCountPerMessage === 1,
   'AES-GCM encryption limits mismatch');
   assert(aesGcmDecrypt?.qvCiphertextMaximumBytesPerInvocation === 1048576
-    && aesGcmDecrypt?.qvTotalCiphertextBytesPerKey === 17179869184,
+    && payloadDecrypt?.ciphertextMinimumBytesPerInvocation === 0
+    && payloadDecrypt?.ciphertextMaximumBytesPerInvocation === 1048576
+    && payloadDecrypt?.totalDistinctCiphertextBytesPerKey === 17179869184
+    && payloadDecrypt?.distinctMessageMaximumCountPerKey === 16384,
   'AES-GCM decryption limits mismatch');
+  assert(sealedEncrypt?.plaintextMinimumBytesPerInvocation === 1
+    && sealedEncrypt?.plaintextMaximumBytesPerInvocation === 1048576
+    && sealedEncrypt?.totalDistinctPlaintextBytesPerDerivedRecordKey === 1048576
+    && sealedEncrypt?.distinctMessageMaximumCountPerDerivedRecordKey === 1
+    && sealedEncrypt?.encryptionInvocationMaximumCountPerDerivedRecordKey === 1
+    && sealedEncrypt?.nonceUniqueness === 'one-derived-record-key-and-one-derived-nonce-pair-binds-exactly-one-distinct-message;creation-must-never-repeat-encryption-under-that-pair'
+    && sealedEncrypt?.providerFailureResult === 'abort-creation-no-carrier-output',
+  'AES-GCM sealed-carrier encryption key/nonce-use contract mismatch');
+  assert(sealedDecrypt?.ciphertextMinimumBytesPerInvocation === 1
+    && sealedDecrypt?.ciphertextMaximumBytesPerInvocation === 1048576
+    && sealedDecrypt?.totalDistinctCiphertextBytesPerDerivedRecordKey === 1048576
+    && sealedDecrypt?.distinctMessageMaximumCountPerDerivedRecordKey === 1
+    && sealedDecrypt?.repeatDecryption === 'permitted-only-for-the-byte-identical-nonce-aad-ciphertext-and-tag-of-the-one-message-bound-to-that-derived-record-key;successful-small-open-invokes-once;successful-large-open-invokes-exactly-twice;later-reopen-may-repeat-only-that-identical-message'
+    && sealedDecrypt?.failureSchedule === 'increasing-record-index-fail-fast-per-pass;stop-after-first-pre-provider-validation-failure-tag-mismatch-provider-exception-or-cancellation;wipe-and-rollback;no-later-record-call;no-failing-index-disclosure'
+    && sealedDecrypt?.carrierDependentProviderFailurePublicResult === 'locked-or-corrupt'
+    && sealedDecrypt?.stagingPolicy === 'small-open-stage-without-release-until-all-tags-and-suite-verification;large-open-pass-one-discard-authenticated-plaintext-and-parse-nothing-pass-two-use-rollback-capable-no-release-transaction',
+  'AES-GCM sealed-carrier repeat-decrypt, fail-fast, or no-release contract mismatch');
+  assert(localSpoolEncrypt?.plaintextMinimumBytesPerInvocation === 1
+    && localSpoolEncrypt?.plaintextMaximumBytesPerInvocation === 1048576
+    && localSpoolEncrypt?.totalPlaintextMaximumBytesPerSpoolKey === 17181311000
+    && localSpoolEncrypt?.distinctMessageMaximumCountPerSpoolKey === 16386
+    && localSpoolEncrypt?.encryptionInvocationMaximumCountPerMessage === 1
+    && sameJson(localSpoolEncrypt?.purposeSpecificLimits, [
+      { spoolPurpose: 'authenticated-qvfr-from-qvcs-pass2', totalPlaintextMaximumBytesPerSpoolKey: 8590659620, distinctMessageMaximumCountPerSpoolKey: 8193, recordIndexMaximum: 8192 },
+      { spoolPurpose: 'validated-qvrp-before-stage12-release', totalPlaintextMaximumBytesPerSpoolKey: 17179869184, distinctMessageMaximumCountPerSpoolKey: 16384, recordIndexMaximum: 16383 },
+      { spoolPurpose: 'reconstructed-qvpl-before-payload-authentication', totalPlaintextMaximumBytesPerSpoolKey: 17181311000, distinctMessageMaximumCountPerSpoolKey: 16386, recordIndexMaximum: 16385 },
+    ])
+    && localSpoolEncrypt?.providerFailureResult.includes('staging-failed'),
+  'AES-GCM local-spool encryption contract mismatch');
+  assert(localSpoolDecrypt?.ciphertextMinimumBytesPerInvocation === 1
+    && localSpoolDecrypt?.ciphertextMaximumBytesPerInvocation === 1048576
+    && localSpoolDecrypt?.totalCiphertextMaximumBytesPerSpoolKey === 17181311000
+    && localSpoolDecrypt?.distinctMessageMaximumCountPerSpoolKey === 16386
+    && sameJson(localSpoolDecrypt?.purposeSpecificLimits, [
+      { spoolPurpose: 'authenticated-qvfr-from-qvcs-pass2', totalCiphertextMaximumBytesPerSpoolKey: 8590659620, distinctMessageMaximumCountPerSpoolKey: 8193, recordIndexMaximum: 8192 },
+      { spoolPurpose: 'validated-qvrp-before-stage12-release', totalCiphertextMaximumBytesPerSpoolKey: 17179869184, distinctMessageMaximumCountPerSpoolKey: 16384, recordIndexMaximum: 16383 },
+      { spoolPurpose: 'reconstructed-qvpl-before-payload-authentication', totalCiphertextMaximumBytesPerSpoolKey: 17181311000, distinctMessageMaximumCountPerSpoolKey: 16386, recordIndexMaximum: 16385 },
+    ])
+    && localSpoolDecrypt?.repeatDecryption.includes('byte-identical-nonce-aad-ciphertext-and-tag')
+    && localSpoolDecrypt?.failureResult.includes('staging-failed'),
+  'AES-GCM local-spool decryption contract mismatch');
 
   const kmac64 = operationsRegistry.operations.find((operation) => operation.id === 'kmac256-l64')?.semanticContract;
   const kmac256 = operationsRegistry.operations.find((operation) => operation.id === 'kmac256-l256')?.semanticContract;
@@ -371,7 +462,7 @@ export function verifyV3ProviderMatrix(
       && contract?.resourceProfile === 'quantum-vault-v3-resource-limit-profile/v1',
     'KMAC256 must bind the exact ADR 008 input ceiling');
   }
-  assert(sameJson(kmac64.registeredCustomizations, ['QV-v3 payload nonce prefix']), 'kmac256-l64 customization set mismatch');
+  assert(sameJson(kmac64.registeredCustomizations, KMAC256_L64_CUSTOMIZATIONS), 'kmac256-l64 customization set mismatch');
   assert(sameJson(kmac256.registeredCustomizations, KMAC256_L256_CUSTOMIZATIONS), 'kmac256-l256 customization set mismatch');
 
   const sha3OneShot = operationsRegistry.operations.find((operation) => operation.id === 'sha3-512-one-shot')?.semanticContract;
@@ -484,9 +575,26 @@ export function verifyV3ProviderMatrix(
     assert(contract?.providerSerializationAuthority === false, 'ML-KEM provider serialization must not become format authority');
   }
   const mlKemKeygen = mlKem.get('ml-kem-1024-keygen');
+  const mlKemSeedExpand = mlKem.get('ml-kem-1024-seed-expand');
   const mlKemEncapsulate = mlKem.get('ml-kem-1024-encapsulate');
   const mlKemDecapsulate = mlKem.get('ml-kem-1024-decapsulate');
   assert(mlKemKeygen?.encapsulationKeyBytes === 1568 && mlKemKeygen?.decapsulationKeyBytes === 3168, 'ML-KEM-1024 key generation output geometry mismatch');
+  assert(mlKemSeedExpand?.seedBytes === 64
+    && mlKemSeedExpand?.dBytes === 32
+    && mlKemSeedExpand?.zBytes === 32
+    && mlKemSeedExpand?.encapsulationKeyBytes === 1568
+    && mlKemSeedExpand?.decapsulationKeyBytes === 3168,
+  'ML-KEM-1024 seed expansion input/output geometry mismatch');
+  assert(mlKemSeedExpand?.operation === 'keygen-internal-seed-expansion'
+    && mlKemSeedExpand?.primitive === 'FIPS-203-ML-KEM.KeyGen_internal(d,z)'
+    && mlKemSeedExpand?.randomnessInput === 'none'
+    && mlKemSeedExpand?.randomnessOutput === 'none',
+  'ML-KEM seed expansion must be the deterministic FIPS 203 internal primitive without randomness');
+  assert(mlKemSeedExpand?.inputRepresentation.includes('ML-KEM-1024-RFC9935-SEED-ONEASYMMETRICKEY-v1')
+    && mlKemSeedExpand?.useRestriction === 'candidate-normalization-and-seed-only-private-key-import-only-never-fresh-key-generation'
+    && mlKemSeedExpand?.expandedOutputLifetime.includes('never-portable-interchange-artifact-or-persistence')
+    && mlKemSeedExpand?.formatAuthority.includes('provider-and-api-encodings-are-nonnormative-adapters'),
+  'ML-KEM seed expansion must remain seed-only, import-scoped, transient, and non-authoritative');
   assert(mlKemEncapsulate?.encapsulationKeyBytes === 1568 && mlKemEncapsulate?.ciphertextBytes === 1568 && mlKemEncapsulate?.sharedSecretBytes === 32, 'ML-KEM-1024 encapsulation geometry mismatch');
   assert(mlKemDecapsulate?.decapsulationKeyBytes === 3168 && mlKemDecapsulate?.ciphertextBytes === 1568 && mlKemDecapsulate?.sharedSecretBytes === 32, 'ML-KEM-1024 decapsulation geometry mismatch');
   assert(mlKemDecapsulate?.sameLengthCiphertextMismatch === 'fips-203-implicit-rejection-returns-32-byte-shared-secret', 'ML-KEM decapsulation must preserve FIPS 203 implicit rejection');

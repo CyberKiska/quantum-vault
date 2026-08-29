@@ -102,13 +102,13 @@ test('construction gate verification rejects a protected-key or password fallbac
   );
 });
 
-test('construction gate verification rejects prototype erasure behavior as normative V3', async () => {
+test('construction gate verification rejects legacy or drifted erasure behavior as normative V3', async () => {
   const inputs = await loadInputs();
   const gate = inputs.gateRegistry.gates.find((entry) => entry.id === 'erasure-codec-profile');
   gate.candidate = { codec: 'prototype-vendored-rs' };
   assert.throws(
     () => verifyV3ConstructionGates(inputs),
-    /prototype erasure behavior must not become a V3 candidate profile/,
+    /candidate differs from the exact proposed-disabled QVFR profile/,
   );
 });
 

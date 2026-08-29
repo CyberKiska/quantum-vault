@@ -29,6 +29,7 @@ test('bundled browser adapters run exact SHA3, KMAC, and ML-KEM public KATs whil
     'ml-kem-1024-decapsulate',
     'ml-kem-1024-encapsulate',
     'ml-kem-1024-keygen',
+    'ml-kem-1024-seed-expand',
     'sha3-512-one-shot',
     'sha3-512-stream',
   ]) assert.equal(byOperation.get(operationId)?.result, 'passed', operationId);
@@ -64,7 +65,8 @@ test('Node adapters reject every operation before KAT execution outside exact No
     const results = await executeEveryPublicTest(adapter);
     assert.equal(results.every((result) => result.result === 'unsupported'), true);
     assert.equal(results.every((result) => result.evidence.includes('exact-node-24.20.0-required')
-      || result.evidence.includes('reserved-signature-operation-disabled')), true);
+      || result.evidence.includes('reserved-signature-operation-disabled')
+      || result.evidence.includes('exact-raw-expanded-key-output-unavailable')), true);
   }
 });
 
@@ -79,7 +81,9 @@ test('exact Node 24.20 API-shape tests run native SHA3/ML-KEM and Web Crypto AES
   });
   const nativeResults = await executeEveryPublicTest(native);
   const webcryptoResults = await executeEveryPublicTest(webcrypto);
-  assert.equal(nativeResults.filter((result) => !result.operationId.includes('dsa')).every((result) => result.result === 'passed'), true);
+  assert.equal(nativeResults.filter((result) => !result.operationId.includes('dsa')
+    && result.operationId !== 'ml-kem-1024-seed-expand').every((result) => result.result === 'passed'), true);
+  assert.equal(nativeResults.find((result) => result.operationId === 'ml-kem-1024-seed-expand')?.result, 'unsupported');
   assert.equal(webcryptoResults.every((result) => result.result === 'passed'), true);
   const nativeByOperation = new Map(nativeResults.map((result) => [result.operationId, result]));
   const webcryptoByOperation = new Map(webcryptoResults.map((result) => [result.operationId, result]));

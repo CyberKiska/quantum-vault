@@ -17,12 +17,13 @@ export async function runV3NodeProviderSelfTest({
   });
   if (resolved.plan.status !== 'resolved-disabled') {
     if (requireExactNode) throw new Error('exact Node v24.20.0 provider plan is required');
+    const exactRuntime = process.version === 'v24.20.0';
     return Object.freeze({
       enabledOperations: 0,
       issueCount: resolved.plan.issues.length,
       nodeVersion: process.version,
       passedTests: 0,
-      status: 'unsupported-exact-runtime-mismatch',
+      status: exactRuntime ? 'unsupported-provider-plan' : 'unsupported-exact-runtime-mismatch',
     });
   }
   const report = await executeExploratoryProviderPublicTestPlan({

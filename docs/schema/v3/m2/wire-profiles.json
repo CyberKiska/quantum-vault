@@ -1,0 +1,1256 @@
+{
+  "format": "quantum-vault-v3-m2-wire-profile-registry/v1",
+  "status": "proposed-disabled",
+  "formatGeneration": 3,
+  "conformingBytesEnabled": false,
+  "providerOperationsEnabled": false,
+  "plaintextReleaseEnabled": false,
+  "integerEncoding": "unsigned-big-endian",
+  "unknownFlagsPolicy": "reject",
+  "trailingBytesPolicy": "reject",
+  "standards": [
+    "NIST-FIPS-202-final-2015-08-04",
+    "NIST-FIPS-203-final-2024-08-13",
+    "NIST-SP-800-38D-final-2007-11-28",
+    "NIST-SP-800-38F-final-2012-12-13",
+    "NIST-SP-800-185-final-2016-12-22",
+    "NIST-SP-800-227-final-2025-09-18",
+    "RFC-3394-2002-09",
+    "RFC-5116-2008-01",
+    "RFC-5510-2009-04",
+    "RFC-5958-2010-08",
+    "RFC-8785-2020-06",
+    "RFC-9162-2021-12",
+    "RFC-9562-2024-05",
+    "RFC-9935-2026-03",
+    "SHAMIR-CACM-1979"
+  ],
+  "providerAuthority": "APIs and libraries are implementation surfaces only; no provider, server, vendor, CA, or live policy service is a format authority or trust root.",
+  "representation": {
+    "profileId": "QV-PRIVATE-REPRESENTATION-v1",
+    "wireProfileId": "QV-PRIVATE-REPRESENTATION-STREAM-v1",
+    "manifestSchema": "quantum-vault-private-representation-manifest/v3",
+    "entryObjectType": "representation-entry",
+    "entryIdentity": {
+      "purposeId": "representation-entry-id/v1",
+      "preimageId": "representationEntryId",
+      "preimageProfileId": "qv-hash-frame-v1",
+      "digestAlgorithmId": "QV-DIGEST-SHA3-512-v1",
+      "fields": [
+        {
+          "id": 1,
+          "type": "ASCII_ID",
+          "source": "literal",
+          "value": "QV-REPRESENTATION-ENTRY-BYTES-v1"
+        },
+        {
+          "id": 2,
+          "type": "UINT64",
+          "source": "exact-entry-length"
+        },
+        {
+          "id": 3,
+          "type": "OCTETS",
+          "source": "exact-entry-bytes"
+        }
+      ]
+    },
+    "manifestSalt": {
+      "bytes": 32,
+      "encoding": "64-lowercase-hexadecimal-characters",
+      "generation": "fresh qualified CSPRNG output for every new representation manifest; caller supplied deterministic salt is test-only and no production creator may accept it",
+      "reuse": "forbidden across distinct representation creation transactions"
+    },
+    "header": {
+      "fixedBytes": 24,
+      "fields": [
+        { "offset": 0, "bytes": 4, "name": "magic", "encoding": "ASCII", "value": "QVRP" },
+        { "offset": 4, "bytes": 2, "name": "version", "encoding": "UINT16_BE", "value": 1 },
+        { "offset": 6, "bytes": 2, "name": "flags", "encoding": "UINT16_BE", "value": 0 },
+        { "offset": 8, "bytes": 4, "name": "manifestLength", "encoding": "UINT32_BE" },
+        { "offset": 12, "bytes": 4, "name": "entryCount", "encoding": "UINT32_BE" },
+        { "offset": 16, "bytes": 8, "name": "aggregateEntryBytes", "encoding": "UINT64_BE" }
+      ]
+    },
+    "bodyOrder": [
+      "canonicalManifest[manifestLength]",
+      "for each manifest entry in order: UINT64_BE(entryLength) || exactEntryBytes[entryLength]"
+    ],
+    "pathProfile": {
+      "characterSet": "portable-ASCII-subset-without-whitespace",
+      "normalization": "none",
+      "separator": "/",
+      "minimumPathBytes": 1,
+      "maximumPathBytes": 1024,
+      "minimumSegments": 1,
+      "maximumSegments": 32,
+      "minimumSegmentBytes": 1,
+      "maximumSegmentBytes": 128,
+      "segmentPattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?$",
+      "rejectAsciiCaseFoldDuplicates": true,
+      "asciiCaseFold": "for each ASCII byte map 0x41 through 0x5a to byte+0x20 and leave every other permitted byte unchanged",
+      "rejectAncestorDescendantCollisions": true,
+      "prefixCollisionRule": "insert path segments into both exact-byte and asciiCaseFold prefix tries; reject when an existing terminal is encountered before the candidate ends or the candidate ends at a node with descendants, so a and a/b and their ASCII-fold equivalents cannot coexist",
+      "rejectLeadingDot": true,
+      "rejectTrailingDotOrSpace": true,
+      "rejectDotSegments": true,
+      "rejectWhitespace": true,
+      "rejectAbsoluteDriveBackslashColonControlOrNonAscii": true,
+      "rejectWindowsDeviceBasenameBeforeFirstDot": [
+        "AUX",
+        "COM1",
+        "COM2",
+        "COM3",
+        "COM4",
+        "COM5",
+        "COM6",
+        "COM7",
+        "COM8",
+        "COM9",
+        "CON",
+        "LPT1",
+        "LPT2",
+        "LPT3",
+        "LPT4",
+        "LPT5",
+        "LPT6",
+        "LPT7",
+        "LPT8",
+        "LPT9",
+        "NUL",
+        "PRN"
+      ],
+      "ordering": "strict ascending unsigned ASCII bytes of the complete logical path"
+    },
+    "mediaTypeProfile": {
+      "nullable": true,
+      "parametersAllowed": false,
+      "lowercaseAsciiOnly": true,
+      "maximumBytes": 127,
+      "pattern": "^[a-z0-9!#$%&'*+.^_`|~-]+/[a-z0-9!#$%&'*+.^_`|~-]+$",
+      "semantics": "descriptive-only-not-executable"
+    },
+    "limits": {
+      "minimumEntries": 1,
+      "maximumEntries": 4096,
+      "manifestMaximumBytes": 1048552,
+      "headerAndManifestMaximumBytes": 1048576,
+      "streamMaximumBytes": 17179869184,
+      "entryLengthPrefixBytes": 8,
+      "dynamicInvariant": "24 + manifestLength + 8*entryCount + aggregateEntryBytes <= 17179869184"
+    },
+    "validationOrder": [
+      "authenticate-complete-qenc-payload-before-representation-interpretation-or-release",
+      "preflight-qvrp-total-and-control-region-bounds",
+      "parse-fixed-header-and-reject-unknown-version-flags-or-trailing-bytes",
+      "strict-rfc8785-jcs-decode-and-closed-schema-validation",
+      "validate-ascii-path-profile-case-fold-uniqueness-and-byte-order",
+      "validate-count-length-sum-and-stream-geometry",
+      "recompute-every-representation-entry-id-from-exact-bytes",
+      "recompute-representation-manifest-reference-and-compare-archive-state",
+      "extract-only-through-explicit-root-exclusive-create-and-symlink-safe-component-walk"
+    ]
+  },
+  "shamir": {
+    "profileId": "QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1",
+    "purpose": "threshold-secrecy-for-one-32-byte-recovery-secret",
+    "field": {
+      "construction": "GF(2)[x]/(x^8+x^4+x^3+x+1)",
+      "modulus": "0x11b",
+      "basis": "polynomial-byte-basis-bit-i-is-coefficient-of-x^i",
+      "addition": "bitwise-xor",
+      "multiplication": "carryless-shift-left-and-reduce-high-bit-with-0x1b",
+      "zeroInverse": "error",
+      "nonzeroInverse": "a^254",
+      "logTableOrGeneratorNormative": false
+    },
+    "parameters": {
+      "secretBytes": 32,
+      "minimumThreshold": 2,
+      "maximumThreshold": 254,
+      "minimumShareCount": 3,
+      "maximumShareCount": 255,
+      "invariant": "2 <= threshold < shareCount <= 255",
+      "coordinate": "capsuleIndex + 1"
+    },
+    "dealer": {
+      "polynomialPerSecretByte": "p_b(z)=s_b XOR sum(d=1..threshold-1, a_b_d * z^d)",
+      "coefficientSampling": "every a_b_d is independently uniform over all 256 field elements including zero",
+      "coefficientReuseAcrossBytesOrCohorts": "forbidden",
+      "honestDealerSelfCheck": "before output commit, recompute every QVSH directly from the retained recovery secret and coefficient matrix, reconstruct from the lowest threshold coordinates, constant-time compare all 32 recovered bytes with the retained secret, and evaluate and compare the reconstructed interpolant at every remaining coordinate; reconstruct the exact padded QVPL source from the lowest recoveryCount produced QVFR bodies, require its virtual tail to be zero, compare its first originalLength bytes with the retained exact QVPL frame, re-encode that reconstructed source and compare every produced QVFR in increasing fragmentIndex; then open the unique threshold slot, authenticate the complete canonical slot-set tag, authenticate every QVPL record, strictly parse the complete QVRP, recompute every representation-entry identity and the representation-manifest identity, and require the exact payload archive representation envelope state closure and QVRP-to-QVCL manifest joins; any mismatch aborts and rolls back the complete creation transaction before any output commit",
+      "selfCheckClaim": "detects implementation and transaction faults in an honest local dealer only; it is not a malicious-dealer proof or VSS"
+    },
+    "wire": {
+      "fixedBytes": 41,
+      "fields": [
+        { "offset": 0, "bytes": 4, "name": "magic", "encoding": "ASCII", "value": "QVSH" },
+        { "offset": 4, "bytes": 2, "name": "version", "encoding": "UINT16_BE", "value": 1 },
+        { "offset": 6, "bytes": 2, "name": "flags", "encoding": "UINT16_BE", "value": 0 },
+        { "offset": 8, "bytes": 1, "name": "coordinate", "encoding": "UINT8", "minimum": 1, "maximum": 255 },
+        { "offset": 9, "bytes": 32, "name": "evaluations", "encoding": "OCTETS" }
+      ]
+    },
+    "reconstruction": {
+      "candidateOrdering": "strict ascending coordinate",
+      "basisSubset": "lowest threshold distinct authenticated coordinates",
+      "secretEvaluationPoint": 0,
+      "interpolationFormula": "for basis coordinates x_i and byte evaluations y_i,b: p_b(z)=XOR_i(y_i,b * product_(m!=i)((z XOR x_m) * inverse(x_i XOR x_m))); recovered secret byte is p_b(0); all operations are in GF(0x11b) and duplicate coordinates are rejected before inversion",
+      "extraShareRule": "evaluate the unique degree-less-than-threshold interpolant at every extra authenticated coordinate and fail on any mismatch",
+      "extraShareWorkSchedule": "visit every authenticated extra in increasing coordinate order without early exit; evaluate and full-byte constant-time compare all 32 bytes, OR each difference into one irreversible mismatch accumulator, execute exactly extraShareCount evaluations and 32*extraShareCount byte comparisons, then return one fixity-failed after the complete traversal when the accumulator is nonzero; expose no mismatch coordinate and perform no subset search",
+      "duplicateCoordinateRule": "identical duplicate counts once; any byte conflict at one coordinate fails the cohort",
+      "tooFewSharesRule": "report insufficient-share-coverage and never attempt slot opening"
+    },
+    "securityClaims": {
+      "thresholdSecrecy": "honest-dealer-information-theoretic-against-fewer-than-threshold-shares",
+      "maliciousDealerConsistency": "not-established",
+      "vss": "not-established",
+      "shareAuthentication": "the separate SHA3-512 commitment and cohort Merkle membership bind bytes only after the state and cohort root are independently authenticated; neither mechanism proves correct dealing",
+      "zeroization": "best-effort-in-managed-runtimes-no-physical-erasure-claim"
+    }
+  },
+  "erasure": {
+    "profileId": "QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1",
+    "codecCode": 1,
+    "purpose": "erasure-availability-for-the-exact-immutable-qenc-payload-frame",
+    "field": {
+      "construction": "GF(2)[x]/(x^8+x^4+x^3+x^2+1)",
+      "modulus": "0x11d",
+      "primitiveElement": "0x02",
+      "basis": "polynomial-byte-basis-bit-i-is-coefficient-of-x^i",
+      "addition": "bitwise-xor",
+      "multiplication": "carryless-shift-left-and-reduce-high-bit-with-0x1d",
+      "zeroInverse": "error",
+      "nonzeroInverse": "a^254"
+    },
+    "matrix": {
+      "indexBase": 0,
+      "vandermonde": "V[i,j]=alpha^((i*j) mod 255) for 0<=i<k and 0<=j<n",
+      "systematicGenerator": "G=inverse(V[:,0..k-1]) * V[:,0..n-1]",
+      "sourceOrientation": "one-by-k-row-vector",
+      "encoding": "encodedRow=sourceRow*G",
+      "firstKColumns": "identity",
+      "reference": "RFC-5510-sections-8.1-8.2.1-and-8.4",
+      "scope": "only the RFC 5510 finite-field representation and systematic generator-matrix construction are reused; QV source partitioning and QVFR are not FEC Encoding ID 5, an RFC 5510 FEC Payload ID or OTI, or the RFC 5052 object-partition algorithm"
+    },
+    "parameters": {
+      "elementBits": 8,
+      "sourceSymbolBytes": 4096,
+      "minimumRecoveryCount": 2,
+      "maximumRecoveryCount": 254,
+      "minimumFragmentCount": 3,
+      "maximumFragmentCount": 255,
+      "invariant": "2 <= recoveryCount < fragmentCount <= 255",
+      "fragmentIndex": "zero-based-generator-column-index"
+    },
+    "sourcePartition": {
+      "sourceBytes": "exact-complete-immutable-payload-frame",
+      "sourceBlockBytes": "recoveryCount*4096",
+      "blockCount": "ceil(originalLength/(recoveryCount*4096))",
+      "lastBlockPadding": "virtual-zero-bytes-only-up-to-blockCount*recoveryCount*4096",
+      "symbolOrder": "within each block source symbol i is the next 4096 bytes; for byte offset u encode [symbol_0[u]..symbol_(k-1)[u]] by the generator matrix",
+      "fragmentBody": "for fragment j concatenate encoded symbol j for blocks 0..blockCount-1"
+    },
+    "wire": {
+      "fixedBytes": 36,
+      "fields": [
+        { "offset": 0, "bytes": 4, "name": "magic", "encoding": "ASCII", "value": "QVFR" },
+        { "offset": 4, "bytes": 2, "name": "version", "encoding": "UINT16_BE", "value": 1 },
+        { "offset": 6, "bytes": 2, "name": "flags", "encoding": "UINT16_BE", "value": 0 },
+        { "offset": 8, "bytes": 2, "name": "codecCode", "encoding": "UINT16_BE", "value": 1 },
+        { "offset": 10, "bytes": 1, "name": "fragmentIndex", "encoding": "UINT8" },
+        { "offset": 11, "bytes": 1, "name": "recoveryCount", "encoding": "UINT8" },
+        { "offset": 12, "bytes": 1, "name": "fragmentCount", "encoding": "UINT8" },
+        { "offset": 13, "bytes": 1, "name": "elementBits", "encoding": "UINT8", "value": 8 },
+        { "offset": 14, "bytes": 2, "name": "reserved", "encoding": "UINT16_BE", "value": 0 },
+        { "offset": 16, "bytes": 4, "name": "sourceSymbolBytes", "encoding": "UINT32_BE", "value": 4096 },
+        { "offset": 20, "bytes": 8, "name": "originalLength", "encoding": "UINT64_BE" },
+        { "offset": 28, "bytes": 8, "name": "blockCount", "encoding": "UINT64_BE" }
+      ],
+      "body": "blockCount*4096 bytes"
+    },
+    "standaloneValidationOrder": [
+      { "order": 1, "failureResult": "resource-limit", "rule": "before narrowing allocation or body read use checked wide arithmetic for declared originalLength blockCount and 36+blockCount*4096 against the frozen profile maxima" },
+      { "order": 2, "failureResult": "format-invalid", "rule": "require magic QVFR version 1 flags 0 codecCode 1 elementBits 8 reserved 0 and sourceSymbolBytes 4096" },
+      { "order": 3, "failureResult": "format-invalid", "rule": "require 2<=recoveryCount<fragmentCount<=255 and 0<=fragmentIndex<fragmentCount; fragmentIndex=255 is valid only if fragmentCount would exceed 255 and therefore is never valid in this profile" },
+      { "order": 4, "failureResult": "format-invalid", "rule": "require originalLength in 1..17181311000 and blockCount=ceil(originalLength/(recoveryCount*4096)) with checked wide arithmetic" },
+      { "order": 5, "failureResult": "format-invalid", "rule": "require exact total bytes=36+blockCount*4096 and exact EOF with no truncation extension or trailing byte" }
+    ],
+    "limits": {
+      "originalLengthMinimumBytes": 1,
+      "originalLengthMaximumBytes": 17181311000,
+      "blockCountMaximum": 2097329,
+      "fragmentBodyMaximumBytes": 8590659584,
+      "fragmentMaximumBytes": 8590659620,
+      "geometryInvariant": "blockCount=ceil(originalLength/(recoveryCount*4096)) and exactTotal=36+blockCount*4096"
+    },
+    "workProfile": {
+      "chargedUnit": "one conservative GF work unit; charge blockCount*4096*recoveryCount*fragmentCount for lowest-basis decode plus re-encoding all authenticated extras and charge 2*recoveryCount^3 for matrix inversion",
+      "formula": "workUnits=blockCount*4096*k*n+2*k^3 where k=recoveryCount and n=the authenticated distinct same-context fragment count after deduplication",
+      "profileTheoreticalMaximumWorkUnits": 4381523161938,
+      "maximumCase": "originalLength=17181311000 k=249 n=255 blockCount=16847",
+      "cancellationObservationMaximumWorkUnits": 1048576,
+      "enablementRule": "every practical JS and Rust runtime profile must publish and enforce a substantially lower local maximumRsWorkUnits before allocation or matrix work and return resource-limit without reinterpretation when exceeded; the multi-trillion theoretical wire maximum is not an enablement claim"
+    },
+    "decoder": {
+      "eligibleInput": "only exact commitment-and-Merkle-authenticated fragments from one state/cohort/epoch/payload/geometry",
+      "invalidCommitmentTreatment": "erasure-not-error-correction-input",
+      "basisSubset": "lowest recoveryCount distinct authenticated fragment indices",
+      "inverse": "sourceRows=receivedRows*inverse(G[:,selectedIndices])",
+      "tailRule": "all reconstructed virtual bytes after originalLength are zero",
+      "extraFragmentRule": "re-encode and constant-time compare every extra authenticated fragment; any mismatch fails without subset search",
+      "extraFragmentWorkSchedule": "visit every authenticated extra in increasing fragmentIndex order without early exit; re-encode and full-byte constant-time compare its complete body, OR every difference into one irreversible mismatch accumulator, charge the exact workProfile units for all extras, then return one fixity-failed only after complete traversal when the accumulator is nonzero; expose no mismatch index and perform no subset search",
+      "finalAuthentication": "recompute payloadId then authenticate every QENC record and slot-set relationship before release"
+    },
+    "securityClaims": {
+      "erasures": "up-to-fragmentCount-minus-recoveryCount-missing-authenticated-fragments",
+      "unauthenticatedErrorCorrection": "not-established",
+      "confidentiality": "not-established",
+      "authenticity": "not-established-by-Reed-Solomon",
+      "maliciousDealerConsistencyWithExactlyKFragments": "not-established",
+      "legacyPrototypeCompatibility": "forbidden"
+    }
+  },
+  "closureCarrier": {
+    "profileId": "QV-OFFLINE-RECOVERY-CLOSURE-CARRIER-v1",
+    "magic": "QVCL",
+    "header": {
+      "fixedBytes": 28,
+      "fields": [
+        { "offset": 0, "bytes": 4, "name": "magic", "encoding": "ASCII", "value": "QVCL" },
+        { "offset": 4, "bytes": 2, "name": "formatGeneration", "encoding": "UINT16_BE", "value": 3 },
+        { "offset": 6, "bytes": 2, "name": "flags", "encoding": "UINT16_BE", "value": 0 },
+        { "offset": 8, "bytes": 4, "name": "closureLength", "encoding": "UINT32_BE" },
+        { "offset": 12, "bytes": 4, "name": "snapshotLength", "encoding": "UINT32_BE" },
+        { "offset": 16, "bytes": 4, "name": "recordCount", "encoding": "UINT32_BE" },
+        { "offset": 20, "bytes": 8, "name": "recordAreaLength", "encoding": "UINT64_BE" }
+      ]
+    },
+    "bodyOrder": [
+      "canonicalRecoveryClosure[closureLength]",
+      "canonicalArchivePackageSnapshot[snapshotLength]",
+      "for each snapshot.inventory reference in order: UINT64_BE(objectLength) || exactObjectBytes[objectLength]"
+    ],
+    "packageRules": {
+      "closureProfileId": "QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1",
+      "closureControlObject": {
+        "encoding": "strict-utf8-rfc8785-exact-bytes",
+        "schemaPath": "docs/schema/v3/preimage-sources/recovery-closure-source.schema.json",
+        "identityPurposeId": "recovery-closure-id/v1",
+        "preimageId": "closureCommitment"
+      },
+      "snapshotStage": "pre-acceptance",
+      "snapshotProfileId": "QV-PACKAGE-SNAPSHOT-PRE-ACCEPTANCE-v1",
+      "snapshotPredecessor": null,
+      "snapshotControlObject": {
+        "encoding": "strict-utf8-rfc8785-exact-bytes",
+        "schemaPath": "docs/schema/v3/preimage-sources/package-snapshot-manifest-source.schema.json",
+        "identityPurposeId": "package-snapshot-id/v1",
+        "preimageId": "packageSnapshotId"
+      },
+      "inventory": "exactly-equal-to-closure.dependencies",
+      "criticalRoots": "exactly-equal-by-role-and-reference-to-closure.requiredRoots",
+      "typedReferenceSortKey": "ASCII(objectType) || 0x00 || ASCII(digestAlgorithm) || 0x00 || ASCII(lowercase-digestValue)",
+      "typedReferenceOrdering": "strict ascending unsigned-byte lexicographic comparison of typedReferenceSortKey; digestAlgorithm is exactly QV-DIGEST-SHA3-512-v1 and digestValue is exactly 128 lowercase hexadecimal characters",
+      "rootRoleOrdering": "strict ascending unsigned ASCII bytes of role",
+      "recordOrder": "snapshot.inventory-order, which is byte-identical to closure.dependencies in typedReferenceOrdering",
+      "recordIdentity": "strictly parse each exact object byte string under the object-type reader selected by its inventory reference, recompute that object's typed SHA3-512 identity, and require exact equality with the corresponding inventory reference before following any of its references",
+      "recordCardinality": "one and only one record for every inventory reference; no unreferenced record, alias, duplicate identity, or alternate byte representation",
+      "recordReaders": [
+        {
+          "objectType": "archive-state",
+          "encoding": "strict-utf8-rfc8785-exact-bytes",
+          "schemaPath": "docs/schema/v3/archive-state.schema.json",
+          "semanticValidator": { "registryPath": "docs/schema/v3/preimage-sources/registry.json", "preimageId": "stateId", "semanticValidatorId": "none", "entrySha3_512": "00c584bd47541f2439ad499561a9390905435ce535e253ceb17be66510190e27303a6aef3a594dfdd581870e7a34d194d672c7b3790689f9ca11b7113ceb7ae7" },
+          "identityPurposeId": "archive-state-id/v1",
+          "preimageId": "stateId",
+          "referencePaths": ["/envelopeRef", "/payloadRef", "/publicDescriptionRef?", "/representationManifestRef"],
+          "profileConstraints": ["operatingProfileId=QV-OPERATING-PERSONAL-BACKUP-v1", "archiveApprovalPolicyRef=null", "governanceRootRef=null"]
+        },
+        {
+          "objectType": "custody-ceremony-result",
+          "encoding": "strict-utf8-rfc8785-exact-bytes",
+          "schemaPath": "docs/schema/v3/preimage-sources/ceremony-result-source.schema.json",
+          "semanticValidator": { "registryPath": "docs/schema/v3/preimage-sources/registry.json", "preimageId": "ceremonyResultId", "semanticValidatorId": "ceremony-result-v1", "entrySha3_512": "41f003c313c97edf869a1d30a1548a965c87c17a136a848556c69a57d1ff30780782583f716b8565d3072777906e4886ca1523af1c0889bb88e6ea0bda6cc1c5" },
+          "identityPurposeId": "custody-ceremony-result-id/v1",
+          "preimageId": "ceremonyResultId",
+          "referencePaths": ["/actorAuthenticationKeyRef", "/participantSetRef", "/predecessorCohortRef?", "/recoveryRouteRef", "/stateRef"]
+        },
+        {
+          "objectType": "custody-cohort",
+          "encoding": "strict-utf8-rfc8785-exact-bytes",
+          "schemaPath": "docs/schema/v3/custody-cohort.schema.json",
+          "semanticValidator": { "registryPath": "docs/schema/v3/preimage-sources/registry.json", "preimageId": "cohortId", "semanticValidatorId": "custody-cohort-v1", "entrySha3_512": "7a8fa52b634b61b55d611a04c62f687472861902b2e107c1296c729e05a97330796a39c990cd965ccdea50966590d11ee91837091db7d14bdef86fc08878326c" },
+          "identityPurposeId": "custody-cohort-id/v1",
+          "preimageId": "cohortId",
+          "referencePaths": ["/ceremonyResultRef?", "/participantSetRef?", "/recoveryRouteRef", "/stateRef"]
+        },
+        {
+          "objectType": "envelope",
+          "encoding": "QV-ENVELOPE-FRAME-v1: 12-byte QVEN prefix followed by strict UTF-8 RFC 8785 envelope bytes and no trailing bytes",
+          "schemaPath": "docs/schema/v3/crypto-suite/envelope.schema.json",
+          "semanticValidator": { "registryPath": "docs/schema/v3/preimage-sources/registry.json", "preimageId": "envelopeId", "semanticValidatorId": "envelope-frame-v1", "entrySha3_512": "9542e2946b37ba2b8e17b5815e8a7442a46b993e04eeb9d9989dc1d949910481238fb71281e39e91ac1727782c5f09d5cc685e899df31d1876606c4e60c614b6" },
+          "identityPurposeId": "envelope-id/v1",
+          "preimageId": "envelopeId",
+          "referencePaths": ["/manifest/payloadRef", "/manifest/slots/*"],
+          "referenceTraversal": "emit manifest.payloadRef first; then visit slots in array order and for each ml-kem-recipient slot emit recipientAcceptanceKeyRef then recipientKeyRef, or for each threshold-recovery slot emit recoveryRouteRef; no other slot member or order is accepted"
+        },
+        {
+          "objectType": "participant-set",
+          "encoding": "strict-utf8-rfc8785-exact-bytes",
+          "schemaPath": "docs/schema/v3/preimage-sources/participant-set-source.schema.json",
+          "semanticValidator": { "registryPath": "docs/schema/v3/preimage-sources/registry.json", "preimageId": "participantSetId", "semanticValidatorId": "participant-set-v1", "entrySha3_512": "0a2531bf2049d206640959b4d3090cd54bd2251451c7e6cd9399734245348d8efd1065783a3663ae063a19ab88751d5f50b3dabe0b603031c0aa6fedae236b77" },
+          "identityPurposeId": "participant-set-id/v1",
+          "preimageId": "participantSetId",
+          "referencePaths": ["/participants/*/authenticationKeyRef"]
+        },
+        {
+          "objectType": "public-description",
+          "encoding": "strict-utf8-rfc8785-exact-bytes",
+          "schemaPath": "docs/schema/v3/preimage-sources/public-description-source.schema.json",
+          "semanticValidator": { "registryPath": "docs/schema/v3/preimage-sources/registry.json", "preimageId": "publicDescriptionRef", "semanticValidatorId": "none", "entrySha3_512": "1a862303b76a8af2739bcf27f07e537b3d30e8dfc453e4e5203815599298c4e7a3e70a208a007ea42a754d8ad5fe9264128d12b21c164c4b5dec7b8476076dbe" },
+          "identityPurposeId": "public-description-id/v1",
+          "preimageId": "publicDescriptionRef",
+          "referencePaths": []
+        },
+        {
+          "objectType": "recovery-route",
+          "encoding": "strict-utf8-rfc8785-exact-bytes",
+          "schemaPath": "docs/schema/v3/preimage-sources/recovery-route-source.schema.json",
+          "semanticValidator": { "registryPath": "docs/schema/v3/preimage-sources/registry.json", "preimageId": "recoveryRouteId", "semanticValidatorId": "none", "entrySha3_512": "70723d606d298ba004a2a328f93893524c022159cced690b14fec47948bb7a3e62e676e1a13318c34330264c025a8649df1b76d9341cb412be83b19662f8005e" },
+          "identityPurposeId": "recovery-route-id/v1",
+          "preimageId": "recoveryRouteId",
+          "referencePaths": []
+        },
+        {
+          "objectType": "representation-manifest",
+          "encoding": "strict-utf8-rfc8785-exact-bytes",
+          "schemaPath": "docs/schema/v3/preimage-sources/representation-manifest-source.schema.json",
+          "semanticValidator": { "registryPath": "docs/schema/v3/preimage-sources/registry.json", "preimageId": "representationManifestRef", "semanticValidatorId": "representation-manifest-v1", "entrySha3_512": "c6cd4db8411470461c19726232a2942587d29ca90011595998b31e82bf8e14f96f9ea7fde271efd21af76666ac3a1545e221ecc36edf122929f4ed59200c65c5" },
+          "identityPurposeId": "representation-manifest-commitment/v1",
+          "preimageId": "representationManifestRef",
+          "referencePaths": ["/entries/*/digest"]
+        }
+      ],
+      "referenceExtraction": "after exact registered semantic validation, visit only each reader's listed JSON-pointer-like paths: a literal member selects exactly that closed-schema member, ? skips only exact null, and * visits array indices from zero upward; envelope /manifest/slots/* uses its record-specific referenceTraversal and interleaves each ML-KEM slot acceptance reference before recipient reference; encountering a typed-reference-shaped object at an unlisted path, an unlisted record objectType, a missing required selected member, or a path/reference-type mismatch is context-mismatch before graph traversal; extracted references are deduplicated only by exact typedReferenceSortKey after their first ordered occurrence and a repeated edge has no second traversal effect",
+      "closureIncludedInInventory": false,
+      "forbiddenDependencyObjectTypes": [
+        "archive-package-snapshot",
+        "recovery-closure"
+      ],
+      "allowedNonPackageTerminals": [
+        {
+          "objectType": "immutable-payload",
+          "location": "type-and-location eligibility only at stage 9; exact material is reconstructed authenticated and identity-checked at stage 11"
+        },
+        {
+          "objectType": "representation-entry",
+          "location": "type-and-location eligibility only at stage 9; exact material is authenticated and identity-checked in the QVRP stream at stage 11"
+        },
+        {
+          "objectType": "public-key",
+          "location": "typed-reference-only recovery terminal that never requires packaged or stage-11 bytes; key bytes are not needed to open the threshold slot, and absence establishes no key existence identity ownership authority or approval claim"
+        }
+      ],
+      "transitiveRule": "orient every inventory edge from the referencing record to its referenced dependency; require each of the five closure.requiredRoots to be an inventory vertex and seed breadth-first traversal only from those roots in rootRoleOrdering; for each visited record enqueue referenced inventory vertices in typedReferenceOrdering, validate nonpackage terminals only for registered object type and declared location eligibility without requiring bytes or treating them as inventory vertices, and visit each inventory identity once; after traversal require visitedInventory exactly equals snapshot.inventory exactly equals closure.dependencies, so any unvisited inventory record is fixity-failed; run Kahn topological sorting over the same complete inventory edge set with the zero-indegree queue in typedReferenceOrdering and require every inventory vertex to be emitted, otherwise context-mismatch cycle; multiple incoming references to one identity are permitted; no subset search or network lookup is permitted",
+      "networkMutableLatestAndLocalTrustPins": "forbidden"
+    },
+    "limits": {
+      "recordMaximumCount": 4094,
+      "objectMaximumBytes": 1048588,
+      "aggregateObjectBytesMaximum": 67108864,
+      "recordLengthPrefixBytes": 8,
+      "recordAreaMaximumBytes": 67141616,
+      "headerClosureAndSnapshotMaximumBytes": 1048576,
+      "carrierMaximumBytes": 68190192,
+      "verificationObjectMaximumCount": 4096,
+      "verificationObjectCountRule": "recordCount plus the closure and snapshot control objects is at most 4096",
+      "geometryInvariant": "28+closureLength+snapshotLength<=1048576 and recordAreaLength=sum(8+objectLength)"
+    }
+  },
+  "innerCapsule": {
+    "profileId": "QV-INNER-CAPSULE-v1",
+    "descriptorSchemaPath": "docs/schema/v3/m2/inner-capsule-descriptor.schema.json",
+    "descriptorSchema": "quantum-vault-inner-capsule-descriptor/v3",
+    "descriptorSchemaSha3_512": "9c362cf6be2d5aaa7ca88d9f6bb1b282429a9003647a1f4eeb750725e6d057fbc997d89e5f6b7ffde97a1680f785092548abb939b9c5d449a3df723fc172c5b3",
+    "header": {
+      "fixedBytes": 32,
+      "fields": [
+        { "offset": 0, "bytes": 4, "name": "magic", "encoding": "ASCII", "value": "QVIC" },
+        { "offset": 4, "bytes": 2, "name": "formatGeneration", "encoding": "UINT16_BE", "value": 3 },
+        { "offset": 6, "bytes": 2, "name": "flags", "encoding": "UINT16_BE", "value": 0 },
+        { "offset": 8, "bytes": 4, "name": "descriptorLength", "encoding": "UINT32_BE" },
+        { "offset": 12, "bytes": 2, "name": "shareLength", "encoding": "UINT16_BE", "value": 41 },
+        { "offset": 14, "bytes": 2, "name": "reserved", "encoding": "UINT16_BE", "value": 0 },
+        { "offset": 16, "bytes": 8, "name": "closureCarrierLength", "encoding": "UINT64_BE" },
+        { "offset": 24, "bytes": 8, "name": "fragmentLength", "encoding": "UINT64_BE" }
+      ]
+    },
+    "bodyOrder": [
+      "canonicalInnerCapsuleDescriptor[descriptorLength]",
+      "QVSH[shareLength]",
+      "QVCL[closureCarrierLength]",
+      "QVFR[fragmentLength]"
+    ],
+    "merkleProofEncoding": "lowercase-hex-of-existing-binary-proof-u8-siblingCount-followed-by-siblingCount-64-byte-hashes",
+    "merkleProofGrammar": "decode lowercase hex to exactly 1+64*siblingCount bytes, where the first byte is siblingCount in 0..8 and siblings are in the existing bottom-up QV RFC-9162-inspired proof order; the capsule index and authenticated cohort leafCount determine left/right position and exact expected sibling count",
+    "equalityRules": [
+      "descriptor.capsuleIndex equals descriptor.merkleLeaf.capsuleIndex",
+      "descriptor.cohortRef equals the parsed custody cohort identity",
+      "descriptor.recoveryRouteRef equals cohort.recoveryRouteRef and the parsed route identity",
+      "descriptor.closureRef equals the QVCL closure identity",
+      "descriptor.packageSnapshotRef equals the QVCL snapshot identity",
+      "descriptor.merkleLeaf is canonical and its stateRef equals cohort.stateRef",
+      "descriptor.merkleProofHex verifies descriptor.merkleLeaf against cohort.rootDescriptor",
+      "QVSH coordinate and length equal descriptor.merkleLeaf shareCoordinate and shareLength",
+      "QVSH profile equals descriptor.shareProfileId and cohort.shareProfileId",
+      "QVSH commitment equals descriptor.merkleLeaf.shareDigest",
+      "QVFR index and length equal descriptor.merkleLeaf fragmentIndex and fragmentLength",
+      "QVFR profile and geometry equal descriptor.fragmentProfileId and cohort fragment profile/count/recovery count",
+      "QVFR commitment equals descriptor.merkleLeaf.fragmentDigest",
+      "descriptor.merkleLeaf capsuleIndex plus one equals its shareCoordinate and its capsuleIndex equals its fragmentIndex"
+    ],
+    "stage9FailurePrecedence": [
+      { "order": 1, "phase": "standalone-framing", "failureResult": "format-invalid", "rule": "before any typed-identity calculation or relationship join, strictly parse the exact QVIC descriptor QVSH QVFR QVCL closure snapshot and every QVCL inventory record with closed schema semantic validation checked bounds canonical bytes and exact EOF; QVEN duplicate slotId or duplicate threshold-recovery recoveryRouteRef is envelope format-invalid here and never a join-12 context failure" },
+      { "order": 2, "phase": "inventory-identity-and-cardinality", "failureResult": "fixity-failed", "rule": "recompute every QVCL inventory-record typed identity and require exact one-to-one inventory cardinality; a missing extra duplicate aliased identity-mismatched or root-unreachable inventory record fails before relationship joins, while nonpackage terminals receive only type/location eligibility here and never require stage-9 bytes" },
+      { "order": 3, "phase": "closed-reference-graph", "failureResult": "context-mismatch", "rule": "apply the closed semantic validators reference paths root-seeded traversal terminal rules and complete-edge Kahn cycle check; an unlisted type or path forbidden control dependency path or type mismatch cycle mutable latest network lookup or local trust pin fails before relationship joins" },
+      { "order": 4, "phase": "ordered-joins", "failureResult": "per-subcheck", "rule": "execute stage9JoinOrder by increasing order and within each entry by increasing suborder; stop at the first failing subcheck and return its exact failureResult; no later subcheck provider call secret work disclosure-floor count or plaintext callback is permitted" }
+    ],
+    "stage9JoinOrder": [
+      {
+        "order": 1,
+        "subchecks": [
+          { "suborder": 1, "kind": "typed-identity-recomputation", "failureResult": "fixity-failed", "rule": "recompute recovery-closure-id/v1 from the exact QVCL canonicalRecoveryClosure bytes and require descriptor.closureRef equality" }
+        ]
+      },
+      {
+        "order": 2,
+        "subchecks": [
+          { "suborder": 1, "kind": "typed-identity-recomputation", "failureResult": "fixity-failed", "rule": "recompute package-snapshot-id/v1 from the exact QVCL canonicalArchivePackageSnapshot bytes and require descriptor.packageSnapshotRef equality" }
+        ]
+      },
+      {
+        "order": 3,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require closure.requiredRoots roles to be exactly cohort envelope recovery-route representation-manifest state in rootRoleOrdering" },
+          { "suborder": 2, "kind": "authenticated-reference-equality", "failureResult": "context-mismatch", "rule": "require snapshot.criticalRoots to be byte-identical to closure.requiredRoots" }
+        ]
+      },
+      {
+        "order": 4,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-reference-equality", "failureResult": "context-mismatch", "rule": "require requiredRoots[cohort].reference = descriptor.cohortRef = the already identity-authenticated QVCL custody-cohort record reference" }
+        ]
+      },
+      {
+        "order": 5,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-reference-equality", "failureResult": "context-mismatch", "rule": "require requiredRoots[state].reference = cohort.stateRef = descriptor.merkleLeaf.stateRef = the already identity-authenticated QVCL archive-state record reference" }
+        ]
+      },
+      {
+        "order": 6,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-reference-equality", "failureResult": "context-mismatch", "rule": "require requiredRoots[recovery-route].reference = descriptor.recoveryRouteRef = cohort.recoveryRouteRef = the already identity-authenticated QVCL recovery-route record reference" },
+          { "suborder": 2, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require recoveryRoute.recoverySecretProfileId = cohort.recoverySecretProfileId" }
+        ]
+      },
+      {
+        "order": 7,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-reference-equality", "failureResult": "context-mismatch", "rule": "require requiredRoots[envelope].reference = state.envelopeRef = the already identity-authenticated QVCL QVEN record reference" },
+          { "suborder": 2, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require state.cryptoSuiteId = envelope.manifest.cryptoSuiteId" }
+        ]
+      },
+      {
+        "order": 8,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-reference-equality", "failureResult": "context-mismatch", "rule": "require requiredRoots[representation-manifest].reference = state.representationManifestRef = the already identity-authenticated QVCL representation-manifest record reference" }
+        ]
+      },
+      {
+        "order": 9,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require closure.archiveId = state.archiveId = cohort.archiveId = recoveryRoute.archiveId = envelope.manifest.archiveId" }
+        ]
+      },
+      {
+        "order": 10,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-reference-equality", "failureResult": "context-mismatch", "rule": "require state.payloadRef = envelope.manifest.payloadRef; QVPL does not yet exist and no payload identity is recomputed at stage 9" }
+        ]
+      },
+      {
+        "order": 11,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require state.representationProfileId = QV-PRIVATE-REPRESENTATION-v1" },
+          { "suborder": 2, "kind": "authenticated-reference-equality", "failureResult": "context-mismatch", "rule": "require state.representationManifestRef = requiredRoots[representation-manifest].reference = the already identity-authenticated QVCL representation-manifest record reference; QVRP is not authenticated or inspected at stage 9" }
+        ]
+      },
+      {
+        "order": 12,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "after standalone QVEN parsing has already rejected duplicate route slots, require exactly one threshold-recovery slot whose recoveryRouteRef equals descriptor.recoveryRouteRef" },
+          { "suborder": 2, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require recoveryRoute.thresholdSlotSuiteId = the unique threshold-recovery slot.slotSuiteId" }
+        ]
+      },
+      {
+        "order": 13,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require cohort.distributionNonce = descriptor.merkleLeaf.distributionNonce" },
+          { "suborder": 2, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require cohort.rootDescriptor.leafCount = cohort.shareCount = cohort.fragmentCount = cohort.outputCardinality" },
+          { "suborder": 3, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require descriptor.shareProfileId = cohort.shareProfileId and QVSH coordinate = descriptor.merkleLeaf.shareCoordinate" },
+          { "suborder": 4, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require descriptor.fragmentProfileId = cohort.fragmentProfileId and QVFR recoveryCount and fragmentCount equal cohort.fragmentRecoveryCount and cohort.fragmentCount; require QVFR blockCount body length and originalLength to satisfy their standalone internal formula only, without comparing to a not-yet-reconstructed QVPL" },
+          { "suborder": 5, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require descriptor.capsuleIndex = descriptor.merkleLeaf.capsuleIndex = QVFR.fragmentIndex and QVSH.coordinate = descriptor.capsuleIndex+1" },
+          { "suborder": 6, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require cohort.indexProfileId = QV-CONTIGUOUS-CAPSULE-INDEX-v1 and descriptor share and fragment lengths equal the authenticated leaf lengths and exact QVSH QVFR byte lengths" }
+        ]
+      },
+      {
+        "order": 14,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "for the personal branch require cohort.participantSetRef=null and cohort.ceremonyResultRef=null" },
+          { "suborder": 2, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "for the personal branch require leaf.holderKind=personal and leaf.participantSetRef leaf.participantId leaf.participantAuthenticationKeyRef all null" },
+          { "suborder": 3, "kind": "profile-eligibility", "failureResult": "context-mismatch", "rule": "for the personal branch require cohort.shareEpoch=0; later state-rebind and refresh epochs are not admitted by this M2 profile" },
+          { "suborder": 4, "kind": "carrier-conditional-authenticated-equality", "failureResult": "context-mismatch", "rule": "for QVCS only require the already authenticated QVSP participantBindingKind=0 and participantSetReferenceDigest and participantId all zero; QVCT has no QVSP and this subcheck is skipped without synthesizing zero bytes" }
+        ]
+      },
+      {
+        "order": 15,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "for the participant branch require cohort.participantSetRef and cohort.ceremonyResultRef both non-null" },
+          { "suborder": 2, "kind": "authenticated-reference-equality", "failureResult": "context-mismatch", "rule": "for the participant branch require leaf.holderKind=participant and leaf.participantSetRef=cohort.participantSetRef with non-null participantId and participantAuthenticationKeyRef" },
+          { "suborder": 3, "kind": "carrier-conditional-authenticated-equality", "failureResult": "context-mismatch", "rule": "for QVCS only require the already authenticated QVSP participantBindingKind=1 and participantSetReferenceDigest and participantId equal the leaf; QVCT has no QVSP and this subcheck is skipped without synthesizing a binding" }
+        ]
+      },
+      {
+        "order": 16,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "for a participant leaf require participantSet.archiveId = state.archiveId = cohort.archiveId" },
+          { "suborder": 2, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require participantSet.participants.length <= cohort.outputCardinality" },
+          { "suborder": 3, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "resolve cohort.participantSetRef and require exactly one participant with participantId=leaf.participantId and authenticationKeyRef=leaf.participantAuthenticationKeyRef" }
+        ]
+      },
+      {
+        "order": 17,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-reference-equality", "failureResult": "context-mismatch", "rule": "for a participant cohort require cohort.ceremonyResultRef = the already identity-authenticated QVCL ceremony-result record reference" },
+          { "suborder": 2, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require ceremony archiveId stateRef participantSetRef recoveryRouteRef distributionNonce rootDescriptor custodySchemeId indexProfileId shareEpoch shareProfileId shareThreshold shareCount fragmentProfileId fragmentRecoveryCount fragmentCount and outputCardinality to equal the cohort fields exactly" }
+        ]
+      },
+      {
+        "order": 18,
+        "subchecks": [
+          { "suborder": 1, "kind": "profile-eligibility", "failureResult": "context-mismatch", "rule": "for a participant cohort require ceremony.ceremonyKind=dealer-genesis; state-rebind is reserved for a later ADR-110/M4 profile and is ineligible for this M2 closure without any authorization approval or share-reuse inference" },
+          { "suborder": 2, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "for dealer-genesis require predecessorCohortRef=null predecessorShareEpoch=null and ceremony.shareEpoch=cohort.shareEpoch=0" }
+        ]
+      },
+      {
+        "order": 19,
+        "subchecks": [
+          { "suborder": 1, "kind": "authenticated-reference-equality", "failureResult": "context-mismatch", "rule": "require state.publicDescriptionRef null or exactly resolved by the already closed QVCL traversal" },
+          { "suborder": 2, "kind": "profile-eligibility", "failureResult": "context-mismatch", "rule": "require state.archiveApprovalPolicyRef=null and state.governanceRootRef=null; this personal closure makes no authority approval or governance claim" }
+        ]
+      },
+      {
+        "order": 20,
+        "subchecks": [
+          { "suborder": 1, "kind": "commitment-recomputation", "failureResult": "fixity-failed", "rule": "recompute the exact QVSH commitment and require descriptor.merkleLeaf.shareDigest equality" },
+          { "suborder": 2, "kind": "commitment-recomputation", "failureResult": "fixity-failed", "rule": "recompute the exact QVFR commitment and require descriptor.merkleLeaf.fragmentDigest equality" },
+          { "suborder": 3, "kind": "merkle-proof-recomputation", "failureResult": "fixity-failed", "rule": "recompute the canonical Merkle leaf and verify the exact proof against cohort.rootDescriptor" }
+        ],
+        "successEffect": "only after all stage-9 preconditions and subchecks succeed is this capsule eligible for stage-10 disclosure-floor counting"
+      }
+    ],
+    "limits": {
+      "headerAndDescriptorMaximumBytes": 1048576,
+      "descriptorMaximumBytes": 1048544,
+      "shareBytes": 41,
+      "closureCarrierMaximumBytes": 68190192,
+      "fragmentMaximumBytes": 8590659620,
+      "innerCapsuleMaximumBytes": 8659898429,
+      "geometryInvariant": "exactTotal=32+descriptorLength+41+closureCarrierLength+fragmentLength"
+    }
+  },
+  "recoveryExecution": {
+    "providerPreflight": {
+      "stage": 5,
+      "timing": "after explicit local authorization and before candidate-private consistency carrier-dependent ML-KEM matrix reconstruction Shamir reconstruction KMAC AES-KW or AES-GCM secret work",
+      "inputs": "carrier-and-candidate-independent public preflight material only; deterministic operations use fixed public known-answer tuples, while random-bytes and randomized ML-KEM encapsulation use fresh throwaway capability or self-consistency probes over fixed public nonsecret parameters; no archive carrier candidate key recovery secret share fragment KEK DEK or payload byte influences the result",
+      "deterministicKatRule": "KMAC AES-KW AES-GCM decryption and deterministic ML-KEM seed-expansion checks use exact fixed public KAT inputs and exact expected outputs; a mismatch is provider-failure and no artifact-dependent work begins",
+      "randomizedProbeRule": "random-bytes receives one exact 40-octet request and only the returned byte type and exact length are checked before immediate discard; randomized ML-KEM encapsulation uses the fixed public KAT encapsulation key, requires an exact 1568-octet ciphertext and 32-octet shared secret, decapsulates with the matching fixed public-test decapsulation key, and constant-time compares the two 32-octet values; neither randomized output is compared with a fixed expected value or retained",
+      "randomnessClaim": "the throwaway probes establish only that the selected provider surface returns the required shapes and a self-consistent pairwise result in this invocation; they do not establish entropy quality unpredictability independence health or provider trust, which remain separate provider-qualification obligations",
+      "qvctCallCounts": {
+        "random-bytes": 1,
+        "kmac256-l256": 5,
+        "kmac256-l64": 1,
+        "aes-256-kw-unwrap-32": 1,
+        "aes-256-gcm-encrypt": 1,
+        "aes-256-gcm-decrypt": 2
+      },
+      "qvctCoverage": "one complete threshold-and-payload deterministic tuple plus one local rollback-spool tuple and one throwaway randomness capability probe: one exact 40-octet random-bytes request with type and length validation but no fixed-value comparison; threshold KEK; AES-KW unwrap; slot-tag key and tag; payload encryption key IV key and nonce prefix; one detached-tag payload-record AES-GCM authentication; one spool-record AES-GCM encrypt/decrypt round trip",
+      "qvcsCallCounts": {
+        "random-bytes": 1,
+        "ml-kem-1024-seed-expand": 1,
+        "ml-kem-1024-encapsulate": 1,
+        "ml-kem-1024-decapsulate": 1,
+        "kmac256-l256": 9,
+        "kmac256-l64": 2,
+        "aes-256-kw-unwrap-32": 1,
+        "aes-256-gcm-encrypt": 1,
+        "aes-256-gcm-decrypt": 3
+      },
+      "qvcsCoverage": "the QVCT deterministic and throwaway tuples plus one sealed-carrier tuple covering deterministic seed expansion, one fresh throwaway randomized ML-KEM pairwise encapsulation and decapsulation self-consistency check, keyCheck record-root IV-key nonce-prefix record-key, and one detached-tag sealed-record AES-GCM authentication",
+      "successRetention": "retain only the fixed public nonsecret test constants ek dk ciphertext and shared secret from the ML-KEM KAT for sealed key-candidate dummy scheduling; their algorithmic private-key/shared-secret roles do not make these published test values secret and they can never qualify an artifact candidate; wipe all other preflight outputs before artifact-dependent work",
+      "failureResult": "provider-failure",
+      "laterExceptionRule": "no provider operation after this preflight may return provider-failure and no fallback provider retry or algorithm substitution is permitted; threshold KMAC or AES-KW exceptions normalize to slot-authentication-failed, payload KMAC or AES-GCM exceptions normalize to payload-authentication-failed, and rollback-spool CSPRNG AES-GCM filesystem I/O tag source-binding or cleanup exceptions normalize to staging-failed; QVCS publicly coarsens all three results to locked-or-corrupt"
+    },
+    "ephemeralRollbackSpool": {
+      "scope": "transaction-local implementation mechanism only; never an archive object format identity trust root or portable dependency",
+      "keyAndNonce": "for each spool request one fresh qualified CSPRNG 40-octet output, use octets 0..31 as the AES-256-GCM key and octets 32..39 as a unique nonce prefix, append UINT32_BE(recordIndex), never persist the key or reuse the key/prefix pair",
+      "records": "split exact staged bytes into increasing records of at most 1048576 plaintext octets; each record stores UINT32_BE index UINT32_BE plaintextLength ciphertext of identical length and a detached 16-octet tag; exact recordCount and EOF are transaction metadata authenticated in every AAD",
+      "aadContext": {
+        "contextId": "localRollbackSpoolRecordAad",
+        "encoding": "QVHF-v1",
+        "purposeId": "local-spool-record-aad/v1",
+        "maximumFrameBytes": 276,
+        "fields": [
+          { "id": 1, "type": "ASCII_ID", "source": "spoolPurpose", "allowedValues": ["authenticated-qvfr-from-qvcs-pass2", "validated-qvrp-before-stage12-release", "reconstructed-qvpl-before-payload-authentication"] },
+          { "id": 2, "type": "OCTETS", "source": "sourceBindingSha3_512", "exactBytes": 64 },
+          { "id": 3, "type": "UINT64", "source": "recordIndex", "minimum": 0, "maximum": 16385 },
+          { "id": 4, "type": "UINT64", "source": "recordCount", "minimum": 1, "maximum": 16386, "greaterThanField": 3 },
+          { "id": 5, "type": "UINT64", "source": "currentRecordPlaintextLength", "minimum": 1, "maximum": 1048576 },
+          { "id": 6, "type": "UINT64", "source": "totalPlaintextLength", "minimum": 1, "maximum": 17181311000 }
+        ],
+        "geometry": "recordCount=ceil(totalPlaintextLength/1048576); recordIndex<recordCount; currentRecordPlaintextLength=1048576 for every nonfinal record and totalPlaintextLength-recordIndex*1048576 for the final record",
+        "purposeLimits": [
+          { "spoolPurpose": "authenticated-qvfr-from-qvcs-pass2", "totalPlaintextMaximumBytes": 8590659620, "recordCountMaximum": 8193, "recordIndexMaximum": 8192 },
+          { "spoolPurpose": "validated-qvrp-before-stage12-release", "totalPlaintextMaximumBytes": 17179869184, "recordCountMaximum": 16384, "recordIndexMaximum": 16383 },
+          { "spoolPurpose": "reconstructed-qvpl-before-payload-authentication", "totalPlaintextMaximumBytes": 17181311000, "recordCountMaximum": 16386, "recordIndexMaximum": 16385 }
+        ],
+        "sourceIdentityBinding": "field 2 is a purpose-specific source binding: for authenticated-qvfr-from-qvcs-pass2 use the complete raw FIPS-202 SHA3-512 identity of the exact pass-one QVCS carrier; for validated-qvrp-before-stage12-release use the complete raw FIPS-202 SHA3-512 identity of the exact pass-one QVPL frame; for reconstructed-qvpl-before-payload-authentication decode the already independently authenticated state.payloadRef and identical envelope.manifest.payloadRef QV-DIGEST-SHA3-512-v1 digestValue as exactly 64 octets before order 3 and later recompute payload-id/v1 from the exact complete QVPL at order 4",
+        "providerCompositionBindings": [
+          "docs/schema/v3/registry/provider-operations.json#aes-256-gcm-encrypt/local-rollback-spool-records-v1",
+          "docs/schema/v3/registry/provider-operations.json#aes-256-gcm-decrypt/local-rollback-spool-records-v1"
+        ]
+      },
+      "purposes": ["authenticated-qvfr-from-qvcs-pass2", "validated-qvrp-before-stage12-release", "reconstructed-qvpl-before-payload-authentication"],
+      "filesystem": "platform-neutral requirement: exclusive creation of a non-following regular storage object inside a private transaction-owned namespace with link alias replacement and source-change rejection, ciphertext-only contents, and no externally visible rename before policy release; POSIX maps this to an exclusively created mode-0600 no-follow regular file and a private directory, while a runtime without an equivalent ownership isolation replacement-detection and cleanup guarantee is unsupported",
+      "qvfrSchedule": "during QVCS outer pass two authenticate QVIC and encrypt each exact authenticated QVFR into its own authenticated-qvfr-from-qvcs-pass2 spool with ceil(fragmentLength/1048576) AES-GCM encrypt calls; at stage11 order 3 use zero-based spoolRecordIndex as the outer loop and increasing admitted fragmentIndex as the inner loop, where the lowest recoveryCount fragments are the basis and all later fragments are extras; for each batch decrypt and retain every basis record exactly once, reconstruct each exact tentative QVPL byte range and immediately encrypt it into one reconstructed-qvpl-before-payload-authentication spool in increasing output-record order, then decrypt each extra record exactly once and compare its expected re-encoding on the fly; wipe the complete batch before the next index; QVCT instead re-reads its public sources only after complete same-source SHA3-512 equality but uses the identical encrypted tentative-QVPL output spool; no raw reconstructed QVPL byte may be persisted",
+      "qvplSchedule": "before order 3 obtain field-2 bytes only by strict decoding of the identical independently authenticated state.payloadRef and envelope.manifest.payloadRef digestValue; encrypt exactly ceil(originalLength/1048576) increasing reconstructed QVPL records at order 3 under one fresh spool key; decrypt those exact byte-identical nonce AAD ciphertext and tag tuples exactly once at order 4 for strict framing EOF identity and context validation, exactly once at order 8 while authenticating payload records, and for large payload only exactly once more at order 9 while reauthenticating and validating/staging QVRP; small order 9 uses the bounded authenticated memory from order 8 and performs zero QVPL-spool decryptions; replacement framing source-binding tag or cleanup failure rolls back all dependent state",
+      "qvplSourceChangeRule": "after the final order-3 record close the writer and freeze the exact complete ciphertext-spool byte length EOF and raw SHA3-512; retain one already-open non-following handle when the platform permits, otherwise reopen only through the private transaction namespace with the filesystem identity checks; at orders 4 8 and large-only 9 require exact record framing order count lengths tags EOF and complete ciphertext-spool SHA3-512 equality with the frozen value; byte-identical replacement is semantically the same source, while any other change is staging-failed and invalidates every derived plaintext buffer QVRP spool and pending output before release",
+      "qvfrBoundedScratch": "before the first stage11 order-3 source-spool provider call or reconstructed-QVPL spool encryption, checked arithmetic must prove that the sum of all simultaneously live basis-record plaintext lengths plus max(one output working record length, one extra-record plaintext length) is at most the ADR-008 9437184-byte tracked-live-secret ceiling and that every individual allocation is at most 1048576 bytes; otherwise return resource-limit with zero order-3 source-spool decryptions and zero order-3 output-spool encryptions; no implementation may retain one maximum-size plaintext record for every admitted fragment; tentative QVPL storage is only the ciphertext of the reconstructed-qvpl-before-payload-authentication authenticated rollback spool, never raw QVPL QVRP or representation plaintext, and remains uncommittable until stage11 order 4 recomputes exact EOF payloadId and context",
+      "qvfrFailureSchedule": "all same-context fragment spools have identical recordCount; if a local-spool pre-provider framing source-binding or replacement check first fails at batch r and ordered admitted-fragment position p, exactly r*admittedFragmentCount+p earlier source-spool decryptions completed; if the provider or tag check is attempted and fails there, exactly r*admittedFragmentCount+p+1 were attempted; immediately wipe the held batch, roll back the tentative QVPL source, schedule no later spool decrypt or matrix work, and return staging-failed internally with QVCS public coarsening; authenticated extra-fragment byte mismatches instead accumulate through every later batch and return one fixity-failed only after the complete fixed schedule",
+      "qvplFailureSchedule": "order-3 reconstructed-QVPL spool records are encrypted only after the corresponding complete output record is reconstructed and all earlier source-spool calls and matrix work succeeded; failure before output provider entry leaves exactly the number of earlier complete output records encrypted, failure in output record r attempts exactly r+1 output encryptions, and either case destroys the output key and rolls back all ciphertext with no order-4-or-later call; at orders 4 8 and large-only 9, pre-provider replacement framing or AAD-source-binding failure before record r leaves exactly r earlier QVPL-spool decryptions completed in that order, while an attempted tag or provider failure makes r+1 attempts, then wipes plaintext and keys and performs no later record or stage; every repeated decryption is permitted only for the byte-identical nonce AAD ciphertext and tag tuple created at order 3",
+      "qvrpSchedule": "for payload plaintext above 8388608 bytes stage11 order 9 QVPL pass two tees each authenticated plaintext byte simultaneously into the streaming QVRP validator and a distinct AES-GCM rollback spool with ceil(qvrpLength/1048576) encrypt calls; the spool remains ineligible and uncommittable until complete QVRP validation and pass-one/pass-two source SHA3-512 equality succeed, otherwise discard it; stage12 decrypts records exactly once directly into the exclusive no-follow final-output transaction with the same number of calls and reparses framing before commit",
+      "failureResult": "any post-preflight spool randomness AES-GCM I/O tag source-binding or cleanup failure is staging-failed internally and also publicly for QVCT, but locked-or-corrupt for QVCS; cancellation and checked resource limits retain their global classes",
+      "cleanup": "on failure cancellation or startup crash recovery best-effort wipe every in-memory key nonce and plaintext buffer, close handles, and delete or quarantine the ciphertext spool; on a successful release path first validate every final byte and exact EOF while the final-output transaction remains uncommitted, then close and delete the source spool and wipe its key, and only after that required cleanup succeeds atomically commit final output; cleanup failure keeps final output uncommitted, rolls it back, returns the mapped staging failure, wipes the key, and leaves any undeletable orphan encrypted and quarantined for later deletion",
+      "plaintextPolicy": "no raw QVCS outer plaintext QVFR reconstructed QVPL QVRP entry or representation metadata is written to a temporary file and no external consumer callback occurs before stage12"
+    },
+    "originAnchorPolicy": {
+      "evaluationStage": 10,
+      "personalLocalInput": "RecoveryIntent is non-artifact deployment-local input with exactly one expectedStateRef typed reference independently obtained before this recovery attempt; compare it to the stage-9 authenticated state reference",
+      "governedAlternative": "an explicitly adopted portable deployment-local governance root may anchor a later governed profile; package-carried self-assertion alone is unanchored and the M2 personal profile defines no governance bootstrap",
+      "missingOrMismatchResult": "unanchored",
+      "effect": "an unanchored cold import may be structurally inspected or quarantined but is not counted for reconstruction and cannot enter stage 11 perform Shamir secret work auto-extract or release plaintext",
+      "trustBoundary": "no vendor CA server network directory live policy service or package-carried key can supply this anchor implicitly"
+    },
+    "stage11Order": [
+      {
+        "order": 1,
+        "name": "same-context-aggregation-and-deduplication",
+        "secretWork": false,
+        "providerCallCounts": {},
+        "subchecks": [
+          { "suborder": 1, "failureResult": "context-mismatch", "rule": "sort stage-10 eligible capsules by capsuleIndex and require closureRef packageSnapshotRef archive state cohort shareEpoch payloadRef recoveryRouteRef share profile fragment profile and complete threshold fragment originalLength blockCount and source geometry equality across the collection" },
+          { "suborder": 2, "failureResult": "context-mismatch", "rule": "for one capsuleIndex coordinate or fragmentIndex accept an exact byte-identical duplicate only once and reject any different authenticated QVIC QVSH or QVFR bytes at that index; fail the complete attempt without subset search" }
+        ],
+        "successEffect": "freeze one immutable deduplicated collection in increasing capsuleIndex coordinate and fragmentIndex order"
+      },
+      {
+        "order": 2,
+        "name": "coverage-counts-before-secret-work",
+        "secretWork": false,
+        "providerCallCounts": {},
+        "subchecks": [
+          { "suborder": 1, "counter": "eligibleDistinctFragmentCount", "failureResult": "insufficient-fragment-coverage", "rule": "finalize eligibleDistinctFragmentCount and require it to be at least cohort.fragmentRecoveryCount" },
+          { "suborder": 2, "counter": "eligibleDistinctShareCount", "failureResult": "insufficient-share-coverage", "rule": "only after fragment coverage succeeds finalize eligibleDistinctShareCount and require it to be at least cohort.shareThreshold" }
+        ],
+        "simultaneousFailureRule": "if both counts are short the terminal first failure is insufficient-fragment-coverage; both checks are count and context work only and occur before every stage11 order-3-or-later matrix operation Shamir interpolation KMAC AES-KW payload AES-GCM or local-spool provider call; provider-preflight and carrier-authentication calls completed at earlier global stages remain counted separately"
+      },
+      {
+        "order": 3,
+        "name": "fragment-reconstruction",
+        "secretWork": false,
+        "providerCallCounts": { "qvcs-local-spool-aes-256-gcm-decrypt": "sourceSpoolRecordCount*admittedFragmentCount where sourceSpoolRecordCount=ceil(fragmentLength/1048576)", "qvct-local-spool-aes-256-gcm-decrypt": 0, "local-spool-aes-256-gcm-encrypt-reconstructed-qvpl": "qvplSpoolRecordCount where qvplSpoolRecordCount=ceil(originalLength/1048576)" },
+        "action": "select the lowest cohort.fragmentRecoveryCount distinct authenticated fragment indices and reconstruct the exact padded QVPL source with the frozen GF(0x11d) matrix using recoveryExecution.ephemeralRollbackSpool.qvfrSchedule, qvfrBoundedScratch, and qvfrFailureSchedule",
+        "subchecks": [
+          { "suborder": 1, "failureResult": "fixity-failed", "rule": "before truncation require every reconstructed virtual tail byte from originalLength through paddedSourceLength-1 to be zero" },
+          { "suborder": 2, "failureResult": "fixity-failed", "rule": "re-encode and full-byte constant-time compare every authenticated extra fragment in increasing fragmentIndex without early exit, OR all byte differences into one irreversible mismatch bit, traverse exactly extraFragmentCount complete bodies and return one fixity-failed only after all extras; expose no index and perform no subset search" }
+        ],
+        "successEffect": "retain the exact reconstructed QVPL frame only as the immutable authenticated reconstructed-qvpl-before-payload-authentication ciphertext spool bound to the independently authenticated expected payloadRef digest; QVCS source QVFR bytes came only through authenticated local-spool decryptions and QVCT bytes came from a complete same-source-SHA3-512-revalidated public source; no raw QVPL persistence and no payload plaintext exists"
+      },
+      {
+        "order": 4,
+        "name": "payload-frame-preflight-identity-and-context",
+        "secretWork": false,
+        "providerCallCounts": { "local-spool-aes-256-gcm-decrypt-reconstructed-qvpl": "qvplSpoolRecordCount" },
+        "subchecks": [
+          { "suborder": 1, "failureResult": "resource-limit", "rule": "with checked wide arithmetic require the reconstructed QVPL complete frame control region record count ciphertext aggregate and per-record lengths to fit ADR-008 and ADR-009 exact bounds before allocation narrowing identity calculation or secret work" },
+          { "suborder": 2, "failureResult": "format-invalid", "rule": "strictly parse QVPL magic frameVersion=1 reserved=0 exact prefix and record geometry contiguous indices strict canonical closed payload header member types and non-suite values and exact EOF; framing or canonicality failure precedes suite selection and identity" },
+          { "suborder": 3, "failureResult": "unsupported-suite", "rule": "require payload header cryptoSuiteId and payloadSuiteId to be the registered proposed-disabled ADR-009 values; selector mismatch is unsupported-suite rather than a generic schema failure" },
+          { "suborder": 4, "failureResult": "context-mismatch", "rule": "require the exact parsed QVPL frame byte length through exact EOF to equal the identical authenticated QVFR originalLength fixed at stage11 order 1" },
+          { "suborder": 5, "failureResult": "fixity-failed", "rule": "recompute payload-id/v1 from the exact complete QVPL frame and require equality with both state.payloadRef and envelope.manifest.payloadRef" },
+          { "suborder": 6, "failureResult": "context-mismatch", "rule": "require payloadHeader.archiveId = closure.archiveId = state.archiveId = envelope.manifest.archiveId" },
+          { "suborder": 7, "failureResult": "context-mismatch", "rule": "require payloadHeader.representationRootRef = state.representationManifestRef = the already identity-authenticated QVCL representation-manifest record reference" }
+        ],
+        "successEffect": "payload framing identity archive and representation context are fixed before recovery-secret reconstruction or payload decryption; retain only the same encrypted QVPL spool and validated nonsecret framing metadata"
+      },
+      {
+        "order": 5,
+        "name": "share-reconstruction",
+        "secretWork": true,
+        "providerCallCounts": {},
+        "action": "select the lowest cohort.shareThreshold distinct authenticated coordinates and interpolate the exact 32-byte recovery secret at zero with the frozen GF(0x11b) formula",
+        "subchecks": [
+          { "suborder": 1, "failureResult": "fixity-failed", "rule": "evaluate the unique degree-less-than-threshold interpolant at every authenticated extra coordinate in increasing order without early exit, full-byte constant-time compare all 32 bytes, OR all differences into one irreversible mismatch bit, execute exactly extraShareCount evaluations and 32*extraShareCount byte comparisons and return one fixity-failed only after all extras; expose no coordinate and perform no subset search" }
+        ],
+        "failureCleanup": "best-effort wipe the recovery secret interpolant coefficients basis and extra-share work buffers"
+      },
+      {
+        "order": 6,
+        "name": "threshold-slot-open",
+        "secretWork": true,
+        "providerCallCounts": { "kmac256-l256": 1, "aes-256-kw-unwrap-32": 1 },
+        "subchecks": [
+          { "suborder": 1, "failureResult": "slot-authentication-failed", "rule": "derive the exact route-bound KEK with one KMAC256-L256 call and AES-KW unwrap the unique already selected 40-byte threshold-slot wrapped DEK with one call; provider exception invalid output length or RFC-3394 integrity failure accepts no DEK and permits no fallback retry" }
+        ],
+        "successEffect": "retain one transaction-scoped 32-byte candidate DEK that remains unaccepted until stage11 order 7"
+      },
+      {
+        "order": 7,
+        "name": "complete-slot-set-authentication",
+        "secretWork": true,
+        "providerCallCounts": { "kmac256-l256": 2 },
+        "subchecks": [
+          { "suborder": 1, "failureResult": "slot-authentication-failed", "rule": "derive KslotTag and recompute the tag over the exact complete canonical envelope manifest using two KMAC256-L256 calls then require exact 32-byte outputs and constant-time compare all 32 tag bytes; exception length or mismatch accepts no DEK and permits no fallback retry" }
+        ],
+        "successEffect": "only now mark the candidate DEK authenticated for this exact archive payload and complete slot set"
+      },
+      {
+        "order": 8,
+        "name": "payload-record-authentication",
+        "secretWork": true,
+        "providerCallCounts": { "local-spool-aes-256-gcm-decrypt-reconstructed-qvpl": "qvplSpoolRecordCount", "kmac256-l256": 2, "kmac256-l64": 1, "aes-256-gcm-decrypt": "recordCount" },
+        "subchecks": [
+          { "suborder": 1, "failureResult": "payload-authentication-failed", "rule": "derive payload Kenc Kiv and nonce prefix with the exact three KMAC calls then authenticate every QVPL record in increasing recordIndex using exact ADR-009 nonce AAD ciphertext and detached tag; stop after first failure f with f+1 GCM attempts wipe and rollback, no fallback retry and no externally observable plaintext callback" }
+        ],
+        "stagingRule": "at most 8388608 plaintext bytes retain bounded non-release memory; above that limit authenticate and discard pass one while retaining the immutable encrypted source and keys inside the rollback transaction",
+        "sourceBinding": "for every payload decrypt the authenticated reconstructed-QVPL spool byte-identically; for a large payload compute raw FIPS-202 SHA3-512 over the exact QVPL source during pass one and require a byte-for-byte third spool read plus equal raw SHA3-512 during pass two before any QVRP staging transaction may commit",
+        "successEffect": "all QVPL records are authenticated but no representation byte is externally released"
+      },
+      {
+        "order": 9,
+        "name": "representation-validation-and-staging",
+        "secretWork": true,
+        "providerCallCounts": { "small": { "local-spool-aes-256-gcm-decrypt-reconstructed-qvpl": 0 }, "large": { "local-spool-aes-256-gcm-decrypt-reconstructed-qvpl": "qvplSpoolRecordCount", "aes-256-gcm-decrypt": "recordCount", "local-spool-aes-256-gcm-encrypt-validated-qvrp": "ceil(qvrpLength/1048576)" } },
+        "subchecks": [
+          { "suborder": 1, "failureResult": "payload-authentication-failed", "rule": "for a large payload decrypt every reconstructed-QVPL spool record for the third and final time using the byte-identical nonce AAD ciphertext and tag tuple, reauthenticate every payload record in increasing order, and tee each authenticated plaintext byte simultaneously into the streaming QVRP validator and an ineligible validated-QVRP rollback spool; first payload failure f has recordCount+f+1 payload GCM calls and releases nothing; require complete raw QVPL SHA3-512 equality with pass one before the QVRP spool can become eligible; small payload uses the already authenticated bounded staging bytes and performs zero QVPL-spool calls at order 9" },
+          { "suborder": 2, "failureResult": "resource-limit", "rule": "preflight QVRP total control entry count per-entry and aggregate bounds with checked arithmetic before allocation narrowing path materialization or consumer work" },
+          { "suborder": 3, "failureResult": "format-invalid", "rule": "strictly parse exact QVRP header canonical closed manifest path and media rules entry framing lengths order and exact EOF including exact and ASCII-fold ancestor-descendant rejection" },
+          { "suborder": 4, "failureResult": "fixity-failed", "rule": "recompute every representation-entry-id/v1 from each exact streamed entry byte string and require equality with the corresponding canonical manifest entry reference" },
+          { "suborder": 5, "failureResult": "fixity-failed", "rule": "recompute representation-manifest-commitment/v1 from the exact canonical QVRP manifest and require equality with payloadHeader.representationRootRef state.representationManifestRef and the QVCL representation-manifest record reference" },
+          { "suborder": 6, "failureResult": "fixity-failed", "rule": "require the exact canonical QVRP manifest bytes to be byte-identical to the exact QVCL representation-manifest record bytes even when typed references compare equal" },
+          { "suborder": 7, "failureResult": "staging-failed", "rule": "for QVRP above 8388608 bytes require the simultaneous tee to have produced exactly ceil(qvrpLength/1048576) authenticated spool records and mark that spool eligible only after subchecks 1 through 6 and source SHA3-512 equality succeed; any spool error discards it rolls back and invokes no external consumer" }
+        ],
+        "successEffect": "at most 8388608 validated QVRP bytes remain in non-release memory; larger validated QVRP exists only in the authenticated ciphertext spool; only stage 12 restore policy may decrypt directly into and commit exclusive no-follow final files"
+      }
+    ],
+    "postPreflightProviderFailures": {
+      "thresholdKmacOrAesKw": "slot-authentication-failed",
+      "payloadKmacOrAesGcm": "payload-authentication-failed",
+      "localRollbackSpool": "staging-failed",
+      "sealedPublicCoarsening": "locked-or-corrupt",
+      "providerFailureAfterStage5": "forbidden",
+      "fallbackOrRetry": "forbidden"
+    },
+    "observableWorkPolicy": {
+      "claim": "equal public error codes do not establish timing work-count power memory or progress indistinguishability between no-match late-tag-failure and other failures",
+      "suppression": "emit no externally observable per-candidate per-record share fragment or stage progress logs telemetry callbacks notifications or remote responses during secret work; expose only the terminal normalized local result after wipe and rollback",
+      "remoteOracleUse": "forbidden; recovery is local offline client operation",
+      "dummyWorkLimit": "candidate dummy continuation closes the small bounded normalization schedule only; fixed dummy payload-scale or gigabyte AES-GCM work is neither required nor permitted"
+    }
+  },
+  "transparentCarrier": {
+    "profileId": "QV-DISCLOSURE-TRANSPARENT-AUDIT-v1",
+    "header": {
+      "fixedBytes": 16,
+      "fields": [
+        { "offset": 0, "bytes": 4, "name": "magic", "encoding": "ASCII", "value": "QVCT" },
+        { "offset": 4, "bytes": 2, "name": "formatGeneration", "encoding": "UINT16_BE", "value": 3 },
+        { "offset": 6, "bytes": 2, "name": "flags", "encoding": "UINT16_BE", "value": 0 },
+        { "offset": 8, "bytes": 8, "name": "innerCapsuleLength", "encoding": "UINT64_BE" }
+      ]
+    },
+    "body": "exact-QVIC-bytes",
+    "maximumBytes": 8659898445,
+    "disclosure": "the complete inner capsule including names, references, share, closure, and fragment is public by deliberate profile selection"
+  },
+  "sealedCarrier": {
+    "profileId": "QV-DISCLOSURE-SEALED-METADATA-MINIMIZED-v1",
+    "suiteId": "QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1",
+    "suiteCode": 1,
+    "sealingContextProfileId": "QV-SEALED-CAPSULE-CONTEXT-v1",
+    "sealingContextCode": 1,
+    "outerHeader": {
+      "fixedBytes": 1668,
+      "outerCoreBytes": 1636,
+      "fields": [
+        { "offset": 0, "bytes": 4, "name": "magic", "encoding": "ASCII", "value": "QVCS" },
+        { "offset": 4, "bytes": 2, "name": "formatGeneration", "encoding": "UINT16_BE", "value": 3 },
+        { "offset": 6, "bytes": 2, "name": "flags", "encoding": "UINT16_BE", "value": 0 },
+        { "offset": 8, "bytes": 2, "name": "suiteCode", "encoding": "UINT16_BE", "value": 1 },
+        { "offset": 10, "bytes": 2, "name": "paddedSizeClassId", "encoding": "UINT16_BE" },
+        { "offset": 12, "bytes": 4, "name": "recordCount", "encoding": "UINT32_BE" },
+        { "offset": 16, "bytes": 4, "name": "recordPlaintextMaximum", "encoding": "UINT32_BE", "value": 1048576 },
+        { "offset": 20, "bytes": 8, "name": "paddedPlaintextLength", "encoding": "UINT64_BE" },
+        { "offset": 28, "bytes": 8, "name": "recordAreaLength", "encoding": "UINT64_BE" },
+        { "offset": 36, "bytes": 1568, "name": "mlKem1024Ciphertext", "encoding": "OCTETS" },
+        { "offset": 1604, "bytes": 32, "name": "carrierSalt", "encoding": "OCTETS", "freshCSPRNG": true },
+        { "offset": 1636, "bytes": 32, "name": "keyCheck", "encoding": "OCTETS" }
+      ]
+    },
+    "paddingClasses": [
+      { "id": 1, "capacityBytes": 65536 },
+      { "id": 2, "capacityBytes": 262144 },
+      { "id": 3, "capacityBytes": 1048576 },
+      { "id": 4, "capacityBytes": 4194304 },
+      { "id": 5, "capacityBytes": 16777216 },
+      { "id": 6, "capacityBytes": 67108864 },
+      { "id": 7, "capacityBytes": 268435456 },
+      { "id": 8, "capacityBytes": 536870912 },
+      { "id": 9, "capacityBytes": 1073741824 },
+      { "id": 10, "capacityBytes": 2147483648 },
+      { "id": 11, "capacityBytes": 4294967296 },
+      { "id": 12, "capacityBytes": 8589934592 },
+      { "id": 13, "capacityBytes": 12884901888 }
+    ],
+    "paddingRule": "select the smallest class whose capacity is at least 184+innerCapsuleLength; paddedPlaintextLength equals that capacity and every byte after the inner capsule is zero",
+    "sealedPlaintext": {
+      "fixedPreludeBytes": 176,
+      "bytesBeforeInnerCapsule": 184,
+      "fields": [
+        { "offset": 0, "bytes": 4, "name": "magic", "encoding": "ASCII", "value": "QVSP" },
+        { "offset": 4, "bytes": 2, "name": "preludeVersion", "encoding": "UINT16_BE", "value": 1 },
+        { "offset": 6, "bytes": 2, "name": "flags", "encoding": "UINT16_BE", "value": 0 },
+        { "offset": 8, "bytes": 2, "name": "formatGeneration", "encoding": "UINT16_BE", "value": 3 },
+        { "offset": 10, "bytes": 2, "name": "suiteCode", "encoding": "UINT16_BE", "value": 1 },
+        { "offset": 12, "bytes": 2, "name": "sealingContextCode", "encoding": "UINT16_BE", "value": 1 },
+        { "offset": 14, "bytes": 1, "name": "participantBindingKind", "encoding": "UINT8", "allowed": [0, 1] },
+        { "offset": 15, "bytes": 1, "name": "reserved", "encoding": "UINT8", "value": 0 },
+        { "offset": 16, "bytes": 64, "name": "recipientPublicKeyReferenceDigest", "encoding": "OCTETS" },
+        { "offset": 80, "bytes": 64, "name": "participantSetReferenceDigest", "encoding": "OCTETS" },
+        { "offset": 144, "bytes": 32, "name": "participantId", "encoding": "OCTETS" },
+        { "offset": 176, "bytes": 8, "name": "innerCapsuleLength", "encoding": "UINT64_BE" }
+      ],
+      "bindingRules": {
+        "recipientDigest": "digestValue bytes of the exact public-key typed reference used in the KDF",
+        "kindZero": "personal leaf; participantSetReferenceDigest and participantId are all-zero",
+        "kindOne": "participant leaf; participantSetReferenceDigest and participantId exactly equal the authenticated Merkle leaf bindings",
+        "inner": "exact QVIC bytes begin at offset 184",
+        "padding": "all remaining bytes through paddedPlaintextLength are zero and are validated incrementally"
+      }
+    },
+    "keyContext": {
+      "profileId": "qv-hash-frame-v1",
+      "purposeId": "sealed-carrier-key-context/v1",
+      "fields": [
+        { "id": 1, "type": "UINT64", "value": 3 },
+        { "id": 2, "type": "ASCII_ID", "value": "QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1" },
+        { "id": 3, "type": "ASCII_ID", "value": "QV-SEALED-CAPSULE-CONTEXT-v1" },
+        { "id": 4, "type": "OCTETS", "value": "exact outer header bytes offsets 0..1635 inclusive" },
+        { "id": 5, "type": "CANONICAL_JCS", "value": "exact candidate public-key typed reference" }
+      ]
+    },
+    "derivations": {
+      "kemSharedSecretBytes": 32,
+      "kmacFunction": "KMAC256(K=key, X=contextBytes, L=outputBits, S=ASCII-customization), fixed output, never truncate another output length",
+      "keyCheck": { "key": "ML-KEM shared secret", "input": "keyContext QVHF bytes", "outputBits": 256, "customization": "QV-v3 sealed carrier key check" },
+      "recordRootKey": { "key": "ML-KEM shared secret", "input": "keyContext QVHF bytes", "outputBits": 256, "customization": "QV-v3 sealed carrier record root" },
+      "ivKey": { "key": "ML-KEM shared secret", "input": "keyContext QVHF bytes", "outputBits": 256, "customization": "QV-v3 sealed carrier IV key" },
+      "noncePrefix": { "key": "ivKey", "input": "keyContext QVHF bytes", "outputBits": 64, "customization": "QV-v3 sealed carrier nonce prefix" }
+    },
+    "recordContext": {
+      "keyPurposeId": "sealed-carrier-record-key-context/v1",
+      "aadPurposeId": "sealed-carrier-record-aad/v1",
+      "fields": [
+        { "id": 1, "type": "OCTETS", "value": "exact complete 1668-byte outer header including keyCheck" },
+        { "id": 2, "type": "UINT64", "value": "recordIndex" },
+        { "id": 3, "type": "UINT64", "value": "exact record plaintext length" },
+        { "id": 4, "type": "UINT64", "value": "exact record ciphertext length" },
+        { "id": 5, "type": "UINT64", "value": "recordCount" }
+      ],
+      "recordKey": "KMAC256(K=recordRootKey,X=key-purpose-QVHF,L=256,S=ASCII('QV-v3 sealed carrier record key'))",
+      "nonce": "noncePrefix[8] || UINT32_BE(recordIndex)",
+      "aad": "aad-purpose-QVHF bytes",
+      "aead": "AES-256-GCM with 96-bit nonce and 128-bit tag",
+      "perRecordKeyUse": "exactly one distinct encrypted message and one encryption invocation, containing at most 1048576 plaintext bytes, per derived record key; repeat decryption is permitted only for the byte-identical nonce, AAD, ciphertext, and tag of that message"
+    },
+    "recordWire": {
+      "prefixBytes": 8,
+      "tagBytes": 16,
+      "fields": [
+        { "relativeOffset": 0, "bytes": 4, "name": "recordIndex", "encoding": "UINT32_BE" },
+        { "relativeOffset": 4, "bytes": 4, "name": "ciphertextLength", "encoding": "UINT32_BE" },
+        { "relativeOffset": 8, "bytes": "ciphertextLength", "name": "ciphertext", "encoding": "OCTETS" },
+        { "relativeOffset": "8+ciphertextLength", "bytes": 16, "name": "tag", "encoding": "OCTETS" }
+      ],
+      "geometry": "recordCount=ceil(paddedPlaintextLength/1048576); indices are exactly 0..recordCount-1; every non-final ciphertextLength is 1048576; final length is the exact positive remainder; recordAreaLength=paddedPlaintextLength+24*recordCount"
+    },
+    "keyTrial": {
+      "candidateMinimumCount": 0,
+      "candidateMaximumCount": 64,
+      "zeroCandidates": "after explicit authorization, zero supplied candidates returns locked-or-corrupt with zero provider-preflight, normalization, KEM, KMAC, or GCM calls",
+      "candidateTuple": {
+        "exactMembers": ["keyObjectGeneration", "kemSuiteId", "privateKeyEncodingId", "privateKeyDer", "claimedPublicKeyRef"],
+        "constants": "keyObjectGeneration=QV-KEY-OBJECT-GENERATION-1; kemSuiteId=ML-KEM-1024-FIPS203-v1; privateKeyEncodingId=ML-KEM-1024-RFC9935-SEED-ONEASYMMETRICKEY-v1",
+      "privateKeyDer": "exact 86-octet RFC-5958/RFC-9935 seed-only DER byte string; the JS adapter accepts only a Uint8Array byte view not backed by SharedArrayBuffer and defensively copies its exact viewed range, while the Rust adapter copies an owned byte slice or array; API types backing-store aliases and object identity are implementation surfaces and not format authority",
+        "claimedPublicKeyRef": "exact closed ADR-001 typed reference with objectType=public-key digestAlgorithm=QV-DIGEST-SHA3-512-v1 and 128 lowercase hexadecimal digestValue characters",
+        "ordering": "after every tuple validates, reject duplicate claimedPublicKeyRef values and sort by the exact ADR-001 typedReferenceSortKey unsigned-byte comparator; caller order has no semantics"
+      },
+      "structuralPhase": "defensively snapshot the candidate array, every exact tuple, and every non-SharedArrayBuffer Uint8Array viewed byte range before use; multiple inputs may alias one non-shared backing store and each view is copied independently, so backing-store alias caller object identity and every post-snapshot mutation have no semantics and are not rejection reasons; before provider entry reject count above 64 as resource-limit and reject unknown or missing tuple members wrong constants SharedArrayBuffer views invalid exact DER or duplicate claimedPublicKeyRef as policy-ineligible",
+      "providerRoles": {
+        "seedExpansion": "ml-kem-1024-seed-expand",
+        "pairwiseEncapsulation": "ml-kem-1024-encapsulate",
+        "pairwiseDecapsulation": "ml-kem-1024-decapsulate",
+        "carrierTrialDecapsulation": "ml-kem-1024-decapsulate",
+        "keyCheck": "kmac256-l256"
+      },
+      "providerPreflight": "for one through 64 structurally valid candidates and before candidate-secret work, execute the single carrier-independent recoveryExecution.providerPreflight QVCS batch; only this preflight may return provider-failure and its retained public KAT tuple supplies the candidate-independent dummy continuation bytes",
+      "privateConsistencyPhase": "in sorted order, for every structurally valid candidate without early exit: decode the exact 64-byte seed, attempt one FIPS 203 ML-KEM.KeyGen_internal(d,z), enforce every ADR-005/FIPS-203 public and private check and exact claimed-public-reference equality, then attempt exactly one fresh pairwise encapsulation and one decapsulation and constant-time compare two exact 32-byte shared secrets; record a failure bit, use no failed candidate in carrier trials, wipe all transient material, and continue the same attempted operation schedule for every remaining candidate",
+      "dummyContinuation": "stage-5 preflight retains the exact public test-only ek dk ciphertext and 32-byte shared secret derived from docs/schema/corpus/v3/key-objects/ml-kem-1024.kat.json; after a candidate KeyGen_internal exception or invalid output substitute that retained ek and dk for every remaining validation and pairwise provider input while keeping the failure bit; after an encapsulation exception or invalid ciphertext substitute the retained ciphertext; after a decapsulation exception or non-32-byte output substitute 32 zero bytes; always perform the exact-length constant-time comparison; these substitutions are scheduling inputs only and can never clear a failure bit qualify a candidate or reach carrier trials",
+      "privateConsistencyResult": "after every candidate consistency schedule completes, any representation, regeneration, key-check, pairwise mismatch, or candidate-dependent provider exception returns policy-ineligible and schedules zero carrier-ciphertext decapsulations, keyCheck KMACs, or GCM calls; diagnostics do not identify the candidate or failed check",
+      "normalizationWorkCounters": "for C structurally valid nonzero candidates: one batch snapshot/sort, one provider preflight, C seed decodes, C KeyGen_internal expansions, C complete key checks, C fresh pairwise encapsulations, C pairwise decapsulations, C constant-time shared-secret comparisons; if and only if every candidate passes, carrier trials add C carrier-ciphertext decapsulations and C keyCheck KMAC derivations",
+      "workRule": "attempt exactly one ML-KEM-1024 decapsulation and exactly one KMAC keyCheck derivation for every valid supplied candidate without early success; if decapsulation throws or returns a non-32-byte value, set a trial-failure bit, substitute a fixed all-zero 32-byte value only for that trial's KMAC schedule, mask that trial from matching, and continue all remaining trials",
+      "comparison": "constant-time-compare all 32 keyCheck bytes",
+      "successCardinality": "exactly one matching candidate",
+      "zeroOrMultipleMatches": "locked-or-corrupt",
+      "candidateOperationFailure": "if any carrier-dependent decapsulation or KMAC operation fails, accept no match even if another trial matched and return locked-or-corrupt; diagnostics must not expose which candidate or carrier field triggered the failure",
+      "trialTagClaim": "local bounded key-selection aid only; not carrier authentication and not a recipient-anonymity proof",
+      "postTrial": "only after all trials complete, use the one matching candidate to derive and authenticate every record"
+    },
+    "creationRandomness": {
+      "mlKemEncapsulationRandomness": "fresh qualified CSPRNG output for every carrier",
+      "carrierSalt": "distinct fresh 32-byte qualified CSPRNG output for every carrier",
+      "separation": "encapsulation randomness and carrierSalt are drawn from nonoverlapping output and are never caller-selected format inputs",
+      "transactionReuseCheck": "reject a repeated carrierSalt within the creation or reseal transaction",
+      "reuse": "shared secret key context root keys IV key nonce prefix and record keys are never cached or reused across carriers"
+    },
+    "limits": {
+      "recordPlaintextMaximumBytes": 1048576,
+      "recordMaximumCount": 12288,
+      "paddedPlaintextMaximumBytes": 12884901888,
+      "recordAreaMaximumBytes": 12885196800,
+      "carrierMaximumBytes": 12885198468,
+      "truePlaintextMaximumBytes": 8659898613,
+      "maximumPaddingBytesAtMaximumInner": 4225003275,
+      "aadMaximumBytesPerInvocation": 4096,
+      "maximumSingleAllocationBytes": 1048576,
+      "inMemoryPlaintextStagingMaximumBytes": 8388608,
+      "twoPassThresholdBytes": 8388608
+    },
+    "streaming": {
+      "carrierIdentity": "raw FIPS-202 SHA3-512 over every exact QVCS byte from offset zero through exact EOF, used only as an ephemeral same-source check and never as an object identity authority approval or substitute for AEAD",
+      "smallOpen": "when paddedPlaintextLength is at most 8388608, authenticate records once in increasing index order into bounded non-release memory, parse no QVSP or QVIC field until every tag succeeds, then parse from the staged bytes; success schedules exactly recordCount GCM decryption invocations",
+      "largeOpenPassOne": "when paddedPlaintextLength is greater than 8388608, recheck outer geometry, compute the complete raw carrierIdentity, authenticate every record in increasing index order, immediately wipe and discard each authenticated plaintext record, and parse or count no QVSP QVIC padding closure share fragment or other hidden field",
+      "largeOpenPassTwo": "re-read from offset zero, require byte-identical outer header and record framing, recompute carrierIdentity, reauthenticate each byte-identical nonce AAD ciphertext and tag in increasing index order, and feed authenticated plaintext only to a rollback-capable no-release parser/reconstruction transaction; require the pass-two carrierIdentity to equal pass one before transaction validation may commit",
+      "largeOpenInvocationCount": "a successful large-open operation schedules exactly 2*recordCount GCM decryption invocations; repeated opens repeat this schedule, but no open or retry may encrypt or accept a distinct nonce AAD ciphertext or tag under an existing derived record key",
+      "authenticatedInnerRetention": "during QVCS pass two stream authenticated QVFR bytes directly into recoveryExecution.ephemeralRollbackSpool purpose authenticated-qvfr-from-qvcs-pass2; descriptor and bounded QVCL control data may be normalized in bounded transaction memory; QVFR remains confidential outer plaintext even though it encodes encrypted QVPL, and a third outer-carrier decryption pass is forbidden",
+      "authenticatedInnerSpoolCounters": "for each QVFR of F exact bytes schedule ceil(F/1048576) separate local-spool AES-GCM encrypt calls during outer pass two and the same number of local-spool decrypt calls during stage11 reconstruction; these calls are separate from and do not alter the exact 2*outerRecordCount QVCS decryption count",
+      "recordFailureSchedule": "in either pass process increasing recordIndex and stop immediately after the first tag mismatch, AES-GCM provider exception, length/AAD mismatch, or cancellation observation; wipe current and all retained plaintext, roll back every parser/reconstruction side effect, schedule no later record, return cancelled only for explicit cancellation and otherwise locked-or-corrupt, and expose no failing index",
+      "recordFailureCounters": "if zero-based record f first fails in pass one or a small open, exactly f+1 GCM decryptions were attempted; pass two begins only after recordCount pass-one successes, so a pass-two failure at f has exactly recordCount+f+1 total attempts; a failure before provider entry at f counts only prior completed attempts",
+      "changedSource": "any pass-two byte difference, truncation, extension, outer/framing change, or final carrierIdentity mismatch is internal source-changed at stage 7 and publicly locked-or-corrupt; the rollback transaction releases and commits nothing",
+      "sourceRule": "seekable immutable source or bounded encrypted spool whose complete SHA3-512 identity is revalidated for both passes",
+      "plaintextTemporaryStorage": "forbidden",
+      "paddingMaterialization": "forbidden-stream-zero-generation-and-validation",
+      "cancellation": "check before every read allocation KEM KMAC GCM matrix work unit and after every provider return; cancellation schedules no further work, wipes staged and transient secrets, rolls back, and returns cancelled"
+    },
+    "publicResults": {
+      "beforeAuthorization": "locked",
+      "wrongKeyKemTrialGcmPreludePaddingOrAuthenticatedInnerFailure": "locked-or-corrupt",
+      "outerUnsupportedGeneration": "unsupported-generation",
+      "outerUnsupportedSuite": "unsupported-suite",
+      "outerStructuralInvalidity": "format-invalid",
+      "resourceExhaustion": "resource-limit",
+      "userDenialOrInvalidLocalCandidateSet": "policy-ineligible",
+      "cancellation": "cancelled",
+      "carrierIndependentProviderPreflightFailure": "provider-failure",
+      "carrierDependentProviderFailure": "locked-or-corrupt"
+    },
+    "securityClaims": {
+      "innerConfidentialityAndIntegrity": "established-only-after-all-record-tags-and-authenticated-bindings-validate",
+      "recipientAnonymity": "not-established",
+      "recipientKeyPrivacy": "not-established",
+      "trafficAnalysisResistance": "not-established",
+      "padding": "coarse-size-obfuscation-only",
+      "authorityOrApproval": "not-established-by-encryption",
+      "reseal": "requires-authenticated-inner-bytes-fresh-ML-KEM-encapsulation-fresh-carrierSalt-and-new-ciphertext-and-does-not-inherit-approvals"
+    }
+  },
+  "resultTaxonomy": {
+    "registeredResults": [
+      "cancelled",
+      "context-mismatch",
+      "fixity-failed",
+      "format-invalid",
+      "insufficient-fragment-coverage",
+      "insufficient-share-coverage",
+      "locked",
+      "locked-or-corrupt",
+      "payload-authentication-failed",
+      "policy-ineligible",
+      "provider-failure",
+      "resource-limit",
+      "slot-authentication-failed",
+      "staging-failed",
+      "unanchored",
+      "unsupported-generation",
+      "unsupported-suite"
+    ],
+    "globalRules": [
+      { "condition": "explicit cancellation observed at any stage", "result": "cancelled", "effect": "terminal wipe rollback no new work no plaintext" },
+      { "condition": "checked resource count length arithmetic allocation recursion or work bound exceeded before semantic use", "result": "resource-limit", "effect": "terminal no narrowing allocation or provider call beyond the checked bound" },
+      { "condition": "unsupported outer format generation", "result": "unsupported-generation", "effect": "terminal before private work" },
+      { "condition": "unsupported clear outer suite or codec code", "result": "unsupported-suite", "effect": "terminal before private work" }
+    ],
+    "familyRules": [
+      { "family": "QVCT-QVEN-QVRP-QVSH-QVFR-QVCL-QVIC", "condition": "magic version flags reserved field canonical-JCS schema semantic-validation count length order duplicate slot or route arithmetic truncation extension or exact-EOF failure when parsed as an explicit standalone object", "result": "format-invalid before typed-identity recomputation or relationship joins" },
+      { "family": "QVCL", "condition": "missing extra duplicate aliased identity-mismatched or root-unreachable inventory record or unresolved required terminal", "result": "fixity-failed" },
+      { "family": "QVCL", "condition": "unlisted object type unlisted typed-reference path forbidden control-object dependency cycle mutable/latest/network resolution or cross-profile reference type", "result": "context-mismatch" },
+      { "family": "QVIC", "condition": "stage9FailurePrecedence phase 1 2 or 3 failure", "result": "the exact phase failureResult; standalone framing is format-invalid identity/cardinality is fixity-failed and closed-graph misuse is context-mismatch" },
+      { "family": "QVIC", "condition": "stage9JoinOrder relationship profile cohort state route archive roster ceremony index geometry or carrier-conditional QVSP equality mismatch", "result": "the exact first subcheck failureResult which is context-mismatch for authenticated semantic/reference equality" },
+      { "family": "QVIC", "condition": "stage9JoinOrder closure or snapshot identity share or fragment commitment or Merkle-proof recomputation mismatch", "result": "the exact first subcheck failureResult which is fixity-failed" },
+      { "family": "QVIC", "condition": "state-rebind ceremony or nonzero personal/genesis share epoch in the M2 closure profile", "result": "context-mismatch and capsule is not counted; state-rebind remains reserved for ADR-110/M4" },
+      { "family": "QVSH-collection", "condition": "a candidate has invalid standalone framing before cohort admission", "result": "item-level format-invalid; quarantine as one erasure and do not pass its coordinate to interpolation" },
+      { "family": "QVSH-collection", "condition": "a candidate fails its authenticated share commitment before cohort admission", "result": "item-level fixity-failed; quarantine as one erasure and do not pass its coordinate to interpolation" },
+      { "family": "QVFR-collection", "condition": "a candidate has invalid standalone framing before cohort admission", "result": "item-level format-invalid; quarantine as one erasure and do not pass its index to matrix decoding" },
+      { "family": "QVFR-collection", "condition": "a candidate fails its authenticated fragment commitment before cohort admission", "result": "item-level fixity-failed; quarantine as one erasure and do not pass its index to matrix decoding" },
+      { "family": "QVSH-collection", "condition": "fewer than threshold distinct authenticated same-context coordinates remain", "result": "insufficient-share-coverage" },
+      { "family": "QVFR-collection", "condition": "fewer than recoveryCount distinct authenticated same-context indices remain", "result": "insufficient-fragment-coverage" },
+      { "family": "QVSH-QVFR-collection", "condition": "authenticated inputs mix state cohort epoch payload profile geometry or duplicate coordinates/indices with different bytes", "result": "context-mismatch and fail the complete attempt rather than subset search" },
+      { "family": "QVSH-QVFR-collection", "condition": "an authenticated extra share or fragment disagrees with the unique lowest-index basis reconstruction", "result": "fixity-failed and fail the complete attempt rather than subset search" },
+      { "family": "QVSH-QVFR-collection", "condition": "both fragment and share coverage are insufficient at stage11 order 2", "result": "insufficient-fragment-coverage because fragment count is tested first; no secret work or provider call" },
+      { "family": "QVPL", "condition": "stage11 order 4 checked bound structural suite identity or authenticated header-context failure", "result": "resource-limit then format-invalid then unsupported-suite then fixity-failed then context-mismatch in exact suborder" },
+      { "family": "threshold-slot-and-slot-set", "condition": "post-preflight KMAC or AES-KW exception invalid output integrity failure or slot-set tag mismatch", "result": "slot-authentication-failed with no fallback retry or accepted DEK" },
+      { "family": "QVPL-payload-records", "condition": "post-preflight payload KMAC or AES-GCM exception invalid output or tag mismatch", "result": "payload-authentication-failed with fail-fast record counts no fallback and no plaintext release" },
+      { "family": "QVRP-authenticated-plaintext", "condition": "resource format entry-identity manifest-identity or exact-QVCL-manifest-byte failure in stage11 order 9", "result": "resource-limit then format-invalid then fixity-failed in exact suborder" },
+      { "family": "local-rollback-staging", "condition": "post-preflight local CSPRNG AES-GCM filesystem I/O tag source-binding or cleanup failure while creating reading validating or deleting an ephemeralRollbackSpool", "result": "staging-failed internally and publicly for QVCT with no fallback or release; QVCS publicly coarsens this internal class to locked-or-corrupt; explicit cancellation and checked resource limits retain their global classes" },
+      { "family": "QVCT", "condition": "otherwise valid transparent capsule is below the state-bound disclosure floor", "result": "policy-ineligible and capsule is not counted" },
+      { "family": "QVCT-QVCS-origin", "condition": "no independent local RecoveryIntent expectedStateRef pin or adopted deployment-local governance root matches the authenticated state", "result": "origin lane unanchored; inspect or quarantine only and do not enter stage 11 or release plaintext" },
+      { "family": "QVCS", "condition": "before explicit authorization", "result": "locked with every inner result not-evaluated" },
+      { "family": "QVCS", "condition": "zero candidates zero or multiple keyCheck matches carrier-dependent KEM KMAC AES-KW or GCM failure QVSP padding hidden QVIC closure identity join source-change slot/payload authentication or authenticated-inner failure", "result": "locked-or-corrupt" },
+      { "family": "QVCS", "condition": "invalid local candidate set or user denial", "result": "policy-ineligible" },
+      { "family": "QVCT-QVCS", "condition": "carrier-independent recoveryExecution.providerPreflight failure after authorization and before secret work", "result": "provider-failure; this result is forbidden for every later provider exception" }
+    ],
+    "sealedInnerCoarsening": "when QVSH QVFR QVCL QVIC QVRP or payload details came from QVCS plaintext, all stage 7 through 11 failures are publicly locked-or-corrupt until a separately authenticated diagnostic export is explicitly authorized; internal deterministic classes remain test-only and release no hidden values",
+    "negativeVectorRule": "every immutable negative vector records family first failure stage internal deterministic class public result quarantine-or-terminal treatment provider and GCM call counts allocation high-water mark cancellation injection point and zero plaintext-callback count"
+  },
+  "failureOrder": [
+    { "stage": 1, "name": "aggregate-preflight", "rule": "checked total/count/control-region bounds before narrowing allocation read or provider call" },
+    { "stage": 2, "name": "outer-structure", "rule": "fixed magic generation suite class flags reserved lengths record geometry and exact EOF" },
+    { "stage": 3, "name": "locked-observation", "rule": "report only allowed clear generation suite and padded class with all inner results not-evaluated" },
+    { "stage": 4, "name": "authorization", "rule": "require explicit local authorization before private-key work" },
+    { "stage": 5, "name": "candidate-normalization-and-provider-preflight", "rule": "after authorization QVCS first snapshots the complete candidate array and exact tuples checks count closed members constants DER reference shape and duplicates then sorts; zero invalid or over-limit input terminates with exactly zero preflight calls; QVCT has no candidate tuple; next run exactly one carrier-independent recoveryExecution.providerPreflight using the QVCT threshold/payload or QVCS sealed-plus-full-recovery operation/count table and only this call batch may return provider-failure; after preflight QVCS completes the fixed all-candidate ADR-005 dummy-continuation schedule before carrier-dependent private-key work" },
+    { "stage": 6, "name": "key-trials", "rule": "schedule one ML-KEM attempt and one KMAC attempt per candidate without early success, mask failed trials, require no provider-operation failure and exactly one match, and otherwise return locked-or-corrupt" },
+    { "stage": 7, "name": "carrier-authentication", "rule": "use the frozen small-open or two-pass schedule; pass one authenticates all records without parsing hidden fields, pass two is rollback-only until exact source identity and all joins validate; fail on the first record error with the specified call counts, wipe, and release nothing" },
+    { "stage": 8, "name": "sealed-plaintext", "rule": "for QVCS validate prelude equality true inner length exact padding class streamed zero padding and QVSP binding grammar; QVCT has no QVSP and skips this stage without synthetic bytes" },
+    { "stage": 9, "name": "capsule-closure-membership", "rule": "for each capsule execute innerCapsule.stage9FailurePrecedence then every stage9JoinOrder subcheck in exact order; stage 9 uses only authenticated per-capsule records references semantic fields QVSH QVFR commitments and Merkle proof and never reconstructs QVPL authenticates payload records or parses QVRP" },
+    { "stage": 10, "name": "origin-and-disclosure-policy", "rule": "first apply recoveryExecution.originAnchorPolicy to the authenticated state and return unanchored without counting any capsule on absence or mismatch; only after origin is anchored apply the state-bound disclosure floor before counting the capsule or allowing reconstruction" },
+    { "stage": 11, "name": "reconstruction", "rule": "execute recoveryExecution.stage11Order exactly from 1 through 9 including fragment-before-share coverage lowest-k QVFR reconstruction QVPL preflight/identity/context before Shamir lowest-t QVSH reconstruction unique threshold-slot open complete slot-set authentication all-record payload authentication and exact QVRP/QVCL manifest closure" },
+    { "stage": 12, "name": "release", "rule": "after every prior result succeeds apply restore policy; for bounded memory write validated bytes only through an explicit exclusive no-follow atomic no-overwrite consumer, and for a QVRP spool decrypt exactly ceil(qvrpLength/1048576) authenticated local records directly into that still-uncommitted transaction while reparsing framing; after exact EOF and every output validates close and delete the source spool and wipe its key before atomically committing final output; any validation or required cleanup failure leaves output uncommitted, wipes, rolls back, and deletes or quarantines the encrypted spool" }
+  ],
+  "crossLanguageEvidence": {
+    "status": "required-before-m2-completion",
+    "implementations": [
+      "independently-authored-JavaScript-reader-writer",
+      "independently-authored-Rust-reader-verifier"
+    ],
+    "positiveAndBoundary": [
+      "QVRP-one-empty-entry-two-entry-byte-order-and-maximum-control-region",
+      "QVRP-entry-id-and-manifest-id-exact-QVHF-bytes",
+      "QVRP-fresh-32-byte-salt-exact-ASCII-fold-and-exact-and-folded-prefix-trie-path-acceptance",
+      "QVSH-GF-boundaries-fixed-coefficients-2-of-3-3-of-5-and-all-small-subsets",
+      "QVSH-all-extra-increasing-order-full-32-byte-compare-and-fixed-work-counters",
+      "QVFR-RFC5510-k2n3-k3n5-matrices-and-every-recovery-subset",
+      "QVFR-original-length-mod-source-block-equals-zero-one-and-last-byte",
+      "QVFR-all-extra-increasing-order-complete-body-compare-work-formula-and-practical-runtime-cap",
+      "QVCL-single-root-set-and-maximum-bounded-transitive-package",
+      "QVCL-every-closed-record-reader-reference-path-diamond-DAG-and-ordered-topological-traversal",
+      "QVCL-five-root-seeded-record-to-dependency-BFS-complete-visited-set-Kahn-edge-set-and-per-slot-interleaved-reference-order",
+      "QVCL-exact-1048588-byte-QVEN-record-accepted-and-1048589-rejected",
+      "QVCL-every-record-reader-preimage-source-registry-entry-semantic-validator-and-SHA3-512-pin",
+      "QVIC-transparent-exact-bytes-and-opened-sealed-inner-byte-equality",
+      "QVIC-every-stage9-precondition-order-subcheck-failure-result-and-personal-participant-QVCT-QVCS-branch",
+      "recovery-stage11-all-nine-orders-fragment-before-share-coverage-QVPL-before-Shamir-and-exact-provider-call-counters",
+      "recovery-QVPL-archive-representation-and-payload-reference-joins-plus-QVRP-QVCL-exact-manifest-byte-equality",
+      "recovery-local-anchor-before-disclosure-counting-and-unanchored-inspect-only-result",
+      "recovery-ephemeral-QVFR-reconstructed-QVPL-and-QVRP-spool-record-context-purpose-specific-limits-order3-order4-order8-order9-call-count-cleanup-and-no-raw-plaintext-temp",
+      "recovery-local-spool-QVHF-AAD-AES-256-GCM-encrypt-decrypt-exact-cross-language-KAT-with-public-nonsecret-test-constants",
+      "QVCS-deterministic-test-only-MLKEM-randomness-and-carrierSalt",
+      "QVCS-every-padding-class-exact-fit-one-over-and-maximum-inner",
+      "QVCS-zero-one-and-64-local-key-candidates-with-work-counters",
+      "QVCS-structural-rejection-all-candidate-private-consistency-and-pairwise-work-counters",
+      "QVCT-and-QVCS-carrier-independent-full-recovery-provider-preflight-operation-and-call-count-tables",
+      "QVCS-small-open-one-pass-and-large-open-two-pass-record-counters-and-identical-source-digests",
+      "QENC-zero-and-two-record-short-final-record-with-AAD-field-3-equal-current-record-not-total-payload-length-plus-threshold-and-MLKEM-slot-composition",
+      "streamed-SHA3-512-identity-equivalence-for-every-partition"
+    ],
+    "negative": [
+      "all-magic-version-flag-reserved-code-length-count-overflow-truncation-and-trailing-byte-substitutions",
+      "QVRP-noncanonical-JCS-nonASCII-case-collision-device-name-traversal-order-length-digest-and-root-substitutions",
+      "QVRP-exact-and-ASCII-fold-ancestor-descendant-collisions-a-vs-a-slash-b",
+      "QVSH-zero-duplicate-coordinate-wrong-profile-length-mixed-cohort-and-early-middle-late-inconsistent-extra-share-with-identical-full-work-counters",
+      "QVFR-wrong-0x11b-field-transposed-matrix-index-equals-n-index255-with-n-below255-k0-k1-k-equals-n-n0-n1-n2-blockCount-minus1-plus1-nonzero-tail-mixed-payload-and-early-middle-late-inconsistent-extra-fragment-with-identical-full-work-counters",
+      "QVCL-missing-extra-unvisited-duplicate-cyclic-network-mutable-location-swapped-and-unresolved-inventory-reference",
+      "QVCL-unlisted-reader-unlisted-reference-path-wrong-record-encoding-semantic-validator-entry-digest-and-reader-identity-purpose-substitution",
+      "QVCL-QVEN-record-exact-1048588-boundary-and-1048589-resource-limit",
+      "QVIC-every-stage9-precondition-and-order-suborder-result-substitution-plus-simultaneous-identity-and-context-failure-precedence",
+      "QVIC-cohort-route-crypto-suite-recovery-profile-slot-suite-closure-snapshot-participant-archive-roster-cardinality-leaf-proof-share-fragment-index-length-profile-and-commitment-substitutions",
+      "QVIC-QVCT-with-no-QVSP-QVCS-personal-and-participant-QVSP-substitutions-and-state-rebind-or-nonzero-genesis-epoch-rejection",
+      "recovery-stage11-mixed-closure-or-snapshot-simultaneous-fragment-and-share-shortage-QVPL-format-suite-id-archive-representation-length-and-QVRP-entry-manifest-byte-substitutions",
+      "recovery-QVFR-reconstructed-QVPL-and-QVRP-spool-key-nonce-AAD-record-and-tag-byte-substitutions-with-QVPL-purpose-bound-to-expected-payloadRef",
+      "recovery-local-spool-purpose-source-index-count-current-length-total-length-AAD-substitutions-and-pre-provider-geometry-rejections",
+      "QVCS-KEM-ciphertext-carrierSalt-keyCheck-class-count-record-index-length-ciphertext-tag-AAD-prelude-binding-inner-length-and-padding-substitutions",
+      "QVCS-wrong-duplicate-and-multiple-matching-key-trial-input-fixtures-with-no-plaintext",
+      "QVCS-first-record-middle-record-and-final-record-GCM-failure-in-each-pass-with-exact-fail-fast-counters",
+      "QVCS-pass-two-source-header-framing-ciphertext-tag-truncation-extension-and-final-digest-change-with-rollback",
+      "every-result-taxonomy-row-in-standalone-transparent-and-sealed-coarsened-contexts",
+      "transparent-below-floor-capsule-not-counted",
+      "one-under-each-resource-bound-and-one-over-each-resource-bound"
+    ],
+    "creatorQualificationAndRuntimeFaultInjection": [
+      "instrument the representation creator random source and prove exact 32-octet requests, short or failed output rejection, no production deterministic-injection surface, and same-transaction duplicate-salt collision rejection; standalone artifact readers never infer CSPRNG provenance or reject an otherwise valid manifest merely because another artifact has the same salt",
+      "pin an expected ordered-edge trace for envelope payload-first then per-slot acceptance-before-recipient-or-route extraction, root-seeded breadth-first traversal, and Kahn queue order; a wrong implementation trace is a conformance failure over the same positive bytes, not an alternate malformed artifact byte string",
+      "inject stage-5 preflight and every post-preflight threshold payload local-spool and sealed provider exception and require the exact no-fallback internal and public classes",
+      "inject missing wrong and package-self-asserted deployment-local state anchors and require unanchored before capsule counting or secret work",
+      "inject local-spool source replacement filesystem I-O cancellation crash and cleanup failures including reconstructed-QVPL ciphertext-spool drift at order 4 8 and large-only 9 and cleanup before output commit, with exact purpose-specific failure counters rollback of every derived buffer and no plaintext callback",
+      "exercise non-SharedArrayBuffer aliased candidate byte views and post-snapshot mutation as accepted snapshots, while SharedArrayBuffer views and duplicate claimedPublicKeyRef remain rejected before provider work",
+      "inject candidate normalization and carrier-trial provider failures at early middle and late positions with fixed attempted schedules and no identifying diagnostic",
+      "inject cancellation before and after every provider boundary and require terminal cleanup with no new cryptographic or release work"
+    ],
+    "negativeVectorContract": "every immutable byte-negative vector names the first normative failure stage, normalized public result, expected provider-call count, expected allocation ceiling, and whether any plaintext callback is forbidden; creator provenance local policy implementation trace provider exception filesystem crash and cleanup cases belong to creatorQualificationAndRuntimeFaultInjection and are never misrepresented as distinguishable archive byte strings",
+    "conformanceRule": "runtime-generated mutations supplement but never replace immutable identical corpus bytes consumed by JS and Rust"
+  },
+  "nonClaims": [
+    "no mandatory external trust root authority server vendor CA timestamp or live policy service",
+    "artifact signature or encryption validity is not institutional authority or approval",
+    "Shamir is not VSS and Reed-Solomon is not authentication",
+    "AEAD is not provenance and Merkle membership is not delivery availability or honest-dealer consistency",
+    "sealed padding and UUIDv4 locators do not establish anonymity or unlinkability",
+    "equal public failure codes do not establish timing work power memory or progress indistinguishability and the recovery API is not a remote oracle",
+    "JavaScript zeroization is best effort and no physical-erasure claim is made",
+    "offline closure establishes current bounded resolvability not multi-decade durability",
+    "a self-consistent personal package is origin-unanchored until independent local RecoveryIntent or deployment-local governance input pins its state",
+    "a threshold subset and one participant-set record do not prove unseen roster or full Merkle-leaf inventory completeness",
+    "the multi-trillion Reed-Solomon wire work maximum is not a practical runtime or release enablement claim",
+    "future algorithm migration requires explicit successor state continuity and does not inherit approvals"
+  ]
+}

@@ -15,6 +15,7 @@ export const V3_EXPLORATORY_REQUIRED_OPERATION_IDS = Object.freeze([
   'ml-kem-1024-decapsulate',
   'ml-kem-1024-encapsulate',
   'ml-kem-1024-keygen',
+  'ml-kem-1024-seed-expand',
   'random-bytes',
   'sha3-512-one-shot',
   'sha3-512-stream',

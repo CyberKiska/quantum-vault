@@ -112,7 +112,7 @@ export async function runV3DevelopmentReadinessCheck({ rootDir } = {}) {
     readJsonStrict(resolve(registryDir, 'review-dispositions.json')),
   ]);
 
-  assert(registryReport.preimages === 22, 'exploratory core registry verification did not cover the closed preimage set');
+  assert(registryReport.preimages === 23, 'exploratory core registry verification did not cover the closed preimage set');
   assert(constructionReport.enabledBytes === 0, 'construction validator reported an enabled byte path');
   assert(providerReport.semanticBlockers.length === 0, 'provider semantic contracts contain unresolved implementation blockers');
   assert(browserReport.enabledModes === 0 && browserReport.qualifiedTuples === 0, 'browser execution became enabled or qualified');

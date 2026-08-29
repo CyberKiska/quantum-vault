@@ -28,6 +28,10 @@ test('private review bundle is deterministic and binds gate-defining sources', a
     'scripts/verify-digest-boundary.mjs',
     'scripts/verify-v3-development-readiness.mjs',
     'scripts/verify-v3-g0-readiness.mjs',
+    'scripts/verify-v3-m2-sealed-carrier-registry.mjs',
+    'src/core/crypto/v3/qenc/contexts.js',
+    'docs/schema/v3/m2/sealed-carrier-registry.json',
+    'docs/schema/corpus/v3/m2/sealed-carrier-contexts.kat.json',
   ]) assert(paths.includes(required), `private bundle omits ${required}`);
   assert.equal(paths.includes('docs/schema/v3/registry/review-dispositions.json'), false);
   assert.equal(paths.some((path) => path.startsWith('docs/internal/rework-v3/approval-evidence/')), false);

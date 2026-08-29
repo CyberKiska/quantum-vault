@@ -4,7 +4,7 @@ import { createSchemaRegistry } from './json-schema-lite.mjs';
 import { encodeV3PreimageKatFrame } from './v3-preimage-kat.mjs';
 import { parseJsonBytesStrict } from './strict-json.mjs';
 
-const COMPOSITION_SHA3_512 = '3d349a8f0fc522d7ea48aa6b210db23fcafb0744d90625f80c37b3a31347453b9e05ddb748a28910a12f395390696f1dc59776bd8ab484d2272f18f47608812c';
+const COMPOSITION_SHA3_512 = '8caa94ea7d4bf88d86f6c07a4a7e0c0038e98ad4998fd18fb6e580e70e9fdf3b32e3b6f44a1c1e05593d63cdab8c2889e41331bea44e71bded50a6f3959fca97';
 const PAYLOAD_SCHEMA_SHA3_512 = '68859f48c612a3c17b2a80e848a7415c0c57ed563c7185dc55332961ea475caaba34ce16fd03dd2f2f523cdb0c00104e8c44dadce818f6aa242d614c940f71a7';
 const ENVELOPE_SCHEMA_SHA3_512 = '83bfaeb95f16d69f48caeff313682526f5eea920ba4c310555ac3e4fa6c79258fcf46cfba1f91ba8ab6ac53998e86847e9b5d0425487eadc62ace510d98b27a8';
 const PAYLOAD_MAGIC = Buffer.from('QVPL', 'ascii');

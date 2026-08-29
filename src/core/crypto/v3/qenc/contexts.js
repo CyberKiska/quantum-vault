@@ -8,9 +8,70 @@ const TYPE_CODES = Object.freeze({
   UINT64: 0x03,
 });
 const ASCII_ID = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
+const SHA3_512_HEX = /^[0-9a-f]{128}$/;
 const textEncoder = new TextEncoder();
+const SEALED_CARRIER_SUITE_ID =
+  'QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1';
+const SEALED_CARRIER_CONTEXT_PROFILE_ID = 'QV-SEALED-CAPSULE-CONTEXT-v1';
+const SEALED_CARRIER_OUTER_CORE_BYTES = 1_636;
+const SEALED_CARRIER_HEADER_BYTES = 1_668;
+const SEALED_CARRIER_RECORD_MAXIMUM_BYTES = 1_048_576;
+const SEALED_CARRIER_RECORD_MAXIMUM_COUNT = 12_288;
+const LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES = 1_048_576n;
+const LOCAL_ROLLBACK_SPOOL_LIMITS = Object.freeze({
+  'authenticated-qvfr-from-qvcs-pass2': Object.freeze({
+    maximumCount: 8_193n,
+    maximumTotalBytes: 8_590_659_620n,
+  }),
+  'validated-qvrp-before-stage12-release': Object.freeze({
+    maximumCount: 16_384n,
+    maximumTotalBytes: 17_179_869_184n,
+  }),
+  'reconstructed-qvpl-before-payload-authentication': Object.freeze({
+    maximumCount: 16_386n,
+    maximumTotalBytes: 17_181_311_000n,
+  }),
+});
+const LOCAL_ROLLBACK_SPOOL_PURPOSES = Object.freeze(Object.keys(LOCAL_ROLLBACK_SPOOL_LIMITS));
+const SEALED_CARRIER_PADDING_CAPACITIES = Object.freeze([
+  65_536n,
+  262_144n,
+  1_048_576n,
+  4_194_304n,
+  16_777_216n,
+  67_108_864n,
+  268_435_456n,
+  536_870_912n,
+  1_073_741_824n,
+  2_147_483_648n,
+  4_294_967_296n,
+  8_589_934_592n,
+  12_884_901_888n,
+]);
+
+const sealedCarrierKeyContext = Object.freeze({
+  fields: Object.freeze(['UINT64', 'ASCII_ID', 'ASCII_ID', 'OCTETS', 'CANONICAL_JCS']),
+  maximumBytes: 4_096,
+  purpose: 'sealed-carrier-key-context/v1',
+});
+const sealedCarrierRecordKeyContext = Object.freeze({
+  fields: Object.freeze(['OCTETS', 'UINT64', 'UINT64', 'UINT64', 'UINT64']),
+  maximumBytes: 4_096,
+  purpose: 'sealed-carrier-record-key-context/v1',
+});
+const sealedCarrierRecordAad = Object.freeze({
+  fields: Object.freeze(['OCTETS', 'UINT64', 'UINT64', 'UINT64', 'UINT64']),
+  maximumBytes: 4_096,
+  purpose: 'sealed-carrier-record-aad/v1',
+});
+const localRollbackSpoolRecordAad = Object.freeze({
+  fields: Object.freeze(['ASCII_ID', 'OCTETS', 'UINT64', 'UINT64', 'UINT64', 'UINT64']),
+  maximumBytes: 276,
+  purpose: 'local-spool-record-aad/v1',
+});
 
 export const V3_QENC_CONTEXTS = Object.freeze({
+  localRollbackSpoolRecordAad,
   payloadChunkAad: Object.freeze({
     fields: Object.freeze(['CANONICAL_JCS', 'UINT64', 'UINT64', 'UINT64', 'UINT64']),
     maximumBytes: 4_096,
@@ -21,6 +82,9 @@ export const V3_QENC_CONTEXTS = Object.freeze({
     maximumBytes: 1_048_576,
     purpose: 'payload-key-context/v1',
   }),
+  sealedCarrierKeyContext,
+  sealedCarrierRecordAad,
+  sealedCarrierRecordKeyContext,
   slotKekMlKem: Object.freeze({
     fields: Object.freeze([
       'UINT64', 'ASCII_ID', 'ASCII_ID', 'ASCII_ID', 'OCTETS', 'OCTETS', 'OCTETS',
@@ -49,8 +113,157 @@ export const V3_QENC_CONTEXTS = Object.freeze({
   }),
 });
 
+export const V3_SEALED_CARRIER_CONTEXTS = Object.freeze({
+  sealedCarrierKeyContext,
+  sealedCarrierRecordAad,
+  sealedCarrierRecordKeyContext,
+});
+
 function fail() {
   throw new TypeError('V3 QENC context is invalid');
+}
+
+function integerValue(value) {
+  if (typeof value === 'bigint') {
+    if (value < 0n || value > 0xffff_ffff_ffff_ffffn) fail();
+    return value;
+  }
+  if (!Number.isSafeInteger(value) || value < 0) fail();
+  return BigInt(value);
+}
+
+function typedReferenceValue(value) {
+  if (value instanceof Uint8Array) {
+    try {
+      return decodeV3CanonicalJson(value, { maximumBytes: 4_096 }).value;
+    } catch {
+      fail();
+    }
+  }
+  return value;
+}
+
+function snapshotBytes(value) {
+  if (!(value instanceof Uint8Array)
+    || (typeof SharedArrayBuffer !== 'undefined' && value.buffer instanceof SharedArrayBuffer)) fail();
+  return Uint8Array.from(value);
+}
+
+function snapshotPublicKeyReference(value) {
+  try {
+    const bytes = value instanceof Uint8Array
+      ? snapshotBytes(value)
+      : canonicalizeJsonToBytes(value);
+    return decodeV3CanonicalJson(bytes, { maximumBytes: 4_096 }).canonicalBytes;
+  } catch {
+    fail();
+  }
+}
+
+function assertPublicKeyReference(value) {
+  const reference = typedReferenceValue(value);
+  if (!reference || typeof reference !== 'object' || Array.isArray(reference)) fail();
+  const keys = Object.keys(reference).sort();
+  if (keys.length !== 3
+    || keys[0] !== 'digestAlgorithm'
+    || keys[1] !== 'digestValue'
+    || keys[2] !== 'objectType'
+    || reference.digestAlgorithm !== 'QV-DIGEST-SHA3-512-v1'
+    || !SHA3_512_HEX.test(reference.digestValue)
+    || reference.objectType !== 'public-key') fail();
+}
+
+function readSealedOuterGeometry(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < SEALED_CARRIER_OUTER_CORE_BYTES) fail();
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes[0] !== 0x51 || bytes[1] !== 0x56 || bytes[2] !== 0x43 || bytes[3] !== 0x53
+    || view.getUint16(4, false) !== 3
+    || view.getUint16(6, false) !== 0
+    || view.getUint16(8, false) !== 1
+    || view.getUint32(16, false) !== SEALED_CARRIER_RECORD_MAXIMUM_BYTES) fail();
+  const paddedSizeClassId = view.getUint16(10, false);
+  const recordCount = view.getUint32(12, false);
+  const paddedBytes = view.getBigUint64(20, false);
+  const recordAreaBytes = view.getBigUint64(28, false);
+  const classCapacity = SEALED_CARRIER_PADDING_CAPACITIES[paddedSizeClassId - 1];
+  if (classCapacity === undefined
+    || paddedBytes !== classCapacity
+    || recordCount < 1
+    || recordCount > SEALED_CARRIER_RECORD_MAXIMUM_COUNT
+    || paddedBytes < 1n) fail();
+  const recordMaximum = BigInt(SEALED_CARRIER_RECORD_MAXIMUM_BYTES);
+  const expectedCount = Number((paddedBytes + recordMaximum - 1n) / recordMaximum);
+  if (recordCount !== expectedCount
+    || recordAreaBytes !== paddedBytes + (24n * BigInt(recordCount))) fail();
+  return { paddedBytes, recordCount };
+}
+
+function assertSealedKeyContextValues(values) {
+  if (integerValue(values[0]) !== 3n
+    || values[1] !== SEALED_CARRIER_SUITE_ID
+    || values[2] !== SEALED_CARRIER_CONTEXT_PROFILE_ID
+    || !(values[3] instanceof Uint8Array)
+    || values[3].byteLength !== SEALED_CARRIER_OUTER_CORE_BYTES) fail();
+  readSealedOuterGeometry(values[3]);
+  assertPublicKeyReference(values[4]);
+}
+
+function assertSealedRecordContextValues(values) {
+  const header = values[0];
+  if (!(header instanceof Uint8Array) || header.byteLength !== SEALED_CARRIER_HEADER_BYTES) fail();
+  const { paddedBytes, recordCount: headerRecordCount } = readSealedOuterGeometry(header);
+  const recordIndex = integerValue(values[1]);
+  const plaintextBytes = integerValue(values[2]);
+  const ciphertextBytes = integerValue(values[3]);
+  const recordCount = integerValue(values[4]);
+  if (recordCount !== BigInt(headerRecordCount)
+    || recordIndex >= recordCount
+    || recordIndex >= BigInt(SEALED_CARRIER_RECORD_MAXIMUM_COUNT)
+    || plaintextBytes < 1n
+    || plaintextBytes > BigInt(SEALED_CARRIER_RECORD_MAXIMUM_BYTES)
+    || ciphertextBytes !== plaintextBytes) fail();
+  const expectedBytes = recordIndex + 1n < recordCount
+    ? BigInt(SEALED_CARRIER_RECORD_MAXIMUM_BYTES)
+    : paddedBytes - (recordIndex * BigInt(SEALED_CARRIER_RECORD_MAXIMUM_BYTES));
+  if (plaintextBytes !== expectedBytes) fail();
+}
+
+function assertLocalRollbackSpoolRecordAadValues(values) {
+  const spoolPurpose = values[0];
+  const sourceBindingSha3_512 = values[1];
+  const recordIndex = integerValue(values[2]);
+  const recordCount = integerValue(values[3]);
+  const currentLength = integerValue(values[4]);
+  const totalLength = integerValue(values[5]);
+  const purposeLimits = LOCAL_ROLLBACK_SPOOL_LIMITS[spoolPurpose];
+  if (!purposeLimits
+    || !(sourceBindingSha3_512 instanceof Uint8Array)
+    || sourceBindingSha3_512.byteLength !== 64
+    || recordCount < 1n
+    || recordCount > purposeLimits.maximumCount
+    || recordIndex >= recordCount
+    || totalLength < 1n
+    || totalLength > purposeLimits.maximumTotalBytes
+    || currentLength < 1n
+    || currentLength > LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES) fail();
+  const expectedCount = (
+    totalLength + LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES - 1n
+  ) / LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES;
+  const expectedLength = recordIndex + 1n < recordCount
+    ? LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES
+    : totalLength - (recordIndex * LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES);
+  if (recordCount !== expectedCount || currentLength !== expectedLength) fail();
+}
+
+function snapshotSealedContextValues(contextId, values) {
+  const snapshot = Array.from(values);
+  if (contextId === 'sealedCarrierKeyContext') {
+    snapshot[3] = snapshotBytes(snapshot[3]);
+    snapshot[4] = snapshotPublicKeyReference(snapshot[4]);
+  } else {
+    snapshot[0] = snapshotBytes(snapshot[0]);
+  }
+  return snapshot;
 }
 
 function concatenate(parts, maximumBytes) {
@@ -127,4 +340,21 @@ export function encodeExploratoryV3QencContext(definition, values) {
     parts.push(header, value);
   }
   return concatenate(parts, definition.maximumBytes);
+}
+
+export function encodeExploratoryV3SealedCarrierContext(contextId, values) {
+  const definition = V3_SEALED_CARRIER_CONTEXTS[contextId];
+  if (!definition || !Array.isArray(values) || values.length !== definition.fields.length) fail();
+  const snapshot = snapshotSealedContextValues(contextId, values);
+  if (contextId === 'sealedCarrierKeyContext') assertSealedKeyContextValues(snapshot);
+  else assertSealedRecordContextValues(snapshot);
+  return encodeExploratoryV3QencContext(definition, snapshot);
+}
+
+export function encodeExploratoryV3LocalRollbackSpoolRecordAad(values) {
+  if (!Array.isArray(values) || values.length !== localRollbackSpoolRecordAad.fields.length) fail();
+  const snapshot = Array.from(values);
+  snapshot[1] = snapshotBytes(snapshot[1]);
+  assertLocalRollbackSpoolRecordAadValues(snapshot);
+  return encodeExploratoryV3QencContext(localRollbackSpoolRecordAad, snapshot);
 }

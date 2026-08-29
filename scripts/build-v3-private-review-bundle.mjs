@@ -10,6 +10,7 @@ import {
   V3_PRIVATE_REVIEW_BUNDLE_FORMAT as BUNDLE_FORMAT,
   V3_PRIVATE_REVIEW_BUNDLE_PROFILE as PREIMAGE_PROFILE,
   V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS as BUNDLED_SCRIPT_PATHS,
+  V3_PRIVATE_REVIEW_BUNDLED_SOURCE_PATHS as BUNDLED_SOURCE_PATHS,
   V3_PRIVATE_REVIEW_EXCLUDED_PATHS as EXCLUDED_RELATIVE_PATHS,
   V3_PRIVATE_REVIEW_EXCLUDED_PREFIXES as EXCLUDED_RELATIVE_PREFIXES,
   V3_PRIVATE_REVIEW_MAX_DIRECTORY_DEPTH as MAX_DIRECTORY_DEPTH,
@@ -287,8 +288,7 @@ export async function buildV3PrivateReviewBundle({ rootDir, includeFileBytes = f
   );
   paths.push(
     ...BUNDLED_SCRIPT_PATHS.map((path) => resolve(resolvedRoot, path)),
-    resolve(resolvedRoot, 'src/core/crypto/manifest/jcs.js'),
-    resolve(resolvedRoot, 'src/core/crypto/manifest/strict-json.js'),
+    ...BUNDLED_SOURCE_PATHS.map((path) => resolve(resolvedRoot, path)),
     resolve(resolvedRoot, 'tests/core/v3-release-evidence-graph.test.mjs'),
   );
 

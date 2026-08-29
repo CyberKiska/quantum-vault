@@ -98,8 +98,14 @@ function mlKemTest(id, operationId) {
     let corruptedCipherText;
     try {
       ({ publicKey, secretKey } = ml_kem1024.keygen(seed));
+      if (publicKey.byteLength !== 1568 || secretKey.byteLength !== 3168) {
+        throw new Error('ML-KEM seed-expansion output geometry mismatch');
+      }
       assertPublicTestHex(sha3_512(publicKey), vector.publicKeySha3_512);
-      if (operationId !== 'ml-kem-1024-keygen') {
+      if (operationId === 'ml-kem-1024-seed-expand') {
+        assertPublicTestHex(sha3_512(secretKey), vector.decapsulationKeySha3_512);
+      }
+      if (!['ml-kem-1024-keygen', 'ml-kem-1024-seed-expand'].includes(operationId)) {
         ({ cipherText, sharedSecret } = ml_kem1024.encapsulate(publicKey, message));
         assertPublicTestHex(sha3_512(cipherText), vector.ciphertextSha3_512);
         assertPublicTestHex(sharedSecret, vector.sharedSecretHex);
@@ -115,7 +121,7 @@ function mlKemTest(id, operationId) {
       assertNotCancelled(signal);
       return passedPublicTest(id, operationId, [
         'fips-203-seed-public-key-kat',
-        ...(operationId === 'ml-kem-1024-keygen'
+        ...(['ml-kem-1024-keygen', 'ml-kem-1024-seed-expand'].includes(operationId)
           ? []
           : ['fips-203-deterministic-pairwise-kat', 'fips-203-implicit-rejection-negative']),
       ]);
@@ -160,6 +166,7 @@ export function createBrowserBundledExploratoryAdapters() {
       'ml-kem-1024-decapsulate',
       'ml-kem-1024-encapsulate',
       'ml-kem-1024-keygen',
+      'ml-kem-1024-seed-expand',
       'slh-dsa-sign',
       'slh-dsa-verify',
     ],
@@ -189,6 +196,7 @@ export function createBrowserBundledExploratoryAdapters() {
         { id: 'ml-kem-1024-decapsulate-kat', operationId: 'ml-kem-1024-decapsulate', run: mlKemTest('ml-kem-1024-decapsulate-kat', 'ml-kem-1024-decapsulate') },
         { id: 'ml-kem-1024-encapsulate-kat', operationId: 'ml-kem-1024-encapsulate', run: mlKemTest('ml-kem-1024-encapsulate-kat', 'ml-kem-1024-encapsulate') },
         { id: 'ml-kem-1024-seed-public-key-kat', operationId: 'ml-kem-1024-keygen', run: mlKemTest('ml-kem-1024-seed-public-key-kat', 'ml-kem-1024-keygen') },
+        { id: 'ml-kem-1024-seed-expand-kat', operationId: 'ml-kem-1024-seed-expand', run: mlKemTest('ml-kem-1024-seed-expand-kat', 'ml-kem-1024-seed-expand') },
         { id: 'slh-dsa-sign-public-disabled', operationId: 'slh-dsa-sign', run: reservedSignatureTest('slh-dsa-sign-public-disabled', 'slh-dsa-sign') },
         { id: 'slh-dsa-verify-public-disabled', operationId: 'slh-dsa-verify', run: reservedSignatureTest('slh-dsa-verify-public-disabled', 'slh-dsa-verify') },
       ],

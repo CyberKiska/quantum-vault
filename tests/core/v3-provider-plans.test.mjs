@@ -20,7 +20,7 @@ import { executeExploratoryProviderPublicTestPlan } from '../../src/core/crypto/
 test('browser V3 plan resolves the whole suite before public tests and stays disabled', async () => {
   const resolved = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
   assert.equal(resolved.plan.status, 'resolved-disabled');
-  assert.equal(resolved.plan.assignments.length, 12);
+  assert.equal(resolved.plan.assignments.length, 13);
   assert.equal(resolved.plan.operationallyEnabled, false);
   assert.equal(resolved.plan.productionEligible, false);
   assert.equal(resolved.plan.releaseEligible, false);
@@ -30,7 +30,7 @@ test('browser V3 plan resolves the whole suite before public tests and stays dis
     plan: resolved.plan,
   });
   assert.equal(report.status, 'passed-nonqualifying');
-  assert.equal(report.results.length, 12);
+  assert.equal(report.results.length, 13);
   assert.equal(report.results.every((result) => result.result === 'passed'), true);
 });
 
@@ -92,7 +92,7 @@ test('ephemeral LocalCapabilityReport round-trips strict JSON without becoming r
     runtime: { kind: 'browser', name: 'test-browser', version: '1.0.0' },
   });
   assert.equal(report.status, 'complete');
-  assert.equal(report.operationResults.length, 16);
+  assert.equal(report.operationResults.length, 17);
   assert.deepEqual(report.persistencePolicy, {
     contentAddressed: false,
     exportedByDefault: false,
@@ -129,7 +129,7 @@ test('ImplementationManifest provider rows must exactly match the disabled plan 
   };
   assert.deepEqual(bindExploratoryPlanToImplementationManifest({ manifest, plan: resolved.plan, target }), {
     conformingBytesEnabled: false,
-    operationCount: 12,
+    operationCount: 13,
     operationallyEnabled: false,
     productionEligible: false,
     releaseEligible: false,
@@ -152,8 +152,12 @@ test('browser and exact-API Node public self-test reports never claim enablement
     runtimeCrypto: nodeCrypto.webcrypto,
     runtimeVersion: 'v24.20.0',
   });
+  assert.equal(browser.status, 'passed-nonqualifying');
+  assert.equal(browser.results.length, 13);
+  assert.equal(node.status, 'unsupported');
+  assert.deepEqual(node.issues, ['ml-kem-1024-seed-expand:unsupported']);
+  assert.equal(node.results.length, 0);
   for (const report of [browser, node]) {
-    assert.equal(report.status, 'passed-nonqualifying');
     assert.equal(report.operationallyEnabled, false);
     assert.equal(report.productionEligible, false);
     assert.equal(report.releaseEligible, false);

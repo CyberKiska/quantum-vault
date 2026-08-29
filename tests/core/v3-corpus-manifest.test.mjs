@@ -21,15 +21,18 @@ test('v3 corpus manifest covers every review invariant and all three lanes', asy
   assert.equal(report.invariants, 62);
   assert.equal(report.plannedCases, 186);
   assert.equal(report.criticalCases, 16);
-  assert.equal(report.preimageVectors, 20);
+  assert.equal(report.preimageVectors, 21);
   assert.equal(report.compositionKats, 1);
   assert.equal(report.keyObjectKats, 1);
   assert.equal(report.providerKats, 5);
-  assert.equal(report.providerNegativeCases, 14);
+  assert.equal(report.providerNegativeCases, 16);
   assert.equal(report.formatDecoderCases, 23);
   assert.equal(report.merkleTrees, 9);
   assert.equal(report.merkleProofs, 294);
   assert.equal(report.merkleNegativeCases, 15);
+  assert.equal(report.m2MathematicsKats, 1);
+  assert.equal(report.m2LocalSpoolContextKats, 1);
+  assert.equal(report.m2SealedCarrierContextKats, 1);
   assert.equal(report.releaseEvidenceInstances, 1);
   assert.equal(report.liveHandlers, 8);
 });
@@ -52,7 +55,7 @@ test('live corpus plan rejects handler-to-vector substitution', async () => {
 
 test('provider KAT corpus is byte-bound to executable vectors and a closed negative inventory', async () => {
   const corpus = JSON.parse(await readFile('docs/schema/corpus/v3/providers/public-kats.json', 'utf8'));
-  assert.deepEqual(verifyV3ProviderKatCorpus(corpus), { negativeCases: 14, vectors: 5 });
+  assert.deepEqual(verifyV3ProviderKatCorpus(corpus), { negativeCases: 16, vectors: 5 });
 
   const mutated = structuredClone(corpus);
   mutated.vectors.kmac.l64Hex = '00'.repeat(8);
@@ -92,6 +95,22 @@ test('corpus manifest rejects release-evidence carrier identity or status substi
   assert.throws(
     () => verifyV3CorpusManifest(statusMutation, invariantIds),
     /release-evidence instance record mismatch/,
+  );
+});
+
+test('corpus manifest rejects sealed-carrier context KAT identity or status substitution', async () => {
+  const { index, invariantIds } = await loadInputs();
+  index.m2SealedCarrierContextKat.sha3_512 = '0'.repeat(127);
+  assert.throws(
+    () => verifyV3CorpusManifest(index, invariantIds),
+    /sealed-carrier context KAT record mismatch/,
+  );
+
+  const statusMutation = (await loadInputs()).index;
+  statusMutation.m2SealedCarrierContextKat.status = 'conformance-evidence';
+  assert.throws(
+    () => verifyV3CorpusManifest(statusMutation, invariantIds),
+    /sealed-carrier context KAT record mismatch/,
   );
 });
 

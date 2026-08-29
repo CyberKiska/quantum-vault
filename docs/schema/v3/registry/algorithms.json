@@ -23,6 +23,17 @@
       "eligibility": "proposed-disabled"
     },
     {
+      "id": "QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1",
+      "kind": "sealed-carrier-suite",
+      "ownerAdr": "004",
+      "eligibility": "proposed-disabled",
+      "suiteCode": 1,
+      "carrierProfileId": "QV-DISCLOSURE-SEALED-METADATA-MINIMIZED-v1",
+      "sealingContextProfileId": "QV-SEALED-CAPSULE-CONTEXT-v1",
+      "sealingContextCode": 1,
+      "semanticRegistry": "docs/schema/v3/m2/sealed-carrier-registry.json"
+    },
+    {
       "id": "QV-DIGEST-SHA3-512-v1",
       "kind": "core-digest",
       "ownerAdr": "001",

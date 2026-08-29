@@ -35,6 +35,7 @@ const OPERATION_IDS = Object.freeze([
   'ml-kem-1024-decapsulate',
   'ml-kem-1024-encapsulate',
   'ml-kem-1024-keygen',
+  'ml-kem-1024-seed-expand',
   'sha3-512-one-shot',
   'sha3-512-stream',
   'slh-dsa-sign',
@@ -167,6 +168,10 @@ function reservedSignatureTest(id, operationId) {
   return async () => unsupportedPublicTest(id, operationId, ['reserved-signature-operation-disabled']);
 }
 
+function unsupportedSeedExpandTest(id, operationId) {
+  return async () => unsupportedPublicTest(id, operationId, ['exact-raw-expanded-key-output-unavailable']);
+}
+
 export function createNodeNativeExploratoryAdapter({
   cryptoModule,
   runtimeVersion = globalThis.process?.version,
@@ -183,6 +188,7 @@ export function createNodeNativeExploratoryAdapter({
     ['ml-kem-1024-decapsulate-pairwise', 'ml-kem-1024-decapsulate', mlKemPublicTest],
     ['ml-kem-1024-encapsulate-pairwise', 'ml-kem-1024-encapsulate', mlKemPublicTest],
     ['ml-kem-1024-seed-public-key-kat', 'ml-kem-1024-keygen', mlKemPublicTest],
+    ['ml-kem-1024-seed-expand-raw-output-unavailable', 'ml-kem-1024-seed-expand', unsupportedSeedExpandTest],
     ['sha3-512-fips202-empty', 'sha3-512-one-shot', sha3PublicTest],
     ['sha3-512-empty-stream-parity', 'sha3-512-stream', sha3PublicTest],
     ['slh-dsa-sign-public-disabled', 'slh-dsa-sign', reservedSignatureTest],
@@ -193,7 +199,7 @@ export function createNodeNativeExploratoryAdapter({
     publicTests: definitions.map(([id, operationId, factory]) => ({
       id,
       operationId,
-      run: factory === reservedSignatureTest
+      run: factory === reservedSignatureTest || factory === unsupportedSeedExpandTest
         ? factory(id, operationId)
         : factory({
           cryptoModule,

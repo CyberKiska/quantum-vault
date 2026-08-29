@@ -15,6 +15,7 @@ const EXPECTED_GATES = [
 const OPEN_STATUSES = new Set([
   'blocked-portable-key-profile-unqualified',
   'blocked-portable-key-profile-unselected',
+  'blocked-independent-implementation-evidence',
   'blocked-profile-unselected',
   'blocked-provider-and-purpose-qualification',
   'blocked-suite-unselected',
@@ -22,7 +23,7 @@ const OPEN_STATUSES = new Set([
   'partial-public-probe-only',
 ]);
 const AUTHORITATIVE_CONSTRUCTION_GATE_TRANSITION_SHA3_512 =
-  '88977a5627f423e89b1c3e8dca93794a5b520c9359043aa81983e288a70b68aa765fd0db27f4608a62a8ed87f43d1576436e0dcd76ad98f94110e945b9e6ecc3';
+  '40f0768aff0deb84b96959e5dd31fb16eab5a4d4697f941a16a8018a088c59583bc21edfeddbb33ab751e94d94ed0173509446c761bc8b43041bb48faf0930a2';
 
 function compareText(left, right) {
   if (left < right) return -1;
@@ -156,7 +157,28 @@ export function verifyV3ConstructionGates(
   assert(recipient.candidate.generatedProtectedKeyProfile === null, 'protected recipient-key profile must remain unselected');
   assert(recipient.candidate.passwordFallbackAllowed === false, 'password fallback must remain forbidden');
   const erasure = gateRegistry.gates.find((gate) => gate.id === 'erasure-codec-profile');
-  assert(erasure.candidate === null, 'prototype erasure behavior must not become a V3 candidate profile');
+  assert(erasure.status === 'blocked-independent-implementation-evidence',
+    'erasure profile selection must not be mistaken for implementation evidence');
+  assert(erasure.candidate.profileId === 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1'
+    && erasure.candidate.codecCode === 1
+    && erasure.candidate.fieldPolynomial === '0x11d'
+    && erasure.candidate.primitiveElement === '0x02'
+    && erasure.candidate.generator === 'G=inverse(V[:,0..k-1])*V[:,0..n-1]'
+    && erasure.candidate.sourceSymbolBytes === 4096
+    && erasure.candidate.minimumRecoveryCount === 2
+    && erasure.candidate.maximumRecoveryCount === 254
+    && erasure.candidate.minimumFragmentCount === 3
+    && erasure.candidate.maximumFragmentCount === 255
+    && erasure.candidate.qvfrMagic === 'QVFR'
+    && erasure.candidate.qvfrHeaderBytes === 36
+    && erasure.candidate.fragmentMinimumBytes === 4132
+    && erasure.candidate.fragmentMaximumBytes === 8_590_659_620
+    && erasure.candidate.profileRegistryPath === 'docs/schema/v3/m2/wire-profiles.json'
+    && erasure.candidate.mathematicsKatPath === 'docs/schema/corpus/v3/m2/mathematics.kat.json',
+  'erasure gate candidate differs from the exact proposed-disabled QVFR profile');
+  assert(erasure.blockers.includes('prototype-erasure-code-is-not-normative')
+    && erasure.blockers.includes('independent-js-rust-codec-parity-absent'),
+  'erasure gate must reject the prototype codec and retain independent parity as a blocker');
   const controlClosure = gateRegistry.gates.find((gate) => gate.id === 'control-closure-carrier');
   assert(controlClosure.ownerAdrs.includes('110') && controlClosure.ownerAdrs.includes('120'), 'later control/evidence carriers must retain future owner gates');
   assert(controlClosure.candidate === null, 'future control-closure carrier bytes must remain unselected');
