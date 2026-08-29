@@ -1,0 +1,199 @@
+import { timingSafeEqual } from '../../bytes.js';
+import {
+  V3_DIGEST_PURPOSES,
+  createExploratoryV3TypedReference,
+  digestExploratoryV3HashFrame,
+} from '../digest-profile.js';
+import {
+  V3_M2_ERROR_CODES,
+  checkV3M2Cancellation,
+  disabledV3M2Result,
+  failV3M2,
+  requireUnsharedBytes,
+} from './common.js';
+
+export const V3_QVSH_BYTES = 41;
+export const V3_QVSH_PROFILE_ID = 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1';
+const MAGIC = new Uint8Array([0x51, 0x56, 0x53, 0x48]);
+
+function multiply(left, right) {
+  let a = left;
+  let b = right;
+  let result = 0;
+  for (let index = 0; index < 8; index += 1) {
+    if (b & 1) result ^= a;
+    const high = a & 0x80;
+    a = (a << 1) & 0xff;
+    if (high) a ^= 0x1b;
+    b >>>= 1;
+  }
+  return result;
+}
+
+function power(value, exponent) {
+  let result = 1;
+  let base = value;
+  let remaining = exponent;
+  while (remaining > 0) {
+    if (remaining & 1) result = multiply(result, base);
+    base = multiply(base, base);
+    remaining >>>= 1;
+  }
+  return result;
+}
+
+function inverse(value) {
+  if (value === 0) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  return power(value, 254);
+}
+
+function commitment(bytes, coordinate, digestProvider, signal) {
+  checkV3M2Cancellation(signal);
+  const digest = digestExploratoryV3HashFrame({
+    digestProvider,
+    fields: Object.freeze([
+      Object.freeze({ id: 1, type: 'ASCII_ID', value: V3_QVSH_PROFILE_ID }),
+      Object.freeze({ id: 2, type: 'UINT64', value: coordinate }),
+      Object.freeze({ id: 3, type: 'UINT64', value: V3_QVSH_BYTES }),
+      Object.freeze({ id: 4, type: 'OCTETS', value: bytes }),
+    ]),
+    purpose: V3_DIGEST_PURPOSES.shareCommitment,
+    signal,
+  });
+  return createExploratoryV3TypedReference({ digest, purpose: V3_DIGEST_PURPOSES.shareCommitment });
+}
+
+export function writeExploratoryV3Qvsh({ coordinate, digestProvider, evaluations, signal }) {
+  checkV3M2Cancellation(signal);
+  if (!Number.isSafeInteger(coordinate) || coordinate < 1 || coordinate > 255) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const snapshot = Uint8Array.from(requireUnsharedBytes(evaluations, 32));
+  const bytes = new Uint8Array(V3_QVSH_BYTES);
+  bytes.set(MAGIC);
+  new DataView(bytes.buffer).setUint16(4, 1, false);
+  bytes[8] = coordinate;
+  bytes.set(snapshot, 9);
+  snapshot.fill(0);
+  return readExploratoryV3Qvsh({ bytes, digestProvider, signal });
+}
+
+export function readExploratoryV3Qvsh({ bytes, digestProvider, signal }) {
+  checkV3M2Cancellation(signal);
+  requireUnsharedBytes(bytes, V3_QVSH_BYTES);
+  const input = Uint8Array.from(bytes);
+  const view = new DataView(input.buffer);
+  if (!timingSafeEqual(input.subarray(0, 4), MAGIC)
+    || view.getUint16(4, false) !== 1
+    || view.getUint16(6, false) !== 0
+    || input[8] === 0) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const evaluations = input.slice(9);
+  const shareCommitment = digestProvider
+    ? commitment(input, input[8], digestProvider, signal) : null;
+  return disabledV3M2Result({
+    get bytes() { return Uint8Array.from(input); },
+    coordinate: input[8],
+    get evaluations() { return Uint8Array.from(evaluations); },
+    shareCommitment,
+  });
+}
+
+function evaluate(basis, target, byteIndex, signal) {
+  let result = 0;
+  for (let index = 0; index < basis.length; index += 1) {
+    checkV3M2Cancellation(signal);
+    let coefficient = 1;
+    for (let other = 0; other < basis.length; other += 1) {
+      if (other === index) continue;
+      checkV3M2Cancellation(signal);
+      coefficient = multiply(
+        coefficient,
+        multiply(target ^ basis[other].coordinate, inverse(basis[index].coordinate ^ basis[other].coordinate)),
+      );
+    }
+    result ^= multiply(basis[index].evaluations[byteIndex], coefficient);
+  }
+  return result;
+}
+
+export function withExploratoryV3ReconstructedSecret({
+  authenticatedShares,
+  consume,
+  shareCount,
+  signal,
+  testOnlyWorkCounter,
+  threshold,
+}) {
+  checkV3M2Cancellation(signal);
+  if (!Array.isArray(authenticatedShares)
+    || typeof consume !== 'function'
+    || !Number.isSafeInteger(threshold)
+    || !Number.isSafeInteger(shareCount)
+    || threshold < 2
+    || threshold >= shareCount
+    || shareCount > 255
+    || (testOnlyWorkCounter !== undefined
+      && (!testOnlyWorkCounter
+        || typeof testOnlyWorkCounter !== 'object'
+        || Array.isArray(testOnlyWorkCounter)))) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const unique = new Map();
+  try {
+    for (const candidate of authenticatedShares) {
+      checkV3M2Cancellation(signal);
+      const parsed = candidate?.coordinate === undefined
+        ? readExploratoryV3Qvsh({ bytes: candidate, signal }) : candidate;
+      if (!Number.isSafeInteger(parsed.coordinate)
+        || parsed.coordinate < 1
+        || parsed.coordinate > shareCount) failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+      const evaluations = Uint8Array.from(requireUnsharedBytes(parsed.evaluations, 32));
+      const existing = unique.get(parsed.coordinate);
+      if (existing && !timingSafeEqual(existing.evaluations, evaluations)) {
+        evaluations.fill(0);
+        failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+      }
+      if (existing) evaluations.fill(0);
+      else unique.set(parsed.coordinate, { coordinate: parsed.coordinate, evaluations });
+    }
+    const ordered = [...unique.values()].sort((left, right) => left.coordinate - right.coordinate);
+    if (ordered.length < threshold) failV3M2(V3_M2_ERROR_CODES.INSUFFICIENT_SHARE_COVERAGE);
+    const basis = ordered.slice(0, threshold);
+    const secret = new Uint8Array(32);
+    for (let byteIndex = 0; byteIndex < secret.byteLength; byteIndex += 1) {
+      secret[byteIndex] = evaluate(basis, 0, byteIndex, signal);
+    }
+    let mismatch = 0;
+    let extraEvaluations = 0;
+    let extraByteComparisons = 0;
+    for (const extra of ordered.slice(threshold)) {
+      checkV3M2Cancellation(signal);
+      extraEvaluations += 1;
+      for (let byteIndex = 0; byteIndex < 32; byteIndex += 1) {
+        mismatch |= evaluate(basis, extra.coordinate, byteIndex, signal)
+          ^ extra.evaluations[byteIndex];
+        extraByteComparisons += 1;
+      }
+    }
+    if (testOnlyWorkCounter !== undefined) {
+      testOnlyWorkCounter.extraEvaluations = extraEvaluations;
+      testOnlyWorkCounter.extraByteComparisons = extraByteComparisons;
+    }
+    if (mismatch !== 0) {
+      secret.fill(0);
+      failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+    }
+    checkV3M2Cancellation(signal);
+    try {
+      return consume(secret, Object.freeze({
+        basisCoordinates: Object.freeze(basis.map((share) => share.coordinate)),
+        extraByteComparisons,
+        extraEvaluations,
+      }));
+    } finally {
+      secret.fill(0);
+    }
+  } finally {
+    for (const share of unique.values()) share.evaluations.fill(0);
+  }
+}
+
+export const V3_QVSH_TEST_ONLY_FIELD = Object.freeze({ inverse, multiply });
