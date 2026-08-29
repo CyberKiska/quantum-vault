@@ -61,6 +61,7 @@
     "v3:m2-math-kats:generate": "node scripts/generate-v3-m2-math-kats.mjs",
     "v3:m2-local-spool-kats": "node scripts/generate-v3-m2-local-spool-kats.mjs --verify",
     "v3:m2-local-spool-kats:generate": "node scripts/generate-v3-m2-local-spool-kats.mjs",
+    "v3:m2-spool-measure": "node scripts/benchmark-v3-m2-spool.mjs",
     "v3:m2-sealed-carrier": "node scripts/verify-v3-m2-sealed-carrier-registry.mjs",
     "v3:m2-sealed-context-kats": "node scripts/generate-v3-m2-sealed-context-kats.mjs --verify",
     "v3:m2-sealed-context-kats:generate": "node scripts/generate-v3-m2-sealed-context-kats.mjs",
