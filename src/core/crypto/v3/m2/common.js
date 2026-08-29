@@ -8,6 +8,7 @@ export const V3_M2_ERROR_CODES = Object.freeze({
   INSUFFICIENT_FRAGMENT_COVERAGE: 'insufficient-fragment-coverage',
   INSUFFICIENT_SHARE_COVERAGE: 'insufficient-share-coverage',
   LOCKED_OR_CORRUPT: 'locked-or-corrupt',
+  OPERATION_FAILED: 'operation-failed',
   PAYLOAD_AUTHENTICATION_FAILED: 'payload-authentication-failed',
   POLICY_INELIGIBLE: 'policy-ineligible',
   PROVIDER_FAILURE: 'provider-failure',
@@ -28,6 +29,7 @@ const MESSAGES = Object.freeze({
     'V3 M2 fragment coverage is insufficient',
   [V3_M2_ERROR_CODES.INSUFFICIENT_SHARE_COVERAGE]: 'V3 M2 share coverage is insufficient',
   [V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT]: 'V3 M2 sealed input is locked or corrupt',
+  [V3_M2_ERROR_CODES.OPERATION_FAILED]: 'V3 M2 cryptographic operation failed',
   [V3_M2_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED]:
     'V3 M2 payload authentication failed',
   [V3_M2_ERROR_CODES.POLICY_INELIGIBLE]: 'V3 M2 recovery is not policy eligible',

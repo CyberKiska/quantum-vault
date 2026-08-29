@@ -14,6 +14,7 @@ import {
 export const V3_QVSP_PRELUDE_BYTES = 184;
 export const V3_QVSP_FIXED_PRELUDE_BYTES = 176;
 export const V3_QVSP_LOCAL_MAXIMUM_BYTES = 16 * 1024 * 1024;
+export const V3_QVSP_STREAMED_INNER_LOCAL_MAXIMUM_BYTES = 1_048_576;
 
 const MAGIC = new Uint8Array([0x51, 0x56, 0x53, 0x50]);
 const ZERO_32 = new Uint8Array(32);
@@ -48,6 +49,134 @@ function validateBinding(kind, participantSetReferenceDigest, participantId) {
   if (kind !== 1) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
 }
 
+function parsePrelude(prelude, totalBytes) {
+  const view = new DataView(prelude.buffer, prelude.byteOffset, prelude.byteLength);
+  if (!timingSafeEqual(prelude.subarray(0, 4), MAGIC)
+    || view.getUint16(4, false) !== 1
+    || view.getUint16(6, false) !== 0
+    || view.getUint16(8, false) !== 3
+    || view.getUint16(10, false) !== 1
+    || view.getUint16(12, false) !== 1
+    || prelude[15] !== 0) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const innerCapsuleLength = view.getBigUint64(176, false);
+  if (innerCapsuleLength < 1n
+    || innerCapsuleLength > BigInt(totalBytes - V3_QVSP_PRELUDE_BYTES)) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const participantBindingKind = prelude[14];
+  const recipientPublicKeyReferenceDigest = prelude.slice(16, 80);
+  const participantSetReferenceDigest = prelude.slice(80, 144);
+  const participantId = prelude.slice(144, 176);
+  validateBinding(participantBindingKind, participantSetReferenceDigest, participantId);
+  return Object.freeze({
+    innerCapsuleLength: Number(innerCapsuleLength),
+    participantBindingKind,
+    participantId,
+    participantSetReferenceDigest,
+    recipientPublicKeyReferenceDigest,
+  });
+}
+
+function resultFrom({ innerCapsuleBytes, parsed, paddedPlaintextLength, paddedSizeClassId }) {
+  return disabledV3M2Result({
+    get innerCapsuleBytes() { return Uint8Array.from(innerCapsuleBytes); },
+    innerCapsuleLength: parsed.innerCapsuleLength,
+    paddedPlaintextLength,
+    paddedSizeClassId,
+    paddingValidated: true,
+    participantBinding: Object.freeze({
+      participantBindingKind: parsed.participantBindingKind,
+      get participantId() { return Uint8Array.from(parsed.participantId); },
+      get participantSetReferenceDigest() {
+        return Uint8Array.from(parsed.participantSetReferenceDigest);
+      },
+      get recipientPublicKeyReferenceDigest() {
+        return Uint8Array.from(parsed.recipientPublicKeyReferenceDigest);
+      },
+    }),
+    standaloneFramingValidated: true,
+  });
+}
+
+export function createExploratoryV3QvspStreamCollector({ signal, totalBytes }) {
+  checkV3M2Cancellation(signal);
+  if (!Number.isSafeInteger(totalBytes)
+    || totalBytes < V3_QVSP_PRELUDE_BYTES
+    || totalBytes > V3_QVSP_LOCAL_MAXIMUM_BYTES) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  const paddedSizeClassId = capacityFor(totalBytes);
+  const prelude = new Uint8Array(V3_QVSP_PRELUDE_BYTES);
+  const innerChunks = [];
+  let innerRetained = 0;
+  let offset = 0;
+  let paddingMismatch = 0;
+  let parsed = null;
+  let finalized = false;
+
+  function push(chunk) {
+    checkV3M2Cancellation(signal);
+    if (finalized) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    requireUnsharedBytes(chunk);
+    if (chunk.byteLength > 1_048_576 || chunk.byteLength > totalBytes - offset) {
+      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    }
+    const start = offset;
+    const end = offset + chunk.byteLength;
+    if (start < V3_QVSP_PRELUDE_BYTES) {
+      const copyEnd = Math.min(end, V3_QVSP_PRELUDE_BYTES);
+      prelude.set(chunk.subarray(0, copyEnd - start), start);
+      if (copyEnd === V3_QVSP_PRELUDE_BYTES) {
+        parsed = parsePrelude(prelude, totalBytes);
+        if (parsed.innerCapsuleLength > V3_QVSP_STREAMED_INNER_LOCAL_MAXIMUM_BYTES) {
+          failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+        }
+      }
+    }
+    if (parsed !== null) {
+      const innerStart = V3_QVSP_PRELUDE_BYTES;
+      const innerEnd = innerStart + parsed.innerCapsuleLength;
+      const overlapStart = Math.max(start, innerStart);
+      const overlapEnd = Math.min(end, innerEnd);
+      if (overlapStart < overlapEnd) {
+        const retained = chunk.slice(overlapStart - start, overlapEnd - start);
+        innerRetained += retained.byteLength;
+        innerChunks.push(retained);
+      }
+      const paddingStart = Math.max(start, innerEnd);
+      if (paddingStart < end) {
+        for (let index = paddingStart - start; index < chunk.byteLength; index += 1) {
+          paddingMismatch |= chunk[index];
+        }
+      }
+    }
+    offset = end;
+  }
+
+  function finish() {
+    checkV3M2Cancellation(signal);
+    if (finalized || offset !== totalBytes || parsed === null
+      || innerRetained !== parsed.innerCapsuleLength
+      || paddingMismatch !== 0) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    finalized = true;
+    const innerCapsuleBytes = new Uint8Array(parsed.innerCapsuleLength);
+    let innerOffset = 0;
+    for (const chunk of innerChunks) {
+      innerCapsuleBytes.set(chunk, innerOffset);
+      innerOffset += chunk.byteLength;
+      chunk.fill(0);
+    }
+    prelude.fill(0);
+    return resultFrom({ innerCapsuleBytes, paddedPlaintextLength: totalBytes, paddedSizeClassId, parsed });
+  }
+
+  function rollback() {
+    finalized = true;
+    prelude.fill(0);
+    for (const chunk of innerChunks) chunk.fill(0);
+  }
+
+  return Object.freeze({ finish, push, rollback });
+}
+
 export function readExploratoryV3Qvsp({ bytes: input, signal }) {
   checkV3M2Cancellation(signal);
   requireUnsharedBytes(input);
@@ -57,45 +186,11 @@ export function readExploratoryV3Qvsp({ bytes: input, signal }) {
   }
   if (input.byteLength < V3_QVSP_PRELUDE_BYTES) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   const paddedSizeClassId = capacityFor(input.byteLength);
-  const view = new DataView(input.buffer, input.byteOffset, input.byteLength);
-  if (!timingSafeEqual(input.subarray(0, 4), MAGIC)
-    || view.getUint16(4, false) !== 1
-    || view.getUint16(6, false) !== 0
-    || view.getUint16(8, false) !== 3
-    || view.getUint16(10, false) !== 1
-    || view.getUint16(12, false) !== 1
-    || input[15] !== 0) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  const innerCapsuleLength = view.getBigUint64(176, false);
-  if (innerCapsuleLength < 1n
-    || innerCapsuleLength > BigInt(input.byteLength - V3_QVSP_PRELUDE_BYTES)) {
-    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  }
-  const participantBindingKind = input[14];
-  const recipientPublicKeyReferenceDigest = input.slice(16, 80);
-  const participantSetReferenceDigest = input.slice(80, 144);
-  const participantId = input.slice(144, 176);
-  validateBinding(participantBindingKind, participantSetReferenceDigest, participantId);
-  const innerEnd = V3_QVSP_PRELUDE_BYTES + Number(innerCapsuleLength);
+  const parsed = parsePrelude(input.subarray(0, V3_QVSP_PRELUDE_BYTES), input.byteLength);
+  const innerEnd = V3_QVSP_PRELUDE_BYTES + parsed.innerCapsuleLength;
   if (!zero(input.subarray(innerEnd), signal)) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   const innerCapsuleBytes = input.slice(V3_QVSP_PRELUDE_BYTES, innerEnd);
-  return disabledV3M2Result({
-    get innerCapsuleBytes() { return Uint8Array.from(innerCapsuleBytes); },
-    innerCapsuleLength: Number(innerCapsuleLength),
-    paddedPlaintextLength: input.byteLength,
-    paddedSizeClassId,
-    paddingValidated: true,
-    participantBinding: Object.freeze({
-      participantBindingKind,
-      get participantId() { return Uint8Array.from(participantId); },
-      get participantSetReferenceDigest() {
-        return Uint8Array.from(participantSetReferenceDigest);
-      },
-      get recipientPublicKeyReferenceDigest() {
-        return Uint8Array.from(recipientPublicKeyReferenceDigest);
-      },
-    }),
-    standaloneFramingValidated: true,
-  });
+  return resultFrom({ innerCapsuleBytes, paddedPlaintextLength: input.byteLength, paddedSizeClassId, parsed });
 }
 
 export function writeExploratoryV3Qvsp({
