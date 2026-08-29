@@ -30,6 +30,17 @@
       "allocationCeilingBytes": 8388608,
       "expectedSecretProviderCallCount": 0,
       "expectedWorkCount": 0,
+      "file": "qvrp-entry-fixity.qvrp",
+      "firstFailingStage": 11,
+      "outcome": "negative",
+      "plaintextCallbackCount": 0,
+      "publicErrorClass": "fixity-failed",
+      "sha3_512": "4c4ebdec4bff2c3f484811dfeafa3ba1caa2056e02add7d4847ae653138e819ebe0d9ac98dfe79615e012f8a3f0c89bca9e5cba0ad9b23e45c8652f29d57f0ad"
+    },
+    {
+      "allocationCeilingBytes": 8388608,
+      "expectedSecretProviderCallCount": 0,
+      "expectedWorkCount": 0,
       "file": "qvsh-positive.qvsh",
       "firstFailingStage": null,
       "outcome": "positive",

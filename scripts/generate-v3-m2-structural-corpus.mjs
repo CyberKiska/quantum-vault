@@ -169,9 +169,12 @@ async function fixtures() {
   badQvsh[7] = 1;
   const badQvfr = Uint8Array.from(qvfr.frameChunks[0]);
   new DataView(badQvfr.buffer).setBigUint64(28, 2n, false);
+  const badQvrp = Uint8Array.from(qvrp);
+  badQvrp[badQvrp.length - 1] ^= 1;
   return [
     ['qvrp-positive.qvrp', qvrp, 'positive', null],
     ['qvrp-trailing-byte.qvrp', concatBytes([qvrp, Uint8Array.of(0)]), 'negative', 'format-invalid'],
+    ['qvrp-entry-fixity.qvrp', badQvrp, 'negative', 'fixity-failed'],
     ['qvsh-positive.qvsh', qvsh.bytes, 'positive', null],
     ['qvsh-flags.qvsh', badQvsh, 'negative', 'format-invalid'],
     ['qvfr-positive.qvfr', qvfr.frameChunks[0], 'positive', null],
