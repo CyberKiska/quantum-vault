@@ -15,6 +15,9 @@ import {
   V3M2Error,
 } from '../../src/core/crypto/v3/m2/common.js';
 import {
+  createExploratoryV3PersonalArchivePackage,
+} from '../../src/core/crypto/v3/m2/archive-package.js';
+import {
   createExploratoryV3Qvcs,
   createExploratoryV3QvcsCreationTransaction,
   defineExploratoryV3QvcsOperations,
@@ -35,6 +38,7 @@ let candidate;
 let carrier;
 let digestProvider;
 let operations;
+let recipientPublicKey;
 
 function reference(publicKey) {
   const digest = digestExploratoryV3HashFrame({
@@ -128,6 +132,7 @@ before(async () => {
   });
   const seed = Uint8Array.from({ length: 64 }, (_, index) => index + 1);
   const keys = ml_kem1024.keygen(seed);
+  recipientPublicKey = Uint8Array.from(keys.publicKey);
   const claimedPublicKeyRef = reference(keys.publicKey);
   candidate = {
     claimedPublicKeyRef,
@@ -299,6 +304,34 @@ test('QVCS consumes the immutable cross-language open and tamper corpus', async 
     }
     assert.deepEqual(counter, vector.expectedWork);
   }
+});
+
+test('personal sealed archive package creation independently self-checks and reopens', async () => {
+  const innerCapsuleBytes = Uint8Array.from(await readFile(
+    'docs/schema/corpus/v3/m2/qvic-joins/personal-three-leaf.qvic',
+  ));
+  const archivePackage = await createExploratoryV3PersonalArchivePackage({
+    authorizeCreation: async () => true,
+    carrierKind: 'qvcs',
+    digestProvider,
+    innerCapsuleBytes: [innerCapsuleBytes],
+    operations,
+    sealedRecipients: [{
+      recipientPublicKey,
+      recipientPublicKeyRef: candidate.claimedPublicKeyRef,
+    }],
+  });
+  assert.equal(archivePackage.selfChecked, true);
+  assert.equal(archivePackage.capsuleCount, 1);
+  const opened = await openExploratoryV3Qvcs({
+    authorizeSecretWork: async () => true,
+    bytes: archivePackage.carriers[0],
+    candidates: [candidate],
+    digestProvider,
+    operations,
+  });
+  assert.equal(opened.verifiedCapsule.stage9Eligible, true);
+  assert.equal(opened.plaintextReleaseEnabled, false);
 });
 
 test('QVCS cancellation after provider return schedules no later secret work', async () => {

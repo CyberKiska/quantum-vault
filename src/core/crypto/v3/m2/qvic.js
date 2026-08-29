@@ -66,6 +66,72 @@ const LOWER_HEX_32 = /^[0-9a-f]{64}$/;
 const LOWER_HEX_PROOF = /^(?:[0-9a-f]{2})+$/;
 const VERIFIED_CAPSULES = new WeakSet();
 
+function writeUint(output, offset, width, value) {
+  const view = new DataView(output.buffer, output.byteOffset, output.byteLength);
+  if (width === 2) view.setUint16(offset, value, false);
+  else if (width === 4) view.setUint32(offset, value, false);
+  else view.setBigUint64(offset, BigInt(value), false);
+}
+
+export async function writeExploratoryV3Qvic({
+  carrierKind = 'qvct',
+  closureCarrierBytes: closureInput,
+  descriptorBytes: descriptorInput,
+  digestProvider,
+  fragmentBytes: fragmentInput,
+  participantBinding = null,
+  shareBytes: shareInput,
+  signal,
+}) {
+  checkV3M2Cancellation(signal);
+  const descriptorBytes = Uint8Array.from(requireUnsharedBytes(descriptorInput));
+  const shareBytes = Uint8Array.from(requireUnsharedBytes(shareInput, V3_QVSH_BYTES));
+  const closureCarrierBytes = Uint8Array.from(requireUnsharedBytes(closureInput));
+  const fragmentBytes = Uint8Array.from(requireUnsharedBytes(fragmentInput));
+  try {
+    const total = V3_QVIC_HEADER_BYTES + descriptorBytes.byteLength + shareBytes.byteLength
+      + closureCarrierBytes.byteLength + fragmentBytes.byteLength;
+    if (descriptorBytes.byteLength < 1
+      || descriptorBytes.byteLength > V3_QVIC_DESCRIPTOR_MAXIMUM_BYTES
+      || V3_QVIC_HEADER_BYTES + descriptorBytes.byteLength
+        > V3_QVIC_CONTROL_REGION_MAXIMUM_BYTES
+      || BigInt(closureCarrierBytes.byteLength) > BigInt(V3_QVCL_WIRE_MAXIMUM_BYTES)
+      || BigInt(fragmentBytes.byteLength) > V3_QVFR_WIRE_MAXIMUM_BYTES
+      || BigInt(total) > V3_QVIC_WIRE_MAXIMUM_BYTES
+      || total > V3_QVIC_LOCAL_MAXIMUM_BYTES) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    const output = new Uint8Array(total);
+    output.set(MAGIC);
+    writeUint(output, 4, 2, 3);
+    writeUint(output, 8, 4, descriptorBytes.byteLength);
+    writeUint(output, 12, 2, V3_QVSH_BYTES);
+    writeUint(output, 16, 8, closureCarrierBytes.byteLength);
+    writeUint(output, 24, 8, fragmentBytes.byteLength);
+    let offset = V3_QVIC_HEADER_BYTES;
+    for (const value of [descriptorBytes, shareBytes, closureCarrierBytes, fragmentBytes]) {
+      output.set(value, offset);
+      offset += value.byteLength;
+    }
+    const verified = await verifyExploratoryV3Qvic({
+      bytes: output,
+      carrierKind,
+      digestProvider,
+      participantBinding,
+      signal,
+    });
+    return disabledV3M2Result({
+      get bytes() { return Uint8Array.from(output); },
+      capsuleIndex: verified.capsule.descriptor.capsuleIndex,
+      selfChecked: true,
+      verified,
+    });
+  } finally {
+    descriptorBytes.fill(0);
+    shareBytes.fill(0);
+    closureCarrierBytes.fill(0);
+    fragmentBytes.fill(0);
+  }
+}
+
 export function isExploratoryV3VerifiedQvic(value) {
   return value !== null && typeof value === 'object' && VERIFIED_CAPSULES.has(value);
 }

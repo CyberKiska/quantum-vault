@@ -65,6 +65,81 @@ const REGISTERED_RECORD_TYPES = new Set([
   'representation-manifest',
 ]);
 
+function writeUint(output, offset, width, value) {
+  const view = new DataView(output.buffer, output.byteOffset, output.byteLength);
+  if (width === 2) view.setUint16(offset, value, false);
+  else if (width === 4) view.setUint32(offset, value, false);
+  else view.setBigUint64(offset, BigInt(value), false);
+}
+
+export function writeExploratoryV3Qvcl({
+  closureBytes: closureInput,
+  digestProvider,
+  records: recordInputs,
+  signal,
+  snapshotBytes: snapshotInput,
+}) {
+  checkV3M2Cancellation(signal);
+  const closureBytes = Uint8Array.from(requireUnsharedBytes(closureInput));
+  const snapshotBytes = Uint8Array.from(requireUnsharedBytes(snapshotInput));
+  if (!Array.isArray(recordInputs) || recordInputs.length > V3_QVCL_RECORD_MAXIMUM_COUNT) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const records = recordInputs.map((record) => Uint8Array.from(requireUnsharedBytes(record)));
+  try {
+    let aggregate = 0;
+    let areaLength = 0;
+    for (const record of records) {
+      checkV3M2Cancellation(signal);
+      if (record.byteLength < 1 || record.byteLength > V3_QVCL_OBJECT_MAXIMUM_BYTES) {
+        failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+      }
+      aggregate += record.byteLength;
+      areaLength += 8 + record.byteLength;
+      if (aggregate > V3_QVCL_AGGREGATE_OBJECT_MAXIMUM_BYTES
+        || areaLength > V3_QVCL_RECORD_AREA_MAXIMUM_BYTES) {
+        failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+      }
+    }
+    const controlLength = V3_QVCL_HEADER_BYTES + closureBytes.byteLength
+      + snapshotBytes.byteLength;
+    const total = controlLength + areaLength;
+    if (closureBytes.byteLength < 1 || snapshotBytes.byteLength < 1
+      || controlLength > V3_QVCL_CONTROL_REGION_MAXIMUM_BYTES
+      || total > V3_QVCL_WIRE_MAXIMUM_BYTES
+      || total > V3_QVCL_LOCAL_MAXIMUM_BYTES) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    const output = new Uint8Array(total);
+    output.set(MAGIC);
+    writeUint(output, 4, 2, 3);
+    writeUint(output, 8, 4, closureBytes.byteLength);
+    writeUint(output, 12, 4, snapshotBytes.byteLength);
+    writeUint(output, 16, 4, records.length);
+    writeUint(output, 20, 8, areaLength);
+    let offset = V3_QVCL_HEADER_BYTES;
+    output.set(closureBytes, offset);
+    offset += closureBytes.byteLength;
+    output.set(snapshotBytes, offset);
+    offset += snapshotBytes.byteLength;
+    for (const record of records) {
+      writeUint(output, offset, 8, record.byteLength);
+      offset += 8;
+      output.set(record, offset);
+      offset += record.byteLength;
+    }
+    const verified = verifyExploratoryV3Qvcl({ bytes: output, digestProvider, signal });
+    return disabledV3M2Result({
+      get bytes() { return Uint8Array.from(output); },
+      recordCount: records.length,
+      selfChecked: true,
+      verified,
+    });
+  } finally {
+    closureBytes.fill(0);
+    snapshotBytes.fill(0);
+    for (const record of records) record.fill(0);
+  }
+}
+
 function referenceKey(reference) {
   return `${reference.objectType}\0${reference.digestAlgorithm}\0${reference.digestValue}`;
 }
