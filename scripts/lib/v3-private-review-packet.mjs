@@ -54,8 +54,10 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/generate-v3-m2-local-spool-kats.mjs',
   'scripts/generate-v3-m2-math-kats.mjs',
   'scripts/generate-v3-m2-sealed-context-kats.mjs',
+  'scripts/generate-v3-m2-structural-corpus.mjs',
   'scripts/generate-v3-merkle-reference.py',
   'scripts/generate-v3-preimage-kats.mjs',
+  'scripts/generate-v3-qenc-record-kats.mjs',
   'scripts/generate-v3-release-evidence-instances.mjs',
   'scripts/lib/corpus-families.mjs',
   'scripts/lib/json-schema-lite.mjs',
@@ -145,7 +147,19 @@ const APPROVED_EXACT_PATHS = new Set(REQUIRED_PATHS);
 const APPROVED_PREFIXES = Object.freeze([
   ['docs/internal/rework-v3/', new Set(['md', 'json'])],
   ['docs/schema/v3/', new Set(['md', 'json'])],
-  ['docs/schema/corpus/v3/', new Set(['md', 'json', 'qvre'])],
+  ['docs/schema/corpus/v3/', new Set([
+    'json',
+    'md',
+    'qvcl',
+    'qvcs',
+    'qvct',
+    'qvfr',
+    'qvic',
+    'qvpl',
+    'qvre',
+    'qvrp',
+    'qvsh',
+  ])],
 ]);
 
 function compareText(left, right) {

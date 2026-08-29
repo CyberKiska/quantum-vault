@@ -277,7 +277,19 @@ export async function buildV3PrivateReviewBundle({ rootDir, includeFileBytes = f
   const traversalState = { directorySnapshots: [], excludedSnapshots: [], visitedEntries: 0 };
   await collectFiles(resolve(resolvedRoot, 'docs/internal/rework-v3'), resolvedRoot, new Set(['.json', '.md']), paths, traversalState);
   await collectFiles(resolve(resolvedRoot, 'docs/schema/v3'), resolvedRoot, new Set(['.json', '.md']), paths, traversalState);
-  await collectFiles(resolve(resolvedRoot, 'docs/schema/corpus/v3'), resolvedRoot, new Set(['.json', '.md', '.qvre']), paths, traversalState);
+  await collectFiles(resolve(resolvedRoot, 'docs/schema/corpus/v3'), resolvedRoot, new Set([
+    '.json',
+    '.md',
+    '.qvcl',
+    '.qvcs',
+    '.qvct',
+    '.qvfr',
+    '.qvic',
+    '.qvpl',
+    '.qvre',
+    '.qvrp',
+    '.qvsh',
+  ]), paths, traversalState);
   paths.push(
     resolve(resolvedRoot, '.github/workflows/reusable-verify-build.yml'),
     resolve(resolvedRoot, '.gitattributes'),

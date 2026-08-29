@@ -115,6 +115,8 @@ test('closed review bundle inventory includes live and M2 corpus executors', () 
     'scripts/verify-v3-live-corpus.mjs',
     'scripts/generate-v3-m2-local-spool-kats.mjs',
     'scripts/generate-v3-m2-sealed-context-kats.mjs',
+    'scripts/generate-v3-m2-structural-corpus.mjs',
+    'scripts/generate-v3-qenc-record-kats.mjs',
     'scripts/verify-v3-m2-sealed-carrier-registry.mjs',
   ]) assert.equal(V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS.includes(path), true);
   assert.equal(
