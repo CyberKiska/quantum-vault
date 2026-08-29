@@ -114,6 +114,8 @@ test('closed review bundle inventory includes live and M2 corpus executors', () 
   for (const path of [
     'scripts/verify-v3-live-corpus.mjs',
     'scripts/generate-v3-m2-local-spool-kats.mjs',
+    'scripts/generate-v3-m2-qvcs-open-corpus.mjs',
+    'scripts/generate-v3-m2-recovery-corpus.mjs',
     'scripts/generate-v3-m2-sealed-context-kats.mjs',
     'scripts/generate-v3-m2-structural-corpus.mjs',
     'scripts/generate-v3-qenc-record-kats.mjs',

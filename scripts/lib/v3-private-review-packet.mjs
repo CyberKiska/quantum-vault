@@ -53,6 +53,8 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/dev.mjs',
   'scripts/generate-v3-m2-local-spool-kats.mjs',
   'scripts/generate-v3-m2-math-kats.mjs',
+  'scripts/generate-v3-m2-qvcs-open-corpus.mjs',
+  'scripts/generate-v3-m2-recovery-corpus.mjs',
   'scripts/generate-v3-m2-sealed-context-kats.mjs',
   'scripts/generate-v3-m2-structural-corpus.mjs',
   'scripts/generate-v3-merkle-reference.py',
