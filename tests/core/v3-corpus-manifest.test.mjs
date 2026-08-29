@@ -33,10 +33,10 @@ test('v3 corpus manifest covers every review invariant and all three lanes', asy
   assert.equal(report.m2MathematicsKats, 1);
   assert.equal(report.m2LocalSpoolContextKats, 1);
   assert.equal(report.m2SealedCarrierContextKats, 1);
-  assert.equal(report.m2BinaryCorpusVectors, 27);
-  assert.equal(report.m2BinaryCorpusNegatives, 16);
+  assert.equal(report.m2BinaryCorpusVectors, 33);
+  assert.equal(report.m2BinaryCorpusNegatives, 20);
   assert.equal(report.releaseEvidenceInstances, 1);
-  assert.equal(report.liveHandlers, 12);
+  assert.equal(report.liveHandlers, 13);
 });
 
 test('live corpus plan rejects a missing implementation handler', async () => {

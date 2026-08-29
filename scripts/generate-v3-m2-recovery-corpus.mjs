@@ -1,0 +1,115 @@
+import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { buildV3M2RecoveryFixture } from '../tests/helpers/v3-m2-recovery-fixture.mjs';
+
+const OUTPUT = 'docs/schema/corpus/v3/m2/recovery-pipeline';
+
+function digest(bytes) {
+  return createHash('sha3-512').update(bytes).digest('hex');
+}
+
+async function writeFamily(id, options) {
+  const fixture = await buildV3M2RecoveryFixture(options);
+  const files = [];
+  for (let index = 0; index < fixture.capsules.length; index += 1) {
+    const file = `${id}-capsule-${index}.qvic`;
+    await writeFile(`${OUTPUT}/${file}`, fixture.capsules[index]);
+    files.push({ file, sha3_512: digest(fixture.capsules[index]) });
+  }
+  return { files, fixture };
+}
+
+await mkdir(OUTPUT, { recursive: true });
+const positive = await writeFamily('positive', {});
+const slotTag = await writeFamily('slot-tag-tamper', { slotTagTamper: true });
+const payloadTag = await writeFamily('payload-tag-tamper', { payloadTagTamper: true });
+const qvrpEntry = await writeFamily('qvrp-entry-tamper', { qvrpEntryTamper: true });
+const index = {
+  allocationCeilingBytes: 1_048_576,
+  corpus: 'quantum-vault-v3-m2-recovery-pipeline/v1',
+  expectedEntryHex: Buffer.from(positive.fixture.expectedEntry).toString('hex'),
+  expectedStateRef: positive.fixture.expectedStateRef,
+  fragmentRecoveryCount: 2,
+  networkResolutionCount: 0,
+  shareThreshold: 2,
+  status: 'exploratory-disabled',
+  vectors: [
+    {
+      capsules: positive.files,
+      expectedPlaintextCallbackCount: 1,
+      expectedProviderWorkCount: 8,
+      expectedWorkCount: 24_592,
+      expectedStateRef: positive.fixture.expectedStateRef,
+      firstFailingStage: null,
+      id: 'positive-all-extras',
+      outcome: 'positive',
+      publicErrorClass: null,
+    },
+    {
+      capsules: positive.files.slice(0, 2),
+      expectedPlaintextCallbackCount: 1,
+      expectedProviderWorkCount: 8,
+      expectedWorkCount: 16_400,
+      expectedStateRef: positive.fixture.expectedStateRef,
+      firstFailingStage: null,
+      id: 'positive-threshold',
+      outcome: 'positive',
+      publicErrorClass: null,
+    },
+    {
+      capsules: positive.files.slice(0, 1),
+      expectedPlaintextCallbackCount: 0,
+      expectedProviderWorkCount: 0,
+      expectedWorkCount: 0,
+      expectedStateRef: positive.fixture.expectedStateRef,
+      firstFailingStage: 11,
+      firstFailingSuborder: 2,
+      id: 'fragment-and-share-loss',
+      outcome: 'negative',
+      publicErrorClass: 'insufficient-fragment-coverage',
+    },
+    {
+      capsules: slotTag.files,
+      expectedPlaintextCallbackCount: 0,
+      expectedProviderWorkCount: 4,
+      expectedWorkCount: 24_592,
+      expectedStateRef: slotTag.fixture.expectedStateRef,
+      firstFailingStage: 11,
+      firstFailingSuborder: 7,
+      id: 'slot-set-tag-tamper',
+      outcome: 'negative',
+      publicErrorClass: 'slot-authentication-failed',
+    },
+    {
+      capsules: payloadTag.files,
+      expectedPlaintextCallbackCount: 0,
+      expectedProviderWorkCount: 8,
+      expectedWorkCount: 24_592,
+      expectedStateRef: payloadTag.fixture.expectedStateRef,
+      firstFailingStage: 11,
+      firstFailingSuborder: 8,
+      id: 'payload-final-tag-tamper',
+      outcome: 'negative',
+      publicErrorClass: 'payload-authentication-failed',
+    },
+    {
+      capsules: qvrpEntry.files,
+      expectedPlaintextCallbackCount: 0,
+      expectedProviderWorkCount: 8,
+      expectedWorkCount: 24_592,
+      expectedStateRef: qvrpEntry.fixture.expectedStateRef,
+      firstFailingStage: 11,
+      firstFailingSuborder: 9,
+      id: 'qvrp-entry-fixity-tamper',
+      outcome: 'negative',
+      publicErrorClass: 'fixity-failed',
+    },
+  ],
+};
+index.vectors = index.vectors.map((vector) => ({
+  allocationCeilingBytes: 1_048_576,
+  cancellationInjectionPoint: null,
+  quarantineTreatment: vector.outcome === 'negative' ? 'terminal-no-release' : 'not-applicable',
+  ...vector,
+}));
+await writeFile(`${OUTPUT}/index.json`, `${JSON.stringify(index, null, 2)}\n`);

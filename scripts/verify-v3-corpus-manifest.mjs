@@ -57,6 +57,15 @@ const M2_BINARY_CORPORA = Object.freeze([
     status: 'exploratory-disabled',
   },
   {
+    count: 12,
+    format: 'quantum-vault-v3-m2-recovery-pipeline/v1',
+    member: 'm2RecoveryPipelineCorpus',
+    nestedCapsules: true,
+    path: 'docs/schema/corpus/v3/m2/recovery-pipeline/index.json',
+    status: 'exploratory-disabled',
+    vectorCount: 6,
+  },
+  {
     count: 16,
     format: 'quantum-vault-v3-m2-structural-readers/v1',
     member: 'm2StructuralReaderCorpus',
@@ -123,6 +132,17 @@ const REQUIRED_LIVE_HANDLERS = Object.freeze([
     manifestMember: 'm2QvicJoinCorpus',
     path: 'docs/schema/corpus/v3/m2/qvic-joins/index.json',
     resultLanes: ['ordered-join', 'exact-merkle', 'normalized-rejection-no-plaintext'],
+  },
+  {
+    id: 'm2-recovery-pipeline',
+    manifestMember: 'm2RecoveryPipelineCorpus',
+    path: 'docs/schema/corpus/v3/m2/recovery-pipeline/index.json',
+    resultLanes: [
+      'exact-stage-11-order',
+      'threshold-and-loss',
+      'authenticated-release',
+      'normalized-rejection-no-plaintext',
+    ],
   },
   {
     id: 'm2-structural-readers',
@@ -509,9 +529,22 @@ async function verifyM2BinaryCorpus(root, manifest, declaration) {
       `v3 ${declaration.member} must not claim later-phase evaluation`);
   }
 
-  const entries = declaration.member === 'm2QencRecordCorpus'
-    ? [...(corpus.cases || []), ...(corpus.negatives || [])]
-    : corpus.vectors;
+  let entries;
+  if (declaration.nestedCapsules) {
+    assert(Array.isArray(corpus.vectors) && corpus.vectors.length === declaration.vectorCount,
+      `v3 ${declaration.member} recovery-vector inventory mismatch`);
+    const unique = new Map();
+    for (const vector of corpus.vectors) {
+      assert(Array.isArray(vector.capsules),
+        `v3 ${declaration.member} recovery vector lacks capsules`);
+      for (const capsule of vector.capsules) unique.set(capsule.file, capsule);
+    }
+    entries = [...unique.values()];
+  } else {
+    entries = declaration.member === 'm2QencRecordCorpus'
+      ? [...(corpus.cases || []), ...(corpus.negatives || [])]
+      : corpus.vectors;
+  }
   assert(Array.isArray(entries) && entries.length === declaration.count,
     `v3 ${declaration.member} vector inventory mismatch`);
   const files = new Set();
@@ -530,7 +563,8 @@ async function verifyM2BinaryCorpus(root, manifest, declaration) {
     assert(createHash('sha3-512').update(bytes).digest('hex') === expectedDigest,
       `${label} file digest mismatch`);
 
-    const isNegative = declaration.member === 'm2QencRecordCorpus'
+    const isNegative = declaration.nestedCapsules ? false
+      : declaration.member === 'm2QencRecordCorpus'
       ? (corpus.negatives || []).includes(entry)
       : entry.outcome === 'negative' || entry.outcome === 'boundary-negative';
     if (isNegative) {
@@ -558,10 +592,35 @@ async function verifyM2BinaryCorpus(root, manifest, declaration) {
       }
     }
   }
+  if (declaration.nestedCapsules) {
+    for (const [offset, vector] of corpus.vectors.entries()) {
+      if (vector.outcome !== 'negative') continue;
+      negatives += 1;
+      const label = `v3 ${declaration.member} recovery vector ${offset}`;
+      assert(Number.isSafeInteger(vector.firstFailingStage) && vector.firstFailingStage >= 1,
+        `${label} lacks a first failing stage`);
+      assert(Number.isSafeInteger(vector.firstFailingSuborder)
+        && vector.firstFailingSuborder >= 1, `${label} lacks a first failing suborder`);
+      assert(typeof vector.publicErrorClass === 'string' && vector.publicErrorClass.length > 0,
+        `${label} lacks a public error class`);
+      assert(Number.isSafeInteger(vector.expectedProviderWorkCount)
+        && vector.expectedProviderWorkCount >= 0, `${label} lacks a provider-work count`);
+      assert(Number.isSafeInteger(vector.expectedWorkCount) && vector.expectedWorkCount >= 0,
+        `${label} lacks a work count`);
+      assert(Number.isSafeInteger(vector.allocationCeilingBytes)
+        && vector.allocationCeilingBytes > 0, `${label} lacks an allocation ceiling`);
+      assert(vector.expectedPlaintextCallbackCount === 0,
+        `${label} permits a plaintext callback`);
+      assert(Object.hasOwn(vector, 'cancellationInjectionPoint'),
+        `${label} lacks a cancellation injection point`);
+      assert(vector.quarantineTreatment === 'terminal-no-release',
+        `${label} lacks terminal treatment`);
+    }
+  }
   return {
     negatives,
     paths: [record.path, ...[...files].map((file) => `${dirname(record.path)}/${file}`)],
-    vectors: entries.length,
+    vectors: declaration.nestedCapsules ? corpus.vectors.length : entries.length,
   };
 }
 

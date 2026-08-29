@@ -21,6 +21,7 @@ const MERKLE_TEST_PATH = 'tests/core/v3-merkle-corpus.test.mjs';
 const M2_QENC_RECORD_TEST_PATH = 'tests/core/v3-qenc-record-corpus.test.mjs';
 const M2_QVCL_GRAPH_TEST_PATH = 'tests/core/v3-m2-qvcl-graph.test.mjs';
 const M2_QVIC_JOIN_TEST_PATH = 'tests/core/v3-m2-qvic-joins.test.mjs';
+const M2_RECOVERY_PIPELINE_TEST_PATH = 'tests/core/v3-m2-recovery-stage11.test.mjs';
 const M2_STRUCTURAL_READER_TEST_PATH = 'tests/core/v3-m2-qvcl-qvic-qvct.test.mjs';
 const QSIG_TEST_PATH = 'tests/core/qsig-v3.test.mjs';
 
@@ -114,6 +115,10 @@ function createLiveHandlerRegistry(rootDir) {
     ['m2-qvic-joins', async () => {
       await runNodeTestFile(rootDir, M2_QVIC_JOIN_TEST_PATH);
       return { cases: 3, plaintextCallbacksOnFailure: 0 };
+    }],
+    ['m2-recovery-pipeline', async () => {
+      await runNodeTestFile(rootDir, M2_RECOVERY_PIPELINE_TEST_PATH);
+      return { cases: 6, networkResolutions: 0, plaintextCallbacksOnFailure: 0 };
     }],
     ['m2-structural-readers', async () => {
       await runNodeTestFile(rootDir, M2_STRUCTURAL_READER_TEST_PATH);

@@ -80,6 +80,12 @@
     "sha3_512": "a984002f91f00eb2d8ec8f00360d0a5cb6d51f7ed2d4d874b5d6b3b094108ac509e7f0cf0a6ec601ebb184866ad89aeac9a9403096bb3303e0dfbcca8703093b",
     "status": "exploratory-disabled"
   },
+  "m2RecoveryPipelineCorpus": {
+    "format": "quantum-vault-v3-m2-recovery-pipeline/v1",
+    "path": "docs/schema/corpus/v3/m2/recovery-pipeline/index.json",
+    "sha3_512": "7b49cb3b8b3f3e2be1e67fa0437ff259431ecfd42683988c7c8ddb0702e2744bcc888c74f9ac3309e4f03a92efe8b58b50a2d62783894a8330ae517bc8c3e65c",
+    "status": "exploratory-disabled"
+  },
   "releaseEvidenceInstances": {
     "carrierPath": "docs/schema/corpus/v3/release-evidence/positive.qvre",
     "carrierSha3_512": "fb4f01a6ea938e2d003d5b2a251e705cae150762393481a48b4f17c21de360c9924f84ce5a8c51198bae9f50898ca015946aa176c30114e0dbd86296d2e2fedd",
@@ -128,6 +134,12 @@
         "manifestMember": "m2QvicJoinCorpus",
         "path": "docs/schema/corpus/v3/m2/qvic-joins/index.json",
         "resultLanes": ["ordered-join", "exact-merkle", "normalized-rejection-no-plaintext"]
+      },
+      {
+        "id": "m2-recovery-pipeline",
+        "manifestMember": "m2RecoveryPipelineCorpus",
+        "path": "docs/schema/corpus/v3/m2/recovery-pipeline/index.json",
+        "resultLanes": ["exact-stage-11-order", "threshold-and-loss", "authenticated-release", "normalized-rejection-no-plaintext"]
       },
       {
         "id": "m2-structural-readers",
