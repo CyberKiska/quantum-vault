@@ -344,11 +344,15 @@ function parseInventoryRecord({ bytes, digestProvider, reference, signal }) {
   } catch (error) {
     mapRecordReaderError(error);
   }
-  const value = reference.objectType === 'envelope'
-    ? parsed.document.value
-    : reference.objectType === 'representation-manifest'
-      ? parsed.manifest
-      : parsed.value;
+  let value;
+  if (reference.objectType === 'envelope') {
+    const { document: envelopeDocument } = parsed;
+    value = envelopeDocument.value;
+  } else if (reference.objectType === 'representation-manifest') {
+    value = parsed.manifest;
+  } else {
+    value = parsed.value;
+  }
   return Object.freeze({ parsed, reference: parsed.reference, value });
 }
 
