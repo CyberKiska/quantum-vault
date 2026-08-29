@@ -129,10 +129,10 @@ function buildRosteredGraph() {
   ceremony.stateRef = structuredClone(state.reference);
   ceremony.recoveryRouteRef = structuredClone(readRoute(graph.route).reference);
   ceremony.participantSetRef = structuredClone(participantSetResult.reference);
-  ceremony.fragmentCount = 2;
-  ceremony.outputCardinality = 2;
-  ceremony.rootDescriptor.leafCount = 2;
-  ceremony.shareCount = 2;
+  ceremony.fragmentCount = 3;
+  ceremony.outputCardinality = 3;
+  ceremony.rootDescriptor.leafCount = 3;
+  ceremony.shareCount = 3;
   const ceremonyResult = readExploratoryV3CeremonyResult({
     bytes: bytes(ceremony),
     digestProvider: provider,
@@ -142,10 +142,10 @@ function buildRosteredGraph() {
   graph.cohort.recoveryRouteRef = structuredClone(readRoute(graph.route).reference);
   graph.cohort.participantSetRef = structuredClone(participantSetResult.reference);
   graph.cohort.ceremonyResultRef = structuredClone(ceremonyResult.reference);
-  graph.cohort.fragmentCount = 2;
-  graph.cohort.outputCardinality = 2;
-  graph.cohort.rootDescriptor.leafCount = 2;
-  graph.cohort.shareCount = 2;
+  graph.cohort.fragmentCount = 3;
+  graph.cohort.outputCardinality = 3;
+  graph.cohort.rootDescriptor.leafCount = 3;
+  graph.cohort.shareCount = 3;
   graph.envelope = envelopeFor({
     routeRef: graph.cohort.recoveryRouteRef,
     state: graph.state,

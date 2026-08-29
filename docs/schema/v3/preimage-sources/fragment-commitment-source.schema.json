@@ -6,8 +6,8 @@
   "additionalProperties": false,
   "required": ["encodedLength", "fragmentIndex", "fragmentProfileId"],
   "properties": {
-    "encodedLength": { "type": "integer", "minimum": 0, "maximum": 17181311000 },
+    "encodedLength": { "type": "integer", "minimum": 4132, "maximum": 8590659620 },
     "fragmentIndex": { "type": "integer", "minimum": 0, "maximum": 254 },
-    "fragmentProfileId": { "const": "QV-IDENTITY-PAYLOAD-FRAGMENT-v1" }
+    "fragmentProfileId": { "const": "QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1" }
   }
 }

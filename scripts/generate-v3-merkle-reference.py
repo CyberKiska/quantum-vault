@@ -28,8 +28,8 @@ TYPE_ASCII_ID = 0x02
 TYPE_UINT64 = 0x03
 TYPE_CANONICAL_JCS = 0x06
 KNOWN_LEAF_ZERO_HASH = (
-    "a8fbb32aa9acfba89d1a376561c5dbdfda44689743eb5ee15a99bc64df39c8300"
-    "ba8f93f91b1a24a2f1dae55a86d5170b6f4a46a16e568f33c74c5ee2dcaa8a0"
+    "4f38bb8d2431c985b7e33878e299ead5f33a39a573e82f5167bbf65073d7b22d"
+    "addf7b254ba32adc547cfce34dedc43d334529d95b515e809d7f1e623c538392"
 )
 
 
@@ -91,7 +91,7 @@ def leaf_entry(index: int) -> dict[str, Any]:
         "distributionNonce": "55" * 32,
         "fragmentDigest": typed_reference("payload-fragment", (0x10 + index) & 0xFF),
         "fragmentIndex": index,
-        "fragmentLength": index,
+        "fragmentLength": 4132,
         "holderKind": "personal",
         "leafProfileId": TREE_PROFILE_ID,
         "participantAuthenticationKeyRef": None,
@@ -99,7 +99,7 @@ def leaf_entry(index: int) -> dict[str, Any]:
         "participantSetRef": None,
         "shareCoordinate": index + 1,
         "shareDigest": typed_reference("recovery-share", (0x20 + index) & 0xFF),
-        "shareLength": 32,
+        "shareLength": 41,
         "stateRef": typed_reference("archive-state", 0x30),
     }
 
@@ -213,12 +213,12 @@ def build_corpus(generator_path: Path) -> dict[str, Any]:
         "leafRecipe": {
             "distributionNonceHex": "55" * 32,
             "fragmentDigestByteBase": 0x10,
-            "fragmentLengthBase": 0,
-            "fragmentLengthStride": 1,
+            "fragmentLengthBase": 4132,
+            "fragmentLengthStride": 0,
             "holderKind": "personal",
             "participantFields": "all-null",
             "shareDigestByteBase": 0x20,
-            "shareLength": 32,
+            "shareLength": 41,
             "stateDigestByte": 0x30,
             "typedDigestByteRule": "(base+capsuleIndex)-mod-256-repeated-64-bytes",
         },

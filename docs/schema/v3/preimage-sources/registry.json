@@ -46,7 +46,7 @@
         "kind": "fixed-schema",
         "maximumJsonBytes": 16384,
         "schemaBundlePath": "docs/schema/v3/preimage-sources/ceremony-result-source.schema.json",
-        "schemaSha3_512": "edd5e22c31f72160d3a919799f32989439c786eca55e5a7822b3a0a377114ebc1830a1833b4f3fb76df0e6aedece780faf14aee521c4f0ac92e881f7b9227ed8"
+        "schemaSha3_512": "8032e3fec99a176e4ad19af6a8e9bf1d980a6888dee8fd60035ccfd8c6b2d4af07fd000dba3b03483ac7ffb12600aae176107377ea6198422981261f72cc59d4"
       },
       "semanticValidator": "ceremony-result-v1",
       "fields": [
@@ -76,7 +76,7 @@
         "kind": "fixed-schema",
         "maximumJsonBytes": 16384,
         "schemaBundlePath": "docs/schema/v3/custody-cohort.schema.json",
-        "schemaSha3_512": "c59c278ca084e23b38e6931507ae126108bdb1355d1aa6ae5e5bd4914af3ea766dbc0dbd6b978cd8c8510e3cc155b0471d433c6acecb3b2af6c499897872cc61"
+        "schemaSha3_512": "28d778c01b1e48cc180a4eabe1efa0caca8e6c2b4c8fd68a0a9fb5948248c5d9bb454088196d21143a1b74e9c5c83278a19e474256d705cd7c3529665e52f48b"
       },
       "semanticValidator": "custody-cohort-v1",
       "fields": [
@@ -107,14 +107,14 @@
         "kind": "fixed-schema",
         "maximumJsonBytes": 4096,
         "schemaBundlePath": "docs/schema/v3/preimage-sources/fragment-commitment-source.schema.json",
-        "schemaSha3_512": "1e1bcd0fb825e6111fa95127556da23eeb220d8a061027d1e9e34bb0f4560bd506adb8f8a1ddb2c327df6ebcb234d0ed8fef1375a8fb1bf0b3abe903393f823e"
+        "schemaSha3_512": "542406c421d5108d4d22451055456837d0928fe5e4b68236c91584436f1e496cee12454e44a8974e0c42c973522c8acb3ab87b7c7d138be580ce92066e042eb3"
       },
       "semanticValidator": "payload-fragment-v1",
       "fields": [
         { "id": 1, "type": "ASCII_ID", "source": { "kind": "member-ascii", "member": "fragmentProfileId" } },
         { "id": 2, "type": "UINT64", "source": { "kind": "member-uint64", "member": "fragmentIndex" } },
         { "id": 3, "type": "UINT64", "source": { "kind": "member-uint64", "member": "encodedLength" } },
-        { "id": 4, "type": "OCTETS", "source": { "kind": "external-artifact-bytes", "maximumBytes": 17181311000, "minimumBytes": 0 } }
+        { "id": 4, "type": "OCTETS", "source": { "kind": "external-artifact-bytes", "maximumBytes": 8590659620, "minimumBytes": 4132 } }
       ]
     },
     {
@@ -125,7 +125,7 @@
         "kind": "fixed-schema",
         "maximumJsonBytes": 1048576,
         "schemaBundlePath": "docs/schema/v3/preimage-sources/cohort-merkle-leaf-source.schema.json",
-        "schemaSha3_512": "45cae1669e43533a82224572b8452347f76ebee65a4ea61d56b2e8ab1c189d5a84ae0ac4e8bc22e8fd8d3e79896d544a4a87933f46eaeae01a52ce04ef217d98"
+        "schemaSha3_512": "486aada967a4e55fb748ee2f068be01759ec556fb444a87221b0b08052bd987bbbc709e396e65596a8539e3c3f5f187b1fa5526bfe943edac4b67f3875af8037"
       },
       "semanticValidator": "cohort-merkle-leaf-v1",
       "fields": [
@@ -290,14 +290,31 @@
       ]
     },
     {
+      "preimageId": "representationEntryId",
+      "objectType": "representation-entry",
+      "purpose": "representation-entry-id/v1",
+      "source": {
+        "kind": "fixed-schema",
+        "maximumJsonBytes": 4096,
+        "schemaBundlePath": "docs/schema/v3/preimage-sources/representation-entry-source.schema.json",
+        "schemaSha3_512": "131d2990466cafc201d010d31c9b29a1155aad7e92ab41c75eb9f56757b4122f2add086488b97f0d1c04d0cc65de00dc1d3745e214eac459e8c1e1dd2c7a054f"
+      },
+      "semanticValidator": "representation-entry-v1",
+      "fields": [
+        { "id": 1, "type": "ASCII_ID", "source": { "kind": "literal-ascii", "value": "QV-REPRESENTATION-ENTRY-BYTES-v1" } },
+        { "id": 2, "type": "UINT64", "source": { "kind": "member-uint64", "member": "encodedLength" } },
+        { "id": 3, "type": "OCTETS", "source": { "kind": "external-artifact-bytes", "maximumBytes": 17179869184, "minimumBytes": 0 } }
+      ]
+    },
+    {
       "preimageId": "representationManifestRef",
       "objectType": "representation-manifest",
       "purpose": "representation-manifest-commitment/v1",
       "source": {
         "kind": "fixed-schema",
-        "maximumJsonBytes": 1048576,
+        "maximumJsonBytes": 1048552,
         "schemaBundlePath": "docs/schema/v3/preimage-sources/representation-manifest-source.schema.json",
-        "schemaSha3_512": "4cf98a3c141aba8a42757c8fb85970854b02a23aa1459dd8bf062fe63b3f9a9a493d9842654d2f0c6d443addd28cc3f2efeb2de1b3791db0a68886a43360b234"
+        "schemaSha3_512": "7e99df78b5f6ff6fa2c85fa5c425614c3355fe59e6930d369b74b6fff54e25afc167adf0b4a54258dd932fdfb3ebc3fdfc06a9574d4676f7af771f44b503d76b"
       },
       "semanticValidator": "representation-manifest-v1",
       "fields": [

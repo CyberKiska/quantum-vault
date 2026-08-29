@@ -59,25 +59,25 @@ function personalCohort() {
     ceremonyResultRef: null,
     custodySchemeId: 'dealer-shamir',
     distributionNonce: '55'.repeat(32),
-    fragmentCount: 1,
-    fragmentProfileId: 'QV-FRAGMENT-CANDIDATE-v1',
-    fragmentRecoveryCount: 1,
+    fragmentCount: 3,
+    fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
+    fragmentRecoveryCount: 2,
     indexProfileId: 'QV-CONTIGUOUS-CAPSULE-INDEX-v1',
-    outputCardinality: 1,
+    outputCardinality: 3,
     participantSetRef: null,
     recoveryRouteRef: ref('recovery-route', '66'),
     recoverySecretProfileId: 'QV-RECOVERY-SECRET-32-v1',
     rootDescriptor: {
       hashAlgorithmId: 'QV-DIGEST-SHA3-512-v1',
-      leafCount: 1,
+      leafCount: 3,
       root: '77'.repeat(64),
       treeProfileId: 'QV-STATIC-BINARY-MERKLE-SHA3-512-v1',
     },
     schema: 'quantum-vault-custody-cohort/v3',
-    shareCount: 1,
+    shareCount: 3,
     shareEpoch: 0,
-    shareProfileId: 'QV-SHARE-CANDIDATE-v1',
-    shareThreshold: 1,
+    shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1',
+    shareThreshold: 2,
     stateRef: ref('archive-state', '88'),
     version: 3,
   };
@@ -89,7 +89,7 @@ function personalLeaf() {
     distributionNonce: '55'.repeat(32),
     fragmentDigest: ref('payload-fragment', '10'),
     fragmentIndex: 0,
-    fragmentLength: 0,
+    fragmentLength: 4132,
     holderKind: 'personal',
     leafProfileId: 'QV-STATIC-BINARY-MERKLE-SHA3-512-v1',
     participantAuthenticationKeyRef: null,
@@ -97,7 +97,7 @@ function personalLeaf() {
     participantSetRef: null,
     shareCoordinate: 1,
     shareDigest: ref('recovery-share', '20'),
-    shareLength: 32,
+    shareLength: 41,
     stateRef: ref('archive-state', '30'),
   };
 }
@@ -131,27 +131,27 @@ function ceremonyResult() {
     ceremonyResultProfileId: 'QV-CUSTODY-CEREMONY-RESULT-v1',
     custodySchemeId: 'dealer-shamir',
     distributionNonce: '55'.repeat(32),
-    fragmentCount: 1,
-    fragmentProfileId: 'QV-FRAGMENT-CANDIDATE-v1',
-    fragmentRecoveryCount: 1,
+    fragmentCount: 3,
+    fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
+    fragmentRecoveryCount: 2,
     indexProfileId: 'QV-CONTIGUOUS-CAPSULE-INDEX-v1',
-    outputCardinality: 1,
+    outputCardinality: 3,
     participantSetRef: ref('participant-set', 'a4'),
     predecessorCohortRef: null,
     predecessorShareEpoch: null,
     recoveryRouteRef: ref('recovery-route', 'a5'),
     rootDescriptor: {
       hashAlgorithmId: 'QV-DIGEST-SHA3-512-v1',
-      leafCount: 1,
+      leafCount: 3,
       root: '77'.repeat(64),
       treeProfileId: 'QV-STATIC-BINARY-MERKLE-SHA3-512-v1',
     },
     schema: 'quantum-vault-custody-ceremony-result/v3',
     sessionNonce: '56'.repeat(32),
-    shareCount: 1,
+    shareCount: 3,
     shareEpoch: 0,
-    shareProfileId: 'QV-SHARE-CANDIDATE-v1',
-    shareThreshold: 1,
+    shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1',
+    shareThreshold: 2,
     stateRef: ref('archive-state', 'a6'),
     version: 3,
   };
@@ -202,6 +202,7 @@ test('v3 preimage source contract is pinned and classifies the complete G0 set',
     'publicDescriptionRef',
     'publicKeyRef',
     'recoveryRouteId',
+    'representationEntryId',
     'representationManifestRef',
     'shareCommitment',
     'signatureRequestMatchingDigest',
@@ -518,12 +519,12 @@ test('CeremonyResult and CustodyCohort semantic joins fail before framing', () =
   assert.match(extractV3PreimageSource({ contract, preimageId: 'ceremonyResultId', sourceBytes: jsonBytes(ceremony) }).digestValue, /^[0-9a-f]{128}$/);
   for (const mutate of [
     (value) => { value.sessionNonce = value.distributionNonce; },
-    (value) => { value.fragmentCount = 2; },
-    (value) => { value.shareThreshold = 2; },
+    (value) => { value.fragmentCount = 4; },
+    (value) => { value.shareThreshold = 3; },
   ]) {
     const invalid = ceremonyResult();
     mutate(invalid);
-    assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'ceremonyResultId', sourceBytes: jsonBytes(invalid) }), /nonces must differ|cardinalities must agree|threshold exceeds/);
+    assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'ceremonyResultId', sourceBytes: jsonBytes(invalid) }), /nonces must differ|cardinalities must agree|threshold must be less/);
   }
   const rebind = ceremonyResult();
   rebind.ceremonyKind = 'state-rebind';
@@ -534,7 +535,7 @@ test('CeremonyResult and CustodyCohort semantic joins fail before framing', () =
 
   const cohort = personalCohort();
   assert.match(extractV3PreimageSource({ contract, preimageId: 'cohortId', sourceBytes: jsonBytes(cohort) }).digestValue, /^[0-9a-f]{128}$/);
-  cohort.fragmentCount = 2;
+  cohort.fragmentCount = 4;
   assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'cohortId', sourceBytes: jsonBytes(cohort) }), /cardinalities must agree/);
   const halfRostered = personalCohort();
   halfRostered.participantSetRef = ref('participant-set', 'a8');
@@ -571,6 +572,139 @@ test('build-artifact extraction requires the separate bounded artifact input exa
   assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'buildArtifactId', sourceBytes: jsonBytes(source) }), /requires artifact bytes/);
   assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'buildArtifactId', sourceBytes: jsonBytes({ ...source, artifactBytes: '00' }), artifactBytes: Buffer.from([0]) }), /additional property/);
   assert.throws(() => extractV3PreimageSource({ contract, preimageId: 'buildArtifactId', sourceBytes: jsonBytes(source), artifactBytes: Buffer.alloc(16777217) }), /outside the implementation bound/);
+});
+
+test('representation-entry extraction binds its domain, exact UINT64 length, and every entry byte', () => {
+  const artifactBytes = Buffer.from([0x00, 0x80, 0xff]);
+  const extracted = extractV3PreimageSource({
+    artifactBytes,
+    contract,
+    preimageId: 'representationEntryId',
+    sourceBytes: jsonBytes({ encodedLength: artifactBytes.byteLength }),
+  });
+  assert.equal(extracted.objectType, 'representation-entry');
+  assert.equal(extracted.purpose, 'representation-entry-id/v1');
+  assert.equal(Buffer.from(extracted.fields[0].encodedValueHex, 'hex').toString('ascii'), 'QV-REPRESENTATION-ENTRY-BYTES-v1');
+  assert.equal(extracted.fields[1].encodedValueHex, '0000000000000003');
+  assert.equal(extracted.fields[2].encodedValueHex, '0080ff');
+
+  const empty = extractV3PreimageSource({
+    artifactBytes: Buffer.alloc(0),
+    contract,
+    preimageId: 'representationEntryId',
+    sourceBytes: jsonBytes({ encodedLength: 0 }),
+  });
+  assert.equal(empty.fields[1].encodedValueHex, '0000000000000000');
+  assert.equal(empty.fields[2].encodedValueHex, '');
+
+  const substituted = extractV3PreimageSource({
+    artifactBytes: Buffer.from([0x00, 0x80, 0xfe]),
+    contract,
+    preimageId: 'representationEntryId',
+    sourceBytes: jsonBytes({ encodedLength: 3 }),
+  });
+  assert.notEqual(substituted.digestValue, extracted.digestValue);
+
+  assert.throws(
+    () => extractV3PreimageSource({
+      artifactBytes,
+      contract,
+      preimageId: 'representationEntryId',
+      sourceBytes: jsonBytes({ encodedLength: 2 }),
+    }),
+    /encoded length differs from exact entry bytes/,
+  );
+  assert.throws(
+    () => extractV3PreimageSource({
+      contract,
+      preimageId: 'representationEntryId',
+      sourceBytes: jsonBytes({ encodedLength: 3 }),
+    }),
+    /encoded length differs from exact entry bytes/,
+  );
+  assert.throws(
+    () => extractV3PreimageSource({
+      artifactBytes: Buffer.alloc(0),
+      contract,
+      preimageId: 'representationEntryId',
+      sourceBytes: jsonBytes({ encodedLength: 17179869184 }),
+    }),
+    /encoded length differs from exact entry bytes/,
+  );
+  assert.throws(
+    () => extractV3PreimageSource({
+      artifactBytes: Buffer.alloc(16 * 1024 * 1024 + 1),
+      contract,
+      preimageId: 'representationEntryId',
+      sourceBytes: jsonBytes({ encodedLength: 16 * 1024 * 1024 + 1 }),
+    }),
+    /artifact exceeds the 16777216-byte groundwork-only copy limit/,
+  );
+  assert.throws(
+    () => extractV3PreimageSource({
+      artifactBytes: Buffer.alloc(0),
+      contract,
+      preimageId: 'representationEntryId',
+      sourceBytes: Buffer.alloc(4097, 0x20),
+    }),
+    /source exceeds the 4096-byte groundwork-only copy limit/,
+  );
+  for (const source of [
+    { encodedLength: 17179869185 },
+    { encodedLength: '3' },
+    { encodedLength: 3, entryBytes: '0080ff' },
+  ]) {
+    assert.throws(
+      () => extractV3PreimageSource({
+        artifactBytes,
+        contract,
+        preimageId: 'representationEntryId',
+        sourceBytes: jsonBytes(source),
+      }),
+      /maximum|expected type|additional property/,
+    );
+  }
+});
+
+test('representation manifest enforces the frozen ASCII portability and complete QVRP bounds', async () => {
+  const vector = JSON.parse(await readFile(
+    'docs/schema/corpus/v3/preimages/representationManifestRef.source.json',
+    'utf8',
+  ));
+  const extract = (source) => extractV3PreimageSource({
+    contract,
+    preimageId: 'representationManifestRef',
+    sourceBytes: jsonBytes(source),
+  });
+  assert.equal(extract(vector.source).objectType, 'representation-manifest');
+
+  const caseCollision = structuredClone(vector.source);
+  caseCollision.entries[1].logicalName = 'A.TXT';
+  assert.throws(() => extract(caseCollision), /unique under ASCII case folding/);
+
+  const deviceName = structuredClone(vector.source);
+  deviceName.entries[0].logicalName = 'CON.txt';
+  assert.throws(() => extract(deviceName), /reserved device basename/);
+
+  const tooManySegments = structuredClone(vector.source);
+  tooManySegments.entries[0].logicalName = Array.from({ length: 33 }, () => 'a').join('/');
+  assert.throws(() => extract(tooManySegments), /pattern|forbidden path segment/);
+
+  const framingOverflow = structuredClone(vector.source);
+  framingOverflow.entries = [structuredClone(framingOverflow.entries[0])];
+  framingOverflow.entries[0].length = 17179869184;
+  assert.throws(() => extract(framingOverflow), /stream framing exceeds/);
+
+  const empty = structuredClone(vector.source);
+  empty.entries = [];
+  assert.throws(() => extract(empty), /minItems 1/);
+
+  for (const logicalName of ['.hidden', 'name.', 'name ', 'a b.txt', 'a//b', 'a\\b', 'é.txt']) {
+    const rejected = structuredClone(vector.source);
+    rejected.entries = [structuredClone(rejected.entries[0])];
+    rejected.entries[0].logicalName = logicalName;
+    assert.throws(() => extract(rejected), /pattern|printable ASCII|forbidden path segment/);
+  }
 });
 
 test('package-object dispatch validates the exact role schema before deriving either field', () => {
@@ -620,6 +754,31 @@ test('all nine formerly residual preimages reject structural substitution or cha
   fragment.source.encodedLength += 1;
   assert.throws(() => extract('fragmentCommitment', fragment), /encoded length differs/);
 
+  for (const [offset, replacement, pattern] of [
+    [0, 0, /QVFR magic/],
+    [5, 2, /version or flags/],
+    [7, 1, /version or flags/],
+    [9, 2, /codec, field width, or reserved/],
+    [10, 1, /index differs/],
+    [11, 1, /recovery geometry/],
+    [12, 2, /recovery geometry/],
+    [13, 7, /codec, field width, or reserved/],
+    [15, 1, /codec, field width, or reserved/],
+    [19, 1, /symbol size/],
+  ]) {
+    const malformed = await loadCase('fragmentCommitment');
+    malformed.artifactBytes[offset] = replacement;
+    assert.throws(() => extract('fragmentCommitment', malformed), pattern);
+  }
+
+  const zeroOriginalLength = await loadCase('fragmentCommitment');
+  zeroOriginalLength.artifactBytes.fill(0, 20, 28);
+  assert.throws(() => extract('fragmentCommitment', zeroOriginalLength), /original length/);
+
+  const wrongBlockCount = await loadCase('fragmentCommitment');
+  wrongBlockCount.artifactBytes[35] = 2;
+  assert.throws(() => extract('fragmentCommitment', wrongBlockCount), /block count or total geometry/);
+
   const snapshot = await loadCase('packageSnapshotId');
   snapshot.source.snapshotStage = 'post-acceptance';
   assert.throws(() => extract('packageSnapshotId', snapshot), /stage\/profile pair is unregistered/);
@@ -630,7 +789,10 @@ test('all nine formerly residual preimages reject structural substitution or cha
 
   const representation = await loadCase('representationManifestRef');
   representation.source.entries[0].logicalName = '../escape';
-  assert.throws(() => extract('representationManifestRef', representation), /forbidden path segment/);
+  assert.throws(
+    () => extract('representationManifestRef', representation),
+    /does not match pattern|forbidden path segment/,
+  );
 
   const share = await loadCase('shareCommitment');
   share.artifactBytes[8] = 2;

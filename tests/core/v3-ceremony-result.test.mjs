@@ -141,11 +141,11 @@ test('CeremonyResult rejects equal nonces and inconsistent recovery geometry', (
   );
 
   for (const mutate of [
-    (value) => { value.fragmentCount = 2; },
-    (value) => { value.outputCardinality = 2; },
-    (value) => { value.rootDescriptor.leafCount = 2; },
-    (value) => { value.shareThreshold = 2; },
-    (value) => { value.fragmentRecoveryCount = 2; },
+    (value) => { value.fragmentCount = 4; },
+    (value) => { value.outputCardinality = 4; },
+    (value) => { value.rootDescriptor.leafCount = 4; },
+    (value) => { value.shareThreshold = 3; },
+    (value) => { value.fragmentRecoveryCount = 3; },
   ]) {
     const candidate = cloneResult();
     mutate(candidate);

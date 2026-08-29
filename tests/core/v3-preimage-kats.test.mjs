@@ -28,6 +28,7 @@ const EXPECTED_EXTRACTABLE = [
   'publicDescriptionRef',
   'publicKeyRef',
   'recoveryRouteId',
+  'representationEntryId',
   'representationManifestRef',
   'shareCommitment',
   'signatureRequestMatchingDigest',
@@ -83,12 +84,12 @@ test.before(async () => {
   })));
 });
 
-test('all twenty source-derived KATs bind source, exact frame, and SHA3-512 without enabling a format', async () => {
+test('all twenty-one source-derived KATs bind source, exact frame, and SHA3-512 without enabling a format', async () => {
   const report = await verifyV3PreimageKats();
   assert.equal(report.status, 'verified-proposed-disabled-source-derived-kats');
   assert.deepEqual(report.extractablePreimages, EXPECTED_EXTRACTABLE);
   assert.deepEqual(report.residualPreimages, EXPECTED_RESIDUALS);
-  assert.equal(report.vectors, 20);
+  assert.equal(report.vectors, 21);
 
   for (const id of EXPECTED_EXTRACTABLE) {
     const entry = coreRegistry.entries.find((candidate) => candidate.id === id);

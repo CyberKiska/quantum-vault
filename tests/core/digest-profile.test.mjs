@@ -197,7 +197,7 @@ test('central kernel reproduces every active source-derived frame and digest KAT
     assert.equal(toHex(digest), vector.expectedDigestValue, `${entry.id} digest`);
     verified += 1;
   }
-  assert.equal(verified, 20);
+  assert.equal(verified, 21);
 });
 
 test('exact Node 24.20 native provider reproduces every active digest KAT', {
@@ -228,7 +228,7 @@ test('exact Node 24.20 native provider reproduces every active digest KAT', {
     assert.equal(toHex(digest), vector.expectedDigestValue, `${entry.id} digest`);
     verified += 1;
   }
-  assert.equal(verified, 20);
+  assert.equal(verified, 21);
 });
 
 test('public-key reference frame and SHA3-512 digest reproduce the recorded source KAT', async () => {

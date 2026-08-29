@@ -100,6 +100,7 @@ export const V3_DIGEST_PURPOSES = Object.freeze({
   publicDescriptionRef: purpose('publicDescriptionRef', 'public-description-id/v1', 'public-description', [field(1, 'CANONICAL_JCS')]),
   publicKeyRef: purpose('publicKeyRef', 'public-key-reference/v1', 'public-key', [field(1, 'ASCII_ID'), field(2, 'ASCII_ID'), field(3, 'ASCII_ID'), field(4, 'OCTETS')]),
   recoveryRouteId: purpose('recoveryRouteId', 'recovery-route-id/v1', 'recovery-route', [field(1, 'CANONICAL_JCS')]),
+  representationEntryId: purpose('representationEntryId', 'representation-entry-id/v1', 'representation-entry', [field(1, 'ASCII_ID'), field(2, 'UINT64'), field(3, 'OCTETS')]),
   representationManifestRef: purpose('representationManifestRef', 'representation-manifest-commitment/v1', 'representation-manifest', [field(1, 'ASCII_ID'), field(2, 'OCTETS'), field(3, 'CANONICAL_JCS')]),
   shareCommitment: purpose('shareCommitment', 'recovery-share-commitment/v1', 'recovery-share', [field(1, 'ASCII_ID'), field(2, 'UINT64'), field(3, 'UINT64'), field(4, 'OCTETS')]),
   signatureRequestMatchingDigest: purpose('signatureRequestMatchingDigest', 'signature-request-match/v1', 'signature-request-match', [field(1, 'ASCII_ID'), field(2, 'CANONICAL_JCS')]),

@@ -45,7 +45,7 @@ function evidenceRefs() {
 function preauthorization(blockers = []) {
   return buildV3G0PreauthorizationReadinessReport({
     blockers,
-    evaluated: { activeCorePreimages: 20, adrs: 16, g0Findings: 5 },
+    evaluated: { activeCorePreimages: 21, adrs: 16, g0Findings: 5 },
     evidenceRefs: evidenceRefs(),
   });
 }

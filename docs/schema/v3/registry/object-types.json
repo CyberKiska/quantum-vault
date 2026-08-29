@@ -73,6 +73,7 @@
     { "id": "recovery-share", "ownerAdr": "011", "eligibility": "proposed-disabled", "identityPurpose": "recovery-share-commitment/v1" },
     { "id": "release-evidence-snapshot", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1", "identityFamily": "package-object" },
     { "id": "release-preservation-inventory", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1", "identityFamily": "package-object" },
+    { "id": "representation-entry", "ownerAdr": "007", "eligibility": "proposed-disabled", "identityPurpose": "representation-entry-id/v1" },
     { "id": "representation-manifest", "ownerAdr": "007", "eligibility": "proposed-disabled", "identityPurpose": "representation-manifest-commitment/v1" },
     { "id": "reproduction", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1", "identityFamily": "package-object" },
     { "id": "sbom-envelope", "ownerAdr": "015", "eligibility": "proposed-disabled", "identityPurpose": "package-object-id/v1", "identityFamily": "package-object" },

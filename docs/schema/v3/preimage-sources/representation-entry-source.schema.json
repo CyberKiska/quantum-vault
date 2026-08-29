@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/representation-entry-source.schema.json",
+  "title": "Quantum Vault v3 proposed-disabled representation entry identity source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "encodedLength"
+  ],
+  "properties": {
+    "encodedLength": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 17179869184
+    }
+  }
+}

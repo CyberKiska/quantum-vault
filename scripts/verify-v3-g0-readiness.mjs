@@ -108,6 +108,7 @@ const EXPECTED_G0_PREIMAGES = [
   'publicDescriptionRef',
   'publicKeyRef',
   'recoveryRouteId',
+  'representationEntryId',
   'representationManifestRef',
   'shareCommitment',
   'signatureRequestMatchingDigest',

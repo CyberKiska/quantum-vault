@@ -17,7 +17,8 @@ const PREIMAGE_REGISTRY_PATH = 'docs/schema/v3/registry/preimages.json';
 const OBJECT_TYPE_REGISTRY_PATH = 'docs/schema/v3/registry/object-types.json';
 const CONTROL_REGISTRY_MAX_BYTES = 1024 * 1024;
 const SOURCE_SCHEMA_MAX_BYTES = 16 * 1024 * 1024;
-const SOURCE_REGISTRY_TRANSITION_SHA3_512 = 'acbc70d00a1750a4f54cdf1905fa3dada825a90cc0b56bf6ce92472c5a585f25a1adcb383ab01b5257f936fd837ec527cb2c49dc21cbb6d2b84c6d8a76d30a5a';
+const GROUNDWORK_ARTIFACT_COPY_MAX_BYTES = 16 * 1024 * 1024;
+const SOURCE_REGISTRY_TRANSITION_SHA3_512 = '3501f558b06591ce280e69a89455b00e926daebe211c9272d740bee58355347625e78425646958f2c73c0ed4c71bfd2d5751e338176b84f28b22cc668eb53421';
 const SOURCE_PATH = /^docs\/schema\/v3\/[A-Za-z0-9._/-]+\.schema\.json$/;
 const CONTROL_PATH = /^docs\/schema\/v3\/[A-Za-z0-9._/-]+\.json$/;
 const SHA3_512_HEX = /^[0-9a-f]{128}$/;
@@ -41,6 +42,7 @@ const EXPECTED_G0_PREIMAGES = Object.freeze([
   'publicDescriptionRef',
   'publicKeyRef',
   'recoveryRouteId',
+  'representationEntryId',
   'representationManifestRef',
   'shareCommitment',
   'signatureRequestMatchingDigest',
@@ -277,6 +279,7 @@ function validateEntry(entry, index) {
     'payload-frame-v1',
     'recovery-closure-v1',
     'recovery-share-v1',
+    'representation-entry-v1',
     'representation-manifest-v1',
     'signature-input-v1',
   ].includes(entry.semanticValidator), `${label}.semanticValidator is unsupported`);
@@ -520,8 +523,8 @@ function validateCeremonyResult(source) {
   assert(source.shareCount === source.fragmentCount
     && source.shareCount === source.outputCardinality
     && source.shareCount === source.rootDescriptor.leafCount, 'CeremonyResult count and root cardinalities must agree');
-  assert(source.shareThreshold <= source.shareCount, 'CeremonyResult share threshold exceeds share count');
-  assert(source.fragmentRecoveryCount <= source.fragmentCount, 'CeremonyResult fragment recovery count exceeds fragment count');
+  assert(source.shareThreshold < source.shareCount, 'CeremonyResult share threshold must be less than share count');
+  assert(source.fragmentRecoveryCount < source.fragmentCount, 'CeremonyResult fragment recovery count must be less than fragment count');
   if (source.ceremonyKind === 'state-rebind') {
     assert(source.shareEpoch === source.predecessorShareEpoch, 'CeremonyResult state-rebind epoch must equal the predecessor epoch');
   }
@@ -531,8 +534,8 @@ function validateCustodyCohort(source) {
   assert(source.shareCount === source.fragmentCount
     && source.shareCount === source.outputCardinality
     && source.shareCount === source.rootDescriptor.leafCount, 'CustodyCohort count and root cardinalities must agree');
-  assert(source.shareThreshold <= source.shareCount, 'CustodyCohort share threshold exceeds share count');
-  assert(source.fragmentRecoveryCount <= source.fragmentCount, 'CustodyCohort fragment recovery count exceeds fragment count');
+  assert(source.shareThreshold < source.shareCount, 'CustodyCohort share threshold must be less than share count');
+  assert(source.fragmentRecoveryCount < source.fragmentCount, 'CustodyCohort fragment recovery count must be less than fragment count');
 }
 
 function validateMerkleLeaf(source) {
@@ -602,23 +605,55 @@ function validatePackageSnapshot(source) {
   }
 }
 
-function validateRepresentationManifest(source) {
+function validateRepresentationManifest(source, context) {
+  assert(context.canonicalSourceBytes instanceof Uint8Array
+    && context.canonicalSourceBytes.byteLength <= 1048552,
+  'representation canonical manifest exceeds the QVRP control-region limit');
   let previous = null;
   const names = new Set();
-  let aggregate = 0;
+  const foldedNames = new Set();
+  let aggregate = 0n;
+  const segmentPattern = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?$/;
+  const windowsDeviceNames = new Set([
+    'AUX', 'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
+    'CON', 'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9',
+    'NUL', 'PRN',
+  ]);
   for (const entry of source.entries) {
-    const nameBytes = Buffer.from(entry.logicalName, 'utf8');
-    assert(nameBytes.byteLength <= 255 && nameBytes.every((byte) => byte >= 0x20 && byte <= 0x7e), 'representation logical name must be at most 255 printable ASCII bytes');
+    const nameBytes = Buffer.from(entry.logicalName, 'ascii');
+    assert(nameBytes.byteLength <= 1024
+      && nameBytes.every((byte) => byte >= 0x20 && byte <= 0x7e)
+      && nameBytes.toString('ascii') === entry.logicalName,
+    'representation logical name must be at most 1024 printable ASCII bytes');
     const segments = entry.logicalName.split('/');
-    assert(segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..'), 'representation logical name contains a forbidden path segment');
-    assert(!entry.logicalName.includes('\\') && !entry.logicalName.startsWith('/') && !/^[A-Za-z]:/.test(entry.logicalName), 'representation logical name is not a relative forward-slash path');
+    assert(segments.length >= 1 && segments.length <= 32
+      && segments.every((segment) => segmentPattern.test(segment)),
+    'representation logical name contains a forbidden path segment');
+    assert(segments.every((segment) => !windowsDeviceNames.has(segment.split('.')[0].toUpperCase())),
+      'representation logical name contains a reserved device basename');
     assert(!names.has(entry.logicalName), 'representation logical names must be unique');
+    const foldedName = entry.logicalName.toUpperCase();
+    assert(!foldedNames.has(foldedName), 'representation logical names must be unique under ASCII case folding');
     assert(previous === null || Buffer.compare(previous, nameBytes) < 0, 'representation logical names must be strictly unsigned-byte sorted');
     names.add(entry.logicalName);
+    foldedNames.add(foldedName);
     previous = nameBytes;
-    aggregate += entry.length;
-    assert(Number.isSafeInteger(aggregate) && aggregate <= 17179869184, 'representation aggregate length exceeds the payload profile');
+    aggregate += BigInt(entry.length);
+    assert(aggregate <= 17179869184n, 'representation aggregate length exceeds the payload profile');
   }
+  const qvrpLength = 24n
+    + BigInt(context.canonicalSourceBytes.byteLength)
+    + (8n * BigInt(source.entries.length))
+    + aggregate;
+  assert(qvrpLength <= 17179869184n, 'representation stream framing exceeds the payload profile');
+}
+
+function validateRepresentationEntry(source, context) {
+  assert(
+    context.artifactBytes instanceof Uint8Array
+      && context.artifactBytes.byteLength === source.encodedLength,
+    'representation-entry encoded length differs from exact entry bytes',
+  );
 }
 
 function validateShare(source, context) {
@@ -631,8 +666,32 @@ function validateShare(source, context) {
 }
 
 function validateFragment(source, context) {
-  assert(context.artifactBytes instanceof Uint8Array && context.artifactBytes.byteLength === source.encodedLength, 'payload-fragment encoded length differs from exact fragment bytes');
-  assert(source.fragmentProfileId === 'QV-IDENTITY-PAYLOAD-FRAGMENT-v1' && source.fragmentIndex === 0, 'initial identity fragment profile permits only index zero');
+  const bytes = context.artifactBytes;
+  assert(bytes instanceof Uint8Array && bytes.byteLength === source.encodedLength, 'payload-fragment encoded length differs from exact fragment bytes');
+  assert(Buffer.from(bytes.subarray(0, 4)).equals(Buffer.from('QVFR', 'ascii')),
+    'payload-fragment QVFR magic is invalid');
+  assert(bytes[4] === 0 && bytes[5] === 1 && bytes[6] === 0 && bytes[7] === 0,
+    'payload-fragment QVFR version or flags are invalid');
+  assert(bytes[8] === 0 && bytes[9] === 1 && bytes[13] === 8
+    && bytes[14] === 0 && bytes[15] === 0,
+  'payload-fragment QVFR codec, field width, or reserved bytes are invalid');
+  assert(bytes[10] === source.fragmentIndex, 'payload-fragment QVFR index differs from commitment source');
+  const recoveryCount = bytes[11];
+  const fragmentCount = bytes[12];
+  assert(recoveryCount >= 2 && recoveryCount < fragmentCount && fragmentCount <= 255
+    && source.fragmentIndex < fragmentCount,
+  'payload-fragment QVFR recovery geometry is invalid');
+  assert(Buffer.from(bytes.buffer, bytes.byteOffset + 16, 4).readUInt32BE() === 4096,
+    'payload-fragment QVFR symbol size is invalid');
+  const originalLength = Buffer.from(bytes.buffer, bytes.byteOffset + 20, 8).readBigUInt64BE();
+  const blockCount = Buffer.from(bytes.buffer, bytes.byteOffset + 28, 8).readBigUInt64BE();
+  assert(originalLength >= 1n && originalLength <= 17181311000n,
+    'payload-fragment QVFR original length is invalid');
+  const expectedBlockCount = (originalLength + (BigInt(recoveryCount) * 4096n) - 1n)
+    / (BigInt(recoveryCount) * 4096n);
+  assert(blockCount === expectedBlockCount
+    && BigInt(bytes.byteLength) === 36n + (blockCount * 4096n),
+  'payload-fragment QVFR block count or total geometry is invalid');
 }
 
 function supportSchema(context, path) {
@@ -675,6 +734,7 @@ const SEMANTIC_VALIDATORS = Object.freeze({
   'payload-frame-v1': validatePayloadFrame,
   'recovery-closure-v1': validateRecoveryClosure,
   'recovery-share-v1': validateShare,
+  'representation-entry-v1': validateRepresentationEntry,
   'representation-manifest-v1': validateRepresentationManifest,
   'signature-input-v1': validateSignatureInput,
 });
@@ -725,11 +785,18 @@ function deriveField(field, source, canonicalSourceBytes, artifactBytes) {
   return { encodedValueHex: bytes.toString('hex'), id: field.id, type: field.type };
 }
 
-function snapshotUnsharedBytes(bytes, label) {
+function assertUnsharedBytes(bytes, label) {
   assert(bytes instanceof Uint8Array, `${label} must be bytes`);
   const shared = typeof SharedArrayBuffer === 'function'
     && bytes.buffer instanceof SharedArrayBuffer;
   assert(!shared, `${label} must not be backed by SharedArrayBuffer`);
+}
+
+function snapshotUnsharedBytes(bytes, label, maximumBytes) {
+  assertUnsharedBytes(bytes, label);
+  assert(Number.isSafeInteger(maximumBytes) && maximumBytes >= 0, `${label} copy limit is invalid`);
+  assert(bytes.byteLength <= maximumBytes,
+    `${label} exceeds the ${maximumBytes}-byte groundwork-only copy limit`);
   return Buffer.from(bytes);
 }
 
@@ -741,10 +808,30 @@ export function extractV3PreimageSource({ contract, preimageId, sourceBytes, art
   if (residual) throw new Error(`preimage ${preimageId} is unresolved: ${residual.blockingDecisions.join('; ')}`);
   const entry = verified.entriesById.get(preimageId);
   assert(entry, `unknown v3 preimage source ${preimageId}`);
-  const sourceSnapshot = snapshotUnsharedBytes(sourceBytes, `preimage ${preimageId} source`);
-  const artifactSnapshot = artifactBytes === undefined
-    ? undefined
-    : snapshotUnsharedBytes(artifactBytes, `preimage ${preimageId} artifact`);
+  const externalArtifactFields = entry.fields
+    .filter((field) => field.source.kind === 'external-artifact-bytes');
+  const needsArtifact = externalArtifactFields.length > 0;
+  assert(needsArtifact || artifactBytes === undefined,
+    `preimage ${preimageId} forbids hand-injected artifact bytes`);
+  const sourceSnapshot = snapshotUnsharedBytes(
+    sourceBytes,
+    `preimage ${preimageId} source`,
+    entry.source.maximumJsonBytes,
+  );
+  let artifactSnapshot;
+  if (artifactBytes !== undefined) {
+    assertUnsharedBytes(artifactBytes, `preimage ${preimageId} artifact`);
+    for (const field of externalArtifactFields) {
+      assert(artifactBytes.byteLength >= field.source.minimumBytes
+        && artifactBytes.byteLength <= field.source.maximumBytes,
+      `preimage field ${field.id} artifact byte length is outside the implementation bound`);
+    }
+    artifactSnapshot = snapshotUnsharedBytes(
+      artifactBytes,
+      `preimage ${preimageId} artifact`,
+      GROUNDWORK_ARTIFACT_COPY_MAX_BYTES,
+    );
+  }
   const source = parseJsonBytesStrict(sourceSnapshot, {
     source: `preimage source ${preimageId}`,
     maxBytes: entry.source.maximumJsonBytes,
@@ -756,11 +843,10 @@ export function extractV3PreimageSource({ contract, preimageId, sourceBytes, art
   const canonicalSourceBytes = assertCanonicalSize(source, entry.source.maximumJsonBytes, `preimage ${preimageId}`);
   SEMANTIC_VALIDATORS[entry.semanticValidator](source, {
     artifactBytes: artifactSnapshot,
+    canonicalSourceBytes,
     schemaDocumentsByPath: verified.schemaDocumentsByPath,
     schemaRegistry: verified.schemaRegistry,
   });
-  const needsArtifact = entry.fields.some((field) => field.source.kind === 'external-artifact-bytes');
-  assert(needsArtifact || artifactSnapshot === undefined, `preimage ${preimageId} forbids hand-injected artifact bytes`);
   const fields = entry.fields.map((field) => deriveField(field, source, canonicalSourceBytes, artifactSnapshot));
   const frameBytes = encodeV3PreimageKatFrame({ purpose: entry.purpose, fields });
   return {

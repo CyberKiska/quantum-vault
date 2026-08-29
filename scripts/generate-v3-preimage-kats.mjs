@@ -28,6 +28,7 @@ const EXPECTED_PREIMAGES = Object.freeze([
   'publicDescriptionRef',
   'publicKeyRef',
   'recoveryRouteId',
+  'representationEntryId',
   'representationManifestRef',
   'shareCommitment',
   'signatureRequestMatchingDigest',
@@ -70,25 +71,25 @@ function cohortSource() {
     ceremonyResultRef: null,
     custodySchemeId: 'dealer-shamir',
     distributionNonce: '55'.repeat(32),
-    fragmentCount: 1,
-    fragmentProfileId: 'QV-FRAGMENT-CANDIDATE-v1',
-    fragmentRecoveryCount: 1,
+    fragmentCount: 3,
+    fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
+    fragmentRecoveryCount: 2,
     indexProfileId: 'QV-CONTIGUOUS-CAPSULE-INDEX-v1',
-    outputCardinality: 1,
+    outputCardinality: 3,
     participantSetRef: null,
     recoveryRouteRef: ref('recovery-route', '66'),
     recoverySecretProfileId: 'QV-RECOVERY-SECRET-32-v1',
     rootDescriptor: {
       hashAlgorithmId: 'QV-DIGEST-SHA3-512-v1',
-      leafCount: 1,
+      leafCount: 3,
       root: '77'.repeat(64),
       treeProfileId: 'QV-STATIC-BINARY-MERKLE-SHA3-512-v1',
     },
     schema: 'quantum-vault-custody-cohort/v3',
-    shareCount: 1,
+    shareCount: 3,
     shareEpoch: 0,
-    shareProfileId: 'QV-SHARE-CANDIDATE-v1',
-    shareThreshold: 1,
+    shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1',
+    shareThreshold: 2,
     stateRef: ref('archive-state', '88'),
     version: 3,
   };
@@ -100,7 +101,7 @@ function leafSource() {
     distributionNonce: '55'.repeat(32),
     fragmentDigest: ref('payload-fragment', '10'),
     fragmentIndex: 0,
-    fragmentLength: 0,
+    fragmentLength: 4132,
     holderKind: 'personal',
     leafProfileId: 'QV-STATIC-BINARY-MERKLE-SHA3-512-v1',
     participantAuthenticationKeyRef: null,
@@ -108,7 +109,7 @@ function leafSource() {
     participantSetRef: null,
     shareCoordinate: 1,
     shareDigest: ref('recovery-share', '20'),
-    shareLength: 32,
+    shareLength: 41,
     stateRef: ref('archive-state', '30'),
   };
 }
@@ -142,27 +143,27 @@ function ceremonyResultSource() {
     ceremonyResultProfileId: 'QV-CUSTODY-CEREMONY-RESULT-v1',
     custodySchemeId: 'dealer-shamir',
     distributionNonce: '55'.repeat(32),
-    fragmentCount: 1,
-    fragmentProfileId: 'QV-FRAGMENT-CANDIDATE-v1',
-    fragmentRecoveryCount: 1,
+    fragmentCount: 3,
+    fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
+    fragmentRecoveryCount: 2,
     indexProfileId: 'QV-CONTIGUOUS-CAPSULE-INDEX-v1',
-    outputCardinality: 1,
+    outputCardinality: 3,
     participantSetRef: ref('participant-set', 'a4'),
     predecessorCohortRef: null,
     predecessorShareEpoch: null,
     recoveryRouteRef: ref('recovery-route', 'a5'),
     rootDescriptor: {
       hashAlgorithmId: 'QV-DIGEST-SHA3-512-v1',
-      leafCount: 1,
+      leafCount: 3,
       root: '77'.repeat(64),
       treeProfileId: 'QV-STATIC-BINARY-MERKLE-SHA3-512-v1',
     },
     schema: 'quantum-vault-custody-ceremony-result/v3',
     sessionNonce: '56'.repeat(32),
-    shareCount: 1,
+    shareCount: 3,
     shareEpoch: 0,
-    shareProfileId: 'QV-SHARE-CANDIDATE-v1',
-    shareThreshold: 1,
+    shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1',
+    shareThreshold: 2,
     stateRef: ref('archive-state', 'a6'),
     version: 3,
   };
@@ -265,7 +266,7 @@ function signatureInputSource() {
   };
 }
 
-function sourceCases(compositionKat) {
+function sourceCases(compositionKat, mathematicsKat) {
   const payloadFrame = Buffer.from(compositionKat.expected.payloadFrameHex, 'hex');
   const envelopeFrame = Buffer.from(compositionKat.expected.envelopeFrameHex, 'hex');
   const shareBytes = Buffer.concat([
@@ -286,11 +287,11 @@ function sourceCases(compositionKat) {
       source: { envelopeFrameProfileId: 'QV-ENVELOPE-FRAME-v1' },
     }],
     ['fragmentCommitment', {
-      artifactBytes: payloadFrame,
+      artifactBytes: Buffer.from(mathematicsKat.erasure.qvfr.fragments[0].frameHex, 'hex'),
       source: {
-        encodedLength: payloadFrame.byteLength,
+        encodedLength: 4132,
         fragmentIndex: 0,
-        fragmentProfileId: 'QV-IDENTITY-PAYLOAD-FRAGMENT-v1',
+        fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
       },
     }],
     ['merkleLeafHash', { artifactBytes: null, source: leafSource() }],
@@ -344,6 +345,10 @@ function sourceCases(compositionKat) {
         thresholdSlotSuiteId: 'QV-SLOT-THRESHOLD-32-KMAC256-AES-256-KW-v1',
         version: 3,
       },
+    }],
+    ['representationEntryId', {
+      artifactBytes: Buffer.from([0x00, 0x80, 0xff]),
+      source: { encodedLength: 3 },
     }],
     ['representationManifestRef', { artifactBytes: null, source: representationManifestSource() }],
     ['shareCommitment', {
@@ -447,7 +452,8 @@ export async function generateV3PreimageKats({ rootDir = process.cwd() } = {}) {
   const contract = await loadV3PreimageSourceContract({ rootDir: resolvedRoot });
   const contractSummary = summarizeV3PreimageSourceContract(contract);
   const compositionKat = JSON.parse(await readFile(resolve(resolvedRoot, 'docs/schema/corpus/v3/crypto-suite/composition.kat.json'), 'utf8'));
-  const cases = sourceCases(compositionKat);
+  const mathematicsKat = JSON.parse(await readFile(resolve(resolvedRoot, 'docs/schema/corpus/v3/m2/mathematics.kat.json'), 'utf8'));
+  const cases = sourceCases(compositionKat, mathematicsKat);
   assert(JSON.stringify([...cases.keys()]) === JSON.stringify(EXPECTED_PREIMAGES), 'preimage KAT source set is not the exact extractable set');
   assert(JSON.stringify([...contract.entriesById.keys()]) === JSON.stringify(EXPECTED_PREIMAGES), 'source contract extractable set differs from the KAT source set');
 

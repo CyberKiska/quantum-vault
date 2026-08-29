@@ -10,8 +10,8 @@ import {
   V3_COHORT_MERKLE_TREE_PROFILE_ID,
 } from '../qcont/cohort-merkle.js';
 import {
-  V3_CANDIDATE_FRAGMENT_PROFILE_ID,
-  V3_CANDIDATE_SHARE_PROFILE_ID,
+  V3_PROPOSED_FRAGMENT_PROFILE_ID,
+  V3_PROPOSED_SHARE_PROFILE_ID,
   V3_CUSTODY_COHORT_MAXIMUM_OUTPUTS,
   V3_CUSTODY_INDEX_PROFILE_ID,
   V3_CUSTODY_SCHEME_ID,
@@ -99,18 +99,21 @@ function validateRootAndGeometry(result) {
     maximum: V3_CUSTODY_COHORT_MAXIMUM_OUTPUTS,
     minimum: 1,
   });
-  for (const field of ['fragmentCount', 'fragmentRecoveryCount', 'outputCardinality', 'shareCount', 'shareThreshold']) {
+  for (const field of ['fragmentCount', 'outputCardinality', 'shareCount']) {
     requireV3Integer(result[field], {
       maximum: V3_CUSTODY_COHORT_MAXIMUM_OUTPUTS,
-      minimum: 1,
+      minimum: 3,
     });
+  }
+  for (const field of ['fragmentRecoveryCount', 'shareThreshold']) {
+    requireV3Integer(result[field], { maximum: 254, minimum: 2 });
   }
   requireV3Integer(result.shareEpoch, { maximum: 0xffff_ffff, minimum: 0 });
   if (result.shareCount !== result.fragmentCount
     || result.shareCount !== result.outputCardinality
     || result.shareCount !== result.rootDescriptor.leafCount
-    || result.shareThreshold > result.shareCount
-    || result.fragmentRecoveryCount > result.fragmentCount) {
+    || result.shareThreshold >= result.shareCount
+    || result.fragmentRecoveryCount >= result.fragmentCount) {
     failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.RELATIONSHIP_INVALID);
   }
 }
@@ -189,12 +192,12 @@ export function readExploratoryV3CeremonyResult({ bytes, digestProvider }) {
   requireV3AsciiId(result.shareProfileId);
   requireV3ExactValue(
     result.fragmentProfileId,
-    V3_CANDIDATE_FRAGMENT_PROFILE_ID,
+    V3_PROPOSED_FRAGMENT_PROFILE_ID,
     V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE,
   );
   requireV3ExactValue(
     result.shareProfileId,
-    V3_CANDIDATE_SHARE_PROFILE_ID,
+    V3_PROPOSED_SHARE_PROFILE_ID,
     V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE,
   );
   requireV3TypedReference(result.actorAuthenticationKeyRef, 'public-key');
@@ -228,7 +231,7 @@ export function readExploratoryV3CeremonyResult({ bytes, digestProvider }) {
       cohortEqualityEstablished: false,
       externalJoinsEstablished: false,
       recoveryProfilesAccepted: false,
-      recoveryProfileStatus: 'adr-011-wire-grammars-unaccepted',
+      recoveryProfileStatus: 'adr-011-proposed-disabled-independent-evidence-required',
       sharePreservationEstablished: false,
       signatureVerified: false,
     },

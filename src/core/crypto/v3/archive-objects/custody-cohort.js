@@ -29,10 +29,12 @@ export const V3_RECOVERY_SECRET_PROFILE_ID = 'QV-RECOVERY-SECRET-32-v1';
 export const V3_CUSTODY_COHORT_MAXIMUM_BYTES = 16_384;
 export const V3_CUSTODY_COHORT_MAXIMUM_OUTPUTS = 255;
 
-// These spellings are pinned by the source-derived identity KAT only. ADR 011
-// has not accepted their wire grammars, so they never establish profile support.
-export const V3_CANDIDATE_FRAGMENT_PROFILE_ID = 'QV-FRAGMENT-CANDIDATE-v1';
-export const V3_CANDIDATE_SHARE_PROFILE_ID = 'QV-SHARE-CANDIDATE-v1';
+// These exact spellings identify the proposed-disabled ADR 011 wire profiles.
+// Parsing them does not accept ADR 011, enable creation, or establish support.
+export const V3_PROPOSED_FRAGMENT_PROFILE_ID =
+  'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1';
+export const V3_PROPOSED_SHARE_PROFILE_ID =
+  'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1';
 
 const REQUIRED_FIELDS = Object.freeze([
   'archiveId',
@@ -94,18 +96,21 @@ function validateRootDescriptor(rootDescriptor) {
 }
 
 function validateGeometry(cohort) {
-  for (const field of ['fragmentCount', 'fragmentRecoveryCount', 'outputCardinality', 'shareCount', 'shareThreshold']) {
+  for (const field of ['fragmentCount', 'outputCardinality', 'shareCount']) {
     requireV3Integer(cohort[field], {
       maximum: V3_CUSTODY_COHORT_MAXIMUM_OUTPUTS,
-      minimum: 1,
+      minimum: 3,
     });
+  }
+  for (const field of ['fragmentRecoveryCount', 'shareThreshold']) {
+    requireV3Integer(cohort[field], { maximum: 254, minimum: 2 });
   }
   requireV3Integer(cohort.shareEpoch, { maximum: 0xffff_ffff, minimum: 0 });
   if (cohort.shareCount !== cohort.fragmentCount
     || cohort.shareCount !== cohort.outputCardinality
     || cohort.shareCount !== cohort.rootDescriptor.leafCount
-    || cohort.shareThreshold > cohort.shareCount
-    || cohort.fragmentRecoveryCount > cohort.fragmentCount) {
+    || cohort.shareThreshold >= cohort.shareCount
+    || cohort.fragmentRecoveryCount >= cohort.fragmentCount) {
     failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.RELATIONSHIP_INVALID);
   }
 }
@@ -169,12 +174,12 @@ export function readExploratoryV3CustodyCohort({ bytes, digestProvider }) {
   requireV3AsciiId(cohort.shareProfileId);
   requireV3ExactValue(
     cohort.fragmentProfileId,
-    V3_CANDIDATE_FRAGMENT_PROFILE_ID,
+    V3_PROPOSED_FRAGMENT_PROFILE_ID,
     V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE,
   );
   requireV3ExactValue(
     cohort.shareProfileId,
-    V3_CANDIDATE_SHARE_PROFILE_ID,
+    V3_PROPOSED_SHARE_PROFILE_ID,
     V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE,
   );
   requireV3TypedReference(cohort.stateRef, 'archive-state');
@@ -205,7 +210,7 @@ export function readExploratoryV3CustodyCohort({ bytes, digestProvider }) {
       externalJoinsEstablished: false,
       holderMode,
       recoveryProfilesAccepted: false,
-      recoveryProfileStatus: 'adr-011-wire-grammars-unaccepted',
+      recoveryProfileStatus: 'adr-011-proposed-disabled-independent-evidence-required',
     },
     identityDigest,
     identityFrame,

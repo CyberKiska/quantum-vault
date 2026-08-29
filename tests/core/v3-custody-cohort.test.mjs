@@ -89,7 +89,7 @@ test('CustodyCohort keeps candidate recovery profiles and all external joins dis
     operationallyEnabled: false,
     productionEligible: false,
     recoveryProfilesAccepted: false,
-    recoveryProfileStatus: 'adr-011-wire-grammars-unaccepted',
+    recoveryProfileStatus: 'adr-011-proposed-disabled-independent-evidence-required',
     releaseEligible: false,
     status: 'exploratory-disabled',
   });
@@ -156,11 +156,11 @@ test('CustodyCohort reader rejects aliases and unaccepted recovery-profile spell
 
 test('CustodyCohort reader enforces root, cardinality, threshold, and epoch semantics', () => {
   for (const mutate of [
-    (value) => { value.fragmentCount = 2; },
-    (value) => { value.outputCardinality = 2; },
-    (value) => { value.rootDescriptor.leafCount = 2; },
-    (value) => { value.shareThreshold = 2; },
-    (value) => { value.fragmentRecoveryCount = 2; },
+    (value) => { value.fragmentCount = 4; },
+    (value) => { value.outputCardinality = 4; },
+    (value) => { value.rootDescriptor.leafCount = 4; },
+    (value) => { value.shareThreshold = 3; },
+    (value) => { value.fragmentRecoveryCount = 3; },
   ]) {
     const candidate = cloneCohort();
     mutate(candidate);
