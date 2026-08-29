@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as nodeCrypto from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { before, test } from 'node:test';
 import { concatBytes } from '../../src/core/crypto/bytes.js';
@@ -266,4 +267,28 @@ test('QVCL graph verification checks cancellation before identity or traversal w
     }),
     m2Error(V3_M2_ERROR_CODES.CANCELLED),
   );
+});
+
+test('JavaScript consumes the immutable QVCL graph corpus with pinned work metadata', async () => {
+  const root = 'docs/schema/corpus/v3/m2/qvcl-graph';
+  const index = JSON.parse(await readFile(`${root}/index.json`, 'utf8'));
+  assert.equal(index.implementationScope, 'inventory-identity-and-closed-reference-graph');
+  assert.equal(index.networkResolutionCount, 0);
+  assert.equal(index.status, 'exploratory-disabled');
+  for (const vector of index.vectors) {
+    const bytes = Uint8Array.from(await readFile(`${root}/${vector.file}`));
+    assert.equal(createHash('sha3-512').update(bytes).digest('hex'), vector.sha3_512);
+    assert.equal(vector.expectedSecretProviderCallCount, 0);
+    assert.equal(vector.plaintextCallbackCount, 0);
+    assert.ok(vector.expectedWorkCount >= 5);
+    const run = () => verifyExploratoryV3Qvcl({ bytes, digestProvider });
+    if (vector.outcome === 'positive') {
+      const verified = run();
+      assert.equal(verified.recordCount, vector.expectedWorkCount);
+      assert.equal(vector.firstFailingStage, null);
+    } else {
+      assert.equal(vector.firstFailingStage, 9);
+      assert.throws(run, m2Error(vector.publicErrorClass));
+    }
+  }
 });

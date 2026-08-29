@@ -1,6 +1,6 @@
 import * as nodeCrypto from 'node:crypto';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { concatBytes } from '../src/core/crypto/bytes.js';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
 import {
@@ -8,14 +8,26 @@ import {
   createExploratoryV3TypedReference,
   digestExploratoryV3HashFrame,
 } from '../src/core/crypto/v3/digest-profile.js';
+import { readExploratoryV3ArchiveState } from '../src/core/crypto/v3/archive-objects/archive-state.js';
+import { readExploratoryV3CustodyCohort } from '../src/core/crypto/v3/archive-objects/custody-cohort.js';
+import { readExploratoryV3PublicDescription } from '../src/core/crypto/v3/archive-objects/public-description.js';
+import { readExploratoryV3RecoveryRoute } from '../src/core/crypto/v3/archive-objects/recovery-route.js';
 import { readExploratoryV3Qvcl } from '../src/core/crypto/v3/m2/qvcl.js';
 import { writeExploratoryV3Qvfr } from '../src/core/crypto/v3/m2/qvfr.js';
 import { writeExploratoryV3Qvsh } from '../src/core/crypto/v3/m2/qvsh.js';
-import { writeExploratoryV3Qvrp } from '../src/core/crypto/v3/m2/qvrp.js';
+import {
+  readExploratoryV3RepresentationManifest,
+  writeExploratoryV3Qvrp,
+} from '../src/core/crypto/v3/m2/qvrp.js';
+import {
+  encodeExploratoryV3EnvelopeFrame,
+  readExploratoryV3EnvelopeFrame,
+} from '../src/core/crypto/v3/qenc/framing.js';
 import { createBrowserBundledExploratoryDigestProvider } from '../src/core/crypto/v3/providers/browser-bundled.js';
 import { buildBrowserV3ExploratoryPlan } from '../src/core/crypto/v3/providers/browser-v3-plan.js';
 
 const OUTPUT = 'docs/schema/corpus/v3/m2/structural-readers';
+const GRAPH_OUTPUT = 'docs/schema/corpus/v3/m2/qvcl-graph';
 const text = new TextEncoder();
 
 function integer(width, value) {
@@ -214,6 +226,144 @@ async function fixtures() {
   ];
 }
 
+function referenceKey(value) {
+  return `${value.objectType}\0${value.digestAlgorithm}\0${value.digestValue}`;
+}
+
+async function graphSources() {
+  const root = 'docs/schema/corpus/v3/preimages';
+  const [state, cohort, route, representation, composition] = await Promise.all([
+    'stateId', 'cohortId', 'recoveryRouteId', 'representationManifestRef',
+  ].map((id) => readFile(`${root}/${id}.source.json`, 'utf8').then(JSON.parse))
+    .concat(readFile('docs/schema/corpus/v3/crypto-suite/composition.kat.json', 'utf8')
+      .then(JSON.parse)));
+  return {
+    cohort: cohort.source,
+    envelope: JSON.parse(new TextDecoder().decode(
+      Uint8Array.from(Buffer.from(composition.expected.envelopeFrameHex, 'hex')).subarray(12),
+    )),
+    representation: representation.source,
+    route: route.source,
+    state: state.source,
+  };
+}
+
+function buildGraph({ digestProvider, sources, extra = false, missing = false }) {
+  const routeBytes = canonicalizeJsonToBytes(sources.route);
+  const route = readExploratoryV3RecoveryRoute({ bytes: routeBytes, digestProvider });
+  const representationBytes = canonicalizeJsonToBytes(sources.representation);
+  const representation = readExploratoryV3RepresentationManifest({
+    bytes: representationBytes,
+    digestProvider,
+  });
+  const stateValue = structuredClone(sources.state);
+  const envelopeValue = structuredClone(sources.envelope);
+  envelopeValue.manifest.archiveId = stateValue.archiveId;
+  envelopeValue.manifest.payloadRef = structuredClone(stateValue.payloadRef);
+  envelopeValue.manifest.slots[0].recoveryRouteRef = structuredClone(route.reference);
+  const envelopeBytes = encodeExploratoryV3EnvelopeFrame({
+    envelopeBytes: canonicalizeJsonToBytes(envelopeValue),
+  });
+  const envelope = readExploratoryV3EnvelopeFrame({ bytes: envelopeBytes, digestProvider });
+  stateValue.envelopeRef = structuredClone(envelope.reference);
+  stateValue.representationManifestRef = structuredClone(representation.reference);
+  if (missing) {
+    stateValue.publicDescriptionRef = {
+      digestAlgorithm: 'QV-DIGEST-SHA3-512-v1',
+      digestValue: 'ab'.repeat(64),
+      objectType: 'public-description',
+    };
+  }
+  const stateBytes = canonicalizeJsonToBytes(stateValue);
+  const state = readExploratoryV3ArchiveState({ bytes: stateBytes, digestProvider });
+  const cohortValue = structuredClone(sources.cohort);
+  cohortValue.archiveId = stateValue.archiveId;
+  cohortValue.recoveryRouteRef = structuredClone(route.reference);
+  cohortValue.stateRef = structuredClone(state.reference);
+  const cohortBytes = canonicalizeJsonToBytes(cohortValue);
+  const cohort = readExploratoryV3CustodyCohort({
+    bytes: cohortBytes,
+    digestProvider,
+  });
+  const records = [
+    { bytes: stateBytes, reference: state.reference },
+    { bytes: cohortBytes, reference: cohort.reference },
+    { bytes: envelopeBytes, reference: envelope.reference },
+    { bytes: routeBytes, reference: route.reference },
+    { bytes: representationBytes, reference: representation.reference },
+  ];
+  if (extra) {
+    const bytes = canonicalizeJsonToBytes({
+      description: null,
+      disclosureAcknowledged: true,
+      mediaTypeHint: null,
+      schema: 'quantum-vault-public-description/v3',
+      title: 'Unreachable',
+      version: 3,
+    });
+    const parsed = readExploratoryV3PublicDescription({ bytes, digestProvider });
+    records.push({ bytes, reference: parsed.reference });
+  }
+  records.sort((left, right) => referenceKey(left.reference) < referenceKey(right.reference) ? -1 : 1);
+  const inventory = records.map(({ reference: value }) => value);
+  const roots = [
+    { reference: cohort.reference, role: 'cohort' },
+    { reference: envelope.reference, role: 'envelope' },
+    { reference: route.reference, role: 'recovery-route' },
+    { reference: representation.reference, role: 'representation-manifest' },
+    { reference: state.reference, role: 'state' },
+  ];
+  const closure = canonicalizeJsonToBytes({
+    archiveId: stateValue.archiveId,
+    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1',
+    dependencies: inventory,
+    requiredRoots: roots,
+    schema: 'quantum-vault-recovery-closure/v3',
+    version: 3,
+  });
+  const snapshot = canonicalizeJsonToBytes({
+    criticalRoots: roots,
+    inventory,
+    predecessorSnapshotRef: null,
+    schema: 'quantum-vault-archive-package-snapshot-manifest/v3',
+    snapshotProfileId: 'QV-PACKAGE-SNAPSHOT-PRE-ACCEPTANCE-v1',
+    snapshotStage: 'pre-acceptance',
+    version: 3,
+  });
+  return { bytes: encodeQvcl(closure, snapshot, records.map((record) => record.bytes)), records };
+}
+
+async function graphFixtures() {
+  const plan = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
+  const digestProvider = createBrowserBundledExploratoryDigestProvider({ resolved: plan });
+  const sources = await graphSources();
+  const positive = buildGraph({ digestProvider, sources });
+  const substituted = Uint8Array.from(positive.bytes);
+  const routeIndex = positive.records.findIndex(
+    ({ reference: value }) => value.objectType === 'recovery-route',
+  );
+  const view = new DataView(substituted.buffer);
+  let offset = 28 + view.getUint32(8, false) + view.getUint32(12, false);
+  for (let index = 0; index < routeIndex; index += 1) {
+    offset += 8 + Number(view.getBigUint64(offset, false));
+  }
+  const length = Number(view.getBigUint64(offset, false));
+  offset += 8;
+  const route = JSON.parse(new TextDecoder().decode(substituted.subarray(offset, offset + length)));
+  route.routeNonce = '13'.repeat(32);
+  const replacement = canonicalizeJsonToBytes(route);
+  if (replacement.byteLength !== length) throw new Error('substitution changed record geometry');
+  substituted.set(replacement, offset);
+  return [
+    ['five-root-dag.qvcl', positive.bytes, 'positive', null, 5],
+    ['identity-substitution.qvcl', substituted, 'negative', 'fixity-failed', 5],
+    ['unreachable-inventory.qvcl', buildGraph({ digestProvider, sources, extra: true }).bytes,
+      'negative', 'fixity-failed', 6],
+    ['missing-registered-record.qvcl', buildGraph({ digestProvider, sources, missing: true }).bytes,
+      'negative', 'fixity-failed', 5],
+  ];
+}
+
 await mkdir(OUTPUT, { recursive: true });
 const entries = [];
 for (const [file, bytes, outcome, publicErrorClass] of await fixtures()) {
@@ -241,4 +391,28 @@ await writeFile(`${OUTPUT}/index.json`, `${JSON.stringify({
   laterPhasesEvaluated: false,
   status: 'exploratory-disabled',
   vectors: entries,
+}, null, 2)}\n`);
+
+await mkdir(GRAPH_OUTPUT, { recursive: true });
+const graphEntries = [];
+for (const [file, bytes, outcome, publicErrorClass, expectedWorkCount] of await graphFixtures()) {
+  await writeFile(`${GRAPH_OUTPUT}/${file}`, bytes);
+  graphEntries.push({
+    allocationCeilingBytes: 8_388_608,
+    expectedSecretProviderCallCount: 0,
+    expectedWorkCount,
+    file,
+    firstFailingStage: outcome === 'positive' ? null : 9,
+    outcome,
+    plaintextCallbackCount: 0,
+    publicErrorClass,
+    sha3_512: createHash('sha3-512').update(bytes).digest('hex'),
+  });
+}
+await writeFile(`${GRAPH_OUTPUT}/index.json`, `${JSON.stringify({
+  corpus: 'quantum-vault-v3-m2-qvcl-graph/v1',
+  implementationScope: 'inventory-identity-and-closed-reference-graph',
+  networkResolutionCount: 0,
+  status: 'exploratory-disabled',
+  vectors: graphEntries,
 }, null, 2)}\n`);
