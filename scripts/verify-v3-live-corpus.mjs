@@ -18,6 +18,10 @@ const execFileAsync = promisify(execFile);
 const INDEX_PATH = 'docs/schema/corpus/v3/index.json';
 const FORMAT_TEST_PATH = 'tests/core/v3-format-corpus.test.mjs';
 const MERKLE_TEST_PATH = 'tests/core/v3-merkle-corpus.test.mjs';
+const M2_QENC_RECORD_TEST_PATH = 'tests/core/v3-qenc-record-corpus.test.mjs';
+const M2_QVCL_GRAPH_TEST_PATH = 'tests/core/v3-m2-qvcl-graph.test.mjs';
+const M2_QVIC_JOIN_TEST_PATH = 'tests/core/v3-m2-qvic-joins.test.mjs';
+const M2_STRUCTURAL_READER_TEST_PATH = 'tests/core/v3-m2-qvcl-qvic-qvct.test.mjs';
 const QSIG_TEST_PATH = 'tests/core/qsig-v3.test.mjs';
 
 function assert(condition, message) {
@@ -98,6 +102,22 @@ function createLiveHandlerRegistry(rootDir) {
         regeneration: 'exact-byte-match',
         trees: corpus.trees.length,
       };
+    }],
+    ['m2-qenc-records', async () => {
+      await runNodeTestFile(rootDir, M2_QENC_RECORD_TEST_PATH);
+      return { cases: 4, plaintextCallbacksOnFailure: 0 };
+    }],
+    ['m2-qvcl-graph', async () => {
+      await runNodeTestFile(rootDir, M2_QVCL_GRAPH_TEST_PATH);
+      return { cases: 4, networkResolutions: 0 };
+    }],
+    ['m2-qvic-joins', async () => {
+      await runNodeTestFile(rootDir, M2_QVIC_JOIN_TEST_PATH);
+      return { cases: 3, plaintextCallbacksOnFailure: 0 };
+    }],
+    ['m2-structural-readers', async () => {
+      await runNodeTestFile(rootDir, M2_STRUCTURAL_READER_TEST_PATH);
+      return { cases: 16, laterPhasesEvaluated: false };
     }],
     ['ml-kem-key-object', async () => {
       const report = await runV3MlKemKeyKatCheck({ rootDir });

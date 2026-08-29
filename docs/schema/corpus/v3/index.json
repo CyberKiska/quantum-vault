@@ -56,6 +56,30 @@
     "sha3_512": "263bebbf8922a387c79e3f7a27779258610f897bfbd50723321ec31e15cf13834be33b80862ccdc3c7747b3292a5c2e699101e288974f8d344b066e78d9dbdd8",
     "status": "proposed-disabled-reference-vectors-not-independent-evidence"
   },
+  "m2QencRecordCorpus": {
+    "format": "quantum-vault-v3-qenc-record-kat/v1",
+    "path": "docs/schema/corpus/v3/m2/qenc-records/index.json",
+    "sha3_512": "e5aac91df5292e5e0bdcb58d382acc451fdc917647b1a78bbee728d3d072128bd848f549edea70958964b54be5c5c16daa059ce203ebfbd971b0fc288df5a366",
+    "status": "proposed-disabled-reference-vectors-not-independent-evidence"
+  },
+  "m2StructuralReaderCorpus": {
+    "format": "quantum-vault-v3-m2-structural-readers/v1",
+    "path": "docs/schema/corpus/v3/m2/structural-readers/index.json",
+    "sha3_512": "f5ecc0306a3ad2c98b8351781e48704320dff79177c5eea0ea9780e4bf8b191add62f9af682e530ca99f6ba8ecb869640adb7ee9bdcc1af6d938d75fd1613d3c",
+    "status": "exploratory-disabled"
+  },
+  "m2QvclGraphCorpus": {
+    "format": "quantum-vault-v3-m2-qvcl-graph/v1",
+    "path": "docs/schema/corpus/v3/m2/qvcl-graph/index.json",
+    "sha3_512": "3767a5fc08957768b4421e28f1cf2534109b6c488b67740c3dcf56737b471464c0b90909f1027630809f67f1630a64c106fefb8d50df65f4a53bf66b24f37c17",
+    "status": "exploratory-disabled"
+  },
+  "m2QvicJoinCorpus": {
+    "format": "quantum-vault-v3-m2-qvic-ordered-joins/v1",
+    "path": "docs/schema/corpus/v3/m2/qvic-joins/index.json",
+    "sha3_512": "a984002f91f00eb2d8ec8f00360d0a5cb6d51f7ed2d4d874b5d6b3b094108ac509e7f0cf0a6ec601ebb184866ad89aeac9a9403096bb3303e0dfbcca8703093b",
+    "status": "exploratory-disabled"
+  },
   "releaseEvidenceInstances": {
     "carrierPath": "docs/schema/corpus/v3/release-evidence/positive.qvre",
     "carrierSha3_512": "fb4f01a6ea938e2d003d5b2a251e705cae150762393481a48b4f17c21de360c9924f84ce5a8c51198bae9f50898ca015946aa176c30114e0dbd86296d2e2fedd",
@@ -86,6 +110,30 @@
         "manifestMember": "merkleCorpus",
         "path": "docs/schema/corpus/v3/vectors/merkle/cohort-merkle.json",
         "resultLanes": ["exact-root", "exact-proof", "normalized-rejection"]
+      },
+      {
+        "id": "m2-qenc-records",
+        "manifestMember": "m2QencRecordCorpus",
+        "path": "docs/schema/corpus/v3/m2/qenc-records/index.json",
+        "resultLanes": ["exact-frame", "exact-record-aad", "authenticated-rejection-no-plaintext"]
+      },
+      {
+        "id": "m2-qvcl-graph",
+        "manifestMember": "m2QvclGraphCorpus",
+        "path": "docs/schema/corpus/v3/m2/qvcl-graph/index.json",
+        "resultLanes": ["exact-identity", "closed-graph", "normalized-rejection"]
+      },
+      {
+        "id": "m2-qvic-joins",
+        "manifestMember": "m2QvicJoinCorpus",
+        "path": "docs/schema/corpus/v3/m2/qvic-joins/index.json",
+        "resultLanes": ["ordered-join", "exact-merkle", "normalized-rejection-no-plaintext"]
+      },
+      {
+        "id": "m2-structural-readers",
+        "manifestMember": "m2StructuralReaderCorpus",
+        "path": "docs/schema/corpus/v3/m2/structural-readers/index.json",
+        "resultLanes": ["accept", "boundary-rejection", "normalized-rejection", "exact-eof"]
       },
       {
         "id": "ml-kem-key-object",

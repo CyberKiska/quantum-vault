@@ -34,6 +34,36 @@ const MERKLE_CORPUS_PATH = 'docs/schema/corpus/v3/vectors/merkle/cohort-merkle.j
 const M2_MATHEMATICS_KAT_PATH = 'docs/schema/corpus/v3/m2/mathematics.kat.json';
 const M2_LOCAL_SPOOL_CONTEXT_KAT_PATH = 'docs/schema/corpus/v3/m2/local-spool-contexts.kat.json';
 const M2_SEALED_CONTEXT_KAT_PATH = 'docs/schema/corpus/v3/m2/sealed-carrier-contexts.kat.json';
+const M2_BINARY_CORPORA = Object.freeze([
+  {
+    count: 4,
+    format: 'quantum-vault-v3-qenc-record-kat/v1',
+    member: 'm2QencRecordCorpus',
+    path: 'docs/schema/corpus/v3/m2/qenc-records/index.json',
+    status: 'proposed-disabled-reference-vectors-not-independent-evidence',
+  },
+  {
+    count: 4,
+    format: 'quantum-vault-v3-m2-qvcl-graph/v1',
+    member: 'm2QvclGraphCorpus',
+    path: 'docs/schema/corpus/v3/m2/qvcl-graph/index.json',
+    status: 'exploratory-disabled',
+  },
+  {
+    count: 3,
+    format: 'quantum-vault-v3-m2-qvic-ordered-joins/v1',
+    member: 'm2QvicJoinCorpus',
+    path: 'docs/schema/corpus/v3/m2/qvic-joins/index.json',
+    status: 'exploratory-disabled',
+  },
+  {
+    count: 16,
+    format: 'quantum-vault-v3-m2-structural-readers/v1',
+    member: 'm2StructuralReaderCorpus',
+    path: 'docs/schema/corpus/v3/m2/structural-readers/index.json',
+    status: 'exploratory-disabled',
+  },
+]);
 const QSIG_CORPUS_PATH = 'docs/schema/corpus/v3/vectors/qsig/ml-dsa-87-node-24.20.0.json';
 const RELEASE_EVIDENCE_INSTANCE_INDEX_PATH = 'docs/schema/corpus/v3/release-evidence/index.json';
 const RELEASE_EVIDENCE_POSITIVE_CARRIER_PATH = 'docs/schema/corpus/v3/release-evidence/positive.qvre';
@@ -75,6 +105,30 @@ const REQUIRED_LIVE_HANDLERS = Object.freeze([
     manifestMember: 'merkleCorpus',
     path: MERKLE_CORPUS_PATH,
     resultLanes: ['exact-root', 'exact-proof', 'normalized-rejection'],
+  },
+  {
+    id: 'm2-qenc-records',
+    manifestMember: 'm2QencRecordCorpus',
+    path: 'docs/schema/corpus/v3/m2/qenc-records/index.json',
+    resultLanes: ['exact-frame', 'exact-record-aad', 'authenticated-rejection-no-plaintext'],
+  },
+  {
+    id: 'm2-qvcl-graph',
+    manifestMember: 'm2QvclGraphCorpus',
+    path: 'docs/schema/corpus/v3/m2/qvcl-graph/index.json',
+    resultLanes: ['exact-identity', 'closed-graph', 'normalized-rejection'],
+  },
+  {
+    id: 'm2-qvic-joins',
+    manifestMember: 'm2QvicJoinCorpus',
+    path: 'docs/schema/corpus/v3/m2/qvic-joins/index.json',
+    resultLanes: ['ordered-join', 'exact-merkle', 'normalized-rejection-no-plaintext'],
+  },
+  {
+    id: 'm2-structural-readers',
+    manifestMember: 'm2StructuralReaderCorpus',
+    path: 'docs/schema/corpus/v3/m2/structural-readers/index.json',
+    resultLanes: ['accept', 'boundary-rejection', 'normalized-rejection', 'exact-eof'],
   },
   {
     id: 'ml-kem-key-object',
@@ -238,6 +292,18 @@ export function verifyV3CorpusManifest(index, reviewInvariantIds) {
     && SHA3_512_HEX.test(index.m2SealedCarrierContextKat.sha3_512)
     && index.m2SealedCarrierContextKat.status === 'proposed-disabled-reference-vectors-not-independent-evidence',
   'v3 M2 sealed-carrier context KAT record mismatch');
+  for (const declaration of M2_BINARY_CORPORA) {
+    const record = index[declaration.member];
+    assert(record && sameJson(
+      Object.keys(record).sort(compareText),
+      ['format', 'path', 'sha3_512', 'status'],
+    ), `v3 ${declaration.member} record has an invalid member set`);
+    assert(record.format === declaration.format
+      && record.path === declaration.path
+      && SHA3_512_HEX.test(record.sha3_512)
+      && record.status === declaration.status,
+    `v3 ${declaration.member} record mismatch`);
+  }
   assert(index.qsigCorpus && sameJson(
     Object.keys(index.qsigCorpus).sort(compareText),
     ['format', 'path', 'sha3_512', 'status'],
@@ -419,6 +485,84 @@ export function verifyV3PreimageVectorIndex(index) {
     }
   }
   return { paths: [...paths].sort(compareText), vectors: index.vectors.length };
+}
+
+async function verifyM2BinaryCorpus(root, manifest, declaration) {
+  const record = manifest[declaration.member];
+  const indexBytes = await readFile(resolve(root, record.path));
+  assert(createHash('sha3-512').update(indexBytes).digest('hex') === record.sha3_512,
+    `v3 ${declaration.member} index digest mismatch`);
+  const corpus = parseJsonBytesStrict(indexBytes, {
+    maxBytes: 2 * 1024 * 1024,
+    maxDepth: 32,
+    source: record.path,
+  });
+  assert((corpus.format ?? corpus.corpus) === declaration.format
+    && corpus.status === declaration.status,
+  `v3 ${declaration.member} identity/status mismatch`);
+  if (Object.hasOwn(corpus, 'networkResolutionCount')) {
+    assert(corpus.networkResolutionCount === 0,
+      `v3 ${declaration.member} must not resolve network resources`);
+  }
+  if (Object.hasOwn(corpus, 'laterPhasesEvaluated')) {
+    assert(corpus.laterPhasesEvaluated === false,
+      `v3 ${declaration.member} must not claim later-phase evaluation`);
+  }
+
+  const entries = declaration.member === 'm2QencRecordCorpus'
+    ? [...(corpus.cases || []), ...(corpus.negatives || [])]
+    : corpus.vectors;
+  assert(Array.isArray(entries) && entries.length === declaration.count,
+    `v3 ${declaration.member} vector inventory mismatch`);
+  const files = new Set();
+  let negatives = 0;
+  for (const [offset, entry] of entries.entries()) {
+    const label = `v3 ${declaration.member} vector ${offset}`;
+    assert(entry && typeof entry === 'object' && !Array.isArray(entry), `${label} is invalid`);
+    assert(typeof entry.file === 'string'
+      && /^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/.test(entry.file), `${label} file is invalid`);
+    assert(!files.has(entry.file), `${label} file is duplicated`);
+    files.add(entry.file);
+    const expectedDigest = entry.sha3_512 ?? entry.frameSha3_512;
+    assert(SHA3_512_HEX.test(expectedDigest), `${label} digest is invalid`);
+    const path = `${dirname(record.path)}/${entry.file}`;
+    const bytes = await readFile(resolve(root, path));
+    assert(createHash('sha3-512').update(bytes).digest('hex') === expectedDigest,
+      `${label} file digest mismatch`);
+
+    const isNegative = declaration.member === 'm2QencRecordCorpus'
+      ? (corpus.negatives || []).includes(entry)
+      : entry.outcome === 'negative' || entry.outcome === 'boundary-negative';
+    if (isNegative) {
+      negatives += 1;
+      const providerCalls = entry.expectedProviderCallCount
+        ?? entry.expectedSecretProviderCallCount;
+      const workCount = entry.expectedWorkCount ?? entry.expectedGcmDecryptCalls;
+      const callbackCount = entry.expectedPlaintextCallbackCount
+        ?? entry.plaintextCallbackCount;
+      assert(Number.isSafeInteger(entry.firstFailingStage) && entry.firstFailingStage >= 1,
+        `${label} lacks a first failing stage`);
+      assert(typeof entry.publicErrorClass === 'string' && entry.publicErrorClass.length > 0,
+        `${label} lacks a public error class`);
+      assert(Number.isSafeInteger(providerCalls) && providerCalls >= 0,
+        `${label} lacks a provider-call count`);
+      assert(Number.isSafeInteger(workCount) && workCount >= 0,
+        `${label} lacks a work count`);
+      assert(Number.isSafeInteger(entry.allocationCeilingBytes)
+        && entry.allocationCeilingBytes > 0,
+      `${label} lacks an allocation ceiling`);
+      assert(callbackCount === 0, `${label} permits a plaintext callback`);
+      if (Object.hasOwn(entry, 'plaintextCallbackForbidden')) {
+        assert(entry.plaintextCallbackForbidden === true,
+          `${label} must forbid plaintext callbacks`);
+      }
+    }
+  }
+  return {
+    negatives,
+    paths: [record.path, ...[...files].map((file) => `${dirname(record.path)}/${file}`)],
+    vectors: entries.length,
+  };
 }
 
 export async function runV3CorpusManifestCheck({
@@ -637,6 +781,10 @@ export async function runV3CorpusManifestCheck({
     && m2LocalSpoolContextKat.semanticConstructionNegatives?.length === 6
     && m2LocalSpoolContextKat.claims?.providerOrReleaseEnabled === false,
   'v3 M2 local-spool context KAT identity/status/vector inventory mismatch');
+  const m2BinaryReports = [];
+  for (const declaration of M2_BINARY_CORPORA) {
+    m2BinaryReports.push(await verifyM2BinaryCorpus(resolvedRoot, index, declaration));
+  }
   const releaseInstanceIndexBytes = await readFile(resolve(resolvedRoot, index.releaseEvidenceInstances.indexPath));
   assert(createHash('sha3-512').update(releaseInstanceIndexBytes).digest('hex')
     === index.releaseEvidenceInstances.indexSha3_512, 'v3 release-evidence instance-index digest mismatch');
@@ -669,6 +817,9 @@ export async function runV3CorpusManifestCheck({
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.preimageVectorIndexPath)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.releaseEvidenceInstances.indexPath)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.releaseEvidenceInstances.carrierPath)),
+    ...m2BinaryReports.flatMap((entry) => entry.paths.map(
+      (path) => relative(dirname(resolvedIndexPath), resolve(resolvedRoot, path)),
+    )),
     ...preimageReport.paths.map((path) => relative(dirname(resolvedIndexPath), resolve(resolvedRoot, path))),
   ].sort(compareText);
   assert(
@@ -690,6 +841,14 @@ export async function runV3CorpusManifestCheck({
   report.m2MathematicsKats = 1;
   report.m2LocalSpoolContextKats = 1;
   report.m2SealedCarrierContextKats = 1;
+  report.m2BinaryCorpusVectors = m2BinaryReports.reduce(
+    (total, entry) => total + entry.vectors,
+    0,
+  );
+  report.m2BinaryCorpusNegatives = m2BinaryReports.reduce(
+    (total, entry) => total + entry.negatives,
+    0,
+  );
   report.qsigVectors = 1;
   report.releaseEvidenceInstances = 1;
   report.internalVerified = false;
@@ -712,7 +871,7 @@ async function main() {
   const report = await runV3CorpusManifestCheck(verifyInternal ? {
     internalReviewBriefPath: resolve(rootDir, 'docs/internal/rework-v3/review-brief.md'),
   } : undefined);
-  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.liveHandlers} live handlers, ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT, ${report.keyObjectKats} key-object KAT, ${report.providerKats} provider vector families/${report.providerNegativeCases} negatives, ${report.formatDecoderCases} format-decoder cases, ${report.merkleTrees} Merkle trees/${report.merkleProofs} proofs/${report.merkleNegativeCases} negatives, ${report.m2MathematicsKats} M2 mathematics KAT, ${report.m2LocalSpoolContextKats} M2 local-spool KAT, ${report.m2SealedCarrierContextKats} M2 sealed-context KAT, ${report.qsigVectors} QSIG vector, ${report.releaseEvidenceInstances} release-evidence instance set; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
+  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.liveHandlers} live handlers, ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT, ${report.keyObjectKats} key-object KAT, ${report.providerKats} provider vector families/${report.providerNegativeCases} negatives, ${report.formatDecoderCases} format-decoder cases, ${report.merkleTrees} Merkle trees/${report.merkleProofs} proofs/${report.merkleNegativeCases} negatives, ${report.m2MathematicsKats} M2 mathematics KAT, ${report.m2LocalSpoolContextKats} M2 local-spool KAT, ${report.m2SealedCarrierContextKats} M2 sealed-context KAT, ${report.m2BinaryCorpusVectors} M2 binary vectors/${report.m2BinaryCorpusNegatives} negatives, ${report.qsigVectors} QSIG vector, ${report.releaseEvidenceInstances} release-evidence instance set; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
