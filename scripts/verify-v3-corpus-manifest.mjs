@@ -57,6 +57,13 @@ const M2_BINARY_CORPORA = Object.freeze([
     status: 'exploratory-disabled',
   },
   {
+    count: 3,
+    format: 'quantum-vault-v3-m2-qvcs-open/v1',
+    member: 'm2QvcsOpenCorpus',
+    path: 'docs/schema/corpus/v3/m2/qvcs-open/index.json',
+    status: 'exploratory-disabled',
+  },
+  {
     count: 12,
     format: 'quantum-vault-v3-m2-recovery-pipeline/v1',
     member: 'm2RecoveryPipelineCorpus',
@@ -132,6 +139,12 @@ const REQUIRED_LIVE_HANDLERS = Object.freeze([
     manifestMember: 'm2QvicJoinCorpus',
     path: 'docs/schema/corpus/v3/m2/qvic-joins/index.json',
     resultLanes: ['ordered-join', 'exact-merkle', 'normalized-rejection-no-plaintext'],
+  },
+  {
+    id: 'm2-qvcs-open',
+    manifestMember: 'm2QvcsOpenCorpus',
+    path: 'docs/schema/corpus/v3/m2/qvcs-open/index.json',
+    resultLanes: ['exact-open', 'fixed-candidate-work', 'normalized-rejection-no-inner-release'],
   },
   {
     id: 'm2-recovery-pipeline',

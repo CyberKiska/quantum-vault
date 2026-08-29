@@ -272,6 +272,35 @@ test('QVCS key-check and record-tag tamper are coarsened with zero capsule relea
   }
 });
 
+test('QVCS consumes the immutable cross-language open and tamper corpus', async () => {
+  const root = 'docs/schema/corpus/v3/m2/qvcs-open';
+  const index = JSON.parse(await readFile(`${root}/index.json`, 'utf8'));
+  assert.equal(index.status, 'exploratory-disabled');
+  assert.equal(index.networkResolutionCount, 0);
+  for (const vector of index.vectors) {
+    const bytes = Uint8Array.from(await readFile(`${root}/${vector.file}`));
+    assert.equal(nodeCrypto.createHash('sha3-512').update(bytes).digest('hex'), vector.sha3_512);
+    const counter = {};
+    const opening = openExploratoryV3Qvcs({
+      authorizeSecretWork: async () => true,
+      bytes,
+      candidates: [candidate],
+      digestProvider,
+      operations,
+      testOnlyWorkCounter: counter,
+    });
+    if (vector.outcome === 'positive') {
+      const opened = await opening;
+      assert.equal(opened.innerCapsuleVerified, true);
+      assert.equal(vector.expectedInnerCapsuleCallbackCount, 1);
+    } else {
+      await assert.rejects(opening, m2Error(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT));
+      assert.equal(vector.expectedInnerCapsuleCallbackCount, 0);
+    }
+    assert.deepEqual(counter, vector.expectedWork);
+  }
+});
+
 test('QVCS cancellation after provider return schedules no later secret work', async () => {
   const controller = new AbortController();
   const cancelling = defineExploratoryV3QvcsOperations({
