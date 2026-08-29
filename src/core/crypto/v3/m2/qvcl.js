@@ -472,5 +472,9 @@ export function verifyExploratoryV3Qvcl({ bytes, digestProvider, signal }) {
     inventoryRecordsSemanticallyValidated: true,
     qvcl,
     recordCount: parsedRecords.length,
+    records: Object.freeze(parsedRecords.map((record) => Object.freeze({
+      reference: record.expected,
+      value: record.value,
+    }))),
   });
 }

@@ -2,8 +2,10 @@ import { fromHex, timingSafeEqual } from '../../bytes.js';
 import {
   V3_DIGEST_ERROR_CODES,
   V3DigestProfileError,
+  compareV3TypedReferences,
   validateV3TypedReference,
 } from '../digest-profile.js';
+import { canonicalizeJsonToBytes } from '../../manifest/jcs.js';
 import {
   V3_DECODER_ERROR_CODES,
   V3DecoderError,
@@ -13,8 +15,11 @@ import {
   decodeV3CanonicalJson,
 } from '../format/canonical-json.js';
 import {
+  V3_COHORT_MERKLE_ERROR_CODES,
   V3_COHORT_MERKLE_MAXIMUM_SIBLINGS,
   V3_COHORT_MERKLE_TREE_PROFILE_ID,
+  V3CohortMerkleError,
+  verifyExploratoryV3CohortMerkleProof,
 } from '../qcont/cohort-merkle.js';
 import {
   V3_M2_ERROR_CODES,
@@ -26,6 +31,7 @@ import {
 import {
   V3_QVCL_WIRE_MAXIMUM_BYTES,
   readExploratoryV3Qvcl,
+  verifyExploratoryV3Qvcl,
 } from './qvcl.js';
 import {
   V3_QVFR_PROFILE_ID,
@@ -205,6 +211,7 @@ export async function readExploratoryV3Qvic({ bytes, digestProvider, signal }) {
   const share = readExploratoryV3Qvsh({ bytes: shareBytes, digestProvider, signal });
   return disabledV3M2Result({
     closureCarrier,
+    get closureCarrierBytes() { return Uint8Array.from(closureBytes); },
     descriptor: descriptor.value,
     get descriptorBytes() { return Uint8Array.from(descriptor.canonicalBytes); },
     fragment,
@@ -212,5 +219,213 @@ export async function readExploratoryV3Qvic({ bytes, digestProvider, signal }) {
     orderedJoinsEvaluated: false,
     share,
     standaloneFramingValidated: true,
+  });
+}
+
+function sameReference(left, right) {
+  try { return compareV3TypedReferences(left, right); } catch { return false; }
+}
+
+function requireJoin(condition, code = V3_M2_ERROR_CODES.CONTEXT_MISMATCH) {
+  if (!condition) failV3M2(code);
+}
+
+function recordFor(verifiedClosure, reference) {
+  return verifiedClosure.records.find(
+    (record) => sameReference(record.reference, reference),
+  ) ?? null;
+}
+
+function rootMap(closure) {
+  return new Map(closure.value.requiredRoots.map((root) => [root.role, root.reference]));
+}
+
+function sameFields(left, right, fields) {
+  return fields.every((field) => JSON.stringify(left[field]) === JSON.stringify(right[field]));
+}
+
+export async function verifyExploratoryV3Qvic({
+  bytes,
+  carrierKind = 'qvct',
+  digestProvider,
+  participantBinding = null,
+  signal,
+}) {
+  checkV3M2Cancellation(signal);
+  const capsule = await readExploratoryV3Qvic({ bytes, digestProvider, signal });
+  const closure = verifyExploratoryV3Qvcl({
+    bytes: capsule.closureCarrierBytes,
+    digestProvider,
+    signal,
+  });
+  const trace = [];
+  const checked = (order, suborder, condition, code) => {
+    checkV3M2Cancellation(signal);
+    requireJoin(condition, code);
+    trace.push(`${order}.${suborder}`);
+  };
+  const descriptor = capsule.descriptor;
+  const roots = rootMap(closure.qvcl.closure);
+
+  checked(1, 1, sameReference(descriptor.closureRef, closure.qvcl.closure.reference),
+    V3_M2_ERROR_CODES.FIXITY_FAILED);
+  checked(2, 1, sameReference(
+    descriptor.packageSnapshotRef,
+    closure.qvcl.snapshot.reference,
+  ), V3_M2_ERROR_CODES.FIXITY_FAILED);
+  checked(3, 1, JSON.stringify([...roots.keys()]) === JSON.stringify([
+    'cohort', 'envelope', 'recovery-route', 'representation-manifest', 'state',
+  ]));
+  checked(3, 2, JSON.stringify(closure.qvcl.closure.value.requiredRoots)
+    === JSON.stringify(closure.qvcl.snapshot.value.criticalRoots));
+
+  const cohortRecord = recordFor(closure, roots.get('cohort'));
+  const stateRecord = recordFor(closure, roots.get('state'));
+  const routeRecord = recordFor(closure, roots.get('recovery-route'));
+  const envelopeRecord = recordFor(closure, roots.get('envelope'));
+  const representationRecord = recordFor(closure, roots.get('representation-manifest'));
+  checked(4, 1, sameReference(roots.get('cohort'), descriptor.cohortRef)
+    && cohortRecord?.reference.objectType === 'custody-cohort');
+  const cohort = cohortRecord.value;
+  const state = stateRecord?.value;
+  const route = routeRecord?.value;
+  const envelope = envelopeRecord?.value;
+  checked(5, 1, sameReference(roots.get('state'), cohort.stateRef)
+    && sameReference(roots.get('state'), descriptor.merkleLeaf.stateRef)
+    && stateRecord?.reference.objectType === 'archive-state');
+  checked(6, 1, sameReference(roots.get('recovery-route'), descriptor.recoveryRouteRef)
+    && sameReference(roots.get('recovery-route'), cohort.recoveryRouteRef)
+    && routeRecord?.reference.objectType === 'recovery-route');
+  checked(6, 2, route.recoverySecretProfileId === cohort.recoverySecretProfileId);
+  checked(7, 1, sameReference(roots.get('envelope'), state.envelopeRef)
+    && envelopeRecord?.reference.objectType === 'envelope');
+  checked(7, 2, state.cryptoSuiteId === envelope.manifest.cryptoSuiteId);
+  checked(8, 1, sameReference(
+    roots.get('representation-manifest'),
+    state.representationManifestRef,
+  ) && representationRecord?.reference.objectType === 'representation-manifest');
+  checked(9, 1, [
+    closure.qvcl.closure.value.archiveId,
+    state.archiveId,
+    cohort.archiveId,
+    route.archiveId,
+    envelope.manifest.archiveId,
+  ].every((archiveId) => archiveId === state.archiveId));
+  checked(10, 1, sameReference(state.payloadRef, envelope.manifest.payloadRef));
+  checked(11, 1, state.representationProfileId === 'QV-PRIVATE-REPRESENTATION-v1');
+  checked(11, 2, sameReference(state.representationManifestRef,
+    roots.get('representation-manifest')));
+
+  const matchingSlots = envelope.manifest.slots.filter((slot) => (
+    slot.slotKind === 'threshold-recovery'
+      && sameReference(slot.recoveryRouteRef, descriptor.recoveryRouteRef)
+  ));
+  checked(12, 1, matchingSlots.length === 1);
+  checked(12, 2, route.thresholdSlotSuiteId === matchingSlots[0].slotSuiteId);
+  checked(13, 1, cohort.distributionNonce === descriptor.merkleLeaf.distributionNonce);
+  checked(13, 2, cohort.rootDescriptor.leafCount === cohort.shareCount
+    && cohort.shareCount === cohort.fragmentCount
+    && cohort.fragmentCount === cohort.outputCardinality);
+  checked(13, 3, descriptor.shareProfileId === cohort.shareProfileId
+    && capsule.share.coordinate === descriptor.merkleLeaf.shareCoordinate);
+  checked(13, 4, descriptor.fragmentProfileId === cohort.fragmentProfileId
+    && capsule.fragment.recoveryCount === cohort.fragmentRecoveryCount
+    && capsule.fragment.fragmentCount === cohort.fragmentCount);
+  checked(13, 5, descriptor.capsuleIndex === descriptor.merkleLeaf.capsuleIndex
+    && descriptor.capsuleIndex === capsule.fragment.fragmentIndex
+    && capsule.share.coordinate === descriptor.capsuleIndex + 1);
+  checked(13, 6, cohort.indexProfileId === 'QV-CONTIGUOUS-CAPSULE-INDEX-v1'
+    && descriptor.merkleLeaf.shareLength === capsule.share.bytes.byteLength
+    && descriptor.merkleLeaf.fragmentLength === capsule.fragment.totalBytes);
+
+  const personal = cohort.participantSetRef === null && cohort.ceremonyResultRef === null;
+  if (personal) {
+    checked(14, 1, cohort.participantSetRef === null && cohort.ceremonyResultRef === null);
+    checked(14, 2, descriptor.merkleLeaf.holderKind === 'personal'
+      && descriptor.merkleLeaf.participantSetRef === null
+      && descriptor.merkleLeaf.participantId === null
+      && descriptor.merkleLeaf.participantAuthenticationKeyRef === null);
+    checked(14, 3, cohort.shareEpoch === 0);
+    if (carrierKind === 'qvcs') {
+      checked(14, 4, participantBinding?.participantBindingKind === 0
+        && participantBinding.participantSetReferenceDigest.every((byte) => byte === 0)
+        && participantBinding.participantId.every((byte) => byte === 0));
+    }
+  } else {
+    checked(15, 1, cohort.participantSetRef !== null && cohort.ceremonyResultRef !== null);
+    checked(15, 2, descriptor.merkleLeaf.holderKind === 'participant'
+      && sameReference(descriptor.merkleLeaf.participantSetRef, cohort.participantSetRef)
+      && descriptor.merkleLeaf.participantId !== null
+      && descriptor.merkleLeaf.participantAuthenticationKeyRef !== null);
+    if (carrierKind === 'qvcs') {
+      checked(15, 3, participantBinding?.participantBindingKind === 1
+        && participantBinding.participantSetReferenceDigest.length === 64
+        && participantBinding.participantId.length === 32
+        && participantBinding.participantSetReferenceDigest.every(
+          (byte, index) => byte === fromHex(cohort.participantSetRef.digestValue)[index],
+        )
+        && participantBinding.participantId.every(
+          (byte, index) => byte === fromHex(descriptor.merkleLeaf.participantId)[index],
+        ));
+    }
+    const participantRecord = recordFor(closure, cohort.participantSetRef);
+    const ceremonyRecord = recordFor(closure, cohort.ceremonyResultRef);
+    const participantSet = participantRecord?.value;
+    const ceremony = ceremonyRecord?.value;
+    checked(16, 1, participantSet?.archiveId === state.archiveId
+      && participantSet.archiveId === cohort.archiveId);
+    checked(16, 2, participantSet.participants.length <= cohort.outputCardinality);
+    checked(16, 3, participantSet.participants.filter((participant) => (
+      participant.participantId === descriptor.merkleLeaf.participantId
+        && sameReference(
+          participant.authenticationKeyRef,
+          descriptor.merkleLeaf.participantAuthenticationKeyRef,
+        )
+    )).length === 1);
+    checked(17, 1, sameReference(cohort.ceremonyResultRef, ceremonyRecord?.reference));
+    checked(17, 2, sameFields(ceremony, cohort, [
+      'archiveId', 'stateRef', 'participantSetRef', 'recoveryRouteRef', 'distributionNonce',
+      'rootDescriptor', 'custodySchemeId', 'indexProfileId', 'shareEpoch', 'shareProfileId',
+      'shareThreshold', 'shareCount', 'fragmentProfileId', 'fragmentRecoveryCount',
+      'fragmentCount', 'outputCardinality',
+    ]));
+    checked(18, 1, ceremony.ceremonyKind === 'dealer-genesis');
+    checked(18, 2, ceremony.predecessorCohortRef === null
+      && ceremony.predecessorShareEpoch === null
+      && ceremony.shareEpoch === 0
+      && cohort.shareEpoch === 0);
+  }
+  checked(19, 1, state.publicDescriptionRef === null
+    || recordFor(closure, state.publicDescriptionRef)?.reference.objectType === 'public-description');
+  checked(19, 2, state.archiveApprovalPolicyRef === null && state.governanceRootRef === null);
+  checked(20, 1, sameReference(
+    capsule.share.shareCommitment,
+    descriptor.merkleLeaf.shareDigest,
+  ), V3_M2_ERROR_CODES.FIXITY_FAILED);
+  checked(20, 2, sameReference(
+    capsule.fragment.fragmentReference,
+    descriptor.merkleLeaf.fragmentDigest,
+  ), V3_M2_ERROR_CODES.FIXITY_FAILED);
+  try {
+    verifyExploratoryV3CohortMerkleProof({
+      canonicalLeafEntry: canonicalizeJsonToBytes(descriptor.merkleLeaf),
+      descriptor: cohort.rootDescriptor,
+      digestProvider,
+      proof: capsule.merkleProof,
+    });
+  } catch (error) {
+    if (error instanceof V3CohortMerkleError) {
+      failV3M2(error.code === V3_COHORT_MERKLE_ERROR_CODES.RESOURCE_LIMIT
+        ? V3_M2_ERROR_CODES.RESOURCE_LIMIT : V3_M2_ERROR_CODES.FIXITY_FAILED);
+    }
+    throw error;
+  }
+  trace.push('20.3');
+  return disabledV3M2Result({
+    capsule,
+    closure,
+    orderedJoinTrace: Object.freeze(trace),
+    orderedJoinsEvaluated: true,
+    stage9Eligible: true,
   });
 }
