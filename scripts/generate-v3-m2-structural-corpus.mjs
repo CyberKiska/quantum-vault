@@ -3,9 +3,15 @@ import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { concatBytes } from '../src/core/crypto/bytes.js';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
+import {
+  V3_DIGEST_PURPOSES,
+  createExploratoryV3TypedReference,
+  digestExploratoryV3HashFrame,
+} from '../src/core/crypto/v3/digest-profile.js';
 import { readExploratoryV3Qvcl } from '../src/core/crypto/v3/m2/qvcl.js';
 import { writeExploratoryV3Qvfr } from '../src/core/crypto/v3/m2/qvfr.js';
 import { writeExploratoryV3Qvsh } from '../src/core/crypto/v3/m2/qvsh.js';
+import { writeExploratoryV3Qvrp } from '../src/core/crypto/v3/m2/qvrp.js';
 import { createBrowserBundledExploratoryDigestProvider } from '../src/core/crypto/v3/providers/browser-bundled.js';
 import { buildBrowserV3ExploratoryPlan } from '../src/core/crypto/v3/providers/browser-v3-plan.js';
 
@@ -41,6 +47,35 @@ function encodeQvcl(closure, snapshot, records) {
 async function fixtures() {
   const plan = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
   const digestProvider = createBrowserBundledExploratoryDigestProvider({ resolved: plan });
+  const entry = Uint8Array.of(0x00, 0x80, 0xff);
+  const entryDigest = digestExploratoryV3HashFrame({
+    digestProvider,
+    fields: Object.freeze([
+      Object.freeze({ id: 1, type: 'ASCII_ID', value: 'QV-REPRESENTATION-ENTRY-BYTES-v1' }),
+      Object.freeze({ id: 2, type: 'UINT64', value: entry.byteLength }),
+      Object.freeze({ id: 3, type: 'OCTETS', value: entry }),
+    ]),
+    purpose: V3_DIGEST_PURPOSES.representationEntryId,
+  });
+  const qvrp = writeExploratoryV3Qvrp({
+    digestProvider,
+    entries: [entry],
+    manifest: {
+      entries: [{
+        digest: createExploratoryV3TypedReference({
+          digest: entryDigest,
+          purpose: V3_DIGEST_PURPOSES.representationEntryId,
+        }),
+        length: entry.byteLength,
+        logicalName: 'entry.bin',
+        mediaType: 'application/octet-stream',
+      }],
+      profile: 'QV-PRIVATE-REPRESENTATION-v1',
+      salt: 'a5'.repeat(32),
+      schema: 'quantum-vault-private-representation-manifest/v3',
+      version: 3,
+    },
+  }).bytes;
   const inventory = [
     reference('archive-state', 0x11), reference('custody-cohort', 0x22),
     reference('envelope', 0x33), reference('recovery-route', 0x44),
@@ -130,7 +165,17 @@ async function fixtures() {
   const resourceQvcl = new Uint8Array(28);
   resourceQvcl.set(text.encode('QVCL'));
   new DataView(resourceQvcl.buffer).setUint32(16, 4_095, false);
+  const badQvsh = Uint8Array.from(qvsh.bytes);
+  badQvsh[7] = 1;
+  const badQvfr = Uint8Array.from(qvfr.frameChunks[0]);
+  new DataView(badQvfr.buffer).setBigUint64(28, 2n, false);
   return [
+    ['qvrp-positive.qvrp', qvrp, 'positive', null],
+    ['qvrp-trailing-byte.qvrp', concatBytes([qvrp, Uint8Array.of(0)]), 'negative', 'format-invalid'],
+    ['qvsh-positive.qvsh', qvsh.bytes, 'positive', null],
+    ['qvsh-flags.qvsh', badQvsh, 'negative', 'format-invalid'],
+    ['qvfr-positive.qvfr', qvfr.frameChunks[0], 'positive', null],
+    ['qvfr-block-count.qvfr', badQvfr, 'negative', 'format-invalid'],
     ['qvcl-positive.qvcl', qvcl, 'positive', null],
     ['qvcl-trailing-byte.qvcl', concatBytes([qvcl, Uint8Array.of(0)]), 'negative', 'format-invalid'],
     ['qvcl-record-count-over-limit.qvcl', resourceQvcl, 'boundary-negative', 'resource-limit'],
@@ -146,11 +191,14 @@ const entries = [];
 for (const [file, bytes, outcome, publicErrorClass] of await fixtures()) {
   await writeFile(`${OUTPUT}/${file}`, bytes);
   entries.push({
-    allocationCeilingBytes: file.startsWith('qvcl') ? 8_388_608 : 17_825_792,
+    allocationCeilingBytes: file.startsWith('qvic') || file.startsWith('qvct')
+      ? 17_825_792 : 8_388_608,
     expectedSecretProviderCallCount: 0,
     expectedWorkCount: 0,
     file,
-    firstFailingStage: outcome === 'positive' ? null : (file.startsWith('qvct') ? 1 : 9),
+    firstFailingStage: outcome === 'positive' ? null
+      : file.startsWith('qvct') ? 1
+        : file.startsWith('qvrp') ? 11 : 9,
     outcome,
     plaintextCallbackCount: 0,
     publicErrorClass,
@@ -164,4 +212,3 @@ await writeFile(`${OUTPUT}/index.json`, `${JSON.stringify({
   status: 'exploratory-disabled',
   vectors: entries,
 }, null, 2)}\n`);
-

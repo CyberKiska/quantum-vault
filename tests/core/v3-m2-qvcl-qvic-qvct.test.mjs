@@ -7,8 +7,9 @@ import { concatBytes } from '../../src/core/crypto/bytes.js';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 import { V3_M2_ERROR_CODES, V3M2Error } from '../../src/core/crypto/v3/m2/common.js';
 import { readExploratoryV3Qvcl } from '../../src/core/crypto/v3/m2/qvcl.js';
-import { writeExploratoryV3Qvfr } from '../../src/core/crypto/v3/m2/qvfr.js';
-import { writeExploratoryV3Qvsh } from '../../src/core/crypto/v3/m2/qvsh.js';
+import { readExploratoryV3Qvfr, writeExploratoryV3Qvfr } from '../../src/core/crypto/v3/m2/qvfr.js';
+import { readExploratoryV3Qvsh, writeExploratoryV3Qvsh } from '../../src/core/crypto/v3/m2/qvsh.js';
+import { readExploratoryV3Qvrp } from '../../src/core/crypto/v3/m2/qvrp.js';
 import { readExploratoryV3Qvic } from '../../src/core/crypto/v3/m2/qvic.js';
 import { readExploratoryV3Qvct } from '../../src/core/crypto/v3/m2/qvct.js';
 import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
@@ -263,11 +264,17 @@ test('JavaScript consumes the immutable structural corpus with pinned negative m
       'allocationCeilingBytes', 'expectedSecretProviderCallCount', 'expectedWorkCount',
       'firstFailingStage', 'plaintextCallbackCount', 'publicErrorClass',
     ]) assert.ok(Object.hasOwn(vector, field));
-    const parse = vector.file.endsWith('.qvcl')
-      ? () => readExploratoryV3Qvcl({ bytes, digestProvider })
-      : vector.file.endsWith('.qvic')
-        ? () => readExploratoryV3Qvic({ bytes, digestProvider })
-        : () => readExploratoryV3Qvct({ bytes, digestProvider });
+    const parse = vector.file.endsWith('.qvrp')
+      ? () => readExploratoryV3Qvrp({ bytes, digestProvider })
+      : vector.file.endsWith('.qvsh')
+        ? () => readExploratoryV3Qvsh({ bytes, digestProvider })
+        : vector.file.endsWith('.qvfr')
+          ? () => readExploratoryV3Qvfr({ bytes, digestProvider })
+          : vector.file.endsWith('.qvcl')
+            ? () => readExploratoryV3Qvcl({ bytes, digestProvider })
+            : vector.file.endsWith('.qvic')
+              ? () => readExploratoryV3Qvic({ bytes, digestProvider })
+              : () => readExploratoryV3Qvct({ bytes, digestProvider });
     if (vector.outcome === 'positive') await parse();
     else await assert.rejects(async () => parse(), m2Error(vector.publicErrorClass));
   }
