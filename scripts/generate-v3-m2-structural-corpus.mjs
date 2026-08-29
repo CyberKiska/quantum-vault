@@ -1,0 +1,167 @@
+import * as nodeCrypto from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { concatBytes } from '../src/core/crypto/bytes.js';
+import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
+import { readExploratoryV3Qvcl } from '../src/core/crypto/v3/m2/qvcl.js';
+import { writeExploratoryV3Qvfr } from '../src/core/crypto/v3/m2/qvfr.js';
+import { writeExploratoryV3Qvsh } from '../src/core/crypto/v3/m2/qvsh.js';
+import { createBrowserBundledExploratoryDigestProvider } from '../src/core/crypto/v3/providers/browser-bundled.js';
+import { buildBrowserV3ExploratoryPlan } from '../src/core/crypto/v3/providers/browser-v3-plan.js';
+
+const OUTPUT = 'docs/schema/corpus/v3/m2/structural-readers';
+const text = new TextEncoder();
+
+function integer(width, value) {
+  const bytes = new Uint8Array(width);
+  const view = new DataView(bytes.buffer);
+  if (width === 2) view.setUint16(0, Number(value), false);
+  else if (width === 4) view.setUint32(0, Number(value), false);
+  else view.setBigUint64(0, BigInt(value), false);
+  return bytes;
+}
+
+function reference(objectType, byte) {
+  return {
+    digestAlgorithm: 'QV-DIGEST-SHA3-512-v1',
+    digestValue: byte.toString(16).padStart(2, '0').repeat(64),
+    objectType,
+  };
+}
+
+function encodeQvcl(closure, snapshot, records) {
+  const area = concatBytes(records.flatMap((bytes) => [integer(8, bytes.length), bytes]));
+  return concatBytes([
+    text.encode('QVCL'), integer(2, 3), integer(2, 0), integer(4, closure.length),
+    integer(4, snapshot.length), integer(4, records.length), integer(8, area.length),
+    closure, snapshot, area,
+  ]);
+}
+
+async function fixtures() {
+  const plan = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
+  const digestProvider = createBrowserBundledExploratoryDigestProvider({ resolved: plan });
+  const inventory = [
+    reference('archive-state', 0x11), reference('custody-cohort', 0x22),
+    reference('envelope', 0x33), reference('recovery-route', 0x44),
+    reference('representation-manifest', 0x55),
+  ];
+  const roots = [
+    { reference: inventory[1], role: 'cohort' },
+    { reference: inventory[2], role: 'envelope' },
+    { reference: inventory[3], role: 'recovery-route' },
+    { reference: inventory[4], role: 'representation-manifest' },
+    { reference: inventory[0], role: 'state' },
+  ];
+  const closure = canonicalizeJsonToBytes({
+    archiveId: '66'.repeat(32),
+    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1',
+    dependencies: inventory,
+    requiredRoots: roots,
+    schema: 'quantum-vault-recovery-closure/v3',
+    version: 3,
+  });
+  const snapshot = canonicalizeJsonToBytes({
+    criticalRoots: roots,
+    inventory,
+    predecessorSnapshotRef: null,
+    schema: 'quantum-vault-archive-package-snapshot-manifest/v3',
+    snapshotProfileId: 'QV-PACKAGE-SNAPSHOT-PRE-ACCEPTANCE-v1',
+    snapshotStage: 'pre-acceptance',
+    version: 3,
+  });
+  const qvcl = encodeQvcl(
+    closure, snapshot, inventory.map((_, index) => Uint8Array.of(0x7b, index, 0x7d)),
+  );
+  const parsedClosure = readExploratoryV3Qvcl({ bytes: qvcl, digestProvider });
+  const qvsh = writeExploratoryV3Qvsh({
+    coordinate: 1,
+    digestProvider,
+    evaluations: Uint8Array.from({ length: 32 }, (_, index) => index),
+  });
+  const qvfr = await writeExploratoryV3Qvfr({
+    blockCount: 1,
+    body: new Uint8Array(4_096),
+    digestProvider,
+    fragmentCount: 3,
+    fragmentIndex: 0,
+    originalLength: 1,
+    recoveryCount: 2,
+  });
+  const descriptor = canonicalizeJsonToBytes({
+    capsuleIndex: 0,
+    closureRef: parsedClosure.closure.reference,
+    cohortRef: inventory[1],
+    fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
+    merkleLeaf: {
+      capsuleIndex: 0,
+      distributionNonce: '77'.repeat(32),
+      fragmentDigest: qvfr.fragmentReference,
+      fragmentIndex: 0,
+      fragmentLength: 4_132,
+      holderKind: 'personal',
+      leafProfileId: 'QV-STATIC-BINARY-MERKLE-SHA3-512-v1',
+      participantAuthenticationKeyRef: null,
+      participantId: null,
+      participantSetRef: null,
+      shareCoordinate: 1,
+      shareDigest: qvsh.shareCommitment,
+      shareLength: 41,
+      stateRef: inventory[0],
+    },
+    merkleProofHex: '00',
+    packageSnapshotRef: parsedClosure.snapshot.reference,
+    profileId: 'QV-INNER-CAPSULE-v1',
+    recoveryRouteRef: inventory[3],
+    schema: 'quantum-vault-inner-capsule-descriptor/v3',
+    shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1',
+    version: 3,
+  });
+  const qvic = concatBytes([
+    text.encode('QVIC'), integer(2, 3), integer(2, 0), integer(4, descriptor.length),
+    integer(2, 41), integer(2, 0), integer(8, qvcl.length), integer(8, 4_132),
+    descriptor, qvsh.bytes, qvcl, ...qvfr.frameChunks,
+  ]);
+  const qvct = concatBytes([
+    text.encode('QVCT'), integer(2, 3), integer(2, 0), integer(8, qvic.length), qvic,
+  ]);
+  const badProof = Uint8Array.from(qvic);
+  badProof[32 + descriptor.length - 3] = 0x30;
+  const resourceQvcl = new Uint8Array(28);
+  resourceQvcl.set(text.encode('QVCL'));
+  new DataView(resourceQvcl.buffer).setUint32(16, 4_095, false);
+  return [
+    ['qvcl-positive.qvcl', qvcl, 'positive', null],
+    ['qvcl-trailing-byte.qvcl', concatBytes([qvcl, Uint8Array.of(0)]), 'negative', 'format-invalid'],
+    ['qvcl-record-count-over-limit.qvcl', resourceQvcl, 'boundary-negative', 'resource-limit'],
+    ['qvic-positive.qvic', qvic, 'positive', null],
+    ['qvic-proof-grammar.qvic', badProof, 'negative', 'format-invalid'],
+    ['qvct-positive.qvct', qvct, 'positive', null],
+    ['qvct-truncated.qvct', qvct.slice(0, -1), 'negative', 'format-invalid'],
+  ];
+}
+
+await mkdir(OUTPUT, { recursive: true });
+const entries = [];
+for (const [file, bytes, outcome, publicErrorClass] of await fixtures()) {
+  await writeFile(`${OUTPUT}/${file}`, bytes);
+  entries.push({
+    allocationCeilingBytes: file.startsWith('qvcl') ? 8_388_608 : 17_825_792,
+    expectedSecretProviderCallCount: 0,
+    expectedWorkCount: 0,
+    file,
+    firstFailingStage: outcome === 'positive' ? null : (file.startsWith('qvct') ? 1 : 9),
+    outcome,
+    plaintextCallbackCount: 0,
+    publicErrorClass,
+    sha3_512: createHash('sha3-512').update(bytes).digest('hex'),
+  });
+}
+await writeFile(`${OUTPUT}/index.json`, `${JSON.stringify({
+  corpus: 'quantum-vault-v3-m2-structural-readers/v1',
+  implementationScope: 'standalone-structural-framing-only',
+  laterPhasesEvaluated: false,
+  status: 'exploratory-disabled',
+  vectors: entries,
+}, null, 2)}\n`);
+

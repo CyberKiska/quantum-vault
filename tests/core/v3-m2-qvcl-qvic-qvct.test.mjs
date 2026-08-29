@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import * as nodeCrypto from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { before, test } from 'node:test';
 import { concatBytes } from '../../src/core/crypto/bytes.js';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
@@ -249,3 +251,24 @@ test('structural readers fail closed on resource preflight and cancellation', as
   );
 });
 
+test('JavaScript consumes the immutable structural corpus with pinned negative metadata', async () => {
+  const root = 'docs/schema/corpus/v3/m2/structural-readers';
+  const index = JSON.parse(await readFile(`${root}/index.json`, 'utf8'));
+  assert.equal(index.status, 'exploratory-disabled');
+  assert.equal(index.implementationScope, 'standalone-structural-framing-only');
+  for (const vector of index.vectors) {
+    const bytes = Uint8Array.from(await readFile(`${root}/${vector.file}`));
+    assert.equal(createHash('sha3-512').update(bytes).digest('hex'), vector.sha3_512);
+    for (const field of [
+      'allocationCeilingBytes', 'expectedSecretProviderCallCount', 'expectedWorkCount',
+      'firstFailingStage', 'plaintextCallbackCount', 'publicErrorClass',
+    ]) assert.ok(Object.hasOwn(vector, field));
+    const parse = vector.file.endsWith('.qvcl')
+      ? () => readExploratoryV3Qvcl({ bytes, digestProvider })
+      : vector.file.endsWith('.qvic')
+        ? () => readExploratoryV3Qvic({ bytes, digestProvider })
+        : () => readExploratoryV3Qvct({ bytes, digestProvider });
+    if (vector.outcome === 'positive') await parse();
+    else await assert.rejects(async () => parse(), m2Error(vector.publicErrorClass));
+  }
+});
