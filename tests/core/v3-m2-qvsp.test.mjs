@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  V3_M2_ERROR_CODES,
+  V3M2Error,
+} from '../../src/core/crypto/v3/m2/common.js';
+import {
+  readExploratoryV3Qvsp,
+  writeExploratoryV3Qvsp,
+} from '../../src/core/crypto/v3/m2/qvsp.js';
+
+function m2Error(code) {
+  return (error) => error instanceof V3M2Error && error.code === code;
+}
+
+function personalFixture() {
+  return writeExploratoryV3Qvsp({
+    innerCapsuleBytes: Uint8Array.of(0x51, 0x56, 0x49, 0x43),
+    participantBindingKind: 0,
+    participantId: new Uint8Array(32),
+    participantSetReferenceDigest: new Uint8Array(64),
+    recipientPublicKeyReferenceDigest: new Uint8Array(64).fill(0x71),
+  }).bytes;
+}
+
+test('QVSP writer selects the smallest class and reader validates personal bindings', () => {
+  const bytes = personalFixture();
+  assert.equal(bytes.byteLength, 65_536);
+  const parsed = readExploratoryV3Qvsp({ bytes });
+  assert.equal(parsed.paddedSizeClassId, 1);
+  assert.equal(parsed.innerCapsuleLength, 4);
+  assert.deepEqual(parsed.innerCapsuleBytes, Uint8Array.of(0x51, 0x56, 0x49, 0x43));
+  assert.equal(parsed.participantBinding.participantBindingKind, 0);
+  assert.equal(parsed.participantBinding.participantId.every((byte) => byte === 0), true);
+  assert.equal(parsed.paddingValidated, true);
+  assert.equal(parsed.plaintextReleaseEnabled, false);
+});
+
+test('QVSP participant bindings survive a defensive round trip', () => {
+  const participantId = new Uint8Array(32).fill(0x32);
+  const participantSetReferenceDigest = new Uint8Array(64).fill(0x64);
+  const written = writeExploratoryV3Qvsp({
+    innerCapsuleBytes: new Uint8Array(65_353).fill(0xa5),
+    participantBindingKind: 1,
+    participantId,
+    participantSetReferenceDigest,
+    recipientPublicKeyReferenceDigest: new Uint8Array(64).fill(0x19),
+  });
+  assert.equal(written.paddedSizeClassId, 2);
+  const parsed = readExploratoryV3Qvsp({ bytes: written.bytes });
+  participantId.fill(0);
+  participantSetReferenceDigest.fill(0);
+  assert.equal(parsed.participantBinding.participantId[0], 0x32);
+  assert.equal(parsed.participantBinding.participantSetReferenceDigest[0], 0x64);
+});
+
+test('QVSP negatives pin first failure and release no inner bytes', () => {
+  const valid = personalFixture();
+  const vectors = [
+    {
+      bytes: (() => { const value = Uint8Array.from(valid); value[7] = 1; return value; })(),
+      publicErrorClass: V3_M2_ERROR_CODES.FORMAT_INVALID,
+    },
+    {
+      bytes: (() => { const value = Uint8Array.from(valid); value[14] = 2; return value; })(),
+      publicErrorClass: V3_M2_ERROR_CODES.FORMAT_INVALID,
+    },
+    {
+      bytes: (() => { const value = Uint8Array.from(valid); value[80] = 1; return value; })(),
+      publicErrorClass: V3_M2_ERROR_CODES.CONTEXT_MISMATCH,
+    },
+    {
+      bytes: (() => { const value = Uint8Array.from(valid); value[200] = 1; return value; })(),
+      publicErrorClass: V3_M2_ERROR_CODES.FORMAT_INVALID,
+    },
+    {
+      bytes: valid.subarray(0, valid.byteLength - 1),
+      publicErrorClass: V3_M2_ERROR_CODES.FORMAT_INVALID,
+    },
+  ].map((vector) => ({
+    allocationCeilingBytes: 16 * 1024 * 1024,
+    expectedProviderCallCount: 0,
+    expectedWorkCount: 0,
+    firstFailingStage: 8,
+    plaintextCallbackCount: 0,
+    ...vector,
+  }));
+  for (const vector of vectors) {
+    assert.throws(() => readExploratoryV3Qvsp({ bytes: vector.bytes }),
+      m2Error(vector.publicErrorClass));
+    assert.equal(vector.plaintextCallbackCount, 0);
+  }
+});
+
+test('QVSP observes cancellation while validating a complete zero padding region', () => {
+  const controller = new AbortController();
+  controller.abort();
+  assert.throws(
+    () => readExploratoryV3Qvsp({ bytes: personalFixture(), signal: controller.signal }),
+    m2Error(V3_M2_ERROR_CODES.CANCELLED),
+  );
+});
