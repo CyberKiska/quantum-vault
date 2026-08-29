@@ -20,6 +20,7 @@ import {
   readExploratoryV3Qvsh,
   withExploratoryV3ReconstructedSecret,
   writeExploratoryV3Qvsh,
+  writeExploratoryV3QvshSet,
 } from '../../src/core/crypto/v3/m2/qvsh.js';
 
 let digestProvider;
@@ -213,6 +214,31 @@ test('QVSH GF(0x11b) boundaries and every frozen recovery subset match', () => {
       assert.equal(result, vector.secretHex);
       assert.ok(retained.every((byte) => byte === 0));
     }
+  }
+});
+
+test('QVSH set writer uses provider randomness and round-trips every 2-of-3 subset', async () => {
+  const secret = new Uint8Array(32).fill(0x5c);
+  let randomCalls = 0;
+  const shares = await writeExploratoryV3QvshSet({
+    digestProvider,
+    randomBytes: ({ bytes }) => {
+      randomCalls += 1;
+      return new Uint8Array(bytes).fill(0xa7);
+    },
+    secret,
+    shareCount: 3,
+    threshold: 2,
+  });
+  assert.equal(randomCalls, 1);
+  for (const subset of [[0, 1], [0, 2], [1, 2]]) {
+    const recovered = withExploratoryV3ReconstructedSecret({
+      authenticatedShares: subset.map((index) => shares[index]),
+      consume: (value) => Uint8Array.from(value),
+      shareCount: 3,
+      threshold: 2,
+    });
+    assert.deepEqual(recovered, secret);
   }
 });
 

@@ -98,6 +98,59 @@ export function readExploratoryV3Qvsh({ bytes, digestProvider, signal }) {
   });
 }
 
+export async function writeExploratoryV3QvshSet({
+  digestProvider,
+  randomBytes,
+  secret,
+  shareCount,
+  signal,
+  threshold,
+}) {
+  checkV3M2Cancellation(signal);
+  if (typeof randomBytes !== 'function'
+    || !Number.isSafeInteger(threshold)
+    || !Number.isSafeInteger(shareCount)
+    || threshold < 2
+    || threshold >= shareCount
+    || shareCount > 255) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const secretSnapshot = Uint8Array.from(requireUnsharedBytes(secret, 32));
+  let coefficients;
+  let coefficientOutput;
+  const evaluations = [];
+  try {
+    coefficientOutput = await randomBytes({ bytes: 32 * (threshold - 1), signal });
+    checkV3M2Cancellation(signal);
+    coefficients = Uint8Array.from(requireUnsharedBytes(
+      coefficientOutput, 32 * (threshold - 1),
+    ));
+    for (let coordinate = 1; coordinate <= shareCount; coordinate += 1) {
+      const values = new Uint8Array(32);
+      for (let byteIndex = 0; byteIndex < 32; byteIndex += 1) {
+        let value = secretSnapshot[byteIndex];
+        let coordinatePower = coordinate;
+        for (let degree = 1; degree < threshold; degree += 1) {
+          checkV3M2Cancellation(signal);
+          value ^= multiply(coefficients[((degree - 1) * 32) + byteIndex], coordinatePower);
+          coordinatePower = multiply(coordinatePower, coordinate);
+        }
+        values[byteIndex] = value;
+      }
+      evaluations.push(values);
+    }
+    return Object.freeze(evaluations.map((values, index) => writeExploratoryV3Qvsh({
+      coordinate: index + 1,
+      digestProvider,
+      evaluations: values,
+      signal,
+    })));
+  } finally {
+    secretSnapshot.fill(0);
+    coefficientOutput?.fill(0);
+    coefficients?.fill(0);
+    for (const values of evaluations) values.fill(0);
+  }
+}
+
 function evaluate(basis, target, byteIndex, signal) {
   let result = 0;
   for (let index = 0; index < basis.length; index += 1) {

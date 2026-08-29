@@ -233,6 +233,76 @@ export async function writeExploratoryV3Qvfr({
   return readExploratoryV3Qvfr({ bytes: output, digestProvider, signal });
 }
 
+export async function writeExploratoryV3QvfrSet({
+  digestProvider,
+  fragmentCount,
+  recoveryCount,
+  signal,
+  source,
+}) {
+  checkV3M2Cancellation(signal);
+  requireUnsharedBytes(source);
+  if (!Number.isSafeInteger(recoveryCount)
+    || !Number.isSafeInteger(fragmentCount)
+    || recoveryCount < 2
+    || recoveryCount >= fragmentCount
+    || fragmentCount > 255
+    || source.byteLength < 1
+    || source.byteLength > V3_QVFR_LOCAL_ORIGINAL_MAXIMUM_BYTES) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const blockCount = Math.ceil(source.byteLength / (recoveryCount * V3_QVFR_SYMBOL_BYTES));
+  const bodyBytes = blockCount * V3_QVFR_SYMBOL_BYTES;
+  if (V3_QVFR_HEADER_BYTES + bodyBytes > V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES
+    || bodyBytes * fragmentCount > V3_QVFR_LOCAL_RETAINED_FRAGMENT_MAXIMUM_BYTES) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  const tracker = createTracker(signal);
+  const generator = generatorMatrix(recoveryCount, fragmentCount, tracker);
+  const fragments = [];
+  try {
+    for (let fragmentIndex = 0; fragmentIndex < fragmentCount; fragmentIndex += 1) {
+      const body = new Uint8Array(bodyBytes);
+      for (let block = 0; block < blockCount; block += 1) {
+        for (let offset = 0; offset < V3_QVFR_SYMBOL_BYTES; offset += 1) {
+          let value = 0;
+          for (let symbol = 0; symbol < recoveryCount; symbol += 1) {
+            tracker.tick();
+            const sourceOffset = (block * recoveryCount * V3_QVFR_SYMBOL_BYTES)
+              + (symbol * V3_QVFR_SYMBOL_BYTES) + offset;
+            value ^= multiply(
+              sourceOffset < source.byteLength ? source[sourceOffset] : 0,
+              generator[symbol][fragmentIndex],
+            );
+          }
+          body[(block * V3_QVFR_SYMBOL_BYTES) + offset] = value;
+          if (tracker.needsYield) await tracker.yield();
+        }
+      }
+      try {
+        fragments.push(await writeExploratoryV3Qvfr({
+          blockCount,
+          body,
+          digestProvider,
+          fragmentCount,
+          fragmentIndex,
+          originalLength: source.byteLength,
+          recoveryCount,
+          signal,
+        }));
+      } finally {
+        body.fill(0);
+      }
+    }
+    return Object.freeze(fragments);
+  } catch (error) {
+    for (const fragment of fragments) {
+      for (const chunk of fragment.frameChunks) chunk.fill(0);
+    }
+    throw error;
+  }
+}
+
 function matrix(rows, columns) {
   return Array.from({ length: rows }, () => new Uint8Array(columns));
 }

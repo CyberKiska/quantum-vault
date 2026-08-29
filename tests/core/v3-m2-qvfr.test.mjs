@@ -11,6 +11,7 @@ import {
   readExploratoryV3Qvfr,
   withExploratoryV3ReconstructedQvpl,
   writeExploratoryV3Qvfr,
+  writeExploratoryV3QvfrSet,
 } from '../../src/core/crypto/v3/m2/qvfr.js';
 
 let digestProvider;
@@ -87,6 +88,23 @@ test('QVFR reconstructs every frozen subset and wipes callback chunks', async ()
       assert.equal(toHex(recovered), vector.originalHex);
       assert.ok(retained.every((chunk) => chunk.every((byte) => byte === 0)));
     }
+  }
+});
+
+test('QVFR set writer independently round-trips every 2-of-3 subset', async () => {
+  const source = Uint8Array.from({ length: 8_193 }, (_, index) => index & 0xff);
+  const fragments = await writeExploratoryV3QvfrSet({
+    digestProvider,
+    fragmentCount: 3,
+    recoveryCount: 2,
+    source,
+  });
+  for (const subset of [[0, 1], [0, 2], [1, 2]]) {
+    const recovered = await withExploratoryV3ReconstructedQvpl({
+      authenticatedFragments: subset.map((index) => fragments[index]),
+      consume: concatenate,
+    });
+    assert.deepEqual(recovered, source);
   }
 });
 
