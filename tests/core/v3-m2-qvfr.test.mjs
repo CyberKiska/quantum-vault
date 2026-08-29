@@ -7,6 +7,7 @@ import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/cr
 import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
 import { V3_M2_ERROR_CODES, V3M2Error } from '../../src/core/crypto/v3/m2/common.js';
 import {
+  V3_QVFR_LOCAL_ORIGINAL_MAXIMUM_BYTES,
   V3_QVFR_TEST_ONLY_FIELD,
   readExploratoryV3Qvfr,
   withExploratoryV3ReconstructedQvpl,
@@ -185,6 +186,16 @@ test('QVFR work, coverage, cancellation, and structural limits fail closed', asy
     signal: controller.signal,
   }), m2Error(V3_M2_ERROR_CODES.CANCELLED));
   assert.equal(callbackCount, 0);
+});
+
+test('QVFR set writer classifies the local source ceiling as a resource limit', async () => {
+  const source = new Uint8Array(V3_QVFR_LOCAL_ORIGINAL_MAXIMUM_BYTES + 1);
+  await assert.rejects(writeExploratoryV3QvfrSet({
+    digestProvider,
+    fragmentCount: 3,
+    recoveryCount: 2,
+    source,
+  }), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
 });
 
 test('QVFR immutable-style header negatives pin stage, work, allocation, and zero callbacks', async () => {

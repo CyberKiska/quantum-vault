@@ -82,8 +82,11 @@ export function writeExploratoryV3Qvcl({
   checkV3M2Cancellation(signal);
   const closureBytes = Uint8Array.from(requireUnsharedBytes(closureInput));
   const snapshotBytes = Uint8Array.from(requireUnsharedBytes(snapshotInput));
-  if (!Array.isArray(recordInputs) || recordInputs.length > V3_QVCL_RECORD_MAXIMUM_COUNT) {
+  if (!Array.isArray(recordInputs)) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (recordInputs.length > V3_QVCL_RECORD_MAXIMUM_COUNT) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
   const records = recordInputs.map((record) => Uint8Array.from(requireUnsharedBytes(record)));
   try {

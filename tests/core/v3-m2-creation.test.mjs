@@ -5,9 +5,11 @@ import {
   createExploratoryV3PersonalArchivePackage,
 } from '../../src/core/crypto/v3/m2/archive-package.js';
 import {
+  V3_QVCL_RECORD_MAXIMUM_COUNT,
   readExploratoryV3Qvcl,
   writeExploratoryV3Qvcl,
 } from '../../src/core/crypto/v3/m2/qvcl.js';
+import { V3_M2_ERROR_CODES, V3M2Error } from '../../src/core/crypto/v3/m2/common.js';
 import {
   readExploratoryV3Qvic,
   writeExploratoryV3Qvic,
@@ -17,6 +19,10 @@ import {
   writeExploratoryV3Qvct,
 } from '../../src/core/crypto/v3/m2/qvct.js';
 import { buildV3M2RecoveryFixture } from '../helpers/v3-m2-recovery-fixture.mjs';
+
+function m2Error(code) {
+  return (error) => error instanceof V3M2Error && error.code === code;
+}
 
 test('personal QVCL and QVIC writers reparse, recompute, and reproduce exact bytes', async () => {
   const fixture = await buildV3M2RecoveryFixture();
@@ -72,4 +78,15 @@ test('transparent carrier and personal archive package creation self-check every
   assert.equal(archivePackage.operationallyEnabled, false);
   assert.equal(archivePackage.productionEligible, false);
   assert.equal(archivePackage.releaseEligible, false);
+});
+
+test('QVCL writer classifies record-count overflow as a resource limit', () => {
+  assert.throws(() => writeExploratoryV3Qvcl({
+    closureBytes: new Uint8Array([1]),
+    records: Array.from(
+      { length: V3_QVCL_RECORD_MAXIMUM_COUNT + 1 },
+      () => new Uint8Array([1]),
+    ),
+    snapshotBytes: new Uint8Array([1]),
+  }), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
 });

@@ -247,9 +247,11 @@ export async function writeExploratoryV3QvfrSet({
     || recoveryCount < 2
     || recoveryCount >= fragmentCount
     || fragmentCount > 255
-    || source.byteLength < 1
-    || source.byteLength > V3_QVFR_LOCAL_ORIGINAL_MAXIMUM_BYTES) {
+    || source.byteLength < 1) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (source.byteLength > V3_QVFR_LOCAL_ORIGINAL_MAXIMUM_BYTES) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
   const blockCount = Math.ceil(source.byteLength / (recoveryCount * V3_QVFR_SYMBOL_BYTES));
   const bodyBytes = blockCount * V3_QVFR_SYMBOL_BYTES;
