@@ -36,7 +36,7 @@ test('digest boundary registry closes every implementation surface without enabl
   const report = await runV3DigestBoundaryCheck();
   assert.deepEqual(report, {
     enabledCreationDigests: 0,
-    fileCount: 68,
+    fileCount: 70,
     format: 'quantum-vault-v3-digest-boundary-registry/v1',
     registeredClasses: 12,
     registeredSurfaces: 13,

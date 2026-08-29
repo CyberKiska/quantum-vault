@@ -8,11 +8,18 @@ import {
 } from '../digest-profile.js';
 import {
   V3_M2_ERROR_CODES,
+  V3M2Error,
   checkV3M2Cancellation,
   disabledV3M2Result,
   failV3M2,
   requireUnsharedBytes,
 } from './common.js';
+import {
+  V3_BYTE_SOURCE_READ_MAXIMUM_BYTES,
+  defineExploratoryV3ImmutableByteSource,
+  isExploratoryV3ImmutableByteSource,
+  readExploratoryV3ByteSource,
+} from './byte-source.js';
 
 export const V3_QVFR_HEADER_BYTES = 36;
 export const V3_QVFR_SYMBOL_BYTES = 4_096;
@@ -25,6 +32,8 @@ export const V3_QVFR_LOCAL_FRAGMENT_MAXIMUM_BYTES = 8 * 1024 * 1024;
 export const V3_QVFR_LOCAL_RETAINED_FRAGMENT_MAXIMUM_BYTES = 9 * 1024 * 1024;
 export const V3_QVFR_DEFAULT_MAXIMUM_RS_WORK_UNITS = 64n * 1024n * 1024n;
 export const V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES = 1024 * 1024;
+export const V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES = 9 * 1024 * 1024;
+export const V3_QVFR_TENTATIVE_OUTPUT_STATUS = 'exploratory-disabled';
 
 const MAGIC = new Uint8Array([0x51, 0x56, 0x46, 0x52]);
 const INTERNALS = new WeakMap();
@@ -60,10 +69,13 @@ function inverse(value) {
   return power(value, 254);
 }
 
-function parseHeader(bytes) {
+function parseHeader(bytes, {
+  enforceLocalMaximum = true,
+  totalBytes = BigInt(bytes.byteLength),
+} = {}) {
   if (bytes.byteLength < V3_QVFR_HEADER_BYTES) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  if (bytes.byteLength > V3_QVFR_LOCAL_FRAGMENT_MAXIMUM_BYTES
-    || BigInt(bytes.byteLength) > V3_QVFR_WIRE_MAXIMUM_BYTES) {
+  if ((enforceLocalMaximum && totalBytes > BigInt(V3_QVFR_LOCAL_FRAGMENT_MAXIMUM_BYTES))
+    || totalBytes > V3_QVFR_WIRE_MAXIMUM_BYTES) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -92,7 +104,7 @@ function parseHeader(bytes) {
     || originalLength < 1n) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   const sourceBlockBytes = BigInt(recoveryCount * V3_QVFR_SYMBOL_BYTES);
   const expectedBlocks = (originalLength + sourceBlockBytes - 1n) / sourceBlockBytes;
-  if (blockCount !== expectedBlocks || declaredTotal !== BigInt(bytes.byteLength)) {
+  if (blockCount !== expectedBlocks || declaredTotal !== totalBytes) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
   return Object.freeze({
@@ -101,7 +113,7 @@ function parseHeader(bytes) {
     fragmentIndex,
     originalLength: Number(originalLength),
     recoveryCount,
-    totalBytes: bytes.byteLength,
+    totalBytes: Number(totalBytes),
   });
 }
 
@@ -119,6 +131,29 @@ function snapshotChunks(bytes) {
 function byteAt(chunks, offset) {
   const chunkIndex = Math.floor(offset / V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES);
   return chunks[chunkIndex][offset % V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES];
+}
+
+function sourceForChunks(chunks, totalBytes) {
+  return defineExploratoryV3ImmutableByteSource({
+    byteLength: BigInt(totalBytes),
+    read: ({ length, offset }) => {
+      const output = new Uint8Array(length);
+      let copied = 0;
+      let position = Number(offset);
+      while (copied < length) {
+        const chunkIndex = Math.floor(position / V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES);
+        const chunkOffset = position % V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES;
+        const take = Math.min(
+          length - copied,
+          chunks[chunkIndex].byteLength - chunkOffset,
+        );
+        output.set(chunks[chunkIndex].subarray(chunkOffset, chunkOffset + take), copied);
+        copied += take;
+        position += take;
+      }
+      return output;
+    },
+  });
 }
 
 function chunksEqual(left, right, signal) {
@@ -167,11 +202,101 @@ async function fragmentCommitment(internal, parsed, digestProvider, signal) {
   });
 }
 
+async function* exactSourceChunks(source, signal) {
+  for (let offset = 0n; offset < source.byteLength;) {
+    const length = Number(
+      source.byteLength - offset > BigInt(V3_BYTE_SOURCE_READ_MAXIMUM_BYTES)
+        ? BigInt(V3_BYTE_SOURCE_READ_MAXIMUM_BYTES) : source.byteLength - offset,
+    );
+    const chunk = await readExploratoryV3ByteSource({ length, offset, signal, source });
+    try { yield chunk; } finally { chunk.fill(0); }
+    offset += BigInt(length);
+  }
+}
+
+async function sourceFragmentCommitment(source, parsed, digestProvider, signal) {
+  let digest;
+  try {
+    digest = await digestExploratoryV3HashFrameStreaming({
+      digestProvider,
+      fields: Object.freeze([
+        Object.freeze({ id: 1, type: 'ASCII_ID', value: V3_QVFR_PROFILE_ID }),
+        Object.freeze({ id: 2, type: 'UINT64', value: parsed.fragmentIndex }),
+        Object.freeze({ id: 3, type: 'UINT64', value: parsed.totalBytes }),
+        Object.freeze({
+          byteLength: source.byteLength,
+          chunks: exactSourceChunks(source, signal),
+          id: 4,
+          type: 'OCTETS',
+        }),
+      ]),
+      purpose: V3_DIGEST_PURPOSES.fragmentCommitment,
+      signal,
+    });
+  } catch (error) {
+    if (error instanceof V3DigestProfileError) {
+      failV3M2(error.code === V3_DIGEST_ERROR_CODES.RESOURCE_LIMIT
+        ? V3_M2_ERROR_CODES.RESOURCE_LIMIT : V3_M2_ERROR_CODES.FORMAT_INVALID);
+    }
+    throw error;
+  }
+  return createExploratoryV3TypedReference({
+    digest,
+    purpose: V3_DIGEST_PURPOSES.fragmentCommitment,
+  });
+}
+
+function sourceResult(parsed, source, fragmentReference, headerBytes, legacyChunks = undefined) {
+  const result = disabledV3M2Result({ ...parsed, fragmentReference });
+  INTERNALS.set(result, Object.freeze({
+    ...(legacyChunks === undefined ? {} : { chunks: legacyChunks }),
+    headerBytes: Uint8Array.from(headerBytes),
+    source,
+    totalBytes: parsed.totalBytes,
+  }));
+  return result;
+}
+
+export async function readExploratoryV3QvfrSource({ source, digestProvider, signal }) {
+  checkV3M2Cancellation(signal);
+  if (!isExploratoryV3ImmutableByteSource(source)) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (source.byteLength < BigInt(V3_QVFR_HEADER_BYTES)) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (source.byteLength > V3_QVFR_WIRE_MAXIMUM_BYTES) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  const header = await readExploratoryV3ByteSource({
+    length: V3_QVFR_HEADER_BYTES,
+    offset: 0n,
+    signal,
+    source,
+  });
+  try {
+    const parsed = parseHeader(header, {
+      enforceLocalMaximum: false,
+      totalBytes: source.byteLength,
+    });
+    const fragmentReference = digestProvider
+      ? await sourceFragmentCommitment(source, parsed, digestProvider, signal) : null;
+    return sourceResult(parsed, source, fragmentReference, header);
+  } finally { header.fill(0); }
+}
+
 export async function readExploratoryV3Qvfr({ bytes, digestProvider, signal }) {
   checkV3M2Cancellation(signal);
   requireUnsharedBytes(bytes);
   const parsed = parseHeader(bytes);
-  const internal = Object.freeze({ chunks: snapshotChunks(bytes), totalBytes: bytes.byteLength });
+  const chunks = snapshotChunks(bytes);
+  const source = sourceForChunks(chunks, bytes.byteLength);
+  const internal = Object.freeze({
+    chunks,
+    headerBytes: chunks[0].slice(0, V3_QVFR_HEADER_BYTES),
+    source,
+    totalBytes: bytes.byteLength,
+  });
   const fragmentReference = digestProvider
     ? await fragmentCommitment(internal, parsed, digestProvider, signal) : null;
   const result = disabledV3M2Result({
@@ -553,6 +678,455 @@ export async function withExploratoryV3ReconstructedQvpl({
     for (const chunk of staged) chunk.fill(0);
     throw error;
   }
+}
+
+const TENTATIVE_OUTPUT_FIELDS = Object.freeze([
+  'conformingBytesEnabled', 'operationallyEnabled', 'plaintextReleaseEnabled',
+  'productionEligible', 'releaseEligible', 'rollback', 'stage', 'status',
+]);
+
+function exactKeys(value, expected) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const actual = Object.keys(value).sort();
+  const wanted = [...expected].sort();
+  if (JSON.stringify(actual) !== JSON.stringify(wanted)) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+}
+
+export function defineExploratoryV3QvfrTentativeOutputOperations({ rollback, stage }) {
+  if (typeof rollback !== 'function' || typeof stage !== 'function') {
+    throw new TypeError('QVFR tentative-output operations must be functions');
+  }
+  return disabledV3M2Result({ rollback, stage });
+}
+
+function normalizeTentativeOutputOperations(operations) {
+  exactKeys(operations, TENTATIVE_OUTPUT_FIELDS);
+  if (operations.status !== V3_QVFR_TENTATIVE_OUTPUT_STATUS
+    || operations.conformingBytesEnabled !== false
+    || operations.operationallyEnabled !== false
+    || operations.plaintextReleaseEnabled !== false
+    || operations.productionEligible !== false
+    || operations.releaseEligible !== false
+    || typeof operations.rollback !== 'function'
+    || typeof operations.stage !== 'function') {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  return operations;
+}
+
+function createSecretScratch() {
+  let liveBytes = 0;
+  let peakBytes = 0;
+  const held = new WeakSet();
+  return {
+    get peakBytes() { return peakBytes; },
+    allocate(length) {
+      if (!Number.isSafeInteger(length)
+        || length < 1
+        || length > V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES
+        || liveBytes + length > V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES) {
+        failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+      }
+      const value = new Uint8Array(length);
+      held.add(value);
+      liveBytes += length;
+      peakBytes = Math.max(peakBytes, liveBytes);
+      return value;
+    },
+    hold(value) {
+      requireUnsharedBytes(value);
+      if (held.has(value)
+        || value.byteLength > V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES
+        || liveBytes + value.byteLength > V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES) {
+        try { value.fill(0); } catch { /* detached input */ }
+        failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+      }
+      held.add(value);
+      liveBytes += value.byteLength;
+      peakBytes = Math.max(peakBytes, liveBytes);
+      return value;
+    },
+    release(value) {
+      if (!(value instanceof Uint8Array) || !held.has(value)) return;
+      held.delete(value);
+      liveBytes -= value.byteLength;
+      try { value.fill(0); } catch { /* detached buffer */ }
+    },
+  };
+}
+
+async function fragmentSourcesEqual(left, right, scratch, signal) {
+  const leftInternal = INTERNALS.get(left);
+  const rightInternal = INTERNALS.get(right);
+  if (leftInternal.source.byteLength !== rightInternal.source.byteLength) return false;
+  if (leftInternal.source === rightInternal.source) return true;
+  if (leftInternal.source.byteLength > BigInt(V3_QVFR_LOCAL_FRAGMENT_MAXIMUM_BYTES)) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  let difference = 0;
+  let bytesSinceYield = 0;
+  for (let offset = 0n; offset < leftInternal.source.byteLength;) {
+    const remaining = leftInternal.source.byteLength - offset;
+    const length = Number(remaining > BigInt(V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES)
+      ? BigInt(V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES) : remaining);
+    const leftBytes = scratch.hold(await readExploratoryV3ByteSource({
+      length, offset, signal, source: leftInternal.source,
+    }));
+    let rightBytes;
+    try {
+      rightBytes = scratch.hold(await readExploratoryV3ByteSource({
+        length, offset, signal, source: rightInternal.source,
+      }));
+      for (let index = 0; index < length; index += 1) {
+        difference |= leftBytes[index] ^ rightBytes[index];
+      }
+    } finally {
+      scratch.release(rightBytes);
+      scratch.release(leftBytes);
+    }
+    offset += BigInt(length);
+    bytesSinceYield += length * 2;
+    if (bytesSinceYield >= 4 * 1024 * 1024) {
+      bytesSinceYield = 0;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      checkV3M2Cancellation(signal);
+    }
+  }
+  return difference === 0;
+}
+
+async function normalizeStreamingFragment(candidate, signal) {
+  if (INTERNALS.has(candidate)) return candidate;
+  if (isExploratoryV3ImmutableByteSource(candidate)) {
+    return readExploratoryV3QvfrSource({ source: candidate, signal });
+  }
+  return readExploratoryV3Qvfr({ bytes: requireUnsharedBytes(candidate), signal });
+}
+
+function recordLength(totalBytes, recordIndex) {
+  const start = BigInt(recordIndex) * BigInt(V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES);
+  const remaining = totalBytes - start;
+  return Number(remaining > BigInt(V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES)
+    ? BigInt(V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES) : remaining);
+}
+
+function directExtraCoefficients(decoding, generator, extraIndex, tracker) {
+  const coefficients = new Uint8Array(decoding.length);
+  for (let basisIndex = 0; basisIndex < decoding.length; basisIndex += 1) {
+    let value = 0;
+    for (let symbol = 0; symbol < decoding.length; symbol += 1) {
+      tracker.tick();
+      value ^= multiply(decoding[basisIndex][symbol], generator[symbol][extraIndex]);
+    }
+    coefficients[basisIndex] = value;
+  }
+  return coefficients;
+}
+
+async function rollbackTentative(operations, output) {
+  if (output === undefined) return;
+  try {
+    if (await operations.rollback({ output }) !== true) {
+      failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    }
+  } catch {
+    failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+  }
+}
+
+export async function withExploratoryV3StreamedReconstructedQvpl({
+  authenticatedFragments,
+  consume,
+  maximumRsWorkUnits = V3_QVFR_DEFAULT_MAXIMUM_RS_WORK_UNITS,
+  operations: candidateOperations,
+  signal,
+  testOnlyWorkCounter,
+}) {
+  checkV3M2Cancellation(signal);
+  if (!Array.isArray(authenticatedFragments)
+    || typeof consume !== 'function'
+    || (typeof maximumRsWorkUnits !== 'bigint' && !Number.isSafeInteger(maximumRsWorkUnits))
+    || (testOnlyWorkCounter !== undefined
+      && (!testOnlyWorkCounter || typeof testOnlyWorkCounter !== 'object'
+        || Array.isArray(testOnlyWorkCounter)))) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (authenticatedFragments.length > 255) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  const operations = normalizeTentativeOutputOperations(candidateOperations);
+  const parsed = [];
+  for (const candidate of authenticatedFragments) {
+    parsed.push(await normalizeStreamingFragment(candidate, signal));
+  }
+  if (parsed.length < 1) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const first = parsed[0];
+  const scratch = createSecretScratch();
+  const unique = new Map();
+  for (const candidate of parsed) {
+    checkV3M2Cancellation(signal);
+    if (candidate.recoveryCount !== first.recoveryCount
+      || candidate.fragmentCount !== first.fragmentCount
+      || candidate.originalLength !== first.originalLength
+      || candidate.blockCount !== first.blockCount
+      || candidate.totalBytes !== first.totalBytes) {
+      failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+    }
+    const existing = unique.get(candidate.fragmentIndex);
+    if (existing && !(await fragmentSourcesEqual(existing, candidate, scratch, signal))) {
+      failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+    }
+    if (!existing) unique.set(candidate.fragmentIndex, candidate);
+  }
+  const ordered = [...unique.values()].sort((left, right) => (
+    left.fragmentIndex - right.fragmentIndex
+  ));
+  if (ordered.length < first.recoveryCount) {
+    failV3M2(V3_M2_ERROR_CODES.INSUFFICIENT_FRAGMENT_COVERAGE);
+  }
+  const basis = ordered.slice(0, first.recoveryCount);
+  const extras = ordered.slice(first.recoveryCount);
+  const maximumRecordBytes = Math.min(
+    first.totalBytes, V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES,
+  );
+  const scratchPreflight = (basis.length * maximumRecordBytes)
+    + V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES
+    + (extras.length === 0 ? 0 : maximumRecordBytes)
+    + (basis.length * V3_QVFR_SYMBOL_BYTES)
+    + V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES;
+  if (scratchPreflight > V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  const chargedWorkUnits = (BigInt(first.blockCount) * 4_096n
+    * BigInt(first.recoveryCount) * BigInt(ordered.length))
+    + (2n * BigInt(first.recoveryCount) ** 3n);
+  let workLimit;
+  try { workLimit = BigInt(maximumRsWorkUnits); } catch {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (workLimit < 0n || chargedWorkUnits > workLimit) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  const tracker = createTracker(signal);
+  const generator = generatorMatrix(first.recoveryCount, first.fragmentCount, tracker);
+  const selected = matrix(first.recoveryCount, first.recoveryCount);
+  for (let row = 0; row < first.recoveryCount; row += 1) {
+    for (let column = 0; column < first.recoveryCount; column += 1) {
+      selected[row][column] = generator[row][basis[column].fragmentIndex];
+    }
+  }
+  const decoding = invertMatrix(selected, tracker);
+  const directExtras = new Map(extras.map((extra) => [
+    extra.fragmentIndex,
+    directExtraCoefficients(decoding, generator, extra.fragmentIndex, tracker),
+  ]));
+  const sourceRecordCount = Math.ceil(
+    first.totalBytes / V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES,
+  );
+  const outputRecordCount = Math.ceil(
+    first.originalLength / V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES,
+  );
+  let mismatch = 0;
+  let tailMismatch = 0;
+  let extraBodyComparisons = 0;
+  let sourceRecordReads = 0;
+  let streamCompleted = false;
+
+  async function* reconstructedRecords() {
+    let outputOffset = 0n;
+    let outputRecord = scratch.allocate(recordLength(BigInt(first.originalLength), 0));
+    let outputRecordOffset = 0;
+    let blockOutput = scratch.allocate(first.recoveryCount * V3_QVFR_SYMBOL_BYTES);
+    try {
+      for (let sourceRecordIndex = 0; sourceRecordIndex < sourceRecordCount;
+        sourceRecordIndex += 1) {
+        checkV3M2Cancellation(signal);
+        const inputLength = recordLength(BigInt(first.totalBytes), sourceRecordIndex);
+        const inputOffset = BigInt(sourceRecordIndex)
+          * BigInt(V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES);
+        const basisRecords = [];
+        try {
+          for (const fragment of basis) {
+            const bytes = scratch.hold(await readExploratoryV3ByteSource({
+              length: inputLength,
+              offset: inputOffset,
+              signal,
+              source: INTERNALS.get(fragment).source,
+            }));
+            if (sourceRecordIndex === 0 && !timingSafeEqual(
+              bytes.subarray(0, V3_QVFR_HEADER_BYTES),
+              INTERNALS.get(fragment).headerBytes,
+            )) {
+              scratch.release(bytes);
+              failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+            }
+            basisRecords.push(bytes);
+            sourceRecordReads += 1;
+          }
+          const bodyStart = inputOffset < BigInt(V3_QVFR_HEADER_BYTES)
+            ? BigInt(V3_QVFR_HEADER_BYTES) : inputOffset;
+          const bodyEnd = inputOffset + BigInt(inputLength);
+          const localBodyStart = Number(bodyStart - inputOffset);
+          const bodyLength = Number(bodyEnd - bodyStart);
+          const bodyOffsetStart = bodyStart - BigInt(V3_QVFR_HEADER_BYTES);
+          for (let index = 0; index < bodyLength; index += 1) {
+            const bodyOffset = bodyOffsetStart + BigInt(index);
+            const withinBlock = Number(bodyOffset % BigInt(V3_QVFR_SYMBOL_BYTES));
+            for (let symbol = 0; symbol < first.recoveryCount; symbol += 1) {
+              let value = 0;
+              for (let basisIndex = 0; basisIndex < basis.length; basisIndex += 1) {
+                tracker.tick();
+                value ^= multiply(
+                  basisRecords[basisIndex][localBodyStart + index],
+                  decoding[basisIndex][symbol],
+                );
+              }
+              blockOutput[(symbol * V3_QVFR_SYMBOL_BYTES) + withinBlock] = value;
+            }
+            if (withinBlock === V3_QVFR_SYMBOL_BYTES - 1) {
+              const blockIndex = bodyOffset / BigInt(V3_QVFR_SYMBOL_BYTES);
+              const blockStart = blockIndex
+                * BigInt(first.recoveryCount * V3_QVFR_SYMBOL_BYTES);
+              const remaining = BigInt(first.originalLength) - blockStart;
+              const validLength = Number(remaining > BigInt(blockOutput.byteLength)
+                ? BigInt(blockOutput.byteLength) : remaining);
+              for (let tail = validLength; tail < blockOutput.byteLength; tail += 1) {
+                tailMismatch |= blockOutput[tail];
+              }
+              let copied = 0;
+              while (copied < validLength) {
+                const take = Math.min(
+                  validLength - copied,
+                  outputRecord.byteLength - outputRecordOffset,
+                );
+                outputRecord.set(blockOutput.subarray(copied, copied + take), outputRecordOffset);
+                copied += take;
+                outputRecordOffset += take;
+                outputOffset += BigInt(take);
+                if (outputRecordOffset === outputRecord.byteLength) {
+                  const emitted = outputRecord;
+                  outputRecord = undefined;
+                  outputRecordOffset = 0;
+                  try { yield emitted; } finally { scratch.release(emitted); }
+                  if (outputOffset < BigInt(first.originalLength)) {
+                    outputRecord = scratch.allocate(recordLength(
+                      BigInt(first.originalLength),
+                      Number(outputOffset / BigInt(V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES)),
+                    ));
+                  }
+                }
+              }
+              blockOutput.fill(0);
+            }
+            if (tracker.needsYield) await tracker.yield();
+          }
+          for (const extra of extras) {
+            const extraRecord = scratch.hold(await readExploratoryV3ByteSource({
+              length: inputLength,
+              offset: inputOffset,
+              signal,
+              source: INTERNALS.get(extra).source,
+            }));
+            sourceRecordReads += 1;
+            try {
+              if (sourceRecordIndex === 0 && !timingSafeEqual(
+                extraRecord.subarray(0, V3_QVFR_HEADER_BYTES),
+                INTERNALS.get(extra).headerBytes,
+              )) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+              const coefficients = directExtras.get(extra.fragmentIndex);
+              for (let index = 0; index < bodyLength; index += 1) {
+                let expected = 0;
+                for (let basisIndex = 0; basisIndex < basis.length; basisIndex += 1) {
+                  tracker.tick();
+                  expected ^= multiply(
+                    basisRecords[basisIndex][localBodyStart + index],
+                    coefficients[basisIndex],
+                  );
+                }
+                mismatch |= expected ^ extraRecord[localBodyStart + index];
+                extraBodyComparisons += 1;
+                if (tracker.needsYield) await tracker.yield();
+              }
+            } finally { scratch.release(extraRecord); }
+          }
+        } finally {
+          for (const bytes of basisRecords) scratch.release(bytes);
+        }
+      }
+      if (outputOffset !== BigInt(first.originalLength)
+        || outputRecord !== undefined
+        || outputRecordOffset !== 0) {
+        failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+      }
+      streamCompleted = true;
+    } finally {
+      scratch.release(outputRecord);
+      scratch.release(blockOutput);
+    }
+  }
+
+  let output;
+  let result;
+  let primaryError;
+  const reconstructionSource = reconstructedRecords();
+  try {
+    try {
+      output = await operations.stage(Object.freeze({
+        expectedByteLength: BigInt(first.originalLength),
+        signal,
+        source: reconstructionSource,
+      }));
+      checkV3M2Cancellation(signal);
+      if (!streamCompleted
+        || ((typeof output !== 'object' && typeof output !== 'function') || output === null)) {
+        failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+      }
+      if (testOnlyWorkCounter !== undefined) {
+        testOnlyWorkCounter.actualMatrixWorkUnits = tracker.actualUnits;
+        testOnlyWorkCounter.chargedWorkUnits = chargedWorkUnits;
+        testOnlyWorkCounter.extraBodyComparisons = extraBodyComparisons;
+        testOnlyWorkCounter.extraFragments = extras.length;
+        testOnlyWorkCounter.outputRecordCount = outputRecordCount;
+        testOnlyWorkCounter.peakTrackedSecretBytes = scratch.peakBytes;
+        testOnlyWorkCounter.sourceRecordReads = sourceRecordReads;
+        testOnlyWorkCounter.scratchPreflightBytes = scratchPreflight;
+      }
+      if (tailMismatch !== 0 || mismatch !== 0) {
+        failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+      }
+      result = await consume(output, Object.freeze({
+        basisIndices: Object.freeze(basis.map((fragment) => fragment.fragmentIndex)),
+        chargedWorkUnits,
+        extraBodyComparisons,
+        extraFragments: extras.length,
+        originalLength: first.originalLength,
+        outputRecordCount,
+        peakTrackedSecretBytes: scratch.peakBytes,
+        sourceRecordReads,
+        scratchPreflightBytes: scratchPreflight,
+      }));
+    } catch (error) {
+      primaryError = error;
+    }
+    try { await reconstructionSource.return(); } catch {
+      primaryError = new V3M2Error(V3_M2_ERROR_CODES.STAGING_FAILED);
+    }
+    await rollbackTentative(operations, output);
+  } catch (error) {
+    throw error;
+  }
+  if (primaryError) {
+    if (signal?.aborted === true
+      || (primaryError instanceof V3M2Error
+        && primaryError.code === V3_M2_ERROR_CODES.CANCELLED)) {
+      failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+    }
+    if (primaryError instanceof V3M2Error) throw primaryError;
+    failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+  }
+  return result;
 }
 
 export const V3_QVFR_TEST_ONLY_FIELD = Object.freeze({ inverse, multiply });
