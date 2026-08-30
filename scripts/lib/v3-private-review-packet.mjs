@@ -44,6 +44,7 @@ export const V3_PRIVATE_REVIEW_EXCLUDED_PREFIXES = Object.freeze([
 export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/benchmark-digest-profile.mjs',
   'scripts/benchmark-v3-m2-spool.mjs',
+  'scripts/benchmark-v3-m2-stage12-qvrp.mjs',
   'scripts/benchmark-v3-resources.mjs',
   'scripts/build-v3-private-review-bundle.mjs',
   'scripts/build-v3-private-review-packet.mjs',
