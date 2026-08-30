@@ -13,7 +13,7 @@ import {
   createNodeNativeExploratoryDigestProvider,
 } from '../src/core/crypto/v3/providers/node-native.js';
 import {
-  buildNodeV3ExploratoryPlan,
+  buildNodeV3ApiPublicTestPlan,
 } from '../src/core/crypto/v3/providers/node-v3-plan.js';
 import {
   executeExploratoryProviderPublicTestPlan,
@@ -81,7 +81,12 @@ export async function runNodeDigestBenchmark(configuration) {
   if (process.version !== V3_NODE_EXACT_RUNTIME) {
     throw new Error(`exact Node ${V3_NODE_EXACT_RUNTIME} is required for the native digest benchmark`);
   }
-  const resolved = await buildNodeV3ExploratoryPlan({
+  // The native Node API cannot export the raw FIPS 203 seed-expanded key
+  // representation, so the complete 13-operation plan must remain
+  // unsupported. The digest benchmark uses the explicitly bounded 12-
+  // operation Node API lane and still self-tests that entire lane before
+  // selecting its SHA3-512 assignments.
+  const resolved = await buildNodeV3ApiPublicTestPlan({
     cryptoModule: nodeCrypto,
     runtimeCrypto: nodeCrypto.webcrypto,
     runtimeVersion: process.version,

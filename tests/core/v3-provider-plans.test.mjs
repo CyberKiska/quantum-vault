@@ -37,14 +37,16 @@ test('browser V3 plan resolves the whole suite before public tests and stays dis
   assert.equal(report.results.every((result) => result.result === 'passed'), true);
 });
 
-test('Node V3 plan is unsupported on the live non-pinned runtime before provider execution', async () => {
+test('complete Node V3 plan fails closed on runtime mismatch or unavailable seed expansion', async () => {
   const runtimeOptions = {
     cryptoModule: nodeCrypto,
     runtimeCrypto: nodeCrypto.webcrypto,
   };
   const resolved = await buildNodeV3ExploratoryPlan(runtimeOptions);
   if (process.version === 'v24.20.0') {
-    assert.equal(resolved.plan.status, 'resolved-disabled');
+    assert.equal(resolved.plan.status, 'unsupported');
+    assert.deepEqual(resolved.plan.assignments, []);
+    assert.deepEqual(resolved.plan.issues, ['ml-kem-1024-seed-expand:unsupported']);
   } else {
     assert.equal(resolved.plan.status, 'unsupported');
     assert.deepEqual(resolved.plan.assignments, []);

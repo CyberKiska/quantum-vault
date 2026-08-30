@@ -34,7 +34,7 @@ import {
 import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
 import { createNodeNativeExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/node-native.js';
 import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
-import { buildNodeV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/node-v3-plan.js';
+import { buildNodeV3ApiPublicTestPlan } from '../../src/core/crypto/v3/providers/node-v3-plan.js';
 
 let provider;
 let resolved;
@@ -203,7 +203,7 @@ test('central kernel reproduces every active source-derived frame and digest KAT
 test('exact Node 24.20 native provider reproduces every active digest KAT', {
   skip: process.version !== 'v24.20.0',
 }, async () => {
-  const nodeResolved = await buildNodeV3ExploratoryPlan({
+  const nodeResolved = await buildNodeV3ApiPublicTestPlan({
     cryptoModule: nodeCrypto,
     runtimeCrypto: nodeCrypto.webcrypto,
   });
