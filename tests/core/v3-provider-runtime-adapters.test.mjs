@@ -70,29 +70,68 @@ test('Node adapters reject every operation before KAT execution outside exact No
   }
 });
 
-test('exact Node 24.20 API-shape tests run native SHA3/ML-KEM and Web Crypto AES/KMAC/random KATs', async () => {
+test('exact Node 24.20 API-shape tests run native SHA3/ML-KEM and Web Crypto AES/KMAC/random KATs', async (t) => {
+  if (process.version !== 'v24.20.0') return t.skip('exact Node v24.20.0 required');
   const native = createNodeNativeExploratoryAdapter({
     cryptoModule: nodeCrypto,
-    runtimeVersion: 'v24.20.0',
   });
   const webcrypto = createNodeWebCryptoExploratoryAdapter({
     runtimeCrypto: nodeCrypto.webcrypto,
-    runtimeVersion: 'v24.20.0',
   });
   const nativeResults = await executeEveryPublicTest(native);
   const webcryptoResults = await executeEveryPublicTest(webcrypto);
-  assert.equal(nativeResults.filter((result) => !result.operationId.includes('dsa')
-    && result.operationId !== 'ml-kem-1024-seed-expand').every((result) => result.result === 'passed'), true);
-  assert.equal(nativeResults.find((result) => result.operationId === 'ml-kem-1024-seed-expand')?.result, 'unsupported');
+  assert.equal(nativeResults.filter((result) => !result.operationId.includes('dsa'))
+    .every((result) => result.result === 'passed'), true);
   assert.equal(webcryptoResults.every((result) => result.result === 'passed'), true);
   const nativeByOperation = new Map(nativeResults.map((result) => [result.operationId, result]));
   const webcryptoByOperation = new Map(webcryptoResults.map((result) => [result.operationId, result]));
   assert.equal(nativeByOperation.get('ml-kem-1024-decapsulate').evidence.includes('fips-203-implicit-rejection-negative'), true);
+  assert.equal(nativeByOperation.get('ml-kem-1024-seed-expand').evidence
+    .includes('rfc-9935-transient-both-export-normalization'), true);
   assert.equal(webcryptoByOperation.get('kmac256-l64').evidence.includes('wrong-unit-output-negative'), true);
   assert.deepEqual(nodeKmacOperationParameters('kmac256-l64', 'v24.20.0'), { outputLength: 64, outputBytes: 8 });
   assert.deepEqual(nodeKmacOperationParameters('kmac256-l256', 'v24.20.0'), { outputLength: 256, outputBytes: 32 });
   for (const runtime of ['v24.14.1', 'v24.15.0', 'v24.18.0', 'v24.19.0', 'v25.9.0', 'v26.8.0']) {
     assert.equal(nodeKmacOperationParameters('kmac256-l64', runtime), null);
+  }
+});
+
+test('exact Node seed expansion rejects altered transient provider serialization', async (t) => {
+  if (process.version !== 'v24.20.0') return t.skip('exact Node v24.20.0 required');
+  function mutatingCrypto(transform) {
+    return Object.freeze({
+      ...nodeCrypto,
+      createPrivateKey(options) {
+        const key = nodeCrypto.createPrivateKey(options);
+        return Object.freeze({
+          key,
+          export(exportOptions) {
+            const bytes = Buffer.from(key.export(exportOptions));
+            return transform(bytes) ?? bytes;
+          },
+        });
+      },
+      createPublicKey(value) { return nodeCrypto.createPublicKey(value.key ?? value); },
+      decapsulate(value, ciphertext) {
+        return nodeCrypto.decapsulate(value.key ?? value, ciphertext);
+      },
+    });
+  }
+  for (const mutate of [
+    (bytes) => { bytes[0] ^= 1; },
+    (bytes) => { bytes[30] ^= 1; },
+    (bytes) => { bytes[bytes.byteLength - 33] ^= 1; },
+    (bytes) => { bytes[bytes.byteLength - 1] ^= 1; },
+    (bytes) => bytes.subarray(0, 86),
+  ]) {
+    const adapter = createNodeNativeExploratoryAdapter({
+      cryptoModule: mutatingCrypto(mutate),
+    });
+    await assert.rejects(adapter.executePublicTest({
+      operationId: 'ml-kem-1024-seed-expand',
+      providerId: adapter.descriptor.id,
+      signal: undefined,
+    }), (error) => error?.code === 'provider-operation-failed');
   }
 });
 

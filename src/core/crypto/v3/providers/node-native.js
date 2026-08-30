@@ -44,6 +44,15 @@ const OPERATION_IDS = Object.freeze([
 
 const ML_KEM_SEED_PREFIX = bytesFromProviderTestHex('3054020100300b060960864801650304040304428040');
 const ML_KEM_SPKI_PREFIX = bytesFromProviderTestHex('30820632300b06096086480165030404030382062100');
+const ML_KEM_BOTH_PREFIX = bytesFromProviderTestHex(
+  '30820cbe020100300b060960864801650304040304820caa30820ca60440',
+);
+const ML_KEM_EXPANDED_KEY_PREFIX = bytesFromProviderTestHex('04820c60');
+const ML_KEM_EXPANDED_KEY_BYTES = 3168;
+const ML_KEM_RAW_PUBLIC_KEY_BYTES = 1568;
+const ML_KEM_POLYVEC_BYTES = 1536;
+const ML_KEM_HASH_BYTES = 32;
+const ML_KEM_Q = 3329;
 
 function concatBytes(left, right) {
   const output = new Uint8Array(left.byteLength + right.byteLength);
@@ -82,6 +91,75 @@ function deterministicMlKemKeyObjects(cryptoModule) {
   }
 }
 
+function validateMlKemRawPublicKey(rawPublicKey) {
+  assertPublicTestLength(rawPublicKey, ML_KEM_RAW_PUBLIC_KEY_BYTES);
+  for (let offset = 0; offset < ML_KEM_POLYVEC_BYTES; offset += 3) {
+    const first = rawPublicKey[offset] | ((rawPublicKey[offset + 1] & 0x0f) << 8);
+    const second = (rawPublicKey[offset + 1] >> 4) | (rawPublicKey[offset + 2] << 4);
+    if (first >= ML_KEM_Q || second >= ML_KEM_Q) {
+      throw new Error('provider ML-KEM public key modulus check failed');
+    }
+  }
+}
+
+function normalizeExpandedMlKemKey(cryptoModule, material) {
+  let exported;
+  let expectedHash;
+  let expandedKey;
+  try {
+    // Exact Node 24.20.0/OpenSSL 3.5.7 exports an imported RFC 9935 seed-only
+    // key as transient RFC 9935 `both` DER. This normalization is never an
+    // accepted artifact encoding or a source of format authority.
+    exported = new Uint8Array(material.privateKey.export({ format: 'der', type: 'pkcs8' }));
+    const expandedOffset = ML_KEM_BOTH_PREFIX.byteLength + material.seed.byteLength
+      + ML_KEM_EXPANDED_KEY_PREFIX.byteLength;
+    if (exported.byteLength !== expandedOffset + ML_KEM_EXPANDED_KEY_BYTES
+      || !equalPublicTestBytes(exported.subarray(0, ML_KEM_BOTH_PREFIX.byteLength),
+        ML_KEM_BOTH_PREFIX)
+      || !equalPublicTestBytes(exported.subarray(
+        ML_KEM_BOTH_PREFIX.byteLength,
+        ML_KEM_BOTH_PREFIX.byteLength + material.seed.byteLength,
+      ), material.seed)
+      || !equalPublicTestBytes(exported.subarray(
+        ML_KEM_BOTH_PREFIX.byteLength + material.seed.byteLength,
+        expandedOffset,
+      ), ML_KEM_EXPANDED_KEY_PREFIX)) {
+      throw new Error('provider ML-KEM transient private export representation mismatch');
+    }
+    expandedKey = exported.slice(expandedOffset);
+    assertPublicTestLength(expandedKey, ML_KEM_EXPANDED_KEY_BYTES);
+    const embeddedPublicKeyOffset = ML_KEM_POLYVEC_BYTES;
+    const embeddedPublicKeyEnd = embeddedPublicKeyOffset + ML_KEM_RAW_PUBLIC_KEY_BYTES;
+    const publicKeyHashEnd = embeddedPublicKeyEnd + ML_KEM_HASH_BYTES;
+    const embeddedPublicKey = expandedKey.subarray(
+      embeddedPublicKeyOffset,
+      embeddedPublicKeyEnd,
+    );
+    validateMlKemRawPublicKey(embeddedPublicKey);
+    if (!equalPublicTestBytes(embeddedPublicKey, material.rawPublicKey)) {
+      throw new Error('provider ML-KEM returned and embedded public keys differ');
+    }
+    expectedHash = new Uint8Array(
+      cryptoModule.createHash('sha3-256').update(embeddedPublicKey).digest(),
+    );
+    if (!equalPublicTestBytes(
+      expectedHash,
+      expandedKey.subarray(embeddedPublicKeyEnd, publicKeyHashEnd),
+    )) {
+      throw new Error('provider ML-KEM expanded private key hash check failed');
+    }
+    if (!equalPublicTestBytes(
+      expandedKey.subarray(publicKeyHashEnd),
+      material.seed.subarray(ML_KEM_HASH_BYTES),
+    )) {
+      throw new Error('provider ML-KEM expanded private key rejection seed differs');
+    }
+    return expandedKey;
+  } finally {
+    wipeProviderTestBytes(exported, expectedHash);
+  }
+}
+
 function mlKemPublicTest({ cryptoModule, id, operationId, runtimeVersion }) {
   return async ({ signal }) => {
     const guarded = nodeRuntimeGuard(runtimeVersion, id, operationId);
@@ -96,9 +174,17 @@ function mlKemPublicTest({ cryptoModule, id, operationId, runtimeVersion }) {
     let ciphertext;
     let rejectionSecret;
     let corruptedCiphertext;
+    let expandedKey;
     try {
       const publicDigest = new Uint8Array(cryptoModule.createHash('sha3-512').update(material.rawPublicKey).digest());
       assertPublicTestHex(publicDigest, V3_PROVIDER_PUBLIC_TEST_VECTORS.mlKem1024.publicKeySha3_512);
+      if (operationId === 'ml-kem-1024-seed-expand') {
+        expandedKey = normalizeExpandedMlKemKey(cryptoModule, material);
+        assertPublicTestHex(
+          new Uint8Array(cryptoModule.createHash('sha3-512').update(expandedKey).digest()),
+          V3_PROVIDER_PUBLIC_TEST_VECTORS.mlKem1024.decapsulationKeySha3_512,
+        );
+      }
       if (operationId !== 'ml-kem-1024-keygen') {
         const encapsulated = cryptoModule.encapsulate(material.publicKey);
         ciphertext = new Uint8Array(encapsulated.ciphertext);
@@ -121,6 +207,12 @@ function mlKemPublicTest({ cryptoModule, id, operationId, runtimeVersion }) {
       assertNotCancelled(signal);
       return passedPublicTest(id, operationId, [
         'fips-203-public-key-kat',
+        ...(operationId === 'ml-kem-1024-seed-expand'
+          ? [
+            'fips-203-expanded-private-key-kat',
+            'fips-203-expanded-private-key-checks',
+            'rfc-9935-transient-both-export-normalization',
+          ] : []),
         ...(operationId === 'ml-kem-1024-keygen'
           ? ['rfc-9935-seed-spki-profile']
           : ['ml-kem-randomized-pairwise-test', 'fips-203-implicit-rejection-negative']),
@@ -136,6 +228,7 @@ function mlKemPublicTest({ cryptoModule, id, operationId, runtimeVersion }) {
         recovered,
         rejectionSecret,
         corruptedCiphertext,
+        expandedKey,
       );
     }
   };
@@ -168,10 +261,6 @@ function reservedSignatureTest(id, operationId) {
   return async () => unsupportedPublicTest(id, operationId, ['reserved-signature-operation-disabled']);
 }
 
-function unsupportedSeedExpandTest(id, operationId) {
-  return async () => unsupportedPublicTest(id, operationId, ['exact-raw-expanded-key-output-unavailable']);
-}
-
 export function createNodeNativeExploratoryAdapter({
   cryptoModule,
   runtimeVersion = globalThis.process?.version,
@@ -188,7 +277,7 @@ export function createNodeNativeExploratoryAdapter({
     ['ml-kem-1024-decapsulate-pairwise', 'ml-kem-1024-decapsulate', mlKemPublicTest],
     ['ml-kem-1024-encapsulate-pairwise', 'ml-kem-1024-encapsulate', mlKemPublicTest],
     ['ml-kem-1024-seed-public-key-kat', 'ml-kem-1024-keygen', mlKemPublicTest],
-    ['ml-kem-1024-seed-expand-raw-output-unavailable', 'ml-kem-1024-seed-expand', unsupportedSeedExpandTest],
+    ['ml-kem-1024-seed-expand-kat', 'ml-kem-1024-seed-expand', mlKemPublicTest],
     ['sha3-512-fips202-empty', 'sha3-512-one-shot', sha3PublicTest],
     ['sha3-512-empty-stream-parity', 'sha3-512-stream', sha3PublicTest],
     ['slh-dsa-sign-public-disabled', 'slh-dsa-sign', reservedSignatureTest],
@@ -199,7 +288,7 @@ export function createNodeNativeExploratoryAdapter({
     publicTests: definitions.map(([id, operationId, factory]) => ({
       id,
       operationId,
-      run: factory === reservedSignatureTest || factory === unsupportedSeedExpandTest
+      run: factory === reservedSignatureTest
         ? factory(id, operationId)
         : factory({
           cryptoModule,

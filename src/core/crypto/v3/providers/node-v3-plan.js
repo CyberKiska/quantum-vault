@@ -7,9 +7,7 @@ import {
 import { executeExploratoryProviderPublicTestPlan } from './public-test-plan.js';
 
 export const V3_NODE_API_PUBLIC_TEST_OPERATION_IDS = Object.freeze(
-  V3_EXPLORATORY_REQUIRED_OPERATION_IDS.filter(
-    (operationId) => operationId !== 'ml-kem-1024-seed-expand',
-  ),
+  [...V3_EXPLORATORY_REQUIRED_OPERATION_IDS],
 );
 
 function nodeAdapters({ cryptoModule, runtimeCrypto, runtimeVersion }) {

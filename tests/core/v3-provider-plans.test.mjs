@@ -37,16 +37,16 @@ test('browser V3 plan resolves the whole suite before public tests and stays dis
   assert.equal(report.results.every((result) => result.result === 'passed'), true);
 });
 
-test('complete Node V3 plan fails closed on runtime mismatch or unavailable seed expansion', async () => {
+test('complete Node V3 plan resolves only on the exact runtime with seed expansion', async () => {
   const runtimeOptions = {
     cryptoModule: nodeCrypto,
     runtimeCrypto: nodeCrypto.webcrypto,
   };
   const resolved = await buildNodeV3ExploratoryPlan(runtimeOptions);
   if (process.version === 'v24.20.0') {
-    assert.equal(resolved.plan.status, 'unsupported');
-    assert.deepEqual(resolved.plan.assignments, []);
-    assert.deepEqual(resolved.plan.issues, ['ml-kem-1024-seed-expand:unsupported']);
+    assert.equal(resolved.plan.status, 'resolved-disabled');
+    assert.equal(resolved.plan.assignments.length, 13);
+    assert.deepEqual(resolved.plan.issues, []);
   } else {
     assert.equal(resolved.plan.status, 'unsupported');
     assert.deepEqual(resolved.plan.assignments, []);
@@ -56,21 +56,21 @@ test('complete Node V3 plan fails closed on runtime mismatch or unavailable seed
   }
 });
 
-test('exact Node API KAT lane stays closed to seed expansion while testing its twelve supported operations', async () => {
-  assert.equal(V3_NODE_API_PUBLIC_TEST_OPERATION_IDS.length, 12);
-  assert.equal(V3_NODE_API_PUBLIC_TEST_OPERATION_IDS.includes('ml-kem-1024-seed-expand'), false);
+test('exact Node API KAT lane includes deterministic seed expansion without enablement', async (t) => {
+  if (process.version !== 'v24.20.0') return t.skip('exact Node v24.20.0 required');
+  assert.equal(V3_NODE_API_PUBLIC_TEST_OPERATION_IDS.length, 13);
+  assert.equal(V3_NODE_API_PUBLIC_TEST_OPERATION_IDS.includes('ml-kem-1024-seed-expand'), true);
   const runtimeOptions = {
     cryptoModule: nodeCrypto,
     runtimeCrypto: nodeCrypto.webcrypto,
-    runtimeVersion: 'v24.20.0',
   };
   const resolved = await buildNodeV3ApiPublicTestPlan(runtimeOptions);
   assert.equal(resolved.plan.status, 'resolved-disabled');
-  assert.equal(resolved.plan.assignments.length, 12);
+  assert.equal(resolved.plan.assignments.length, 13);
   const report = await runNodeV3ApiPublicSelfTest(runtimeOptions);
   assert.equal(report.status, 'passed-nonqualifying');
-  assert.equal(report.results.length, 12);
-  assert.equal(report.results.some(({ operationId }) => operationId === 'ml-kem-1024-seed-expand'), false);
+  assert.equal(report.results.length, 13);
+  assert.equal(report.results.some(({ operationId }) => operationId === 'ml-kem-1024-seed-expand'), true);
   assert.equal(report.conformingBytesEnabled, false);
   assert.equal(report.operationallyEnabled, false);
   assert.equal(report.productionEligible, false);
@@ -176,13 +176,16 @@ test('browser and exact-API Node public self-test reports never claim enablement
   const node = await runNodeV3ExploratoryPublicSelfTest({
     cryptoModule: nodeCrypto,
     runtimeCrypto: nodeCrypto.webcrypto,
-    runtimeVersion: 'v24.20.0',
   });
   assert.equal(browser.status, 'passed-nonqualifying');
   assert.equal(browser.results.length, 13);
-  assert.equal(node.status, 'unsupported');
-  assert.deepEqual(node.issues, ['ml-kem-1024-seed-expand:unsupported']);
-  assert.equal(node.results.length, 0);
+  if (process.version === 'v24.20.0') {
+    assert.equal(node.status, 'passed-nonqualifying');
+    assert.equal(node.results.length, 13);
+  } else {
+    assert.equal(node.status, 'unsupported');
+    assert.equal(node.results.length, 0);
+  }
   for (const report of [browser, node]) {
     assert.equal(report.operationallyEnabled, false);
     assert.equal(report.productionEligible, false);
