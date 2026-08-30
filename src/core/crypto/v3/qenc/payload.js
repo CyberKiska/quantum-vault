@@ -851,6 +851,7 @@ export async function withExploratoryV3TwoPassAuthenticatedPayloadSpool({
   let spoolError;
   let parsedSourceSha3_512;
   let cleanupFailed = false;
+  let consumeSourceBinding;
   try {
     keys = await derivePayloadKeys({
       dek: dekSnapshot,
@@ -920,12 +921,16 @@ export async function withExploratoryV3TwoPassAuthenticatedPayloadSpool({
     } catch { failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID); }
     if (!representationMatches) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
     if (spoolError !== undefined) throw spoolError;
+    consumeSourceBinding = Uint8Array.from(passOne.rawSha3_512);
     result = await consume(spool, Object.freeze({
       payloadAuthenticated: true,
       payloadReference: parsedPayload.reference,
       qvrpValidated: true,
       representationReference: qvrp.representationReference,
       sourceIdentityRevalidated: true,
+      get validatedQvrpSpoolSourceBindingSha3_512() {
+        return Uint8Array.from(consumeSourceBinding);
+      },
     }));
   } catch (error) { primaryError = error; }
   if (spool !== undefined) {
@@ -945,7 +950,7 @@ export async function withExploratoryV3TwoPassAuthenticatedPayloadSpool({
     testOnlyWorkCounter.qvrpSpoolCreated = spool === undefined ? 0 : 1;
     testOnlyWorkCounter.qvrpValidationCompleted = qvrp === undefined ? 0 : 1;
   }
-  wipe(dekSnapshot, keys?.encryptionKey, keys?.ivKey, keys?.noncePrefix,
+  wipe(consumeSourceBinding, dekSnapshot, keys?.encryptionKey, keys?.ivKey, keys?.noncePrefix,
     parsedSourceSha3_512, passOne.rawSha3_512, passTwo.rawSha3_512);
   if (cleanupFailed) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
   if (primaryError) {

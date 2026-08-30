@@ -474,18 +474,26 @@ test('QVPL source parser bounds exact maximum geometry and rejects cap plus one 
 
 test('two-pass payload authentication validates QVRP into a rollback-only encrypted spool', async () => {
   const parsedPayload = await parseLarge();
+  const expectedSourceBinding = parsedPayload.sourceSha3_512;
   const harness = spoolHarness();
   const work = {};
   let consumeCalls = 0;
+  let retainedContext;
   const result = await withExploratoryV3TwoPassAuthenticatedPayloadSpool({
     consume: (spool, context) => {
       consumeCalls += 1;
+      retainedContext = context;
       assert.equal(spool.releaseEligible, false);
       assert.equal(context.payloadAuthenticated, true);
       assert.equal(context.qvrpValidated, true);
       assert.equal(context.sourceIdentityRevalidated, true);
       assert.equal(context.representationReference.digestValue,
         largeFixture.representationReference.digestValue);
+      const firstBinding = context.validatedQvrpSpoolSourceBindingSha3_512;
+      assert.deepEqual(firstBinding, expectedSourceBinding);
+      firstBinding.fill(0);
+      assert.deepEqual(context.validatedQvrpSpoolSourceBindingSha3_512,
+        expectedSourceBinding);
       return 'validated-and-staged';
     },
     dek: largeFixture.dek,
@@ -503,6 +511,10 @@ test('two-pass payload authentication validates QVRP into a rollback-only encryp
   assert.equal(work.qvrpValidationCompleted, 1);
   assert.equal(harness.counters.encrypt, largeFixture.recordCount);
   assertSpoolCleaned(harness);
+  assert.ok(retainedContext.validatedQvrpSpoolSourceBindingSha3_512.every(
+    (byte) => byte === 0,
+  ));
+  expectedSourceBinding.fill(0);
 });
 
 test('payload provider input mutation fails in pass one before spool or plaintext capability', async () => {
