@@ -20,6 +20,7 @@ import {
 import {
   aggregateExploratoryV3RecoveryCapsules,
   reconstructExploratoryV3Archive,
+  reconstructExploratoryV3ArchiveToTransactionalPublication,
 } from '../../src/core/crypto/v3/m2/recovery.js';
 import {
   createExploratoryV3Qvcs,
@@ -193,6 +194,43 @@ test('QVCS opens only after fixed candidate checks and complete record authentic
     seedExpandCalls: 1,
   });
   assert.equal(opened.plaintextReleaseEnabled, false);
+});
+
+test('the transactional recovery facade coarsens authenticated QVCS coverage failure', async () => {
+  const opened = await openExploratoryV3Qvcs({
+    authorizeSecretWork: async () => true,
+    bytes: carrier,
+    candidates: [candidate],
+    digestProvider,
+    operations,
+  });
+  const expectedStateRef = opened.verifiedCapsule.closure.records.find(
+    ({ reference: recordReference }) => recordReference.objectType === 'archive-state',
+  ).reference;
+  const stage10 = aggregateExploratoryV3RecoveryCapsules({
+    capsules: [opened.verifiedCapsule],
+    recoveryIntent: { expectedStateRef },
+  });
+  let commitCalls = 0;
+  let releaseAuthorizationCalls = 0;
+  let secretAuthorizationCalls = 0;
+  await assert.rejects(reconstructExploratoryV3ArchiveToTransactionalPublication({
+    authorizePlaintextRelease: async () => {
+      releaseAuthorizationCalls += 1;
+      return true;
+    },
+    authorizeSecretWork: async () => {
+      secretAuthorizationCalls += 1;
+      return true;
+    },
+    stage10,
+    stage12PublicationOperations: {
+      commit: async () => { commitCalls += 1; return true; },
+    },
+  }), m2Error(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT));
+  assert.equal(secretAuthorizationCalls, 0);
+  assert.equal(releaseAuthorizationCalls, 0);
+  assert.equal(commitCalls, 0);
 });
 
 test('QVCS validates and trial-decrypts every sorted candidate without early success', async () => {

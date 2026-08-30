@@ -64,6 +64,7 @@ const REGISTERED_RECORD_TYPES = new Set([
   'recovery-route',
   'representation-manifest',
 ]);
+const QVCL_RECORDS = new WeakMap();
 
 function writeUint(output, offset, width, value) {
   const view = new DataView(output.buffer, output.byteOffset, output.byteLength);
@@ -297,7 +298,7 @@ export function readExploratoryV3Qvcl({ bytes, digestProvider, signal }) {
     throw error;
   }
 
-  return disabledV3M2Result({
+  const result = disabledV3M2Result({
     aggregateObjectBytes: Number(aggregateObjectBytes),
     closure,
     get closureBytes() { return Uint8Array.from(closureBytes); },
@@ -314,6 +315,26 @@ export function readExploratoryV3Qvcl({ bytes, digestProvider, signal }) {
     get snapshotBytes() { return Uint8Array.from(snapshotBytes); },
     standaloneFramingValidated: true,
   });
+  QVCL_RECORDS.set(result, records);
+  return result;
+}
+
+export function copyExploratoryV3QvclRecordBytes({ qvcl, reference, signal }) {
+  checkV3M2Cancellation(signal);
+  const records = QVCL_RECORDS.get(qvcl);
+  if (records === undefined) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  let match;
+  for (const record of records) {
+    checkV3M2Cancellation(signal);
+    let matches = false;
+    try { matches = compareV3TypedReferences(record.reference, reference); } catch {
+      failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    }
+    if (!matches) continue;
+    if (match !== undefined) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+    match = record;
+  }
+  return match === undefined ? null : Uint8Array.from(match.bytes);
 }
 
 function typedReferenceShape(value) {

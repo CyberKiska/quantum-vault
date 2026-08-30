@@ -11,11 +11,13 @@ import {
 } from '../disclosure/profiles.js';
 import {
   V3_M2_ERROR_CODES,
+  V3M2Error,
   checkV3M2Cancellation,
   disabledV3M2Result,
   failV3M2,
 } from './common.js';
 import { isExploratoryV3VerifiedQvic } from './qvic.js';
+import { copyExploratoryV3QvclRecordBytes } from './qvcl.js';
 import {
   defineExploratoryV3QvfrTentativeOutputOperations,
   withExploratoryV3ReconstructedQvpl,
@@ -25,13 +27,19 @@ import { withExploratoryV3ReconstructedSecret } from './qvsh.js';
 import { readExploratoryV3Qvrp } from './qvrp.js';
 import {
   createExploratoryV3EncryptedTransactionalSpool,
+  publishExploratoryV3ValidatedQvrpChunks,
+  publishExploratoryV3ValidatedQvrpSpool,
   rollbackExploratoryV3EncryptedTransactionalSpool,
   withExploratoryV3ReconstructedQvplSpoolRecords,
+  withExploratoryV3ReconstructedQvplSpoolSource,
 } from './transactional-spool.js';
 import {
+  V3_PAYLOAD_IN_MEMORY_DEVELOPMENT_MAXIMUM_BYTES,
+  V3_PAYLOAD_WIRE_MAXIMUM_BYTES,
   V3_QENC_ERROR_CODES,
   V3QencError,
   readExploratoryV3PayloadFrame,
+  readExploratoryV3PayloadFrameSource,
 } from '../qenc/framing.js';
 import {
   V3_SLOT_ERROR_CODES,
@@ -40,8 +48,11 @@ import {
 } from '../qenc/slots.js';
 import {
   V3_PAYLOAD_ERROR_CODES,
+  V3_PAYLOAD_QVRP_SPOOL_PURPOSE,
   V3PayloadError,
   withExploratoryV3AuthenticatedPayload,
+  withExploratoryV3AuthenticatedPayloadSource,
+  withExploratoryV3TwoPassAuthenticatedPayloadSpool,
 } from '../qenc/payload.js';
 
 export const V3_RECOVERY_CAPSULE_MAXIMUM_COUNT = 255;
@@ -154,10 +165,13 @@ function recordFor(verified, reference) {
   return verified.closure.records.find((record) => sameReference(record.reference, reference)) ?? null;
 }
 
-function rawRecordFor(verified, reference) {
-  return verified.capsule.closureCarrier.records.find(
-    (record) => sameReference(record.reference, reference),
-  ) ?? null;
+function rawRecordFor(verified, reference, signal) {
+  const bytes = copyExploratoryV3QvclRecordBytes({
+    qvcl: verified.capsule.closureCarrier,
+    reference,
+    signal,
+  });
+  return bytes === null ? null : Object.freeze({ bytes, reference });
 }
 
 function rootsFor(verified) {
@@ -283,6 +297,9 @@ function mapQenc(error) {
   if (error.code === V3_QENC_ERROR_CODES.RESOURCE_LIMIT) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
+  if (error.code === V3_QENC_ERROR_CODES.SOURCE_FAILED) {
+    failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+  }
   if (error.code === V3_QENC_ERROR_CODES.UNSUPPORTED_SUITE) {
     failV3M2(V3_M2_ERROR_CODES.UNSUPPORTED_SUITE);
   }
@@ -331,6 +348,25 @@ function prepareStage11(stage10, signal) {
   return normalized;
 }
 
+function prepareTransactionalPublicationStage11(stage10, signal) {
+  const normalized = normalizeStage11Capsules(stage10, signal);
+  const { capsules, context } = normalized;
+  const originalLength = capsules[0].capsule.fragment.originalLength;
+  if (!Number.isSafeInteger(originalLength) || originalLength < 1) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (BigInt(originalLength) > V3_PAYLOAD_WIRE_MAXIMUM_BYTES) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  if (capsules.length < context.fragmentRecoveryCount) {
+    failV3M2(V3_M2_ERROR_CODES.INSUFFICIENT_FRAGMENT_COVERAGE);
+  }
+  if (capsules.length < context.shareThreshold) {
+    failV3M2(V3_M2_ERROR_CODES.INSUFFICIENT_SHARE_COVERAGE);
+  }
+  return normalized;
+}
+
 async function requireStage11SecretWorkAuthorization({
   authorizeSecretWork,
   context,
@@ -367,8 +403,10 @@ async function recoverAuthenticatedQvpl({
   stage10,
   testOnlyShamirWorkCounter,
 }) {
+  let envelopeFrame;
   let payload;
   let recoverySecret;
+  let representationBytes;
   try {
     try {
       payload = readExploratoryV3PayloadFrame({ bytes: qvplBytes, digestProvider, signal });
@@ -389,8 +427,12 @@ async function recoverAuthenticatedQvpl({
     const first = capsules[0];
     const roots = rootsFor(first);
     const envelopeRef = roots.get('envelope');
-    const envelopeFrame = rawRecordFor(first, envelopeRef)?.bytes;
-    const representationBytes = rawRecordFor(first, context.representationManifestRef)?.bytes;
+    envelopeFrame = rawRecordFor(first, envelopeRef, signal)?.bytes;
+    representationBytes = rawRecordFor(
+      first,
+      context.representationManifestRef,
+      signal,
+    )?.bytes;
     const envelope = recordFor(first, envelopeRef)?.value;
     const matching = envelope?.manifest?.slots?.filter((slot) => (
       slot.slotKind === 'threshold-recovery'
@@ -427,12 +469,16 @@ async function recoverAuthenticatedQvpl({
               signal,
               validateRepresentation: (plaintext) => {
                 qvrp = readExploratoryV3Qvrp({ bytes: plaintext, digestProvider, signal });
-                if (!sameReference(qvrp.representationReference,
-                  context.representationManifestRef)
-                  || !bytesEqual(qvrp.manifestBytes, representationBytes, signal)) {
-                  return Object.freeze({ valid: false });
-                }
-                return Object.freeze({ result: qvrp, valid: true });
+                let manifestBytes;
+                try {
+                  manifestBytes = qvrp.manifestBytes;
+                  if (!sameReference(qvrp.representationReference,
+                    context.representationManifestRef)
+                    || !bytesEqual(manifestBytes, representationBytes, signal)) {
+                    return Object.freeze({ valid: false });
+                  }
+                  return Object.freeze({ result: qvrp, valid: true });
+                } finally { manifestBytes?.fill(0); }
               },
             });
           } catch (error) { mapPayload(error); }
@@ -444,7 +490,11 @@ async function recoverAuthenticatedQvpl({
       });
     } catch (error) { mapSlot(error); }
     finally { recoverySecret?.fill(0); }
-  } finally { recoverySecret?.fill(0); }
+  } finally {
+    envelopeFrame?.fill(0);
+    recoverySecret?.fill(0);
+    representationBytes?.fill(0);
+  }
 }
 
 async function materializeAuthenticatedQvplSpool({
@@ -634,4 +684,284 @@ export async function reconstructExploratoryV3ArchiveWithTransactionalSpool({
       testOnlyWorkCounter: testOnlyRsWorkCounter,
     });
   } finally { sourceBinding.fill(0); }
+}
+
+async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal({
+  authorizePlaintextRelease,
+  authorizeSecretWork,
+  digestProvider,
+  maximumRsWorkUnits,
+  payloadOperations,
+  signal,
+  slotOperations,
+  stage10,
+  stage12PublicationOperations,
+  testOnlyPayloadWorkCounter,
+  testOnlyRsWorkCounter,
+  testOnlyShamirWorkCounter,
+  transactionalSpoolOperations,
+}) {
+  checkV3M2Cancellation(signal);
+  if (typeof authorizePlaintextRelease !== 'function'
+    || typeof authorizeSecretWork !== 'function'
+    || typeof stage12PublicationOperations?.commit !== 'function') {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const normalized = prepareTransactionalPublicationStage11(stage10, signal);
+  const { capsules, context } = normalized;
+  await requireStage11SecretWorkAuthorization({
+    authorizeSecretWork,
+    context,
+    eligibleCapsuleCount: capsules.length,
+    signal,
+    stage10,
+  });
+  let sourceBinding;
+  try { sourceBinding = fromHex(context.payloadRef.digestValue); } catch {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (sourceBinding.byteLength !== 64) {
+    sourceBinding.fill(0);
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const tentativeOutputOperations = defineExploratoryV3QvfrTentativeOutputOperations({
+    rollback: async ({ output }) => {
+      const result = await rollbackExploratoryV3EncryptedTransactionalSpool({ spool: output });
+      return result.rolledBack === true;
+    },
+    stage: ({ expectedByteLength, signal: stageSignal, source }) => (
+      createExploratoryV3EncryptedTransactionalSpool({
+        digestProvider,
+        maximumTotalPlaintextBytes: V3_PAYLOAD_WIRE_MAXIMUM_BYTES,
+        operations: transactionalSpoolOperations,
+        signal: stageSignal,
+        source,
+        sourceBindingSha3_512: sourceBinding,
+        spoolPurpose: V3_STAGE11_QVPL_SPOOL_PURPOSE,
+        totalPlaintextLength: expectedByteLength,
+      })
+    ),
+  });
+  try {
+    return await withExploratoryV3StreamedReconstructedQvpl({
+      authenticatedFragments: capsules.map(({ capsule }) => capsule.fragment),
+      consume: async (spool) => withExploratoryV3ReconstructedQvplSpoolSource({
+        consume: async (qvplSource, {
+          cleanupBeforeCommit,
+          selectAuthenticatedSmallPayloadSchedule,
+        }) => {
+          let parsedPayload;
+          try {
+            parsedPayload = await readExploratoryV3PayloadFrameSource({
+              digestProvider,
+              signal,
+              source: qvplSource,
+            });
+          } catch (error) { mapQenc(error); }
+          if (!sameReference(parsedPayload.reference, context.payloadRef)
+            || parsedPayload.header.archiveId !== context.archiveId
+            || !sameReference(
+              parsedPayload.header.representationRootRef,
+              context.representationManifestRef,
+            )) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+          const smallPayload = parsedPayload.header.plaintextLength
+            <= V3_PAYLOAD_IN_MEMORY_DEVELOPMENT_MAXIMUM_BYTES;
+          if (smallPayload
+            && selectAuthenticatedSmallPayloadSchedule(parsedPayload) !== true) {
+            failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+          }
+
+          let recoverySecret;
+          try {
+            withExploratoryV3ReconstructedSecret({
+              authenticatedShares: capsules.map(({ capsule }) => capsule.share),
+              consume: (secret) => { recoverySecret = Uint8Array.from(secret); },
+              shareCount: context.shareCount,
+              signal,
+              testOnlyWorkCounter: testOnlyShamirWorkCounter,
+              threshold: context.shareThreshold,
+            });
+            const first = capsules[0];
+            const roots = rootsFor(first);
+            const envelopeRef = roots.get('envelope');
+            let envelopeFrame = rawRecordFor(first, envelopeRef, signal)?.bytes;
+            const envelope = recordFor(first, envelopeRef)?.value;
+            const matching = envelope?.manifest?.slots?.filter((slot) => (
+              slot.slotKind === 'threshold-recovery'
+                && sameReference(slot.recoveryRouteRef, context.recoveryRouteRef)
+            ));
+            if (!(envelopeFrame instanceof Uint8Array)
+              || matching?.length !== 1) failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+            let authenticatedDek;
+            try {
+              try {
+                await withExploratoryV3AuthenticatedDek({
+                  authorizeSecretWork: true,
+                  candidates: [{ slotId: matching[0].slotId, slotSecret: recoverySecret }],
+                  consume: (dek) => {
+                    authenticatedDek = Uint8Array.from(dek);
+                    return true;
+                  },
+                  digestProvider,
+                  envelopeFrame,
+                  operations: slotOperations,
+                  signal,
+                });
+              } catch (error) { mapSlot(error); }
+            } finally {
+              recoverySecret?.fill(0);
+              recoverySecret = undefined;
+              envelopeFrame?.fill(0);
+              envelopeFrame = undefined;
+            }
+            if (!(authenticatedDek instanceof Uint8Array)) {
+              failV3M2(V3_M2_ERROR_CODES.SLOT_AUTHENTICATION_FAILED);
+            }
+
+            const acquireExpectedManifest = () => {
+              const bytes = rawRecordFor(
+                first,
+                context.representationManifestRef,
+                signal,
+              )?.bytes;
+              if (!(bytes instanceof Uint8Array)) {
+                failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+              }
+              return bytes;
+            };
+            try {
+              if (smallPayload) {
+                let releaseAuthorized = false;
+                return await withExploratoryV3AuthenticatedPayloadSource({
+                  acquireExpectedManifest,
+                  authorizePlaintextRelease: async (releaseContext) => {
+                    releaseAuthorized = await authorizePlaintextRelease(Object.freeze({
+                      aggregateEntryBytes:
+                        releaseContext.representation.metrics.aggregateEntryBytes,
+                      anchoredStateRef: stage10.expectedStateRef,
+                      disclosureFloorEvaluated: true,
+                      entryCount: releaseContext.representation.metrics.entryCount,
+                      payloadAuthenticated: true,
+                      representationReference:
+                        releaseContext.representation.representationReference,
+                      stage11Complete: true,
+                      stagingKind: 'bounded-authenticated-memory',
+                      totalPlaintextLength: releaseContext.header.plaintextLength,
+                    })) === true;
+                    return releaseAuthorized;
+                  },
+                  consume: (qvrpChunks, payloadContext) => (
+                    publishExploratoryV3ValidatedQvrpChunks({
+                      authorizePublication: async () => releaseAuthorized,
+                      cleanupBeforeCommit,
+                      digestProvider,
+                      expectedRepresentationReference:
+                        context.representationManifestRef,
+                      operations: stage12PublicationOperations,
+                      privateBufferTracker: payloadContext.privateBufferTracker,
+                      qvrpChunks,
+                      qvrpControlBytes: payloadContext.qvrpControlBytes,
+                      qvrpValidation: payloadContext.qvrp,
+                      signal,
+                    })
+                  ),
+                  dek: authenticatedDek,
+                  digestProvider,
+                  expectedPayloadRef: context.payloadRef,
+                  expectedRepresentationReference:
+                    context.representationManifestRef,
+                  operations: payloadOperations,
+                  parsedPayload,
+                  signal,
+                  testOnlyWorkCounter: testOnlyPayloadWorkCounter,
+                });
+              }
+              return await withExploratoryV3TwoPassAuthenticatedPayloadSpool({
+                consume: async (qvrpSpool, payloadContext) => {
+                  let qvrpSourceBinding;
+                  let representationBytes;
+                  try {
+                    representationBytes = acquireExpectedManifest();
+                    qvrpSourceBinding =
+                      payloadContext.validatedQvrpSpoolSourceBindingSha3_512;
+                    const originalCommit = stage12PublicationOperations.commit;
+                    const publicationOperations = Object.freeze({
+                      ...stage12PublicationOperations,
+                      commit: async (commitContext) => {
+                        if (await cleanupBeforeCommit() !== true) return false;
+                        checkV3M2Cancellation(signal);
+                        return originalCommit(commitContext);
+                      },
+                    });
+                    return await publishExploratoryV3ValidatedQvrpSpool({
+                      authorizePublication: (releaseContext) => (
+                        authorizePlaintextRelease(Object.freeze({
+                          ...releaseContext,
+                          anchoredStateRef: stage10.expectedStateRef,
+                          disclosureFloorEvaluated: true,
+                          payloadAuthenticated: true,
+                          stage11Complete: true,
+                        }))
+                      ),
+                      digestProvider,
+                      expectedManifestBytes: representationBytes,
+                      expectedRepresentationReference:
+                        context.representationManifestRef,
+                      expectedSourceBindingSha3_512: qvrpSourceBinding,
+                      expectedSpoolPurpose: V3_PAYLOAD_QVRP_SPOOL_PURPOSE,
+                      operations: publicationOperations,
+                      signal,
+                      spool: qvrpSpool,
+                    });
+                  } finally {
+                    qvrpSourceBinding?.fill(0);
+                    representationBytes?.fill(0);
+                  }
+                },
+                dek: authenticatedDek,
+                digestProvider,
+                expectedPayloadRef: context.payloadRef,
+                operations: payloadOperations,
+                parsedPayload,
+                signal,
+                testOnlyWorkCounter: testOnlyPayloadWorkCounter,
+                transactionalSpoolOperations,
+              });
+            } catch (error) { mapPayload(error); }
+            finally { authenticatedDek.fill(0); }
+          } finally { recoverySecret?.fill(0); }
+        },
+        expectedSourceBindingSha3_512: sourceBinding,
+        expectedSpoolPurpose: V3_STAGE11_QVPL_SPOOL_PURPOSE,
+        signal,
+        spool,
+      }),
+      ...(maximumRsWorkUnits === undefined ? {} : { maximumRsWorkUnits }),
+      operations: tentativeOutputOperations,
+      signal,
+      testOnlyWorkCounter: testOnlyRsWorkCounter,
+    });
+  } finally { sourceBinding.fill(0); }
+}
+
+export async function reconstructExploratoryV3ArchiveToTransactionalPublication(options) {
+  let sealedOrigin = false;
+  try {
+    sealedOrigin = STAGE10_RESULTS.has(options?.stage10)
+      && Array.from(options.stage10.eligibleCapsules).some(
+        (capsule) => capsule.carrierKind === 'qvcs',
+      );
+  } catch { /* the ordinary input validator owns malformed stage-10 inputs */ }
+  try {
+    return await reconstructExploratoryV3ArchiveToTransactionalPublicationInternal(options);
+  } catch (error) {
+    if (!sealedOrigin) throw error;
+    if (options?.signal?.aborted === true) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+    if (error instanceof V3M2Error && [
+      V3_M2_ERROR_CODES.CANCELLED,
+      V3_M2_ERROR_CODES.POLICY_INELIGIBLE,
+      V3_M2_ERROR_CODES.RESOURCE_LIMIT,
+    ].includes(error.code)) throw error;
+    failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
+  }
 }

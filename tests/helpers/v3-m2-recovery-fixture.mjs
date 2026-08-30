@@ -6,18 +6,26 @@ import {
   V3_DIGEST_PURPOSES,
   createExploratoryV3TypedReference,
   digestExploratoryV3HashFrame,
+  digestExploratoryV3HashFrameStreaming,
 } from '../../src/core/crypto/v3/digest-profile.js';
 import { readExploratoryV3ArchiveState } from '../../src/core/crypto/v3/archive-objects/archive-state.js';
 import { readExploratoryV3CustodyCohort } from '../../src/core/crypto/v3/archive-objects/custody-cohort.js';
 import { readExploratoryV3RecoveryRoute } from '../../src/core/crypto/v3/archive-objects/recovery-route.js';
 import { buildExploratoryV3CohortMerkleTree } from '../../src/core/crypto/v3/qcont/cohort-merkle.js';
 import { readExploratoryV3Qvcl } from '../../src/core/crypto/v3/m2/qvcl.js';
-import { writeExploratoryV3QvfrSet } from '../../src/core/crypto/v3/m2/qvfr.js';
+import {
+  V3_QVFR_SYMBOL_BYTES,
+  readExploratoryV3Qvfr,
+  writeExploratoryV3QvfrSet,
+} from '../../src/core/crypto/v3/m2/qvfr.js';
 import { writeExploratoryV3QvshSet } from '../../src/core/crypto/v3/m2/qvsh.js';
 import {
   readExploratoryV3RepresentationManifest,
   writeExploratoryV3Qvrp,
 } from '../../src/core/crypto/v3/m2/qvrp.js';
+import {
+  createExploratoryV3MemoryByteSource,
+} from '../../src/core/crypto/v3/m2/byte-source.js';
 import {
   createBrowserBundledExploratoryDigestProvider,
 } from '../../src/core/crypto/v3/providers/browser-bundled.js';
@@ -25,6 +33,7 @@ import {
   buildBrowserV3ExploratoryPlan,
 } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
 import {
+  V3_PAYLOAD_RECORD_MAXIMUM_BYTES,
   defineExploratoryV3PayloadOperations,
   encryptExploratoryV3Payload,
 } from '../../src/core/crypto/v3/qenc/payload.js';
@@ -32,7 +41,12 @@ import {
   encodeExploratoryV3EnvelopeFrame,
   readExploratoryV3EnvelopeFrame,
   readExploratoryV3PayloadFrame,
+  readExploratoryV3PayloadFrameSource,
 } from '../../src/core/crypto/v3/qenc/framing.js';
+import {
+  V3_QENC_CONTEXTS,
+  encodeExploratoryV3QencContext,
+} from '../../src/core/crypto/v3/qenc/contexts.js';
 import {
   buildExploratoryV3Envelope,
   defineExploratoryV3SlotOperations,
@@ -47,6 +61,20 @@ function integer(width, value) {
   else if (width === 4) view.setUint32(0, Number(value), false);
   else view.setBigUint64(0, BigInt(value), false);
   return bytes;
+}
+
+function rfc5510Multiply(left, right) {
+  let a = left;
+  let b = right;
+  let result = 0;
+  for (let round = 0; round < 8; round += 1) {
+    if (b & 1) result ^= a;
+    const high = a & 0x80;
+    a = (a << 1) & 0xff;
+    if (high) a ^= 0x1d;
+    b >>>= 1;
+  }
+  return result;
 }
 
 function referenceKey(value) {
@@ -84,6 +112,179 @@ function entryReference(bytes, digestProvider) {
     digest,
     purpose: V3_DIGEST_PURPOSES.representationEntryId,
   });
+}
+
+async function largeEntryReference(bytes, digestProvider) {
+  async function* chunks() {
+    for (let offset = 0; offset < bytes.byteLength; offset += 1024 * 1024) {
+      yield bytes.subarray(offset, Math.min(bytes.byteLength, offset + (1024 * 1024)));
+    }
+  }
+  return createExploratoryV3TypedReference({
+    digest: await digestExploratoryV3HashFrameStreaming({
+      digestProvider,
+      fields: Object.freeze([
+        Object.freeze({ id: 1, type: 'ASCII_ID', value: 'QV-REPRESENTATION-ENTRY-BYTES-v1' }),
+        Object.freeze({ id: 2, type: 'UINT64', value: bytes.byteLength }),
+        Object.freeze({
+          byteLength: BigInt(bytes.byteLength),
+          chunks: chunks(),
+          id: 3,
+          type: 'OCTETS',
+        }),
+      ]),
+      purpose: V3_DIGEST_PURPOSES.representationEntryId,
+    }),
+    purpose: V3_DIGEST_PURPOSES.representationEntryId,
+  });
+}
+
+function recordNonce(prefix, index) {
+  const nonce = new Uint8Array(12);
+  nonce.set(prefix);
+  new DataView(nonce.buffer).setUint32(8, index, false);
+  return nonce;
+}
+
+function buildLargePayloadFrame({ archiveId, dek, plaintext, representationRootRef }) {
+  const chunkCount = Math.ceil(plaintext.byteLength / V3_PAYLOAD_RECORD_MAXIMUM_BYTES);
+  const header = {
+    archiveId,
+    chunkCount,
+    chunkPlaintextMaximumBytes: V3_PAYLOAD_RECORD_MAXIMUM_BYTES,
+    cryptoSuiteId: 'QV-ARCHIVE-CRYPTO-SUITE-v3-candidate-1',
+    payloadDomain: '44'.repeat(32),
+    payloadHeaderProfileId: 'QV-PAYLOAD-HEADER-v1',
+    payloadSuiteId: 'QV-PAYLOAD-AES-256-GCM-CHUNKED-v1',
+    plaintextLength: plaintext.byteLength,
+    representationRootRef,
+    schema: 'quantum-vault-immutable-payload-header/v3',
+    version: 3,
+  };
+  const keyContext = encodeExploratoryV3QencContext(V3_QENC_CONTEXTS.payloadKey, [
+    header.cryptoSuiteId,
+    header.payloadSuiteId,
+    Uint8Array.from(Buffer.from(header.archiveId, 'hex')),
+    Uint8Array.from(Buffer.from(header.payloadDomain, 'hex')),
+    header,
+  ]);
+  const encryptionKey = Uint8Array.from(kmac256(dek, keyContext, {
+    dkLen: 32,
+    personalization: text.encode('QV-v3 payload encryption key'),
+  }));
+  const ivKey = Uint8Array.from(kmac256(dek, keyContext, {
+    dkLen: 32,
+    personalization: text.encode('QV-v3 payload IV key'),
+  }));
+  const noncePrefix = Uint8Array.from(kmac256(
+    ivKey,
+    Uint8Array.from(Buffer.from(header.payloadDomain, 'hex')),
+    { dkLen: 8, personalization: text.encode('QV-v3 payload nonce prefix') },
+  ));
+  const headerBytes = canonicalizeJsonToBytes(header);
+  const records = [];
+  try {
+    for (let index = 0; index < chunkCount; index += 1) {
+      const start = index * V3_PAYLOAD_RECORD_MAXIMUM_BYTES;
+      const part = plaintext.subarray(
+        start,
+        Math.min(plaintext.byteLength, start + V3_PAYLOAD_RECORD_MAXIMUM_BYTES),
+      );
+      const aad = encodeExploratoryV3QencContext(V3_QENC_CONTEXTS.payloadChunkAad, [
+        header,
+        index,
+        part.byteLength,
+        part.byteLength,
+        chunkCount,
+      ]);
+      const cipher = nodeCrypto.createCipheriv(
+        'aes-256-gcm',
+        encryptionKey,
+        recordNonce(noncePrefix, index),
+        { authTagLength: 16 },
+      );
+      cipher.setAAD(aad);
+      const ciphertext = Uint8Array.from(Buffer.concat([
+        cipher.update(part),
+        cipher.final(),
+      ]));
+      records.push(concatBytes([
+        integer(4, index),
+        integer(4, ciphertext.byteLength),
+        ciphertext,
+        Uint8Array.from(cipher.getAuthTag()),
+      ]));
+    }
+    return concatBytes([
+      text.encode('QVPL'),
+      integer(2, 1),
+      integer(2, 0),
+      integer(4, headerBytes.byteLength),
+      integer(4, chunkCount),
+      integer(8, plaintext.byteLength),
+      headerBytes,
+      ...records,
+    ]);
+  } finally {
+    encryptionKey.fill(0);
+    ivKey.fill(0);
+    noncePrefix.fill(0);
+  }
+}
+
+async function buildLargeSystematicFragments(source, digestProvider, tamperParity) {
+  const recoveryCount = 2;
+  const fragmentCount = 3;
+  const blockCount = Math.ceil(source.byteLength / (recoveryCount * V3_QVFR_SYMBOL_BYTES));
+  const bodyBytes = blockCount * V3_QVFR_SYMBOL_BYTES;
+  const fragments = [];
+  const multiplyByTwo = Uint8Array.from(
+    { length: 256 },
+    (_, value) => rfc5510Multiply(value, 2),
+  );
+  const multiplyByThree = Uint8Array.from(
+    { length: 256 },
+    (_, value) => rfc5510Multiply(value, 3),
+  );
+  for (let fragmentIndex = 0; fragmentIndex < fragmentCount; fragmentIndex += 1) {
+    const frame = new Uint8Array(36 + bodyBytes);
+    const view = new DataView(frame.buffer);
+    frame.set(text.encode('QVFR'));
+    view.setUint16(4, 1, false);
+    view.setUint16(8, 1, false);
+    view.setUint8(10, fragmentIndex);
+    view.setUint8(11, recoveryCount);
+    view.setUint8(12, fragmentCount);
+    view.setUint8(13, 8);
+    view.setUint32(16, V3_QVFR_SYMBOL_BYTES, false);
+    view.setBigUint64(20, BigInt(source.byteLength), false);
+    view.setBigUint64(28, BigInt(blockCount), false);
+    if (fragmentIndex < recoveryCount) {
+      for (let block = 0; block < blockCount; block += 1) {
+        const sourceOffset = (block * recoveryCount * V3_QVFR_SYMBOL_BYTES)
+          + (fragmentIndex * V3_QVFR_SYMBOL_BYTES);
+        frame.set(source.subarray(
+          sourceOffset,
+          Math.min(source.byteLength, sourceOffset + V3_QVFR_SYMBOL_BYTES),
+        ), 36 + (block * V3_QVFR_SYMBOL_BYTES));
+      }
+    } else {
+      for (let block = 0; block < blockCount; block += 1) {
+        const sourceBlock = block * recoveryCount * V3_QVFR_SYMBOL_BYTES;
+        const targetBlock = 36 + (block * V3_QVFR_SYMBOL_BYTES);
+        for (let offset = 0; offset < V3_QVFR_SYMBOL_BYTES; offset += 1) {
+          const first = source[sourceBlock + offset] ?? 0;
+          const second = source[sourceBlock + V3_QVFR_SYMBOL_BYTES + offset] ?? 0;
+          frame[targetBlock + offset] = multiplyByTwo[first] ^ multiplyByThree[second];
+        }
+      }
+      if (tamperParity) frame[36] ^= 1;
+    }
+    try {
+      fragments.push(await readExploratoryV3Qvfr({ bytes: frame, digestProvider }));
+    } finally { frame.fill(0); }
+  }
+  return Object.freeze(fragments);
 }
 
 async function importAesKey(key, algorithm, usage) {
@@ -141,8 +342,13 @@ function cryptoOperations(workCounter) {
 }
 
 export async function buildV3M2RecoveryFixture({
+  largeEntry = false,
+  largeParityTamper = false,
   payloadTagTamper = false,
+  qvrpByteLength,
   qvrpEntryTamper = false,
+  shareCount = 3,
+  shareThreshold = 2,
   slotTagTamper = false,
 } = {}) {
   const resolved = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
@@ -158,20 +364,65 @@ export async function buildV3M2RecoveryFixture({
   const archiveId = '11'.repeat(32);
   const recoverySecret = new Uint8Array(32).fill(0x72);
   const dek = new Uint8Array(32).fill(0xd3);
-  const entry = text.encode('authenticated recovery output\n');
-  const manifest = {
-    entries: [{
-      digest: entryReference(entry, digestProvider),
-      length: entry.byteLength,
-      logicalName: 'restored/output.txt',
-      mediaType: 'text/plain',
-    }],
-    profile: 'QV-PRIVATE-REPRESENTATION-v1',
-    salt: 'a5'.repeat(32),
-    schema: 'quantum-vault-private-representation-manifest/v3',
-    version: 3,
-  };
-  const qvrp = writeExploratoryV3Qvrp({ digestProvider, entries: [entry], manifest });
+  if (largeEntry && qvrpByteLength !== undefined) {
+    throw new TypeError('largeEntry and qvrpByteLength are mutually exclusive');
+  }
+  if (qvrpByteLength !== undefined
+    && (!Number.isSafeInteger(qvrpByteLength) || qvrpByteLength < 1_024)) {
+    throw new TypeError('qvrpByteLength must be a safe fixture size');
+  }
+  const streamedEntry = largeEntry || qvrpByteLength !== undefined;
+  let entry;
+  let manifest;
+  let manifestBytes;
+  let targetEntryLength = largeEntry
+    ? 8 * 1024 * 1024
+    : (qvrpByteLength === undefined ? undefined : qvrpByteLength - 512);
+  do {
+    entry?.fill(0);
+    entry = streamedEntry
+      ? new Uint8Array(targetEntryLength).fill(0x5a)
+      : text.encode('authenticated recovery output\n');
+    manifest = {
+      entries: [{
+        digest: streamedEntry
+          ? await largeEntryReference(entry, digestProvider)
+          : entryReference(entry, digestProvider),
+        length: entry.byteLength,
+        logicalName: 'restored/output.txt',
+        mediaType: 'text/plain',
+      }],
+      profile: 'QV-PRIVATE-REPRESENTATION-v1',
+      salt: 'a5'.repeat(32),
+      schema: 'quantum-vault-private-representation-manifest/v3',
+      version: 3,
+    };
+    manifestBytes = canonicalizeJsonToBytes(manifest);
+    if (qvrpByteLength === undefined) break;
+    const exactEntryLength = qvrpByteLength - 32 - manifestBytes.byteLength;
+    if (exactEntryLength < 0) throw new RangeError('qvrpByteLength is too small');
+    if (exactEntryLength === entry.byteLength) break;
+    targetEntryLength = exactEntryLength;
+  } while (true);
+  const qvrp = streamedEntry
+    ? {
+      bytes: concatBytes([
+        text.encode('QVRP'),
+        integer(2, 1),
+        integer(2, 0),
+        integer(4, manifestBytes.byteLength),
+        integer(4, 1),
+        integer(8, entry.byteLength),
+        manifestBytes,
+        integer(8, entry.byteLength),
+        entry,
+      ]),
+      manifestBytes,
+    }
+    : writeExploratoryV3Qvrp({ digestProvider, entries: [entry], manifest });
+  if (qvrpByteLength !== undefined && qvrp.bytes.byteLength !== qvrpByteLength) {
+    throw new Error('failed to construct exact-length QVRP fixture');
+  }
   const qvrpPlaintext = qvrp.bytes;
   if (qvrpEntryTamper) qvrpPlaintext[qvrpPlaintext.byteLength - 1] ^= 1;
   const representationBytes = qvrp.manifestBytes;
@@ -179,21 +430,29 @@ export async function buildV3M2RecoveryFixture({
     bytes: representationBytes,
     digestProvider,
   });
-  const payload = await encryptExploratoryV3Payload({
-    archiveId,
-    dek,
-    digestProvider,
-    operations: payloadOperations,
-    payloadDomain: new Uint8Array(32).fill(0x44),
-    plaintext: qvrpPlaintext,
-    representationRootRef: representation.reference,
-  });
-  const payloadFrameBytes = payload.frameBytes;
+  const payloadFrameBytes = streamedEntry
+    ? buildLargePayloadFrame({
+      archiveId,
+      dek,
+      plaintext: qvrpPlaintext,
+      representationRootRef: representation.reference,
+    })
+    : (await encryptExploratoryV3Payload({
+      archiveId,
+      dek,
+      digestProvider,
+      operations: payloadOperations,
+      payloadDomain: new Uint8Array(32).fill(0x44),
+      plaintext: qvrpPlaintext,
+      representationRootRef: representation.reference,
+    })).frameBytes;
   if (payloadTagTamper) payloadFrameBytes[payloadFrameBytes.byteLength - 1] ^= 1;
-  const payloadForPackage = readExploratoryV3PayloadFrame({
-    bytes: payloadFrameBytes,
-    digestProvider,
-  });
+  const payloadForPackage = streamedEntry
+    ? await readExploratoryV3PayloadFrameSource({
+      digestProvider,
+      source: createExploratoryV3MemoryByteSource(payloadFrameBytes),
+    })
+    : readExploratoryV3PayloadFrame({ bytes: payloadFrameBytes, digestProvider });
   const routeValue = {
     archiveId,
     recoverySecretProfileId: 'QV-RECOVERY-SECRET-32-v1',
@@ -255,15 +514,21 @@ export async function buildV3M2RecoveryFixture({
     digestProvider,
     randomBytes: ({ bytes }) => new Uint8Array(bytes).fill(0x29),
     secret: recoverySecret,
-    shareCount: 3,
-    threshold: 2,
+    shareCount,
+    threshold: shareThreshold,
   });
-  const fragments = await writeExploratoryV3QvfrSet({
-    digestProvider,
-    fragmentCount: 3,
-    recoveryCount: 2,
-    source: payloadFrameBytes,
-  });
+  const fragments = streamedEntry
+    ? await buildLargeSystematicFragments(
+      payloadFrameBytes,
+      digestProvider,
+      largeParityTamper,
+    )
+    : await writeExploratoryV3QvfrSet({
+      digestProvider,
+      fragmentCount: shareCount,
+      recoveryCount: 2,
+      source: payloadFrameBytes,
+    });
   const distributionNonce = '66'.repeat(32);
   const leaves = shares.map((share, index) => ({
     capsuleIndex: index,
@@ -290,20 +555,20 @@ export async function buildV3M2RecoveryFixture({
     ceremonyResultRef: null,
     custodySchemeId: 'dealer-shamir',
     distributionNonce,
-    fragmentCount: 3,
+    fragmentCount: shareCount,
     fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
     fragmentRecoveryCount: 2,
     indexProfileId: 'QV-CONTIGUOUS-CAPSULE-INDEX-v1',
-    outputCardinality: 3,
+    outputCardinality: shareCount,
     participantSetRef: null,
     recoveryRouteRef: route.reference,
     recoverySecretProfileId: 'QV-RECOVERY-SECRET-32-v1',
     rootDescriptor: merkle.descriptor,
     schema: 'quantum-vault-custody-cohort/v3',
-    shareCount: 3,
+    shareCount,
     shareEpoch: 0,
     shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1',
-    shareThreshold: 2,
+    shareThreshold,
     stateRef: state.reference,
     version: 3,
   };
@@ -370,7 +635,9 @@ export async function buildV3M2RecoveryFixture({
     digestProvider,
     expectedEntry: Uint8Array.from(entry),
     expectedStateRef: state.reference,
+    payloadFrameByteLength: payloadFrameBytes.byteLength,
     payloadOperations,
+    qvrpByteLength: qvrpPlaintext.byteLength,
     slotOperations,
     workCounter,
   });

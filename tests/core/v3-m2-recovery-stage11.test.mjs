@@ -93,6 +93,28 @@ test('stage 11 tests fragment coverage before share coverage and performs no rel
   assert.equal(consumeCalls, 0);
 });
 
+test('stage 11 rejects share loss independently after fragment coverage succeeds', async () => {
+  const shareThree = await buildV3M2RecoveryFixture({ shareCount: 4, shareThreshold: 3 });
+  const capsules = await Promise.all(shareThree.capsules.slice(0, 2).map((bytes) => (
+    verifyExploratoryV3Qvic({ bytes, digestProvider: shareThree.digestProvider })
+  )));
+  const anchored = aggregateExploratoryV3RecoveryCapsules({
+    capsules,
+    recoveryIntent: { expectedStateRef: shareThree.expectedStateRef },
+  });
+  let releaseCalls = 0;
+  await assert.rejects(reconstructExploratoryV3Archive({
+    authorizePlaintextRelease: async () => { releaseCalls += 1; return true; },
+    authorizeSecretWork: async () => true,
+    consume: () => assert.fail('share loss cannot release plaintext'),
+    digestProvider: shareThree.digestProvider,
+    payloadOperations: shareThree.payloadOperations,
+    slotOperations: shareThree.slotOperations,
+    stage10: anchored,
+  }), m2Error(V3_M2_ERROR_CODES.INSUFFICIENT_SHARE_COVERAGE));
+  assert.equal(releaseCalls, 0);
+});
+
 test('stage 11 requires explicit secret-work authorization before RS, Shamir, or providers', async () => {
   const rsWork = {};
   const shamirWork = {};
