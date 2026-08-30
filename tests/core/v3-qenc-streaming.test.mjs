@@ -407,6 +407,22 @@ test('QVPL source parsing rejects raw or QVHF digest-provider input mutation', a
   }
 });
 
+test('QVPL source parsing distinguishes storage failure from malformed wire bytes', async () => {
+  let reads = 0;
+  await assert.rejects(readExploratoryV3PayloadFrameSource({
+    digestProvider,
+    source: defineExploratoryV3ImmutableByteSource({
+      byteLength: BigInt(katPayloadBytes.byteLength),
+      read: ({ length, offset }) => {
+        reads += 1;
+        if (offset > 0n) throw new Error('injected source failure');
+        return katPayloadBytes.slice(0, length);
+      },
+    }),
+  }), qencError(V3_QENC_ERROR_CODES.SOURCE_FAILED));
+  assert.equal(reads, 2);
+});
+
 test('QVPL source parser bounds exact maximum geometry and rejects cap plus one before reads', async () => {
   let reads = 0;
   const over = defineExploratoryV3ImmutableByteSource({
@@ -476,11 +492,22 @@ test('two-pass payload authentication validates QVRP into a rollback-only encryp
   const parsedPayload = await parseLarge();
   const expectedSourceBinding = parsedPayload.sourceSha3_512;
   const harness = spoolHarness();
-  const work = {};
+  const workValues = {};
+  let consumeStarted = false;
+  let workWrites = 0;
+  const work = new Proxy(workValues, {
+    set(target, property, value) {
+      assert.equal(consumeStarted, false, 'test-only diagnostics must precede release');
+      workWrites += 1;
+      target[property] = value;
+      return true;
+    },
+  });
   let consumeCalls = 0;
   let retainedContext;
   const result = await withExploratoryV3TwoPassAuthenticatedPayloadSpool({
     consume: (spool, context) => {
+      consumeStarted = true;
       consumeCalls += 1;
       retainedContext = context;
       assert.equal(spool.releaseEligible, false);
@@ -494,6 +521,10 @@ test('two-pass payload authentication validates QVRP into a rollback-only encryp
       firstBinding.fill(0);
       assert.deepEqual(context.validatedQvrpSpoolSourceBindingSha3_512,
         expectedSourceBinding);
+      assert.equal(workValues.passOnePayloadDecryptions, largeFixture.recordCount);
+      assert.equal(workValues.passTwoPayloadDecryptions, largeFixture.recordCount);
+      assert.equal(workValues.qvrpSpoolCreated, 1);
+      assert.equal(workValues.qvrpValidationCompleted, 1);
       return 'validated-and-staged';
     },
     dek: largeFixture.dek,
@@ -509,6 +540,7 @@ test('two-pass payload authentication validates QVRP into a rollback-only encryp
   assert.equal(work.passOnePayloadDecryptions, largeFixture.recordCount);
   assert.equal(work.passTwoPayloadDecryptions, largeFixture.recordCount);
   assert.equal(work.qvrpValidationCompleted, 1);
+  assert.equal(workWrites, 4);
   assert.equal(harness.counters.encrypt, largeFixture.recordCount);
   assertSpoolCleaned(harness);
   assert.ok(retainedContext.validatedQvrpSpoolSourceBindingSha3_512.every(

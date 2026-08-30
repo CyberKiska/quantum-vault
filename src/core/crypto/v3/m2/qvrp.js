@@ -45,6 +45,7 @@ const DEVICES = new Set([
   ...Array.from({ length: 9 }, (_, index) => `LPT${index + 1}`),
 ]);
 const SOURCE_INTERNALS = new WeakMap();
+const METADATA_ONLY_VALIDATIONS = new WeakSet();
 
 function exactKeys(value, fields) {
   if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -425,6 +426,12 @@ function finishValidationSinkEntry(state, signal) {
 }
 
 function parseValidationSinkManifest(state) {
+  if (state.metadataOnly !== undefined) {
+    const released = state.metadataOnly.onControlBuffered(Object.freeze({
+      byteLength: V3_QVRP_HEADER_BYTES + state.manifestBytes.byteLength,
+    }));
+    if (released !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+  }
   let decoded;
   try {
     decoded = decodeV3CanonicalJson(state.manifestBytes, {
@@ -440,11 +447,41 @@ function parseValidationSinkManifest(state) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
   state.manifest = decoded.value;
-  state.canonicalManifest = Uint8Array.from(decoded.canonicalBytes);
+  state.canonicalManifest = state.metadataOnly === undefined
+    ? Uint8Array.from(decoded.canonicalBytes) : decoded.canonicalBytes;
   state.manifestBytes.fill(0);
   state.manifestBytes = undefined;
+  if (state.metadataOnly?.acquireExpectedManifest !== undefined) {
+    let expectedManifestBytes;
+    try {
+      expectedManifestBytes = state.metadataOnly.acquireExpectedManifest();
+      requireUnsharedBytes(expectedManifestBytes);
+      if (expectedManifestBytes.byteLength < 1
+        || expectedManifestBytes.byteLength > V3_QVRP_MANIFEST_MAXIMUM_BYTES
+        || !timingSafeEqual(state.canonicalManifest, expectedManifestBytes)) {
+        failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+      }
+    } finally {
+      try { expectedManifestBytes?.fill(0); } catch { /* detached expected manifest */ }
+    }
+  }
   state.entryLengthPrefix = new Uint8Array(8);
   state.phase = 'entry-prefix';
+}
+
+function rebuildValidationSinkControl(state) {
+  const controlBytes = new Uint8Array(
+    V3_QVRP_HEADER_BYTES + state.canonicalManifest.byteLength,
+  );
+  controlBytes.set(MAGIC);
+  const view = new DataView(controlBytes.buffer);
+  view.setUint16(4, 1, false);
+  view.setUint16(6, 0, false);
+  view.setUint32(8, state.canonicalManifest.byteLength, false);
+  view.setUint32(12, state.header.entryCount, false);
+  view.setBigUint64(16, state.header.aggregate, false);
+  controlBytes.set(state.canonicalManifest, V3_QVRP_HEADER_BYTES);
+  return controlBytes;
 }
 
 function parseValidationSinkHeader(state) {
@@ -545,11 +582,56 @@ function processValidationSinkBytes(state, bytes, signal) {
 
 export function createExploratoryV3QvrpValidationSink({
   digestProvider,
+  metadataOnly,
+  replayExpectedValidation,
   signal: baseSignal,
   totalByteLength,
 }) {
   checkV3M2Cancellation(baseSignal);
   const total = validationSinkTotal(totalByteLength);
+  let normalizedMetadataOnly;
+  if (metadataOnly !== undefined && replayExpectedValidation !== undefined) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (metadataOnly !== undefined) {
+    exactKeys(metadataOnly, [
+      'acquireExpectedManifest',
+      'expectedRepresentationReference',
+      'onControlBuffered',
+      'onControlRebuilt',
+    ]);
+    if (typeof metadataOnly.acquireExpectedManifest !== 'function'
+      || typeof metadataOnly.onControlBuffered !== 'function'
+      || typeof metadataOnly.onControlRebuilt !== 'function') {
+      failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    }
+    normalizedMetadataOnly = Object.freeze({
+      acquireExpectedManifest: metadataOnly.acquireExpectedManifest,
+      expectedRepresentationReference: reference(
+        metadataOnly.expectedRepresentationReference,
+        'representation-manifest',
+      ),
+      onControlBuffered: metadataOnly.onControlBuffered,
+      onControlRebuilt: metadataOnly.onControlRebuilt,
+    });
+  } else if (replayExpectedValidation !== undefined) {
+    exactKeys(replayExpectedValidation, [
+      'expectedRepresentationReference',
+      'onControlBuffered',
+    ]);
+    if (typeof replayExpectedValidation.onControlBuffered !== 'function') {
+      failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    }
+    normalizedMetadataOnly = Object.freeze({
+      acquireExpectedManifest: undefined,
+      expectedRepresentationReference: reference(
+        replayExpectedValidation.expectedRepresentationReference,
+        'representation-manifest',
+      ),
+      onControlBuffered: replayExpectedValidation.onControlBuffered,
+      onControlRebuilt: undefined,
+    });
+  }
   const state = {
     aggregate: 0n,
     canonicalManifest: undefined,
@@ -568,6 +650,7 @@ export function createExploratoryV3QvrpValidationSink({
     manifest: undefined,
     manifestBytes: undefined,
     manifestBytesWritten: 0,
+    metadataOnly: normalizedMetadataOnly,
     phase: total < BigInt(V3_QVRP_HEADER_BYTES) ? 'discard' : 'header',
     processed: 0n,
     received: 0n,
@@ -591,7 +674,7 @@ export function createExploratoryV3QvrpValidationSink({
       || state.received + BigInt(bytes.byteLength) > state.totalByteLength) {
       failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
     }
-    const snapshot = Uint8Array.from(bytes);
+    const snapshot = state.metadataOnly === undefined ? Uint8Array.from(bytes) : bytes;
     try {
       if (state.latchedError === undefined) {
         try { processValidationSinkBytes(state, snapshot, signal ?? baseSignal); }
@@ -599,7 +682,9 @@ export function createExploratoryV3QvrpValidationSink({
       }
       state.received += BigInt(snapshot.byteLength);
       return true;
-    } finally { snapshot.fill(0); }
+    } finally {
+      if (state.metadataOnly === undefined) snapshot.fill(0);
+    }
   }
 
   async function finish({ signal } = {}) {
@@ -617,23 +702,50 @@ export function createExploratoryV3QvrpValidationSink({
       wipeValidationSinkParser(state);
       failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
     }
-    const resultManifestBytes = Uint8Array.from(state.canonicalManifest);
-    state.result = disabledV3M2Result({
-      manifest: state.manifest,
-      get manifestBytes() { return Uint8Array.from(resultManifestBytes); },
-      metrics: Object.freeze({
-        aggregateEntryBytes: Number(state.header.aggregate),
-        entryCount: state.header.entryCount,
-        manifestBytes: state.header.manifestLength,
-        streamBytes: Number(state.totalByteLength),
-      }),
-      representationReference: manifestReference(
-        state.manifest,
-        state.canonicalManifest,
-        state.digestProvider,
-        signal ?? baseSignal,
-      ),
+    const representationReference = manifestReference(
+      state.manifest,
+      state.canonicalManifest,
+      state.digestProvider,
+      signal ?? baseSignal,
+    );
+    if (state.metadataOnly !== undefined && !compareV3TypedReferences(
+      representationReference,
+      state.metadataOnly.expectedRepresentationReference,
+    )) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+    const metrics = Object.freeze({
+      aggregateEntryBytes: Number(state.header.aggregate),
+      entryCount: state.header.entryCount,
+      manifestBytes: state.header.manifestLength,
+      streamBytes: Number(state.totalByteLength),
     });
+    if (state.metadataOnly !== undefined) {
+      if (state.metadataOnly.onControlRebuilt !== undefined) {
+        let rebuiltControl;
+        try {
+          rebuiltControl = rebuildValidationSinkControl(state);
+          if (state.metadataOnly.onControlRebuilt(rebuiltControl) !== true) {
+            failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+          }
+          rebuiltControl = undefined;
+        } finally {
+          try { rebuiltControl?.fill(0); } catch { /* detached rebuilt control */ }
+        }
+      }
+      state.result = disabledV3M2Result({
+        manifest: state.manifest,
+        metrics,
+        representationReference,
+      });
+      METADATA_ONLY_VALIDATIONS.add(state.result);
+    } else {
+      const resultManifestBytes = Uint8Array.from(state.canonicalManifest);
+      state.result = disabledV3M2Result({
+        manifest: state.manifest,
+        get manifestBytes() { return Uint8Array.from(resultManifestBytes); },
+        metrics,
+        representationReference,
+      });
+    }
     state.terminal = 'finished';
     return state.result;
   }
@@ -647,6 +759,10 @@ export function createExploratoryV3QvrpValidationSink({
   }
 
   return disabledV3M2Result({ finish, rollback, write });
+}
+
+export function isExploratoryV3MetadataOnlyQvrpValidation(value) {
+  return METADATA_ONLY_VALIDATIONS.has(value);
 }
 
 export async function readExploratoryV3QvrpSource({ source, digestProvider, signal }) {

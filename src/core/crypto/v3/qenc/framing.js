@@ -60,6 +60,7 @@ export const V3_QENC_ERROR_CODES = Object.freeze({
   CANCELLED: 'cancelled',
   FORMAT_INVALID: 'format-invalid',
   RESOURCE_LIMIT: 'resource-limit',
+  SOURCE_FAILED: 'source-failed',
   UNSUPPORTED_SUITE: 'unsupported-suite',
 });
 
@@ -67,6 +68,7 @@ const ERROR_MESSAGES = Object.freeze({
   [V3_QENC_ERROR_CODES.CANCELLED]: 'V3 QENC work was cancelled',
   [V3_QENC_ERROR_CODES.FORMAT_INVALID]: 'V3 QENC format is invalid',
   [V3_QENC_ERROR_CODES.RESOURCE_LIMIT]: 'V3 QENC resource limit exceeded',
+  [V3_QENC_ERROR_CODES.SOURCE_FAILED]: 'V3 QENC source failed',
   [V3_QENC_ERROR_CODES.UNSUPPORTED_SUITE]: 'V3 QENC suite is unsupported',
 });
 
@@ -238,6 +240,9 @@ async function readPayloadSourceBytes({ length, offset, signal, source }) {
     }
     if (error instanceof V3M2Error && error.code === V3_M2_ERROR_CODES.RESOURCE_LIMIT) {
       fail(V3_QENC_ERROR_CODES.RESOURCE_LIMIT);
+    }
+    if (error instanceof V3M2Error && error.code === V3_M2_ERROR_CODES.STAGING_FAILED) {
+      fail(V3_QENC_ERROR_CODES.SOURCE_FAILED);
     }
     fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
   }

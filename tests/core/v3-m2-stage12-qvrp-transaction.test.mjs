@@ -125,11 +125,12 @@ before(async () => {
   fixture = buildLargeQvrp();
 });
 
-function spoolHarness({ cleanupFailure = false, events = [] } = {}) {
+function spoolHarness({ cleanupFailure = false, decryptMutation, events = [] } = {}) {
   const keyInputs = [];
   const plaintextInputs = [];
   const stores = [];
   let decryptions = 0;
+  let reads = 0;
   const operations = defineExploratoryV3TransactionalSpoolOperations({
     createStore: async () => {
       const store = { chunks: [], data: undefined, removed: false };
@@ -147,6 +148,7 @@ function spoolHarness({ cleanupFailure = false, events = [] } = {}) {
         decipher.update(ciphertext), decipher.final(),
       ]));
       plaintextInputs.push(plaintext);
+      decryptMutation?.({ aad, ciphertext, key, nonce, tag });
       return plaintext;
     },
     encryptRecord: async ({ aad, key, nonce, plaintext }) => {
@@ -177,6 +179,7 @@ function spoolHarness({ cleanupFailure = false, events = [] } = {}) {
     },
     randomBytes: async ({ bytes }) => new Uint8Array(bytes).fill(0x35),
     readStore: async ({ length, offset, store }) => {
+      reads += 1;
       const start = Number(offset);
       return store.data.slice(start, Math.min(store.data.byteLength, start + length));
     },
@@ -198,11 +201,12 @@ function spoolHarness({ cleanupFailure = false, events = [] } = {}) {
     keyInputs,
     operations,
     plaintextInputs,
+    get reads() { return reads; },
     stores,
   };
 }
 
-async function createSpool(harness, bytes = fixture.bytes) {
+async function createSpool(harness, bytes = fixture.bytes, spoolPurpose = PURPOSE) {
   async function* source() {
     for (let offset = 0; offset < bytes.byteLength;
       offset += V3_TRANSACTIONAL_SPOOL_RECORD_BYTES) {
@@ -217,7 +221,7 @@ async function createSpool(harness, bytes = fixture.bytes) {
     operations: harness.operations,
     source: source(),
     sourceBindingSha3_512: SOURCE_BINDING,
-    spoolPurpose: PURPOSE,
+    spoolPurpose,
     totalPlaintextLength: bytes.byteLength,
   });
 }
@@ -238,6 +242,7 @@ function publicationHarness({
     begin: async ({ aggregateEntryBytes, entryCount }) => {
       events.push('begin');
       if (failAt === 'begin') throw new Error('injected begin fault');
+      if (failAt === 'begin-false') return false;
       const transaction = { aggregateEntryBytes, entries: [], entryCount, finished: false };
       abortOnBegin?.();
       return transaction;
@@ -258,6 +263,7 @@ function publicationHarness({
       assert.equal(offset, entryTransaction.offset);
       maximumWriteBytes = Math.max(maximumWriteBytes, bytes.byteLength);
       retainedWriteInputs.push(bytes);
+      if (failAt === 'write-mutation') bytes[0] ^= 1;
       entryTransaction.chunks.push(Uint8Array.from(bytes));
       entryTransaction.offset += BigInt(bytes.byteLength);
       abortOnWrite?.();
@@ -417,26 +423,185 @@ test('wrong manifest identity and oversized manifest fail before authorization o
   }
 });
 
-test('entry tamper and exact-control substitution roll back every private output', async () => {
-  for (const mutate of [
-    (bytes) => { bytes[bytes.byteLength - 1] ^= 1; },
-    (bytes) => { bytes[0] ^= 1; },
+test('entry tamper and exact-control substitution have distinct fixed failure order', async () => {
+  for (const vector of [
+    {
+      code: V3_M2_ERROR_CODES.FIXITY_FAILED,
+      mutate: (bytes) => { bytes[bytes.byteLength - 1] ^= 1; },
+      name: 'entry tamper',
+    },
+    {
+      code: V3_M2_ERROR_CODES.STAGING_FAILED,
+      mutate: (bytes) => { bytes[0] ^= 1; },
+      name: 'control substitution',
+    },
   ]) {
     const changed = Uint8Array.from(fixture.bytes);
-    mutate(changed);
-    const spoolIo = spoolHarness();
+    vector.mutate(changed);
+    const events = [];
+    const spoolIo = spoolHarness({ events });
     const spool = await createSpool(spoolIo, changed);
-    const publication = publicationHarness();
+    events.length = 0;
+    const publication = publicationHarness({ events });
     await assert.rejects(
       publishExploratoryV3ValidatedQvrpSpool(stage12Input(spool, publication)),
-      (error) => error instanceof V3M2Error
-        && [V3_M2_ERROR_CODES.FIXITY_FAILED, V3_M2_ERROR_CODES.STAGING_FAILED]
-          .includes(error.code),
+      m2Error(vector.code),
+      vector.name,
     );
     assert.equal(publication.rolledBack, true);
     assert.equal(publication.published.size, 0);
     assert.equal(spoolIo.stores[0].removed, true);
+    assert.ok(events.indexOf('begin') < events.indexOf('decrypt'), vector.name);
+    assert.ok(events.indexOf('rollback') < events.indexOf('remove'), vector.name);
+    assert.equal(events.includes('finish'), false, vector.name);
+    assert.equal(events.includes('commit'), false, vector.name);
+    if (vector.code === V3_M2_ERROR_CODES.FIXITY_FAILED) {
+      assert.equal(spoolIo.decryptions, spool.recordCount, vector.name);
+      assert.ok(events.indexOf('entry-finish:1') < events.indexOf('rollback'), vector.name);
+    } else {
+      assert.equal(spoolIo.decryptions, 1, vector.name);
+      assert.equal(events.some((event) => event.startsWith('entry-begin:')), false,
+        vector.name);
+    }
     changed.fill(0);
+  }
+});
+
+test('purpose and source-binding mismatches perform no scan, authorization, or staging', async () => {
+  for (const vector of [
+    {
+      createPurpose: PURPOSE,
+      code: V3_M2_ERROR_CODES.STAGING_FAILED,
+      overrides: { expectedSourceBindingSha3_512: new Uint8Array(64).fill(0x8c) },
+      consumesSpool: true,
+      name: 'source binding',
+    },
+    {
+      createPurpose: 'reconstructed-qvpl-before-payload-authentication',
+      code: V3_M2_ERROR_CODES.STAGING_FAILED,
+      overrides: {},
+      consumesSpool: true,
+      name: 'stored purpose',
+    },
+    {
+      createPurpose: PURPOSE,
+      code: V3_M2_ERROR_CODES.FORMAT_INVALID,
+      overrides: { expectedSpoolPurpose: 'reconstructed-qvpl-before-payload-authentication' },
+      consumesSpool: false,
+      name: 'requested purpose',
+    },
+  ]) {
+    const spoolIo = spoolHarness();
+    const spool = await createSpool(spoolIo, fixture.bytes, vector.createPurpose);
+    const publication = publicationHarness();
+    let authorizationCalls = 0;
+    await assert.rejects(publishExploratoryV3ValidatedQvrpSpool(stage12Input(
+      spool,
+      publication,
+      {
+        authorizePublication: async () => { authorizationCalls += 1; return true; },
+        ...vector.overrides,
+      },
+    )), m2Error(vector.code), vector.name);
+    assert.equal(spoolIo.reads, 0, vector.name);
+    assert.equal(spoolIo.decryptions, 0, vector.name);
+    assert.equal(authorizationCalls, 0, vector.name);
+    assert.deepEqual(publication.events, [], vector.name);
+    assert.equal(spoolIo.stores[0].removed, vector.consumesSpool, vector.name);
+    if (!vector.consumesSpool) {
+      assert.equal((await rollbackExploratoryV3EncryptedTransactionalSpool({ spool })).rolledBack,
+        true);
+    }
+  }
+});
+
+test('ciphertext-store EOF extension fails before authorization or plaintext work', async () => {
+  const events = [];
+  const spoolIo = spoolHarness({ events });
+  const spool = await createSpool(spoolIo);
+  const original = spoolIo.stores[0].data;
+  const extended = new Uint8Array(original.byteLength + 1);
+  extended.set(original);
+  extended[extended.byteLength - 1] = 0xa7;
+  original.fill(0);
+  spoolIo.stores[0].data = extended;
+  events.length = 0;
+  const publication = publicationHarness({ events });
+  let authorizationCalls = 0;
+  await assert.rejects(publishExploratoryV3ValidatedQvrpSpool(stage12Input(
+    spool,
+    publication,
+    { authorizePublication: async () => { authorizationCalls += 1; return true; } },
+  )), m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+  assert.ok(spoolIo.reads > 0);
+  assert.equal(spoolIo.decryptions, 0);
+  assert.equal(authorizationCalls, 0);
+  assert.equal(publication.events.includes('begin'), false);
+  assert.equal(publication.events.includes('rollback'), false);
+  assert.deepEqual(events, ['remove']);
+  assert.equal(spoolIo.stores[0].removed, true);
+});
+
+test('Stage-12 begin false and throw fail before decrypt without invalid rollback', async () => {
+  for (const failAt of ['begin-false', 'begin']) {
+    const events = [];
+    const spoolIo = spoolHarness({ events });
+    const spool = await createSpool(spoolIo);
+    events.length = 0;
+    const publication = publicationHarness({ events, failAt });
+    await assert.rejects(
+      publishExploratoryV3ValidatedQvrpSpool(stage12Input(spool, publication)),
+      m2Error(V3_M2_ERROR_CODES.STAGING_FAILED),
+      failAt,
+    );
+    assert.equal(spoolIo.decryptions, 0, failAt);
+    assert.equal(publication.rolledBack, false, failAt);
+    assert.deepEqual(events, ['begin', 'remove'], failAt);
+    assert.equal(publication.published.size, 0, failAt);
+    assert.equal(spoolIo.stores[0].removed, true, failAt);
+  }
+});
+
+test('decrypt-provider and entry-writer input mutation fail closed at their boundary', async () => {
+  for (const vector of [
+    {
+      name: 'decrypt provider',
+      publicationFailAt: undefined,
+      spoolOptions: { decryptMutation: ({ aad }) => { aad[0] ^= 1; } },
+    },
+    {
+      name: 'entry writer',
+      publicationFailAt: 'write-mutation',
+      spoolOptions: {},
+    },
+  ]) {
+    const events = [];
+    const spoolIo = spoolHarness({ events, ...vector.spoolOptions });
+    const spool = await createSpool(spoolIo);
+    events.length = 0;
+    const publication = publicationHarness({ events, failAt: vector.publicationFailAt });
+    await assert.rejects(
+      publishExploratoryV3ValidatedQvrpSpool(stage12Input(spool, publication)),
+      m2Error(V3_M2_ERROR_CODES.STAGING_FAILED),
+      vector.name,
+    );
+    assert.equal(spoolIo.decryptions, 1, vector.name);
+    assert.equal(publication.rolledBack, true, vector.name);
+    assert.equal(publication.events.includes('commit'), false, vector.name);
+    assert.equal(publication.published.size, 0, vector.name);
+    assert.equal(spoolIo.stores[0].removed, true, vector.name);
+    assert.ok(spoolIo.keyInputs.every((bytes) => bytes.every((byte) => byte === 0)),
+      vector.name);
+    assert.ok(spoolIo.plaintextInputs.every((bytes) => bytes.every((byte) => byte === 0)),
+      vector.name);
+    assert.ok(publication.retainedWriteInputs.every(
+      (bytes) => bytes.every((byte) => byte === 0),
+    ), vector.name);
+    if (vector.name === 'decrypt provider') {
+      assert.equal(events.some((event) => event.startsWith('entry-begin:')), false);
+    } else {
+      assert.equal(events.includes('entry-write:nested/z.bin'), true);
+    }
   }
 });
 

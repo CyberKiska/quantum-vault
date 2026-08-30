@@ -7,6 +7,10 @@ import {
   encodeExploratoryV3LocalRollbackSpoolRecordAad,
 } from '../qenc/contexts.js';
 import {
+  V3_PAYLOAD_IN_MEMORY_DEVELOPMENT_MAXIMUM_BYTES,
+  isExploratoryV3PayloadFrameSource,
+} from '../qenc/framing.js';
+import {
   V3_M2_ERROR_CODES,
   V3M2Error,
   checkV3M2Cancellation,
@@ -20,6 +24,7 @@ import {
   V3_QVRP_LOCAL_MAXIMUM_BYTES,
   V3_QVRP_MANIFEST_MAXIMUM_BYTES,
   createExploratoryV3QvrpValidationSink,
+  isExploratoryV3MetadataOnlyQvrpValidation,
   readExploratoryV3RepresentationManifest,
 } from './qvrp.js';
 
@@ -46,6 +51,9 @@ const STAGE12_PUBLICATION_OPERATION_FIELDS = Object.freeze([
   'writeEntry',
 ]);
 const SPOOLS = new WeakMap();
+const SPOOL_CLEANUP_FAILURES = new WeakSet();
+const PRIVATE_BUFFER_TRACKERS = new WeakSet();
+const PRIVATE_BUFFER_TRACKER_STATES = new WeakMap();
 
 function exactKeys(value, expected, code = V3_M2_ERROR_CODES.FORMAT_INVALID) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -64,6 +72,93 @@ function wipe(...values) {
       try { value.fill(0); } catch { /* detached provider/store view */ }
     }
   }
+}
+
+export function createExploratoryV3BoundedPrivateBufferTracker() {
+  const retainedCeiling = V3_PAYLOAD_IN_MEMORY_DEVELOPMENT_MAXIMUM_BYTES;
+  const workingReservation = V3_TRANSACTIONAL_SPOOL_RECORD_BYTES;
+  const held = new WeakMap();
+  let finished = false;
+  let retainedBytes = 0;
+  let reservedWorkingBytes = workingReservation;
+  let peakLiveBytes = workingReservation;
+
+  function checkActive() {
+    if (finished) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+  }
+
+  function hold(bytes) {
+    checkActive();
+    requireUnsharedBytes(bytes);
+    if (bytes.byteOffset !== 0
+      || bytes.byteLength !== bytes.buffer.byteLength
+      || bytes.byteLength < 1
+      || bytes.byteLength > V3_TRANSACTIONAL_SPOOL_RECORD_BYTES
+      || held.has(bytes)
+      || bytes.byteLength > retainedCeiling - retainedBytes) {
+      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    }
+    held.set(bytes, { liveBytes: bytes.byteLength, releasedPrefixBytes: 0 });
+    retainedBytes += bytes.byteLength;
+    peakLiveBytes = Math.max(peakLiveBytes, retainedBytes + reservedWorkingBytes);
+    return true;
+  }
+
+  function releasePrefix(bytes, byteLength) {
+    checkActive();
+    const state = held.get(bytes);
+    if (!state
+      || !Number.isSafeInteger(byteLength)
+      || byteLength < 0
+      || byteLength > state.liveBytes) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    if (byteLength > 0) {
+      bytes.fill(0, state.releasedPrefixBytes, state.releasedPrefixBytes + byteLength);
+      state.releasedPrefixBytes += byteLength;
+      state.liveBytes -= byteLength;
+      retainedBytes -= byteLength;
+    }
+    return true;
+  }
+
+  function release(bytes) {
+    if (finished) return false;
+    const state = held.get(bytes);
+    if (state === undefined) return false;
+    wipe(bytes);
+    retainedBytes -= state.liveBytes;
+    held.delete(bytes);
+    return true;
+  }
+
+  function finish() {
+    checkActive();
+    if (retainedBytes !== 0) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    reservedWorkingBytes = 0;
+    finished = true;
+    return true;
+  }
+
+  const diagnostics = Object.freeze({
+    ceilingBytes: retainedCeiling + workingReservation,
+    get liveBytes() { return retainedBytes + reservedWorkingBytes; },
+    maximumRetainedBytes: retainedCeiling,
+    maximumWorkingBytes: workingReservation,
+    get peakLiveBytes() { return peakLiveBytes; },
+  });
+  const tracker = Object.freeze({ diagnostics, finish, hold, release, releasePrefix });
+  PRIVATE_BUFFER_TRACKERS.add(tracker);
+  PRIVATE_BUFFER_TRACKER_STATES.set(tracker, Object.freeze({
+    owns: (bytes) => held.has(bytes),
+  }));
+  return tracker;
+}
+
+export function isExploratoryV3BoundedPrivateBufferTracker(value) {
+  return PRIVATE_BUFFER_TRACKERS.has(value);
+}
+
+function privateBufferTrackerOwns(tracker, bytes) {
+  return PRIVATE_BUFFER_TRACKER_STATES.get(tracker)?.owns(bytes) === true;
 }
 
 function equal(left, right) {
@@ -789,7 +884,12 @@ export async function withExploratoryV3ReconstructedQvplSpoolRecords({
   } catch (error) {
     let cleanupError;
     try { await cleanupState(state); } catch (failure) { cleanupError = failure; }
-    if (cleanupError) throw cleanupError;
+    if (cleanupError) {
+      if (cleanupError !== null && typeof cleanupError === 'object') {
+        SPOOL_CLEANUP_FAILURES.add(cleanupError);
+      }
+      throw cleanupError;
+    }
     throw error;
   } finally { state.inUse = false; }
 }
@@ -1012,8 +1112,54 @@ export async function withExploratoryV3ReconstructedQvplSpoolSource({
 }) {
   spoolState(spool);
   let adapter;
+  let cleanupAttempted = false;
+  let cleanupCompleted = false;
+  let cleanupValidationError;
+  let latchedSourceError;
   let primaryError;
+  let requiredPasses = QVPL_MONOTONIC_SOURCE_PASSES;
   let result;
+
+  function selectAuthenticatedSmallPayloadSchedule(parsedPayload) {
+    if (requiredPasses !== QVPL_MONOTONIC_SOURCE_PASSES
+      || adapter?.passesCompleted !== 1
+      || !isExploratoryV3PayloadFrameSource(parsedPayload)
+      || parsedPayload.source !== adapter.source
+      || parsedPayload.header.plaintextLength
+        > V3_PAYLOAD_IN_MEMORY_DEVELOPMENT_MAXIMUM_BYTES) {
+      failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    }
+    requiredPasses = 2;
+    return true;
+  }
+
+  async function cleanupSource({ requireComplete }) {
+    if (cleanupAttempted) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    cleanupAttempted = true;
+    if (requireComplete) {
+      cleanupValidationError = adapter?.protocolError
+        ?? (adapter?.passesCompleted === requiredPasses
+          ? undefined : new V3M2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+    }
+    let cleanupFailed = false;
+    try { await adapter?.destroy(); } catch (error) {
+      if (SPOOL_CLEANUP_FAILURES.has(error)) cleanupFailed = true;
+      else if (requireComplete && cleanupValidationError === undefined) {
+        cleanupValidationError = error;
+      }
+    }
+    try {
+      const rolledBack = await rollbackExploratoryV3EncryptedTransactionalSpool({ spool });
+      if (rolledBack.rolledBack !== true) cleanupFailed = true;
+    } catch { cleanupFailed = true; }
+    if (cleanupFailed) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    cleanupCompleted = true;
+    if (cleanupValidationError !== undefined) throw cleanupValidationError;
+    return true;
+  }
+
+  const cleanupBeforeCommit = () => cleanupSource({ requireComplete: true });
+
   try {
     if (typeof consume !== 'function'
       || expectedSpoolPurpose !== RECONSTRUCTED_QVPL_SPOOL_PURPOSE) {
@@ -1026,20 +1172,27 @@ export async function withExploratoryV3ReconstructedQvplSpoolSource({
       spool,
     });
     checkV3M2Cancellation(signal);
-    result = await consume(adapter.source);
-    if (adapter.protocolError !== undefined) throw adapter.protocolError;
-    if (adapter.passesCompleted !== QVPL_MONOTONIC_SOURCE_PASSES) {
-      failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
-    }
+    result = await consume(adapter.source, Object.freeze({
+      cleanupBeforeCommit,
+      selectAuthenticatedSmallPayloadSchedule,
+    }));
   } catch (error) { primaryError = error; }
+  if (!cleanupAttempted) latchedSourceError = adapter?.protocolError;
   let cleanupFailed = false;
-  try { await adapter?.destroy(); } catch { cleanupFailed = true; }
-  try {
-    const rolledBack = await rollbackExploratoryV3EncryptedTransactionalSpool({ spool });
-    if (rolledBack.rolledBack !== true) cleanupFailed = true;
-  } catch { cleanupFailed = true; }
+  if (!cleanupAttempted) {
+    try {
+      await cleanupSource({ requireComplete: primaryError === undefined });
+    } catch (error) {
+      if (!cleanupCompleted) cleanupFailed = true;
+      else if (primaryError === undefined) primaryError = error;
+    }
+  } else if (!cleanupCompleted) cleanupFailed = true;
+  if (primaryError === undefined && cleanupValidationError !== undefined) {
+    primaryError = cleanupValidationError;
+  }
+  if (latchedSourceError !== undefined) primaryError = latchedSourceError;
   if (cleanupFailed) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
-  if (signal?.aborted === true
+  if ((primaryError !== undefined && signal?.aborted === true)
     || (primaryError instanceof V3M2Error
       && primaryError.code === V3_M2_ERROR_CODES.CANCELLED)) {
     failV3M2(V3_M2_ERROR_CODES.CANCELLED);
@@ -1163,11 +1316,11 @@ function prepareStage12Representation({
   if (manifestInput.byteLength > V3_QVRP_MANIFEST_MAXIMUM_BYTES) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
-  const manifestBytes = Uint8Array.from(manifestInput);
+  let controlBytes;
   let parsed;
   try {
     parsed = readExploratoryV3RepresentationManifest({
-      bytes: manifestBytes,
+      bytes: manifestInput,
       digestProvider,
       signal,
     });
@@ -1190,32 +1343,79 @@ function prepareStage12Representation({
     let aggregateEntryBytes = 0n;
     for (const entry of entries) aggregateEntryBytes += BigInt(entry.length);
     const expectedTotal = BigInt(V3_QVRP_HEADER_BYTES)
-      + BigInt(manifestBytes.byteLength)
+      + BigInt(manifestInput.byteLength)
       + (8n * BigInt(entries.length))
       + aggregateEntryBytes;
     if (expectedTotal !== totalPlaintextLength) {
       failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
     }
-    const controlBytes = new Uint8Array(V3_QVRP_HEADER_BYTES + manifestBytes.byteLength);
+    controlBytes = new Uint8Array(V3_QVRP_HEADER_BYTES + manifestInput.byteLength);
     controlBytes.set([0x51, 0x56, 0x52, 0x50]);
     const view = new DataView(controlBytes.buffer);
     view.setUint16(4, 1, false);
     view.setUint16(6, 0, false);
-    view.setUint32(8, manifestBytes.byteLength, false);
+    view.setUint32(8, manifestInput.byteLength, false);
     view.setUint32(12, entries.length, false);
     view.setBigUint64(16, aggregateEntryBytes, false);
-    controlBytes.set(manifestBytes, V3_QVRP_HEADER_BYTES);
+    controlBytes.set(manifestInput, V3_QVRP_HEADER_BYTES);
     return {
       aggregateEntryBytes,
       controlBytes,
       entries,
-      manifestBytes,
+      manifestBytes: controlBytes.subarray(V3_QVRP_HEADER_BYTES),
       representationReference: Object.freeze({ ...parsed.reference }),
     };
   } catch (error) {
-    wipe(manifestBytes);
+    wipe(controlBytes);
     throw error;
   }
+}
+
+function prepareStage12MetadataValidation({
+  expectedRepresentationReference,
+  qvrpControlBytes,
+  qvrpValidation,
+  totalPlaintextLength,
+}) {
+  requireUnsharedBytes(qvrpControlBytes);
+  if (!isExploratoryV3MetadataOnlyQvrpValidation(qvrpValidation)
+    || qvrpControlBytes.byteOffset !== 0
+    || qvrpControlBytes.byteLength !== qvrpControlBytes.buffer.byteLength
+    || qvrpControlBytes.byteLength < V3_QVRP_HEADER_BYTES + 1
+    || qvrpControlBytes.byteLength > V3_TRANSACTIONAL_SPOOL_RECORD_BYTES
+    || !equal(qvrpControlBytes.subarray(0, 4), new Uint8Array([0x51, 0x56, 0x52, 0x50]))) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const view = new DataView(qvrpControlBytes.buffer);
+  const manifestLength = view.getUint32(8, false);
+  const entries = Object.freeze(qvrpValidation.manifest.entries.map((entry) => Object.freeze({
+    digest: Object.freeze({ ...entry.digest }),
+    length: entry.length,
+    logicalName: entry.logicalName,
+    mediaType: entry.mediaType,
+  })));
+  const aggregateEntryBytes = BigInt(qvrpValidation.metrics.aggregateEntryBytes);
+  if (view.getUint16(4, false) !== 1
+    || view.getUint16(6, false) !== 0
+    || manifestLength + V3_QVRP_HEADER_BYTES !== qvrpControlBytes.byteLength
+    || view.getUint32(12, false) !== entries.length
+    || view.getBigUint64(16, false) !== aggregateEntryBytes
+    || qvrpValidation.metrics.manifestBytes !== manifestLength
+    || qvrpValidation.metrics.entryCount !== entries.length
+    || qvrpValidation.metrics.streamBytes !== Number(totalPlaintextLength)
+    || BigInt(V3_QVRP_HEADER_BYTES + manifestLength + (8 * entries.length))
+      + aggregateEntryBytes !== totalPlaintextLength
+    || !compareV3TypedReferences(
+      qvrpValidation.representationReference,
+      expectedRepresentationReference,
+    )) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+  return {
+    aggregateEntryBytes,
+    controlBytes: qvrpControlBytes,
+    entries,
+    manifestBytes: qvrpControlBytes.subarray(V3_QVRP_HEADER_BYTES),
+    representationReference: qvrpValidation.representationReference,
+  };
 }
 
 function stage12EntryContext(entry, index) {
@@ -1229,6 +1429,7 @@ function stage12EntryContext(entry, index) {
 }
 
 function createStage12QvrpRouter({
+  borrowPrivateInput = false,
   expected,
   operations,
   signal,
@@ -1293,8 +1494,8 @@ function createStage12QvrpRouter({
   }
 
   async function writeEntry(bytes) {
-    const expectedBytes = Uint8Array.from(bytes);
-    const input = Uint8Array.from(expectedBytes);
+    const expectedBytes = borrowPrivateInput ? bytes : Uint8Array.from(bytes);
+    const input = Uint8Array.from(bytes);
     try {
       const result = await callStaging(() => operations.writeEntry({
         ...state.entryContext,
@@ -1308,7 +1509,10 @@ function createStage12QvrpRouter({
         failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
       }
       state.entryOffset += BigInt(expectedBytes.byteLength);
-    } finally { wipe(expectedBytes, input); }
+    } finally {
+      wipe(input);
+      if (!borrowPrivateInput) wipe(expectedBytes);
+    }
   }
 
   async function write(bytes, recordContext) {
@@ -1320,7 +1524,7 @@ function createStage12QvrpRouter({
       || state.received + BigInt(bytes.byteLength) > totalPlaintextLength) {
       failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
     }
-    const snapshot = Uint8Array.from(bytes);
+    const snapshot = borrowPrivateInput ? bytes : Uint8Array.from(bytes);
     let cursor = 0;
     try {
       while (cursor < snapshot.byteLength) {
@@ -1373,7 +1577,9 @@ function createStage12QvrpRouter({
         failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
       }
       return true;
-    } finally { wipe(snapshot); }
+    } finally {
+      if (!borrowPrivateInput) wipe(snapshot);
+    }
   }
 
   function finish() {
@@ -1429,6 +1635,171 @@ async function commitStage12Publication(operations, transaction, signal) {
   if (result !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
 }
 
+export async function publishExploratoryV3ValidatedQvrpChunks({
+  authorizePublication,
+  cleanupBeforeCommit,
+  digestProvider,
+  expectedRepresentationReference,
+  operations: candidateOperations,
+  privateBufferTracker,
+  qvrpControlBytes,
+  qvrpChunks,
+  qvrpValidation,
+  signal,
+}) {
+  checkV3M2Cancellation(signal);
+  if (typeof authorizePublication !== 'function'
+    || typeof cleanupBeforeCommit !== 'function'
+    || !isExploratoryV3BoundedPrivateBufferTracker(privateBufferTracker)
+    || !isExploratoryV3MetadataOnlyQvrpValidation(qvrpValidation)
+    || !privateBufferTrackerOwns(privateBufferTracker, qvrpControlBytes)) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (!Array.isArray(qvrpChunks) || qvrpChunks.length < 1) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  let totalPlaintextLength = 0;
+  for (const chunk of qvrpChunks) {
+    requireUnsharedBytes(chunk);
+    if (!privateBufferTrackerOwns(privateBufferTracker, chunk)
+      || chunk.byteLength < 1
+      || chunk.byteLength > V3_TRANSACTIONAL_SPOOL_RECORD_BYTES
+      || chunk.byteLength > V3_QVRP_LOCAL_MAXIMUM_BYTES - totalPlaintextLength) {
+      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    }
+    totalPlaintextLength += chunk.byteLength;
+  }
+  if (totalPlaintextLength > V3_QVRP_LOCAL_MAXIMUM_BYTES) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  const operations = normalizeStage12PublicationOperations(candidateOperations);
+  try { assertV3ExploratoryDigestProvider(digestProvider); } catch {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const expected = prepareStage12MetadataValidation({
+    expectedRepresentationReference,
+    qvrpControlBytes,
+    qvrpValidation,
+    totalPlaintextLength: BigInt(totalPlaintextLength),
+  });
+  let committed = false;
+  let router;
+  let sink;
+  let transaction;
+  try {
+    let authorized;
+    try {
+      authorized = await authorizePublication(Object.freeze({
+        aggregateEntryBytes: Number(expected.aggregateEntryBytes),
+        entryCount: expected.entries.length,
+        representationReference: expected.representationReference,
+        stagingKind: 'bounded-authenticated-memory',
+        totalPlaintextLength,
+      }));
+    } catch {
+      if (signal?.aborted === true) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+      failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+    }
+    checkV3M2Cancellation(signal);
+    if (authorized !== true) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+    const acquiredTransaction = await acquireStaging(() => operations.begin({
+      aggregateEntryBytes: expected.aggregateEntryBytes,
+      entryCount: expected.entries.length,
+      representationReference: expected.representationReference,
+      signal,
+    }), signal);
+    if ((typeof acquiredTransaction !== 'object' && typeof acquiredTransaction !== 'function')
+      || acquiredTransaction === null) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    transaction = acquiredTransaction;
+    checkV3M2Cancellation(signal);
+    sink = createExploratoryV3QvrpValidationSink({
+      digestProvider,
+      replayExpectedValidation: {
+        expectedRepresentationReference: expected.representationReference,
+        onControlBuffered: () => privateBufferTracker.release(expected.controlBytes),
+      },
+      signal,
+      totalByteLength: totalPlaintextLength,
+    });
+    router = createStage12QvrpRouter({
+      borrowPrivateInput: true,
+      expected,
+      operations,
+      signal,
+      totalPlaintextLength: BigInt(totalPlaintextLength),
+      transaction,
+    });
+    let offset = 0;
+    let recordIndex = 0;
+
+    async function routeAndValidate(bytes) {
+      if (await router.write(bytes, Object.freeze({
+        currentRecordPlaintextLength: bytes.byteLength,
+        recordIndex,
+        totalPlaintextLength,
+      })) !== true || await sink.write({ bytes, offset, signal }) !== true) {
+        failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+      }
+      offset += bytes.byteLength;
+      recordIndex += 1;
+    }
+
+    await routeAndValidate(expected.controlBytes);
+    let controlBytesToSkip = expected.controlBytes.byteLength;
+    for (const bytes of qvrpChunks) {
+      const skip = Math.min(controlBytesToSkip, bytes.byteLength);
+      controlBytesToSkip -= skip;
+      if (skip < bytes.byteLength) await routeAndValidate(bytes.subarray(skip));
+      privateBufferTracker.release(bytes);
+    }
+    if (controlBytesToSkip !== 0) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+    const validated = await sink.finish({ signal });
+    if (!isExploratoryV3MetadataOnlyQvrpValidation(validated)
+      || !compareV3TypedReferences(
+        validated.representationReference,
+        expected.representationReference,
+      )
+      || router.finish() !== true) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+    if (await sink.rollback() !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    sink = undefined;
+    router.destroy();
+    router = undefined;
+    const finished = await callStaging(() => operations.finish({
+      aggregateEntryBytes: expected.aggregateEntryBytes,
+      entryCount: expected.entries.length,
+      signal,
+      transaction,
+    }), signal);
+    if (finished !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    let cleaned = false;
+    try { cleaned = await cleanupBeforeCommit() === true; } catch (error) {
+      if (error instanceof V3M2Error) throw error;
+      failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    }
+    if (!cleaned) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    checkV3M2Cancellation(signal);
+    await commitStage12Publication(operations, transaction, signal);
+    committed = true;
+    return disabledV3M2Result({
+      cleanupCompletedBeforeCommit: true,
+      committed: true,
+      entryCount: expected.entries.length,
+      representationReference: expected.representationReference,
+      totalPlaintextLength,
+    });
+  } catch (error) {
+    if (transaction !== undefined && !committed
+      && !(await rollbackPublication(operations, transaction))) {
+      failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    }
+    throw error;
+  } finally {
+    try { await sink?.rollback(); } catch { /* parser buffers are best-effort wiped */ }
+    router?.destroy();
+    privateBufferTracker.release(expected.controlBytes);
+  }
+}
+
 export async function publishExploratoryV3ValidatedQvrpSpool({
   authorizePublication,
   digestProvider,
@@ -1478,14 +1849,16 @@ export async function publishExploratoryV3ValidatedQvrpSpool({
     verifyReadContext(state, expectedSourceBindingSha3_512, expectedSpoolPurpose);
     await scanStoredSource(state, { consume: null, decrypt: false, signal });
     await authorizeStage12Publication({ authorizePublication, expected, signal, state });
-    transaction = await acquireStaging(() => operations.begin({
+    const acquiredTransaction = await acquireStaging(() => operations.begin({
       aggregateEntryBytes: expected.aggregateEntryBytes,
       entryCount: expected.entries.length,
       representationReference: expected.representationReference,
       signal,
     }), signal);
-    if ((typeof transaction !== 'object' && typeof transaction !== 'function')
-      || transaction === null) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    if ((typeof acquiredTransaction !== 'object'
+        && typeof acquiredTransaction !== 'function')
+      || acquiredTransaction === null) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    transaction = acquiredTransaction;
     checkV3M2Cancellation(signal);
     sink = createExploratoryV3QvrpValidationSink({
       digestProvider,

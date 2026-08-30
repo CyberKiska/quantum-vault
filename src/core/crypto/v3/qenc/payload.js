@@ -11,6 +11,7 @@ import {
 } from '../m2/common.js';
 import { readExploratoryV3ByteSource } from '../m2/byte-source.js';
 import {
+  createExploratoryV3BoundedPrivateBufferTracker,
   createExploratoryV3EncryptedTransactionalSpool,
   rollbackExploratoryV3EncryptedTransactionalSpool,
 } from '../m2/transactional-spool.js';
@@ -492,6 +493,7 @@ async function* authenticatedPayloadSourceRecords({
   operations,
   signal,
   tee,
+  transferPlaintextOwnership = false,
 }) {
   const rawSha3 = createRawSha3Stream(passState.digestProvider, signal);
   let header;
@@ -516,7 +518,7 @@ async function* authenticatedPayloadSourceRecords({
     });
     for (const record of parsed.records) {
       checkCancelled(signal);
-      const plaintext = await decryptPayloadSourceRecord({
+      let plaintext = await decryptPayloadSourceRecord({
         keys,
         operations,
         parsed,
@@ -538,10 +540,18 @@ async function* authenticatedPayloadSourceRecords({
           } finally { wipe(teeInput); }
         }
         plaintextOffset += plaintext.byteLength;
-        yieldedPlaintext = Uint8Array.from(plaintext);
-        wipe(plaintext);
+        if (transferPlaintextOwnership) {
+          yieldedPlaintext = plaintext;
+          plaintext = undefined;
+        } else {
+          yieldedPlaintext = Uint8Array.from(plaintext);
+          wipe(plaintext);
+        }
         yield yieldedPlaintext;
-      } finally { wipe(plaintext, yieldedPlaintext); }
+      } finally {
+        wipe(plaintext);
+        if (!transferPlaintextOwnership) wipe(yieldedPlaintext);
+      }
     }
     if (plaintextOffset !== parsed.header.plaintextLength) {
       fail(V3_PAYLOAD_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED);
@@ -798,6 +808,219 @@ export async function withExploratoryV3AuthenticatedPayload({
   }
 }
 
+export async function withExploratoryV3AuthenticatedPayloadSource({
+  acquireExpectedManifest,
+  authorizePlaintextRelease,
+  consume,
+  dek,
+  digestProvider,
+  expectedPayloadRef,
+  expectedRepresentationReference,
+  operations: candidateOperations,
+  parsedPayload,
+  signal,
+  testOnlyWorkCounter,
+}) {
+  checkCancelled(signal);
+  requireBytes(dek, 32);
+  if (typeof acquireExpectedManifest !== 'function'
+    || typeof authorizePlaintextRelease !== 'function'
+    || typeof consume !== 'function'
+    || !isExploratoryV3PayloadFrameSource(parsedPayload)
+    || parsedPayload.header.plaintextLength > V3_PAYLOAD_IN_MEMORY_DEVELOPMENT_MAXIMUM_BYTES
+    || (testOnlyWorkCounter !== undefined
+      && (!testOnlyWorkCounter || typeof testOnlyWorkCounter !== 'object'
+        || Array.isArray(testOnlyWorkCounter)))) {
+    fail(V3_PAYLOAD_ERROR_CODES.FORMAT_INVALID);
+  }
+  let identityMatches = false;
+  try { identityMatches = compareV3TypedReferences(parsedPayload.reference, expectedPayloadRef); }
+  catch { fail(V3_PAYLOAD_ERROR_CODES.FORMAT_INVALID); }
+  if (!identityMatches) fail(V3_PAYLOAD_ERROR_CODES.FIXITY_FAILED);
+  const operations = normalizeOperations(candidateOperations);
+  try { assertV3ExploratoryDigestProvider(digestProvider); } catch {
+    if (signal?.aborted) fail(V3_PAYLOAD_ERROR_CODES.CANCELLED);
+    fail(V3_PAYLOAD_ERROR_CODES.FORMAT_INVALID);
+  }
+  const dekSnapshot = Uint8Array.from(dek);
+  const pass = {
+    complete: false,
+    decryptions: 0,
+    digestProvider,
+    rawSha3_512: undefined,
+  };
+  const staged = [];
+  let keys;
+  let parsedSourceSha3_512;
+  let qvrp;
+  let qvrpControlBytes;
+  let qvrpControlByteLength = 0;
+  let sink;
+  const privateBufferTracker = createExploratoryV3BoundedPrivateBufferTracker();
+  let workCounterAttempted = false;
+
+  function releaseBufferedQvrpControl({ byteLength }) {
+    if (qvrpControlByteLength !== 0
+      || !Number.isSafeInteger(byteLength)
+      || byteLength < 1
+      || byteLength > parsedPayload.header.plaintextLength) {
+      fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
+    }
+    let remaining = byteLength;
+    for (const chunk of staged) {
+      const take = Math.min(chunk.byteLength, remaining);
+      privateBufferTracker.releasePrefix(chunk, take);
+      remaining -= take;
+      if (remaining === 0) break;
+    }
+    if (remaining !== 0) fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
+    qvrpControlByteLength = byteLength;
+    return true;
+  }
+
+  function holdRebuiltQvrpControl(bytes) {
+    if (qvrpControlBytes !== undefined) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    privateBufferTracker.hold(bytes);
+    qvrpControlBytes = bytes;
+    return true;
+  }
+
+  function publishWorkCounter() {
+    if (testOnlyWorkCounter === undefined || workCounterAttempted) return;
+    workCounterAttempted = true;
+    try {
+      testOnlyWorkCounter.passOnePayloadDecryptions = pass.decryptions;
+      testOnlyWorkCounter.passTwoPayloadDecryptions = 0;
+      testOnlyWorkCounter.qvrpSpoolCreated = 0;
+      testOnlyWorkCounter.qvrpValidationCompleted = qvrp === undefined ? 0 : 1;
+      testOnlyWorkCounter.retainedPlaintextChunkCount = staged.length;
+      testOnlyWorkCounter.maximumRetainedPlaintextChunkBytes = staged.reduce(
+        (maximum, chunk) => Math.max(maximum, chunk.byteLength),
+        0,
+      );
+      testOnlyWorkCounter.privateBufferAccounting = privateBufferTracker.diagnostics;
+    } catch { failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED); }
+  }
+
+  try {
+    keys = await derivePayloadKeys({
+      dek: dekSnapshot,
+      header: parsedPayload.header,
+      operations,
+      signal,
+    });
+    let offset = 0;
+    for await (const plaintext of authenticatedPayloadSourceRecords({
+      keys,
+      operations,
+      parsed: parsedPayload,
+      passState: pass,
+      signal,
+      transferPlaintextOwnership: true,
+    })) {
+      let accepted = false;
+      try {
+        if (plaintext.byteLength < 1
+          || plaintext.byteLength > V3_PAYLOAD_RECORD_MAXIMUM_BYTES
+          || plaintext.byteLength > parsedPayload.header.plaintextLength - offset) {
+          fail(V3_PAYLOAD_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED);
+        }
+        privateBufferTracker.hold(plaintext);
+        staged.push(plaintext);
+        accepted = true;
+        offset += plaintext.byteLength;
+      } finally {
+        if (!accepted) wipe(plaintext);
+      }
+    }
+    if (offset !== parsedPayload.header.plaintextLength
+      || !pass.complete
+      || !(pass.rawSha3_512 instanceof Uint8Array)) {
+      fail(V3_PAYLOAD_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED);
+    }
+    parsedSourceSha3_512 = parsedPayload.sourceSha3_512;
+    requireBytes(parsedSourceSha3_512, 64);
+    if (!timingSafeEqual(pass.rawSha3_512, parsedSourceSha3_512)) {
+      fail(V3_PAYLOAD_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED);
+    }
+    sink = createExploratoryV3QvrpValidationSink({
+      digestProvider,
+      metadataOnly: {
+        acquireExpectedManifest,
+        expectedRepresentationReference,
+        onControlBuffered: releaseBufferedQvrpControl,
+        onControlRebuilt: holdRebuiltQvrpControl,
+      },
+      signal,
+      totalByteLength: parsedPayload.header.plaintextLength,
+    });
+    offset = 0;
+    for (const bytes of staged) {
+      if (await sink.write({ bytes, offset, signal }) !== true) {
+        failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+      }
+      offset += bytes.byteLength;
+    }
+    qvrp = await sink.finish({ signal });
+    if (!(qvrpControlBytes instanceof Uint8Array)
+      || qvrpControlBytes.byteLength !== qvrpControlByteLength) {
+      failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    }
+    if (await sink.rollback() !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    sink = undefined;
+    let representationMatches = false;
+    try {
+      representationMatches = compareV3TypedReferences(
+        qvrp.representationReference,
+        parsedPayload.header.representationRootRef,
+      );
+    } catch { failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID); }
+    if (!representationMatches) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+    let authorized = false;
+    try {
+      authorized = await authorizePlaintextRelease(Object.freeze({
+        header: parsedPayload.header,
+        payloadReference: parsedPayload.reference,
+        representation: Object.freeze({
+          metrics: qvrp.metrics,
+          representationReference: qvrp.representationReference,
+        }),
+      }));
+    } catch {
+      if (signal?.aborted) fail(V3_PAYLOAD_ERROR_CODES.CANCELLED);
+      fail(V3_PAYLOAD_ERROR_CODES.POLICY_INELIGIBLE);
+    }
+    checkCancelled(signal);
+    if (authorized !== true) fail(V3_PAYLOAD_ERROR_CODES.POLICY_INELIGIBLE);
+    publishWorkCounter();
+    checkCancelled(signal);
+    return await consume(Object.freeze(Array.from(staged)), Object.freeze({
+      payloadAuthenticated: true,
+      payloadReference: parsedPayload.reference,
+      privateBufferTracker,
+      qvrp,
+      qvrpControlBytes,
+      qvrpValidated: true,
+      representationValidated: true,
+      sourceIdentityRevalidated: true,
+    }));
+  } finally {
+    if (!workCounterAttempted) {
+      try { publishWorkCounter(); } catch { /* diagnostic-only failure */ }
+    }
+    try { await sink?.rollback(); } catch { /* parser buffers are best-effort wiped */ }
+    for (const bytes of staged) privateBufferTracker.release(bytes);
+    privateBufferTracker.release(qvrpControlBytes);
+    let trackerFinishError;
+    try { privateBufferTracker.finish(); } catch (error) { trackerFinishError = error; }
+    wipe(dekSnapshot, keys?.encryptionKey, keys?.ivKey, keys?.noncePrefix,
+      parsedSourceSha3_512, pass.rawSha3_512);
+    if (trackerFinishError !== undefined && signal?.aborted !== true) {
+      throw trackerFinishError;
+    }
+  }
+}
+
 export async function withExploratoryV3TwoPassAuthenticatedPayloadSpool({
   consume,
   dek,
@@ -852,6 +1075,19 @@ export async function withExploratoryV3TwoPassAuthenticatedPayloadSpool({
   let parsedSourceSha3_512;
   let cleanupFailed = false;
   let consumeSourceBinding;
+  let workCounterAttempted = false;
+  let workCounterPublished = false;
+
+  function publishWorkCounter() {
+    if (testOnlyWorkCounter === undefined || workCounterAttempted) return;
+    workCounterAttempted = true;
+    testOnlyWorkCounter.passOnePayloadDecryptions = passOne.decryptions;
+    testOnlyWorkCounter.passTwoPayloadDecryptions = passTwo.decryptions;
+    testOnlyWorkCounter.qvrpSpoolCreated = spool === undefined ? 0 : 1;
+    testOnlyWorkCounter.qvrpValidationCompleted = qvrp === undefined ? 0 : 1;
+    workCounterPublished = true;
+  }
+
   try {
     keys = await derivePayloadKeys({
       dek: dekSnapshot,
@@ -922,6 +1158,8 @@ export async function withExploratoryV3TwoPassAuthenticatedPayloadSpool({
     if (!representationMatches) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
     if (spoolError !== undefined) throw spoolError;
     consumeSourceBinding = Uint8Array.from(passOne.rawSha3_512);
+    publishWorkCounter();
+    checkCancelled(signal);
     result = await consume(spool, Object.freeze({
       payloadAuthenticated: true,
       payloadReference: parsedPayload.reference,
@@ -944,11 +1182,8 @@ export async function withExploratoryV3TwoPassAuthenticatedPayloadSpool({
       if (await sink.rollback() !== true) cleanupFailed = true;
     } catch { cleanupFailed = true; }
   }
-  if (testOnlyWorkCounter !== undefined) {
-    testOnlyWorkCounter.passOnePayloadDecryptions = passOne.decryptions;
-    testOnlyWorkCounter.passTwoPayloadDecryptions = passTwo.decryptions;
-    testOnlyWorkCounter.qvrpSpoolCreated = spool === undefined ? 0 : 1;
-    testOnlyWorkCounter.qvrpValidationCompleted = qvrp === undefined ? 0 : 1;
+  if (!workCounterPublished && !workCounterAttempted) {
+    try { publishWorkCounter(); } catch (error) { primaryError ??= error; }
   }
   wipe(consumeSourceBinding, dekSnapshot, keys?.encryptionKey, keys?.ivKey, keys?.noncePrefix,
     parsedSourceSha3_512, passOne.rawSha3_512, passTwo.rawSha3_512);

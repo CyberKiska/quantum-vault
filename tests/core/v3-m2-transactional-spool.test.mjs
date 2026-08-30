@@ -375,6 +375,69 @@ test('monotonic spool source supports exactly three complete partial-read passes
   plaintext.fill(0);
 });
 
+test('cleanup-before-commit is one-shot and destroys the spool before it returns', async () => {
+  const testHarness = harness();
+  const plaintext = new Uint8Array(64).fill(0x4d);
+  const spool = await createSpool(testHarness, plaintext);
+  const result = await withExploratoryV3ReconstructedQvplSpoolSource({
+    consume: async (source, { cleanupBeforeCommit }) => {
+      for (let pass = 0; pass < 3; pass += 1) {
+        const recovered = await readMonotonicPass(source, [64]);
+        recovered.fill(0);
+      }
+      assert.equal(testHarness.stores[0].removed, false);
+      assert.equal(await cleanupBeforeCommit(), true);
+      assert.equal(testHarness.stores[0].removed, true);
+      await assert.rejects(cleanupBeforeCommit(), m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+      return 'safe-to-commit';
+    },
+    expectedSourceBindingSha3_512: SOURCE_BINDING,
+    expectedSpoolPurpose: PURPOSE,
+    spool,
+  });
+  assert.equal(result, 'safe-to-commit');
+  assertDestroyedAndWiped(testHarness);
+  plaintext.fill(0);
+});
+
+test('cleanup-before-commit rejects incomplete work even if the consumer swallows the error', async () => {
+  const testHarness = harness();
+  const spool = await createSpool(testHarness, new Uint8Array(64).fill(0x74));
+  await assert.rejects(withExploratoryV3ReconstructedQvplSpoolSource({
+    consume: async (source, { cleanupBeforeCommit }) => {
+      const recovered = await readMonotonicPass(source, [64]);
+      recovered.fill(0);
+      await assert.rejects(cleanupBeforeCommit(), m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+      return 'must-not-escape';
+    },
+    expectedSourceBindingSha3_512: SOURCE_BINDING,
+    expectedSpoolPurpose: PURPOSE,
+    spool,
+  }), m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+  assertDestroyedAndWiped(testHarness);
+});
+
+test('cleanup-before-commit preserves cancellation after three complete passes', async () => {
+  const controller = new AbortController();
+  const testHarness = harness();
+  const spool = await createSpool(testHarness, new Uint8Array(64).fill(0x83));
+  await assert.rejects(withExploratoryV3ReconstructedQvplSpoolSource({
+    consume: async (source, { cleanupBeforeCommit }) => {
+      for (let pass = 0; pass < 3; pass += 1) {
+        const recovered = await readMonotonicPass(source, [64]);
+        recovered.fill(0);
+      }
+      controller.abort();
+      await cleanupBeforeCommit();
+    },
+    expectedSourceBindingSha3_512: SOURCE_BINDING,
+    expectedSpoolPurpose: PURPOSE,
+    signal: controller.signal,
+    spool,
+  }), m2Error(V3_M2_ERROR_CODES.CANCELLED));
+  assertDestroyedAndWiped(testHarness);
+});
+
 test('monotonic spool source rejects skips, overlaps, incomplete work, and a fourth pass', async () => {
   const cases = [
     {
