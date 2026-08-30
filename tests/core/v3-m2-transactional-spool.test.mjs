@@ -75,6 +75,9 @@ function aesDecrypt({ aad, ciphertext, key, nonce, tag }) {
 function harness({
   encryptMutation,
   maxReadChunk,
+  onCreate,
+  onDecrypt,
+  onRandom,
   onRead,
   onWrite,
   quarantineFails = false,
@@ -109,6 +112,7 @@ function harness({
       };
       stores.push(store);
       events.push('store-create');
+      onCreate?.({ store });
       return store;
     },
     decryptRecord: async (input) => {
@@ -116,6 +120,7 @@ function harness({
       providerKeyInputs.push(input.key);
       const output = aesDecrypt(input);
       providerPlaintextInputs.push(output);
+      onDecrypt?.({ output });
       return output;
     },
     encryptRecord: async (input) => {
@@ -145,6 +150,7 @@ function harness({
       assert.equal(bytes, 40);
       const output = Uint8Array.from(randomMaterial);
       randomOutputs.push(output);
+      onRandom?.({ output });
       return output;
     },
     readStore: async ({ length, offset, store }) => {
@@ -741,6 +747,43 @@ test('cancellation stops new work and cleanup ignores the cancelled work signal'
   assert.equal(testHarness.stores[0].removed, true);
 });
 
+test('cancellation after resource acquisition preserves cleanup ownership', async () => {
+  {
+    const controller = new AbortController();
+    const testHarness = harness({ onRandom: () => controller.abort() });
+    await assert.rejects(createSpool(testHarness, new Uint8Array(32).fill(0x61), {
+      signal: controller.signal,
+    }), m2Error(V3_M2_ERROR_CODES.CANCELLED));
+    assert.equal(testHarness.counters.create, 0);
+    assert.equal(testHarness.randomOutputs.length, 1);
+    assert.ok(testHarness.randomOutputs[0].every((byte) => byte === 0));
+  }
+  {
+    const controller = new AbortController();
+    const testHarness = harness({ onCreate: () => controller.abort() });
+    await assert.rejects(createSpool(testHarness, new Uint8Array(32).fill(0x62), {
+      signal: controller.signal,
+    }), m2Error(V3_M2_ERROR_CODES.CANCELLED));
+    assert.equal(testHarness.counters.create, 1);
+    assert.equal(testHarness.counters.remove, 1);
+    assert.equal(testHarness.stores[0].removed, true);
+    assert.ok(testHarness.randomOutputs[0].every((byte) => byte === 0));
+  }
+  {
+    const controller = new AbortController();
+    const testHarness = harness({ onDecrypt: () => controller.abort() });
+    const spool = await createSpool(testHarness, new Uint8Array(32).fill(0x63));
+    await assert.rejects(readSpool(spool, { signal: controller.signal }),
+      m2Error(V3_M2_ERROR_CODES.CANCELLED));
+    assert.equal(testHarness.counters.decrypt, 1);
+    assert.equal(testHarness.counters.remove, 1);
+    assert.equal(testHarness.stores[0].removed, true);
+    assert.ok(testHarness.providerPlaintextInputs.every(
+      (bytes) => bytes.every((byte) => byte === 0),
+    ));
+  }
+});
+
 test('maximum geometry remains one-record bounded when cancellation follows record zero', async () => {
   const controller = new AbortController();
   const testHarness = harness();
@@ -792,6 +835,7 @@ test('removal falls back to encrypted quarantine and dual cleanup failure stays 
 
 function outputSinkHarness({
   commitFails = false,
+  onBegin,
   onCommit,
   onWrite,
   rollbackFails = false,
@@ -803,6 +847,7 @@ function outputSinkHarness({
       events.push('sink-begin');
       const sink = { chunks: [], committed: false, expectedByteLength, rolledBack: false };
       sinks.push(sink);
+      onBegin?.({ sink });
       return {
         commit: async (context) => {
           events.push('sink-commit');
@@ -876,6 +921,23 @@ test('publication denial, write/cancellation, cleanup, and commit failures never
       spool,
     }), m2Error(V3_M2_ERROR_CODES.POLICY_INELIGIBLE));
     assert.equal(output.sinks.length, 0);
+    assert.equal(testHarness.stores[0].removed, true);
+  }
+  {
+    const controller = new AbortController();
+    const testHarness = harness();
+    const spool = await createSpool(testHarness, new Uint8Array(32));
+    const output = outputSinkHarness({ onBegin: () => controller.abort() });
+    await assert.rejects(publishExploratoryV3ReconstructedQvplSpool({
+      authorizePublication: async () => true,
+      expectedSourceBindingSha3_512: SOURCE_BINDING,
+      expectedSpoolPurpose: PURPOSE,
+      operations: output.operations,
+      signal: controller.signal,
+      spool,
+    }), m2Error(V3_M2_ERROR_CODES.CANCELLED));
+    assert.equal(output.sinks[0].committed, false);
+    assert.equal(output.sinks[0].rolledBack, true);
     assert.equal(testHarness.stores[0].removed, true);
   }
   {

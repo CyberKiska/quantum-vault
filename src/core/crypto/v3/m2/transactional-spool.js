@@ -1,4 +1,5 @@
 import { timingSafeEqual } from '../../bytes.js';
+import { compareV3TypedReferences } from '../digest-profile.js';
 import { assertV3ExploratoryDigestProvider } from '../providers/digest-operation.js';
 import {
   V3_LOCAL_ROLLBACK_SPOOL_LIMITS,
@@ -14,6 +15,13 @@ import {
   requireUnsharedBytes,
 } from './common.js';
 import { defineExploratoryV3MonotonicByteSource } from './byte-source.js';
+import {
+  V3_QVRP_HEADER_BYTES,
+  V3_QVRP_LOCAL_MAXIMUM_BYTES,
+  V3_QVRP_MANIFEST_MAXIMUM_BYTES,
+  createExploratoryV3QvrpValidationSink,
+  readExploratoryV3RepresentationManifest,
+} from './qvrp.js';
 
 export const V3_TRANSACTIONAL_SPOOL_STATUS = 'exploratory-disabled';
 export const V3_TRANSACTIONAL_SPOOL_RECORD_BYTES = Number(
@@ -21,6 +29,7 @@ export const V3_TRANSACTIONAL_SPOOL_RECORD_BYTES = Number(
 );
 const RECONSTRUCTED_QVPL_SPOOL_PURPOSE =
   'reconstructed-qvpl-before-payload-authentication';
+const VALIDATED_QVRP_SPOOL_PURPOSE = 'validated-qvrp-before-stage12-release';
 
 const SPOOL_OPERATION_FIELDS = Object.freeze([
   'conformingBytesEnabled', 'createStore', 'decryptRecord', 'encryptRecord', 'finishStore',
@@ -30,6 +39,11 @@ const SPOOL_OPERATION_FIELDS = Object.freeze([
 const PUBLICATION_OPERATION_FIELDS = Object.freeze([
   'begin', 'commit', 'conformingBytesEnabled', 'finish', 'operationallyEnabled',
   'productionEligible', 'releaseEligible', 'rollback', 'status', 'write',
+]);
+const STAGE12_PUBLICATION_OPERATION_FIELDS = Object.freeze([
+  'begin', 'beginEntry', 'commit', 'conformingBytesEnabled', 'finish', 'finishEntry',
+  'operationallyEnabled', 'productionEligible', 'releaseEligible', 'rollback', 'status',
+  'writeEntry',
 ]);
 const SPOOLS = new WeakMap();
 
@@ -151,6 +165,30 @@ export function defineExploratoryV3StagedPublicationFromOutputSink({ createSink 
   });
 }
 
+export function defineExploratoryV3Stage12QvrpPublicationOperations({
+  begin,
+  beginEntry,
+  commit,
+  finish,
+  finishEntry,
+  rollback,
+  writeEntry,
+}) {
+  if ([begin, beginEntry, commit, finish, finishEntry, rollback, writeEntry]
+    .some((operation) => typeof operation !== 'function')) {
+    throw new TypeError('V3 Stage-12 QVRP publication operations must be functions');
+  }
+  return disabledContract({
+    begin,
+    beginEntry,
+    commit,
+    finish,
+    finishEntry,
+    rollback,
+    writeEntry,
+  });
+}
+
 function normalizeSpoolOperations(operations) {
   exactKeys(operations, SPOOL_OPERATION_FIELDS);
   if (operations.status !== V3_TRANSACTIONAL_SPOOL_STATUS
@@ -177,6 +215,22 @@ function normalizePublicationOperations(operations) {
     || operations.releaseEligible !== false
     || [operations.begin, operations.commit, operations.finish, operations.rollback,
       operations.write].some((operation) => typeof operation !== 'function')) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  return operations;
+}
+
+function normalizeStage12PublicationOperations(operations) {
+  exactKeys(operations, STAGE12_PUBLICATION_OPERATION_FIELDS);
+  if (operations.status !== V3_TRANSACTIONAL_SPOOL_STATUS
+    || operations.conformingBytesEnabled !== false
+    || operations.operationallyEnabled !== false
+    || operations.productionEligible !== false
+    || operations.releaseEligible !== false
+    || [
+      operations.begin, operations.beginEntry, operations.commit, operations.finish,
+      operations.finishEntry, operations.rollback, operations.writeEntry,
+    ].some((operation) => typeof operation !== 'function')) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
   return operations;
@@ -282,6 +336,24 @@ async function callStaging(operation, signal) {
   }
 }
 
+// Resource-producing operations must transfer ownership before cancellation is
+// observed.  Callers assign the result, then poll the signal inside a cleanup-
+// protected scope.  Using callStaging() here would lose a returned key, store,
+// plaintext buffer, or transaction if the signal became aborted while the
+// provider operation was resolving.
+async function acquireStaging(operation, signal) {
+  checkV3M2Cancellation(signal);
+  try {
+    return await operation();
+  } catch (error) {
+    if (signal?.aborted === true
+      || (error instanceof V3M2Error && error.code === V3_M2_ERROR_CODES.CANCELLED)) {
+      failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+    }
+    failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+  }
+}
+
 function createDigestStream(digestProvider, signal) {
   try {
     return digestProvider.createStream({ signal });
@@ -365,13 +437,14 @@ async function encryptAndStoreRecord(state, plaintext, recordIndex, digestStream
   let ciphertext;
   let tag;
   try {
-    encrypted = await callStaging(() => state.operations.encryptRecord({
+    encrypted = await acquireStaging(() => state.operations.encryptRecord({
       aad,
       key: keyInput,
       nonce,
       plaintext: plaintextInput,
       signal,
     }), signal);
+    checkV3M2Cancellation(signal);
     exactKeys(encrypted, ['ciphertext', 'tag'], V3_M2_ERROR_CODES.STAGING_FAILED);
     ciphertext = snapshotBytes(
       encrypted.ciphertext,
@@ -492,12 +565,16 @@ export async function createExploratoryV3EncryptedTransactionalSpool({
   let store;
   let state;
   try {
-    randomOutput = await callStaging(() => operations.randomBytes({ bytes: 40, signal }), signal);
+    randomOutput = await acquireStaging(
+      () => operations.randomBytes({ bytes: 40, signal }), signal,
+    );
+    checkV3M2Cancellation(signal);
     randomMaterial = snapshotBytes(randomOutput, 40, V3_M2_ERROR_CODES.STAGING_FAILED);
-    store = await callStaging(() => operations.createStore({ signal }), signal);
+    store = await acquireStaging(() => operations.createStore({ signal }), signal);
     if ((typeof store !== 'object' && typeof store !== 'function') || store === null) {
       failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
     }
+    checkV3M2Cancellation(signal);
     state = {
       ...geometry,
       destroyed: false,
@@ -632,7 +709,7 @@ async function scanStoredSource(state, { consume, decrypt, signal }) {
         let plaintext;
         let consumeInput;
         try {
-          decryptedOutput = await callStaging(() => state.operations.decryptRecord({
+          decryptedOutput = await acquireStaging(() => state.operations.decryptRecord({
             aad,
             ciphertext: ciphertextInput,
             key: keyInput,
@@ -640,6 +717,7 @@ async function scanStoredSource(state, { consume, decrypt, signal }) {
             signal,
             tag: tagInput,
           }), signal);
+          checkV3M2Cancellation(signal);
           plaintext = snapshotBytes(
             decryptedOutput, expectedLength, V3_M2_ERROR_CODES.STAGING_FAILED,
           );
@@ -1028,12 +1106,13 @@ export async function publishExploratoryV3ReconstructedQvplSpool({
     } catch { failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE); }
     checkV3M2Cancellation(signal);
     if (authorized !== true) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
-    transaction = await callStaging(() => operations.begin({
+    transaction = await acquireStaging(() => operations.begin({
       expectedByteLength: state.totalPlaintextLength,
       signal,
     }), signal);
     if ((typeof transaction !== 'object' && typeof transaction !== 'function')
       || transaction === null) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    checkV3M2Cancellation(signal);
     await scanStoredSource(state, {
       consume: async (bytes, context) => {
         const result = await callStaging(
@@ -1070,4 +1149,410 @@ export async function publishExploratoryV3ReconstructedQvplSpool({
     if (cleanupFailed || rollbackFailed) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
     throw error;
   } finally { state.inUse = false; }
+}
+
+function prepareStage12Representation({
+  digestProvider,
+  expectedManifestBytes: manifestInput,
+  expectedRepresentationReference,
+  signal,
+  totalPlaintextLength,
+}) {
+  requireUnsharedBytes(manifestInput);
+  if (manifestInput.byteLength < 1) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  if (manifestInput.byteLength > V3_QVRP_MANIFEST_MAXIMUM_BYTES) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  const manifestBytes = Uint8Array.from(manifestInput);
+  let parsed;
+  try {
+    parsed = readExploratoryV3RepresentationManifest({
+      bytes: manifestBytes,
+      digestProvider,
+      signal,
+    });
+    let referenceMatches = false;
+    try {
+      referenceMatches = compareV3TypedReferences(
+        parsed.reference,
+        expectedRepresentationReference,
+      );
+    } catch {
+      failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    }
+    if (!referenceMatches) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+    const entries = Object.freeze(parsed.manifest.entries.map((entry) => Object.freeze({
+      digest: Object.freeze({ ...entry.digest }),
+      length: entry.length,
+      logicalName: entry.logicalName,
+      mediaType: entry.mediaType,
+    })));
+    let aggregateEntryBytes = 0n;
+    for (const entry of entries) aggregateEntryBytes += BigInt(entry.length);
+    const expectedTotal = BigInt(V3_QVRP_HEADER_BYTES)
+      + BigInt(manifestBytes.byteLength)
+      + (8n * BigInt(entries.length))
+      + aggregateEntryBytes;
+    if (expectedTotal !== totalPlaintextLength) {
+      failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+    }
+    const controlBytes = new Uint8Array(V3_QVRP_HEADER_BYTES + manifestBytes.byteLength);
+    controlBytes.set([0x51, 0x56, 0x52, 0x50]);
+    const view = new DataView(controlBytes.buffer);
+    view.setUint16(4, 1, false);
+    view.setUint16(6, 0, false);
+    view.setUint32(8, manifestBytes.byteLength, false);
+    view.setUint32(12, entries.length, false);
+    view.setBigUint64(16, aggregateEntryBytes, false);
+    controlBytes.set(manifestBytes, V3_QVRP_HEADER_BYTES);
+    return {
+      aggregateEntryBytes,
+      controlBytes,
+      entries,
+      manifestBytes,
+      representationReference: Object.freeze({ ...parsed.reference }),
+    };
+  } catch (error) {
+    wipe(manifestBytes);
+    throw error;
+  }
+}
+
+function stage12EntryContext(entry, index) {
+  return Object.freeze({
+    expectedByteLength: BigInt(entry.length),
+    index,
+    logicalName: entry.logicalName,
+    mediaType: entry.mediaType,
+    representationEntryReference: entry.digest,
+  });
+}
+
+function createStage12QvrpRouter({
+  expected,
+  operations,
+  signal,
+  totalPlaintextLength,
+  transaction,
+}) {
+  const state = {
+    controlOffset: 0,
+    entryContext: undefined,
+    entryIndex: 0,
+    entryOffset: 0n,
+    entryPrefix: new Uint8Array(8),
+    entryPrefixOffset: 0,
+    entryTransaction: undefined,
+    phase: 'control',
+    received: 0n,
+  };
+
+  async function finishEntry() {
+    const result = await callStaging(() => operations.finishEntry({
+      ...state.entryContext,
+      entryTransaction: state.entryTransaction,
+      signal,
+      transaction,
+    }), signal);
+    if (result !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    state.entryIndex += 1;
+    state.entryContext = undefined;
+    state.entryOffset = 0n;
+    state.entryTransaction = undefined;
+    if (state.entryIndex === expected.entries.length) {
+      state.phase = 'done';
+    } else {
+      state.entryPrefix.fill(0);
+      state.entryPrefixOffset = 0;
+      state.phase = 'entry-prefix';
+    }
+  }
+
+  async function beginEntry() {
+    const entry = expected.entries[state.entryIndex];
+    const declared = new DataView(
+      state.entryPrefix.buffer,
+      state.entryPrefix.byteOffset,
+      state.entryPrefix.byteLength,
+    ).getBigUint64(0, false);
+    if (declared !== BigInt(entry.length)) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    state.entryPrefix.fill(0);
+    state.entryPrefixOffset = 0;
+    state.entryContext = stage12EntryContext(entry, state.entryIndex);
+    state.entryTransaction = await acquireStaging(() => operations.beginEntry({
+      ...state.entryContext,
+      signal,
+      transaction,
+    }), signal);
+    if ((typeof state.entryTransaction !== 'object'
+        && typeof state.entryTransaction !== 'function')
+      || state.entryTransaction === null) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    checkV3M2Cancellation(signal);
+    state.phase = 'entry-body';
+    if (entry.length === 0) await finishEntry();
+  }
+
+  async function writeEntry(bytes) {
+    const expectedBytes = Uint8Array.from(bytes);
+    const input = Uint8Array.from(expectedBytes);
+    try {
+      const result = await callStaging(() => operations.writeEntry({
+        ...state.entryContext,
+        bytes: input,
+        entryTransaction: state.entryTransaction,
+        offset: state.entryOffset,
+        signal,
+        transaction,
+      }), signal);
+      if (result !== true || !equal(input, expectedBytes)) {
+        failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+      }
+      state.entryOffset += BigInt(expectedBytes.byteLength);
+    } finally { wipe(expectedBytes, input); }
+  }
+
+  async function write(bytes, recordContext) {
+    checkV3M2Cancellation(signal);
+    requireUnsharedBytes(bytes);
+    if (!recordContext || typeof recordContext !== 'object'
+      || recordContext.currentRecordPlaintextLength !== bytes.byteLength
+      || recordContext.totalPlaintextLength !== Number(totalPlaintextLength)
+      || state.received + BigInt(bytes.byteLength) > totalPlaintextLength) {
+      failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    }
+    const snapshot = Uint8Array.from(bytes);
+    let cursor = 0;
+    try {
+      while (cursor < snapshot.byteLength) {
+        checkV3M2Cancellation(signal);
+        if (state.phase === 'done') failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+        if (state.phase === 'control') {
+          const take = Math.min(
+            snapshot.byteLength - cursor,
+            expected.controlBytes.byteLength - state.controlOffset,
+          );
+          const actual = snapshot.subarray(cursor, cursor + take);
+          const wanted = expected.controlBytes.subarray(
+            state.controlOffset,
+            state.controlOffset + take,
+          );
+          if (!equal(actual, wanted)) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+          state.controlOffset += take;
+          state.received += BigInt(take);
+          cursor += take;
+          if (state.controlOffset === expected.controlBytes.byteLength) {
+            state.phase = 'entry-prefix';
+          }
+          continue;
+        }
+        if (state.phase === 'entry-prefix') {
+          const take = Math.min(snapshot.byteLength - cursor, 8 - state.entryPrefixOffset);
+          state.entryPrefix.set(
+            snapshot.subarray(cursor, cursor + take),
+            state.entryPrefixOffset,
+          );
+          state.entryPrefixOffset += take;
+          state.received += BigInt(take);
+          cursor += take;
+          if (state.entryPrefixOffset === 8) await beginEntry();
+          continue;
+        }
+        if (state.phase === 'entry-body') {
+          const remaining = BigInt(expected.entries[state.entryIndex].length) - state.entryOffset;
+          const take = Number(remaining > BigInt(snapshot.byteLength - cursor)
+            ? BigInt(snapshot.byteLength - cursor) : remaining);
+          if (take < 1) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+          await writeEntry(snapshot.subarray(cursor, cursor + take));
+          state.received += BigInt(take);
+          cursor += take;
+          if (state.entryOffset === BigInt(expected.entries[state.entryIndex].length)) {
+            await finishEntry();
+          }
+          continue;
+        }
+        failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+      }
+      return true;
+    } finally { wipe(snapshot); }
+  }
+
+  function finish() {
+    checkV3M2Cancellation(signal);
+    return state.phase === 'done'
+      && state.received === totalPlaintextLength
+      && state.entryIndex === expected.entries.length
+      && state.entryTransaction === undefined;
+  }
+
+  function destroy() {
+    wipe(state.entryPrefix);
+    state.entryContext = undefined;
+    state.entryTransaction = undefined;
+  }
+
+  return Object.freeze({ destroy, finish, write });
+}
+
+async function authorizeStage12Publication({
+  authorizePublication,
+  expected,
+  signal,
+  state,
+}) {
+  let authorized;
+  try {
+    authorized = await authorizePublication(Object.freeze({
+      aggregateEntryBytes: Number(expected.aggregateEntryBytes),
+      entryCount: expected.entries.length,
+      representationReference: expected.representationReference,
+      spoolPurpose: state.spoolPurpose,
+      totalPlaintextLength: Number(state.totalPlaintextLength),
+    }));
+  } catch {
+    if (signal?.aborted === true) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+    failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+  }
+  checkV3M2Cancellation(signal);
+  if (authorized !== true) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+}
+
+async function commitStage12Publication(operations, transaction, signal) {
+  checkV3M2Cancellation(signal);
+  let result;
+  try {
+    // This is the irreversible boundary. A conforming operation must never throw
+    // after making the transaction visible, and cancellation is no longer observed.
+    result = await operations.commit({ transaction });
+  } catch {
+    failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+  }
+  if (result !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+}
+
+export async function publishExploratoryV3ValidatedQvrpSpool({
+  authorizePublication,
+  digestProvider,
+  expectedManifestBytes,
+  expectedRepresentationReference,
+  expectedSourceBindingSha3_512,
+  expectedSpoolPurpose,
+  operations: candidateOperations,
+  signal,
+  spool,
+}) {
+  checkV3M2Cancellation(signal);
+  if (typeof authorizePublication !== 'function'
+    || expectedSpoolPurpose !== VALIDATED_QVRP_SPOOL_PURPOSE) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const operations = normalizeStage12PublicationOperations(candidateOperations);
+  const state = spoolState(spool);
+  if (state.totalPlaintextLength <= BigInt(V3_QVRP_LOCAL_MAXIMUM_BYTES)) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (state.inUse) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+  let expected;
+  try {
+    try { assertV3ExploratoryDigestProvider(digestProvider); } catch {
+      failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    }
+    expected = prepareStage12Representation({
+      digestProvider,
+      expectedManifestBytes,
+      expectedRepresentationReference,
+      signal,
+      totalPlaintextLength: state.totalPlaintextLength,
+    });
+  } catch (error) {
+    if (!state.destroyed) {
+      try { await cleanupState(state); } catch { failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED); }
+    }
+    throw error;
+  }
+  state.inUse = true;
+  let committed = false;
+  let router;
+  let sink;
+  let transaction;
+  try {
+    verifyReadContext(state, expectedSourceBindingSha3_512, expectedSpoolPurpose);
+    await scanStoredSource(state, { consume: null, decrypt: false, signal });
+    await authorizeStage12Publication({ authorizePublication, expected, signal, state });
+    transaction = await acquireStaging(() => operations.begin({
+      aggregateEntryBytes: expected.aggregateEntryBytes,
+      entryCount: expected.entries.length,
+      representationReference: expected.representationReference,
+      signal,
+    }), signal);
+    if ((typeof transaction !== 'object' && typeof transaction !== 'function')
+      || transaction === null) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    checkV3M2Cancellation(signal);
+    sink = createExploratoryV3QvrpValidationSink({
+      digestProvider,
+      signal,
+      totalByteLength: state.totalPlaintextLength,
+    });
+    router = createStage12QvrpRouter({
+      expected,
+      operations,
+      signal,
+      totalPlaintextLength: state.totalPlaintextLength,
+      transaction,
+    });
+    let offset = 0;
+    await scanStoredSource(state, {
+      consume: async (bytes, context) => {
+        const validated = await sink.write({ bytes, offset, signal });
+        if (validated !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+        const routed = await router.write(bytes, context);
+        if (routed !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+        offset += bytes.byteLength;
+      },
+      decrypt: true,
+      signal,
+    });
+    const validated = await sink.finish({ signal });
+    const actualManifestBytes = validated.manifestBytes;
+    try {
+      if (!equal(actualManifestBytes, expected.manifestBytes)
+        || !compareV3TypedReferences(
+          validated.representationReference,
+          expected.representationReference,
+        )
+        || router.finish() !== true) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+    } finally { wipe(actualManifestBytes); }
+    const finished = await callStaging(() => operations.finish({
+      aggregateEntryBytes: expected.aggregateEntryBytes,
+      entryCount: expected.entries.length,
+      signal,
+      transaction,
+    }), signal);
+    if (finished !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    await cleanupState(state);
+    await commitStage12Publication(operations, transaction, signal);
+    committed = true;
+    return disabledV3M2Result({
+      cleanupCompletedBeforeCommit: true,
+      committed: true,
+      entryCount: expected.entries.length,
+      representationReference: expected.representationReference,
+      totalPlaintextLength: Number(state.totalPlaintextLength),
+    });
+  } catch (error) {
+    let cleanupFailed = false;
+    let rollbackFailed = false;
+    if (transaction !== undefined && !committed) {
+      rollbackFailed = !(await rollbackPublication(operations, transaction));
+    }
+    if (!state.destroyed) {
+      try { await cleanupState(state); } catch { cleanupFailed = true; }
+    }
+    if (cleanupFailed || rollbackFailed) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    throw error;
+  } finally {
+    try { await sink?.rollback(); } catch { /* parser buffers are best-effort wiped */ }
+    router?.destroy();
+    wipe(expected.controlBytes, expected.manifestBytes);
+    state.inUse = false;
+  }
 }
