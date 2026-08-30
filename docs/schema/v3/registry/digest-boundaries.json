@@ -149,10 +149,20 @@
       "specifier": "@noble/post-quantum/ml-kem.js"
     },
     {
+      "algorithm": "sha3-256",
+      "class": "standardized-pqc-internal",
+      "detector": "injected-create-hash",
+      "expectedOccurrences": 1,
+      "path": "src/core/crypto/v3/providers/node-native.js",
+      "primitive": "FIPS 203 SHA3-256 H(ek)",
+      "purpose": "Exact-runtime exploratory ML-KEM decapsulation-key validation only",
+      "receiver": "cryptoModule"
+    },
+    {
       "algorithm": "sha3-512",
       "class": "qv-core-creation-digest",
       "detector": "injected-create-hash",
-      "expectedOccurrences": 4,
+      "expectedOccurrences": 5,
       "path": "src/core/crypto/v3/providers/node-native.js",
       "primitive": "Node.js/OpenSSL SHA3-512",
       "purpose": "Exact-runtime exploratory native provider KAT, one-shot, and streaming operations",
