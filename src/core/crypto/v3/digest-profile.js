@@ -426,6 +426,7 @@ export async function digestExploratoryV3HashFrameStreaming({
         try {
           next = await iterator.next();
         } catch {
+          assertNotCancelled(signal);
           fail(V3_DIGEST_ERROR_CODES.INVALID_FRAME);
         }
         assertNotCancelled(signal);
