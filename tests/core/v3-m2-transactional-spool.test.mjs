@@ -11,6 +11,7 @@ import {
   V3_M2_ERROR_CODES,
   V3M2Error,
 } from '../../src/core/crypto/v3/m2/common.js';
+import { readExploratoryV3ByteSource } from '../../src/core/crypto/v3/m2/byte-source.js';
 import {
   V3_TRANSACTIONAL_SPOOL_RECORD_BYTES,
   createExploratoryV3EncryptedTransactionalSpool,
@@ -18,6 +19,7 @@ import {
   defineExploratoryV3TransactionalSpoolOperations,
   publishExploratoryV3EncryptedTransactionalSpool,
   rollbackExploratoryV3EncryptedTransactionalSpool,
+  withExploratoryV3EncryptedTransactionalSpoolMonotonicSource,
   withExploratoryV3EncryptedTransactionalSpoolRecords,
 } from '../../src/core/crypto/v3/m2/transactional-spool.js';
 import {
@@ -219,6 +221,38 @@ async function readSpool(spool, overrides = {}) {
   return { plaintext: concatenate(plaintext), result };
 }
 
+async function readMonotonicPass(source, lengths) {
+  const chunks = [];
+  let offset = 0n;
+  try {
+    for (const length of lengths) {
+      const bytes = await readExploratoryV3ByteSource({ length, offset, source });
+      chunks.push(bytes);
+      offset += BigInt(length);
+    }
+    return concatenate(chunks);
+  } finally {
+    for (const chunk of chunks) chunk.fill(0);
+  }
+}
+
+function assertDestroyedAndWiped(testHarness) {
+  assert.equal(testHarness.counters.remove, 1);
+  assert.ok(testHarness.stores.every((store) => store.removed));
+  assert.ok(testHarness.stores.every(
+    (store) => store.data === null || store.data.every((byte) => byte === 0),
+  ));
+  assert.ok(testHarness.randomOutputs.every(
+    (bytes) => bytes.every((byte) => byte === 0),
+  ));
+  assert.ok(testHarness.providerKeyInputs.every(
+    (bytes) => bytes.every((byte) => byte === 0),
+  ));
+  assert.ok(testHarness.providerPlaintextInputs.every(
+    (bytes) => bytes.every((byte) => byte === 0),
+  ));
+}
+
 test('encrypted spool matches the frozen one-record KAT and stays proposed-disabled', async () => {
   const kat = JSON.parse(await readFile(
     'docs/schema/corpus/v3/m2/local-spool-contexts.kat.json', 'utf8',
@@ -302,6 +336,220 @@ test('arbitrary input chunks produce ordered one-MiB records and one decrypt per
   assert.equal(testHarness.counters.decrypt, 4);
   assert.ok(testHarness.counters.read > 20, 'partial store reads must be completed exactly');
   await rollbackExploratoryV3EncryptedTransactionalSpool({ spool });
+});
+
+test('monotonic spool source supports exactly three complete partial-read passes', async () => {
+  const testHarness = harness({ maxReadChunk: 31 });
+  const plaintext = new Uint8Array(V3_TRANSACTIONAL_SPOOL_RECORD_BYTES + 17);
+  plaintext.forEach((_, index) => { plaintext[index] = (index * 17) & 0xff; });
+  const spool = await createSpool(testHarness, plaintext);
+  const result = await withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+    consume: async (source) => {
+      assert.equal(source.immutable, true);
+      assert.equal(source.monotonic, true);
+      assert.equal(source.seekable, false);
+      assert.equal(source.byteLength, BigInt(plaintext.byteLength));
+      for (let pass = 0; pass < 3; pass += 1) {
+        const recovered = await readMonotonicPass(source, [
+          13,
+          V3_TRANSACTIONAL_SPOOL_RECORD_BYTES,
+          4,
+        ]);
+        try { assert.deepEqual(recovered, plaintext); } finally { recovered.fill(0); }
+        assert.equal(testHarness.counters.decrypt, (pass + 1) * 2);
+      }
+      return 'three-complete-passes';
+    },
+    expectedSourceBindingSha3_512: SOURCE_BINDING,
+    expectedSpoolPurpose: PURPOSE,
+    spool,
+  });
+  assert.equal(result, 'three-complete-passes');
+  assertDestroyedAndWiped(testHarness);
+  plaintext.fill(0);
+});
+
+test('monotonic spool source rejects skips, overlaps, incomplete work, and a fourth pass', async () => {
+  const cases = [
+    {
+      exercise: async (source) => {
+        const first = await readExploratoryV3ByteSource({ length: 8, offset: 0n, source });
+        first.fill(0);
+        await readExploratoryV3ByteSource({ length: 1, offset: 9n, source });
+      },
+      name: 'skip',
+    },
+    {
+      exercise: async (source) => {
+        const first = await readExploratoryV3ByteSource({ length: 8, offset: 0n, source });
+        first.fill(0);
+        await readExploratoryV3ByteSource({ length: 1, offset: 7n, source });
+      },
+      name: 'overlap',
+    },
+    {
+      exercise: async (source) => {
+        const first = await readExploratoryV3ByteSource({ length: 8, offset: 0n, source });
+        first.fill(0);
+      },
+      name: 'incomplete',
+    },
+    {
+      exercise: async (source) => {
+        for (let pass = 0; pass < 3; pass += 1) {
+          const recovered = await readMonotonicPass(source, [64]);
+          recovered.fill(0);
+        }
+        await readExploratoryV3ByteSource({ length: 1, offset: 0n, source });
+      },
+      name: 'extra-pass',
+    },
+  ];
+  for (const vector of cases) {
+    const testHarness = harness();
+    const spool = await createSpool(testHarness, new Uint8Array(64).fill(0x7a));
+    await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+      consume: vector.exercise,
+      expectedSourceBindingSha3_512: SOURCE_BINDING,
+      expectedSpoolPurpose: PURPOSE,
+      spool,
+    }), m2Error(V3_M2_ERROR_CODES.STAGING_FAILED), vector.name);
+    assertDestroyedAndWiped(testHarness);
+  }
+});
+
+test('monotonic spool source aborts its producer and preserves an early consumer failure', async () => {
+  const testHarness = harness();
+  const spool = await createSpool(
+    testHarness,
+    new Uint8Array(V3_TRANSACTIONAL_SPOOL_RECORD_BYTES + 1).fill(0x49),
+  );
+  const consumerFailure = new Error('injected consumer failure');
+  await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+    consume: async (source) => {
+      const first = await readExploratoryV3ByteSource({ length: 1, offset: 0n, source });
+      first.fill(0);
+      throw consumerFailure;
+    },
+    expectedSourceBindingSha3_512: SOURCE_BINDING,
+    expectedSpoolPurpose: PURPOSE,
+    spool,
+  }), (error) => error === consumerFailure);
+  assert.equal(testHarness.counters.decrypt, 1);
+  assertDestroyedAndWiped(testHarness);
+});
+
+test('monotonic source cleanup failure overrides an early consumer failure', async () => {
+  const testHarness = harness({ quarantineFails: true, removeFails: true });
+  const spool = await createSpool(testHarness, new Uint8Array(64).fill(0x51));
+  await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+    consume: async (source) => {
+      const first = await readExploratoryV3ByteSource({ length: 1, offset: 0n, source });
+      first.fill(0);
+      throw new Error('must not override cleanup failure');
+    },
+    expectedSourceBindingSha3_512: SOURCE_BINDING,
+    expectedSpoolPurpose: PURPOSE,
+    spool,
+  }), m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+  assert.equal(testHarness.counters.remove, 1);
+  assert.equal(testHarness.counters.quarantine, 1);
+  assert.ok(testHarness.providerKeyInputs.every(
+    (bytes) => bytes.every((byte) => byte === 0),
+  ));
+  assert.ok(testHarness.providerPlaintextInputs.every(
+    (bytes) => bytes.every((byte) => byte === 0),
+  ));
+});
+
+test('monotonic spool source detects store substitution between complete passes', async () => {
+  const testHarness = harness();
+  const plaintext = new Uint8Array(96).fill(0x93);
+  const spool = await createSpool(testHarness, plaintext);
+  await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+    consume: async (source) => {
+      const first = await readMonotonicPass(source, [31, 65]);
+      first.fill(0);
+      testHarness.stores[0].data[8] ^= 1;
+      await readExploratoryV3ByteSource({ length: 1, offset: 0n, source });
+    },
+    expectedSourceBindingSha3_512: SOURCE_BINDING,
+    expectedSpoolPurpose: PURPOSE,
+    spool,
+  }), m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+  assert.equal(testHarness.counters.decrypt, 1);
+  assertDestroyedAndWiped(testHarness);
+  plaintext.fill(0);
+});
+
+test('monotonic source final read waits for authenticated producer EOF', async () => {
+  const testHarness = harness({
+    onRead: ({ call }) => (call === 8 ? Uint8Array.of(1) : undefined),
+  });
+  const spool = await createSpool(testHarness, new Uint8Array(64).fill(0x6d));
+  await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+    consume: async (source) => {
+      await readMonotonicPass(source, [64]);
+      assert.fail('the final read cannot succeed before producer EOF validation');
+    },
+    expectedSourceBindingSha3_512: SOURCE_BINDING,
+    expectedSpoolPurpose: PURPOSE,
+    spool,
+  }), m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+  assert.equal(testHarness.counters.decrypt, 1);
+  assertDestroyedAndWiped(testHarness);
+});
+
+test('monotonic source binds purpose and source identity before plaintext work', async () => {
+  for (const overrides of [
+    { expectedSpoolPurpose: 'validated-qvrp-before-stage12-release' },
+    { expectedSourceBindingSha3_512: new Uint8Array(64).fill(0x77) },
+  ]) {
+    const testHarness = harness();
+    const spool = await createSpool(testHarness, new Uint8Array(64).fill(0x17));
+    await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+      consume: (source) => readExploratoryV3ByteSource({ length: 1, offset: 0n, source }),
+      expectedSourceBindingSha3_512: SOURCE_BINDING,
+      expectedSpoolPurpose: PURPOSE,
+      spool,
+      ...overrides,
+    }), m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+    assert.equal(testHarness.counters.decrypt, 0);
+    assertDestroyedAndWiped(testHarness);
+  }
+});
+
+test('monotonic spool source cancellation stops later records and destroys the spool', async () => {
+  const controller = new AbortController();
+  const testHarness = harness();
+  const spool = await createSpool(
+    testHarness,
+    new Uint8Array(V3_TRANSACTIONAL_SPOOL_RECORD_BYTES + 1).fill(0x2c),
+  );
+  await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+    consume: async (source) => {
+      const first = await readExploratoryV3ByteSource({
+        length: 1,
+        offset: 0n,
+        signal: controller.signal,
+        source,
+      });
+      first.fill(0);
+      controller.abort();
+      await readExploratoryV3ByteSource({
+        length: 1,
+        offset: 1n,
+        signal: controller.signal,
+        source,
+      });
+    },
+    expectedSourceBindingSha3_512: SOURCE_BINDING,
+    expectedSpoolPurpose: PURPOSE,
+    signal: controller.signal,
+    spool,
+  }), m2Error(V3_M2_ERROR_CODES.CANCELLED));
+  assert.equal(testHarness.counters.decrypt, 1);
+  assertDestroyedAndWiped(testHarness);
 });
 
 test('purpose, total, local ceiling, binding, and source fail before randomness or storage', async () => {

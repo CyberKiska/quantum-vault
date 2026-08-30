@@ -36,6 +36,19 @@ export function defineExploratoryV3ImmutableByteSource({ byteLength, read }) {
   return source;
 }
 
+export function defineExploratoryV3MonotonicByteSource({ byteLength, read }) {
+  const length = unsignedLength(byteLength);
+  if (typeof read !== 'function') failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const source = disabledV3M2Result({
+    byteLength: length,
+    immutable: true,
+    monotonic: true,
+    seekable: false,
+  });
+  READERS.set(source, read);
+  return source;
+}
+
 export function isExploratoryV3ImmutableByteSource(value) {
   return READERS.has(value);
 }

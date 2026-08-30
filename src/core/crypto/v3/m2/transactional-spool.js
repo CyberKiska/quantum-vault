@@ -13,6 +13,7 @@ import {
   failV3M2,
   requireUnsharedBytes,
 } from './common.js';
+import { defineExploratoryV3MonotonicByteSource } from './byte-source.js';
 
 export const V3_TRANSACTIONAL_SPOOL_STATUS = 'exploratory-disabled';
 export const V3_TRANSACTIONAL_SPOOL_RECORD_BYTES = Number(
@@ -708,6 +709,257 @@ export async function withExploratoryV3EncryptedTransactionalSpoolRecords({
     if (cleanupError) throw cleanupError;
     throw error;
   } finally { state.inUse = false; }
+}
+
+const QVPL_MONOTONIC_SOURCE_PASSES = 3;
+
+function deferred() {
+  let settled = false;
+  let resolvePromise;
+  const promise = new Promise((resolve) => { resolvePromise = resolve; });
+  return Object.freeze({
+    promise,
+    resolve() {
+      if (!settled) {
+        settled = true;
+        resolvePromise();
+      }
+    },
+  });
+}
+
+function createSpoolMonotonicSource({
+  expectedSourceBindingSha3_512,
+  expectedSpoolPurpose,
+  signal,
+  spool,
+}) {
+  const spoolInternal = spoolState(spool);
+  const binding = snapshotBytes(expectedSourceBindingSha3_512, 64);
+  const controller = new AbortController();
+  const state = {
+    activePass: undefined,
+    binding,
+    controller,
+    cursor: 0n,
+    passesCompleted: 0,
+    protocolError: undefined,
+    reading: false,
+    stopped: false,
+  };
+
+  function notify(pass) {
+    pass.change.resolve();
+    pass.change = deferred();
+  }
+
+  function stopProducer(error) {
+    state.protocolError ??= error;
+    controller.abort();
+    state.activePass?.current?.consumed.resolve();
+    if (state.activePass) notify(state.activePass);
+  }
+
+  const baseAbort = () => stopProducer(new V3M2Error(V3_M2_ERROR_CODES.CANCELLED));
+  if (signal?.aborted === true) baseAbort();
+  else signal?.addEventListener?.('abort', baseAbort, { once: true });
+
+  function startPass() {
+    if (state.stopped
+      || state.activePass !== undefined
+      || state.passesCompleted >= QVPL_MONOTONIC_SOURCE_PASSES) {
+      failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    }
+    const pass = {
+      change: deferred(),
+      current: undefined,
+      done: false,
+      error: undefined,
+      nextRecordIndex: 0,
+      producer: undefined,
+    };
+    state.activePass = pass;
+    state.cursor = 0n;
+    pass.producer = (async () => {
+      try {
+        await withExploratoryV3EncryptedTransactionalSpoolRecords({
+          consume: async (bytes, context) => {
+            checkV3M2Cancellation(controller.signal);
+            if (pass.current !== undefined
+              || context.recordIndex !== pass.nextRecordIndex
+              || context.currentRecordPlaintextLength !== bytes.byteLength
+              || context.totalPlaintextLength !== Number(spoolInternal.totalPlaintextLength)) {
+              failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+            }
+            const consumed = deferred();
+            pass.current = { bytes, consumed, offset: 0 };
+            pass.nextRecordIndex += 1;
+            notify(pass);
+            try {
+              await consumed.promise;
+              checkV3M2Cancellation(controller.signal);
+            } finally {
+              pass.current = undefined;
+              notify(pass);
+            }
+          },
+          expectedSourceBindingSha3_512: binding,
+          expectedSpoolPurpose,
+          signal: controller.signal,
+          spool,
+        });
+        if (pass.nextRecordIndex !== spoolInternal.recordCount) {
+          failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+        }
+      } catch (error) {
+        pass.error = error;
+      } finally {
+        pass.done = true;
+        notify(pass);
+      }
+    })();
+    return pass;
+  }
+
+  async function nextRecord(pass) {
+    while (true) {
+      checkV3M2Cancellation(controller.signal);
+      if (pass.error !== undefined) throw pass.error;
+      if (pass.current !== undefined
+        && pass.current.offset < pass.current.bytes.byteLength) return pass.current;
+      if (pass.done) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+      const changed = pass.change.promise;
+      await changed;
+    }
+  }
+
+  async function read({ length, offset, signal: readSignal }) {
+    if (state.reading || state.stopped || state.protocolError !== undefined) {
+      const error = state.protocolError ?? new V3M2Error(V3_M2_ERROR_CODES.STAGING_FAILED);
+      stopProducer(error);
+      throw error;
+    }
+    if (readSignal?.aborted === true) {
+      const error = new V3M2Error(V3_M2_ERROR_CODES.CANCELLED);
+      stopProducer(error);
+      throw error;
+    }
+    const readAbort = () => stopProducer(new V3M2Error(V3_M2_ERROR_CODES.CANCELLED));
+    readSignal?.addEventListener?.('abort', readAbort, { once: true });
+    state.reading = true;
+    let output;
+    try {
+      let pass = state.activePass;
+      if (pass === undefined) {
+        if (offset !== 0n || state.passesCompleted >= QVPL_MONOTONIC_SOURCE_PASSES) {
+          failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+        }
+        pass = startPass();
+      } else if (offset !== state.cursor) {
+        failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+      }
+      output = new Uint8Array(length);
+      let copied = 0;
+      while (copied < output.byteLength) {
+        const current = await nextRecord(pass);
+        const take = Math.min(
+          output.byteLength - copied,
+          current.bytes.byteLength - current.offset,
+        );
+        output.set(current.bytes.subarray(current.offset, current.offset + take), copied);
+        copied += take;
+        current.offset += take;
+        state.cursor += BigInt(take);
+        if (current.offset === current.bytes.byteLength) current.consumed.resolve();
+      }
+      if (state.cursor === spoolInternal.totalPlaintextLength) {
+        await pass.producer;
+        if (pass.error !== undefined) throw pass.error;
+        if (!pass.done || pass.current !== undefined) {
+          failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+        }
+        state.passesCompleted += 1;
+        state.activePass = undefined;
+      }
+      return output;
+    } catch (error) {
+      wipe(output);
+      stopProducer(error);
+      throw error;
+    } finally {
+      state.reading = false;
+      readSignal?.removeEventListener?.('abort', readAbort);
+    }
+  }
+
+  const source = defineExploratoryV3MonotonicByteSource({
+    byteLength: spoolInternal.totalPlaintextLength,
+    read,
+  });
+
+  async function destroy() {
+    state.stopped = true;
+    controller.abort();
+    const pass = state.activePass;
+    state.activePass?.current?.consumed.resolve();
+    if (pass) {
+      notify(pass);
+      await pass.producer;
+    }
+    try { signal?.removeEventListener?.('abort', baseAbort); }
+    finally { wipe(binding); }
+    if (pass?.error instanceof V3M2Error
+      && pass.error.code !== V3_M2_ERROR_CODES.CANCELLED) throw pass.error;
+  }
+
+  return Object.freeze({
+    destroy,
+    get passesCompleted() { return state.passesCompleted; },
+    get protocolError() { return state.protocolError ?? state.activePass?.error; },
+    source,
+  });
+}
+
+export async function withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+  consume,
+  expectedSourceBindingSha3_512,
+  expectedSpoolPurpose,
+  signal,
+  spool,
+}) {
+  spoolState(spool);
+  let adapter;
+  let primaryError;
+  let result;
+  try {
+    if (typeof consume !== 'function') failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    adapter = createSpoolMonotonicSource({
+      expectedSourceBindingSha3_512,
+      expectedSpoolPurpose,
+      signal,
+      spool,
+    });
+    checkV3M2Cancellation(signal);
+    result = await consume(adapter.source);
+    if (adapter.protocolError !== undefined) throw adapter.protocolError;
+    if (adapter.passesCompleted !== QVPL_MONOTONIC_SOURCE_PASSES) {
+      failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    }
+  } catch (error) { primaryError = error; }
+  let cleanupFailed = false;
+  try { await adapter?.destroy(); } catch { cleanupFailed = true; }
+  try {
+    const rolledBack = await rollbackExploratoryV3EncryptedTransactionalSpool({ spool });
+    if (rolledBack.rolledBack !== true) cleanupFailed = true;
+  } catch { cleanupFailed = true; }
+  if (cleanupFailed) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+  if (signal?.aborted === true
+    || (primaryError instanceof V3M2Error
+      && primaryError.code === V3_M2_ERROR_CODES.CANCELLED)) {
+    failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+  }
+  if (primaryError !== undefined) throw primaryError;
+  return result;
 }
 
 export async function rollbackExploratoryV3EncryptedTransactionalSpool({ spool }) {
