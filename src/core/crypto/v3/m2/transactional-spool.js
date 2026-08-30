@@ -19,6 +19,8 @@ export const V3_TRANSACTIONAL_SPOOL_STATUS = 'exploratory-disabled';
 export const V3_TRANSACTIONAL_SPOOL_RECORD_BYTES = Number(
   V3_LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES,
 );
+const RECONSTRUCTED_QVPL_SPOOL_PURPOSE =
+  'reconstructed-qvpl-before-payload-authentication';
 
 const SPOOL_OPERATION_FIELDS = Object.freeze([
   'conformingBytesEnabled', 'createStore', 'decryptRecord', 'encryptRecord', 'finishStore',
@@ -681,7 +683,7 @@ function verifyReadContext(state, expectedSourceBindingSha3_512, expectedSpoolPu
   } finally { wipe(expected); }
 }
 
-export async function withExploratoryV3EncryptedTransactionalSpoolRecords({
+export async function withExploratoryV3ReconstructedQvplSpoolRecords({
   consume,
   expectedSourceBindingSha3_512,
   expectedSpoolPurpose,
@@ -689,7 +691,10 @@ export async function withExploratoryV3EncryptedTransactionalSpoolRecords({
   spool,
 }) {
   checkV3M2Cancellation(signal);
-  if (typeof consume !== 'function') failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  if (typeof consume !== 'function'
+    || expectedSpoolPurpose !== RECONSTRUCTED_QVPL_SPOOL_PURPOSE) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
   const state = spoolState(spool);
   if (state.inUse) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
   state.inUse = true;
@@ -782,7 +787,7 @@ function createSpoolMonotonicSource({
     state.cursor = 0n;
     pass.producer = (async () => {
       try {
-        await withExploratoryV3EncryptedTransactionalSpoolRecords({
+        await withExploratoryV3ReconstructedQvplSpoolRecords({
           consume: async (bytes, context) => {
             checkV3M2Cancellation(controller.signal);
             if (pass.current !== undefined
@@ -920,7 +925,7 @@ function createSpoolMonotonicSource({
   });
 }
 
-export async function withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+export async function withExploratoryV3ReconstructedQvplSpoolSource({
   consume,
   expectedSourceBindingSha3_512,
   expectedSpoolPurpose,
@@ -932,7 +937,10 @@ export async function withExploratoryV3EncryptedTransactionalSpoolMonotonicSourc
   let primaryError;
   let result;
   try {
-    if (typeof consume !== 'function') failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    if (typeof consume !== 'function'
+      || expectedSpoolPurpose !== RECONSTRUCTED_QVPL_SPOOL_PURPOSE) {
+      failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    }
     adapter = createSpoolMonotonicSource({
       expectedSourceBindingSha3_512,
       expectedSpoolPurpose,
@@ -988,7 +996,7 @@ async function commitPublication(operations, transaction, signal) {
   if (result !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
 }
 
-export async function publishExploratoryV3EncryptedTransactionalSpool({
+export async function publishExploratoryV3ReconstructedQvplSpool({
   authorizePublication,
   expectedSourceBindingSha3_512,
   expectedSpoolPurpose,
@@ -997,7 +1005,8 @@ export async function publishExploratoryV3EncryptedTransactionalSpool({
   spool,
 }) {
   checkV3M2Cancellation(signal);
-  if (typeof authorizePublication !== 'function') {
+  if (typeof authorizePublication !== 'function'
+    || expectedSpoolPurpose !== RECONSTRUCTED_QVPL_SPOOL_PURPOSE) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
   const operations = normalizePublicationOperations(candidateOperations);

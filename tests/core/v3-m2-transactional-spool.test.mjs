@@ -17,10 +17,10 @@ import {
   createExploratoryV3EncryptedTransactionalSpool,
   defineExploratoryV3StagedPublicationFromOutputSink,
   defineExploratoryV3TransactionalSpoolOperations,
-  publishExploratoryV3EncryptedTransactionalSpool,
+  publishExploratoryV3ReconstructedQvplSpool,
   rollbackExploratoryV3EncryptedTransactionalSpool,
-  withExploratoryV3EncryptedTransactionalSpoolMonotonicSource,
-  withExploratoryV3EncryptedTransactionalSpoolRecords,
+  withExploratoryV3ReconstructedQvplSpoolSource,
+  withExploratoryV3ReconstructedQvplSpoolRecords,
 } from '../../src/core/crypto/v3/m2/transactional-spool.js';
 import {
   defineExploratoryV3QvfrTentativeOutputOperations,
@@ -211,7 +211,7 @@ async function createSpool(testHarness, plaintext, overrides = {}) {
 
 async function readSpool(spool, overrides = {}) {
   const plaintext = [];
-  const result = await withExploratoryV3EncryptedTransactionalSpoolRecords({
+  const result = await withExploratoryV3ReconstructedQvplSpoolRecords({
     consume: (bytes) => { plaintext.push(Uint8Array.from(bytes)); },
     expectedSourceBindingSha3_512: SOURCE_BINDING,
     expectedSpoolPurpose: PURPOSE,
@@ -286,7 +286,7 @@ test('encrypted spool matches the frozen one-record KAT and stays proposed-disab
   assert.equal(spool.releaseEligible, false);
 
   const chunks = [];
-  await withExploratoryV3EncryptedTransactionalSpoolRecords({
+  await withExploratoryV3ReconstructedQvplSpoolRecords({
     consume: (bytes) => chunks.push(Uint8Array.from(bytes)),
     expectedSourceBindingSha3_512: sourceBinding,
     expectedSpoolPurpose: PURPOSE,
@@ -343,7 +343,7 @@ test('monotonic spool source supports exactly three complete partial-read passes
   const plaintext = new Uint8Array(V3_TRANSACTIONAL_SPOOL_RECORD_BYTES + 17);
   plaintext.forEach((_, index) => { plaintext[index] = (index * 17) & 0xff; });
   const spool = await createSpool(testHarness, plaintext);
-  const result = await withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+  const result = await withExploratoryV3ReconstructedQvplSpoolSource({
     consume: async (source) => {
       assert.equal(source.immutable, true);
       assert.equal(source.monotonic, true);
@@ -408,7 +408,7 @@ test('monotonic spool source rejects skips, overlaps, incomplete work, and a fou
   for (const vector of cases) {
     const testHarness = harness();
     const spool = await createSpool(testHarness, new Uint8Array(64).fill(0x7a));
-    await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+    await assert.rejects(withExploratoryV3ReconstructedQvplSpoolSource({
       consume: vector.exercise,
       expectedSourceBindingSha3_512: SOURCE_BINDING,
       expectedSpoolPurpose: PURPOSE,
@@ -425,7 +425,7 @@ test('monotonic spool source aborts its producer and preserves an early consumer
     new Uint8Array(V3_TRANSACTIONAL_SPOOL_RECORD_BYTES + 1).fill(0x49),
   );
   const consumerFailure = new Error('injected consumer failure');
-  await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+  await assert.rejects(withExploratoryV3ReconstructedQvplSpoolSource({
     consume: async (source) => {
       const first = await readExploratoryV3ByteSource({ length: 1, offset: 0n, source });
       first.fill(0);
@@ -442,7 +442,7 @@ test('monotonic spool source aborts its producer and preserves an early consumer
 test('monotonic source cleanup failure overrides an early consumer failure', async () => {
   const testHarness = harness({ quarantineFails: true, removeFails: true });
   const spool = await createSpool(testHarness, new Uint8Array(64).fill(0x51));
-  await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+  await assert.rejects(withExploratoryV3ReconstructedQvplSpoolSource({
     consume: async (source) => {
       const first = await readExploratoryV3ByteSource({ length: 1, offset: 0n, source });
       first.fill(0);
@@ -466,7 +466,7 @@ test('monotonic spool source detects store substitution between complete passes'
   const testHarness = harness();
   const plaintext = new Uint8Array(96).fill(0x93);
   const spool = await createSpool(testHarness, plaintext);
-  await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+  await assert.rejects(withExploratoryV3ReconstructedQvplSpoolSource({
     consume: async (source) => {
       const first = await readMonotonicPass(source, [31, 65]);
       first.fill(0);
@@ -487,7 +487,7 @@ test('monotonic source final read waits for authenticated producer EOF', async (
     onRead: ({ call }) => (call === 8 ? Uint8Array.of(1) : undefined),
   });
   const spool = await createSpool(testHarness, new Uint8Array(64).fill(0x6d));
-  await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+  await assert.rejects(withExploratoryV3ReconstructedQvplSpoolSource({
     consume: async (source) => {
       await readMonotonicPass(source, [64]);
       assert.fail('the final read cannot succeed before producer EOF validation');
@@ -501,19 +501,25 @@ test('monotonic source final read waits for authenticated producer EOF', async (
 });
 
 test('monotonic source binds purpose and source identity before plaintext work', async () => {
-  for (const overrides of [
-    { expectedSpoolPurpose: 'validated-qvrp-before-stage12-release' },
-    { expectedSourceBindingSha3_512: new Uint8Array(64).fill(0x77) },
+  for (const vector of [
+    {
+      code: V3_M2_ERROR_CODES.FORMAT_INVALID,
+      overrides: { expectedSpoolPurpose: 'validated-qvrp-before-stage12-release' },
+    },
+    {
+      code: V3_M2_ERROR_CODES.STAGING_FAILED,
+      overrides: { expectedSourceBindingSha3_512: new Uint8Array(64).fill(0x77) },
+    },
   ]) {
     const testHarness = harness();
     const spool = await createSpool(testHarness, new Uint8Array(64).fill(0x17));
-    await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+    await assert.rejects(withExploratoryV3ReconstructedQvplSpoolSource({
       consume: (source) => readExploratoryV3ByteSource({ length: 1, offset: 0n, source }),
       expectedSourceBindingSha3_512: SOURCE_BINDING,
       expectedSpoolPurpose: PURPOSE,
       spool,
-      ...overrides,
-    }), m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+      ...vector.overrides,
+    }), m2Error(vector.code));
     assert.equal(testHarness.counters.decrypt, 0);
     assertDestroyedAndWiped(testHarness);
   }
@@ -526,7 +532,7 @@ test('monotonic spool source cancellation stops later records and destroys the s
     testHarness,
     new Uint8Array(V3_TRANSACTIONAL_SPOOL_RECORD_BYTES + 1).fill(0x2c),
   );
-  await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolMonotonicSource({
+  await assert.rejects(withExploratoryV3ReconstructedQvplSpoolSource({
     consume: async (source) => {
       const first = await readExploratoryV3ByteSource({
         length: 1,
@@ -600,7 +606,7 @@ test('ordered framing, exact EOF, source binding, and tag faults release no plai
     const spool = await createSpool(testHarness, new Uint8Array(48).fill(0xa5));
     vector.mutate(testHarness.stores[0]);
     let calls = 0;
-    await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolRecords({
+    await assert.rejects(withExploratoryV3ReconstructedQvplSpoolRecords({
       consume: () => { calls += 1; },
       expectedSourceBindingSha3_512: SOURCE_BINDING,
       expectedSpoolPurpose: PURPOSE,
@@ -612,21 +618,59 @@ test('ordered framing, exact EOF, source binding, and tag faults release no plai
   }
 
   for (const mismatch of [
-    { binding: new Uint8Array(64).fill(0xff), purpose: PURPOSE },
-    { binding: SOURCE_BINDING, purpose: 'validated-qvrp-before-stage12-release' },
+    {
+      binding: new Uint8Array(64).fill(0xff),
+      code: V3_M2_ERROR_CODES.STAGING_FAILED,
+      purpose: PURPOSE,
+    },
+    {
+      binding: SOURCE_BINDING,
+      code: V3_M2_ERROR_CODES.FORMAT_INVALID,
+      purpose: 'validated-qvrp-before-stage12-release',
+    },
   ]) {
     const testHarness = harness();
     const spool = await createSpool(testHarness, new Uint8Array(48).fill(0xa5));
     const reads = testHarness.counters.read;
-    await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolRecords({
+    await assert.rejects(withExploratoryV3ReconstructedQvplSpoolRecords({
       consume: () => assert.fail('plaintext callback'),
       expectedSourceBindingSha3_512: mismatch.binding,
       expectedSpoolPurpose: mismatch.purpose,
       spool,
-    }), m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+    }), m2Error(mismatch.code));
     assert.equal(testHarness.counters.read, reads);
     assert.equal(testHarness.counters.decrypt, 0);
   }
+});
+
+test('QVRP spools have no exported raw-record or generic-publication release seam', async () => {
+  const testHarness = harness();
+  const plaintext = new Uint8Array(48).fill(0x5e);
+  const spool = await createExploratoryV3EncryptedTransactionalSpool({
+    digestProvider,
+    operations: testHarness.operations,
+    source: [plaintext],
+    sourceBindingSha3_512: SOURCE_BINDING,
+    spoolPurpose: 'validated-qvrp-before-stage12-release',
+    totalPlaintextLength: plaintext.byteLength,
+  });
+  await assert.rejects(withExploratoryV3ReconstructedQvplSpoolRecords({
+    consume: () => assert.fail('QVRP plaintext must remain capability-private'),
+    expectedSourceBindingSha3_512: SOURCE_BINDING,
+    expectedSpoolPurpose: 'validated-qvrp-before-stage12-release',
+    spool,
+  }), m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+  await assert.rejects(publishExploratoryV3ReconstructedQvplSpool({
+    authorizePublication: async () => true,
+    expectedSourceBindingSha3_512: SOURCE_BINDING,
+    expectedSpoolPurpose: 'validated-qvrp-before-stage12-release',
+    operations: outputSinkHarness().operations,
+    spool,
+  }), m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+  assert.equal(testHarness.counters.decrypt, 0);
+  assert.equal((await rollbackExploratoryV3EncryptedTransactionalSpool({ spool })).rolledBack,
+    true);
+  plaintext.fill(0);
 });
 
 test('a between-pass tag substitution attempts one decrypt and rolls back', async () => {
@@ -642,7 +686,7 @@ test('a between-pass tag substitution attempts one decrypt and rolls back', asyn
   const spool = await createSpool(testHarness, new Uint8Array(48).fill(0x91));
   original = Uint8Array.from(testHarness.stores[0].data);
   let callbacks = 0;
-  await assert.rejects(withExploratoryV3EncryptedTransactionalSpoolRecords({
+  await assert.rejects(withExploratoryV3ReconstructedQvplSpoolRecords({
     consume: () => { callbacks += 1; },
     expectedSourceBindingSha3_512: SOURCE_BINDING,
     expectedSpoolPurpose: PURPOSE,
@@ -794,7 +838,7 @@ test('staged publication writes by offset, cleans the spool, then commits', asyn
   const output = outputSinkHarness({
     onCommit: () => assert.equal(testHarness.stores[0].removed, true),
   });
-  const result = await publishExploratoryV3EncryptedTransactionalSpool({
+  const result = await publishExploratoryV3ReconstructedQvplSpool({
     authorizePublication: async () => {
       testHarness.events.push('authorize');
       return true;
@@ -824,7 +868,7 @@ test('publication denial, write/cancellation, cleanup, and commit failures never
     const testHarness = harness();
     const spool = await createSpool(testHarness, new Uint8Array(32));
     const output = outputSinkHarness();
-    await assert.rejects(publishExploratoryV3EncryptedTransactionalSpool({
+    await assert.rejects(publishExploratoryV3ReconstructedQvplSpool({
       authorizePublication: async () => false,
       expectedSourceBindingSha3_512: SOURCE_BINDING,
       expectedSpoolPurpose: PURPOSE,
@@ -839,7 +883,7 @@ test('publication denial, write/cancellation, cleanup, and commit failures never
     const testHarness = harness();
     const spool = await createSpool(testHarness, new Uint8Array(32));
     const output = outputSinkHarness({ onWrite: () => controller.abort() });
-    await assert.rejects(publishExploratoryV3EncryptedTransactionalSpool({
+    await assert.rejects(publishExploratoryV3ReconstructedQvplSpool({
       authorizePublication: async () => true,
       expectedSourceBindingSha3_512: SOURCE_BINDING,
       expectedSpoolPurpose: PURPOSE,
@@ -855,7 +899,7 @@ test('publication denial, write/cancellation, cleanup, and commit failures never
     const testHarness = harness({ quarantineFails: true, removeFails: true });
     const spool = await createSpool(testHarness, new Uint8Array(32));
     const output = outputSinkHarness();
-    await assert.rejects(publishExploratoryV3EncryptedTransactionalSpool({
+    await assert.rejects(publishExploratoryV3ReconstructedQvplSpool({
       authorizePublication: async () => true,
       expectedSourceBindingSha3_512: SOURCE_BINDING,
       expectedSpoolPurpose: PURPOSE,
@@ -869,7 +913,7 @@ test('publication denial, write/cancellation, cleanup, and commit failures never
     const testHarness = harness();
     const spool = await createSpool(testHarness, new Uint8Array(32));
     const output = outputSinkHarness({ commitFails: true });
-    await assert.rejects(publishExploratoryV3EncryptedTransactionalSpool({
+    await assert.rejects(publishExploratoryV3ReconstructedQvplSpool({
       authorizePublication: async () => true,
       expectedSourceBindingSha3_512: SOURCE_BINDING,
       expectedSpoolPurpose: PURPOSE,
@@ -899,7 +943,7 @@ test('early and final spool tag faults roll back staged publication', async () =
     const plaintext = new Uint8Array(V3_TRANSACTIONAL_SPOOL_RECORD_BYTES + 1).fill(0x9c);
     const spool = await createSpool(testHarness, plaintext);
     const output = outputSinkHarness();
-    await assert.rejects(publishExploratoryV3EncryptedTransactionalSpool({
+    await assert.rejects(publishExploratoryV3ReconstructedQvplSpool({
       authorizePublication: async () => true,
       expectedSourceBindingSha3_512: SOURCE_BINDING,
       expectedSpoolPurpose: PURPOSE,
@@ -920,7 +964,7 @@ test('successful atomic commit wins over cancellation raised inside the commit b
   const testHarness = harness();
   const spool = await createSpool(testHarness, new Uint8Array(32).fill(0x4a));
   const output = outputSinkHarness({ onCommit: () => controller.abort() });
-  const result = await publishExploratoryV3EncryptedTransactionalSpool({
+  const result = await publishExploratoryV3ReconstructedQvplSpool({
     authorizePublication: async () => true,
     expectedSourceBindingSha3_512: SOURCE_BINDING,
     expectedSpoolPurpose: PURPOSE,
@@ -965,7 +1009,7 @@ test('streamed QVFR recovery stages only an encrypted transactional QVPL spool',
     )),
     consume: async (spool) => {
       const chunks = [];
-      await withExploratoryV3EncryptedTransactionalSpoolRecords({
+      await withExploratoryV3ReconstructedQvplSpoolRecords({
         consume: (bytes) => { chunks.push(Uint8Array.from(bytes)); },
         expectedSourceBindingSha3_512: SOURCE_BINDING,
         expectedSpoolPurpose: PURPOSE,

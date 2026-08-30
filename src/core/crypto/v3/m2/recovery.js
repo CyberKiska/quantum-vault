@@ -26,7 +26,7 @@ import { readExploratoryV3Qvrp } from './qvrp.js';
 import {
   createExploratoryV3EncryptedTransactionalSpool,
   rollbackExploratoryV3EncryptedTransactionalSpool,
-  withExploratoryV3EncryptedTransactionalSpoolRecords,
+  withExploratoryV3ReconstructedQvplSpoolRecords,
 } from './transactional-spool.js';
 import {
   V3_QENC_ERROR_CODES,
@@ -438,7 +438,7 @@ async function materializeAuthenticatedQvplSpool({
   let expectedRecordIndex = 0;
   let offset = 0;
   try {
-    await withExploratoryV3EncryptedTransactionalSpoolRecords({
+    await withExploratoryV3ReconstructedQvplSpoolRecords({
       consume: (bytes, recordContext) => {
         checkV3M2Cancellation(signal);
         if (recordContext.recordIndex !== expectedRecordIndex

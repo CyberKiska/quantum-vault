@@ -11,7 +11,7 @@ import {
   createExploratoryV3EncryptedTransactionalSpool,
   defineExploratoryV3StagedPublicationFromOutputSink,
   defineExploratoryV3TransactionalSpoolOperations,
-  publishExploratoryV3EncryptedTransactionalSpool,
+  publishExploratoryV3ReconstructedQvplSpool,
 } from '../src/core/crypto/v3/m2/transactional-spool.js';
 import {
   createBrowserBundledExploratoryDigestProvider,
@@ -192,7 +192,7 @@ async function main() {
     }),
   });
   const publishStarted = performance.now();
-  const publication = await publishExploratoryV3EncryptedTransactionalSpool({
+  const publication = await publishExploratoryV3ReconstructedQvplSpool({
     authorizePublication: () => true,
     expectedSourceBindingSha3_512: sourceBinding,
     expectedSpoolPurpose: PURPOSE,
