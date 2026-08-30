@@ -4,7 +4,7 @@ import path from 'node:path';
 import {
   defineExploratoryV3StagedPublicationFromOutputSink,
   defineExploratoryV3TransactionalSpoolOperations,
-} from './transactional-spool.js';
+} from '../../crypto/v3/m2/transactional-spool.js';
 
 export const V3_NODE_POSIX_TRANSACTIONAL_ADAPTER_STATUS = 'exploratory-disabled';
 export const V3_NODE_POSIX_TRANSACTIONAL_ADAPTER_PROFILE = Object.freeze({

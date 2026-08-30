@@ -20,7 +20,7 @@ import {
   V3_NODE_POSIX_TRANSACTIONAL_ADAPTER_PROFILE,
   createExploratoryV3NodePosixSingleFilePublicationOperations,
   createExploratoryV3NodePosixTransactionalSpoolOperations,
-} from '../../src/core/crypto/v3/m2/node-posix-transactional-spool.js';
+} from '../../src/core/cli/lib/v3-node-posix-transactional-spool.js';
 import {
   createExploratoryV3EncryptedTransactionalSpool,
   publishExploratoryV3ReconstructedQvplSpool,
