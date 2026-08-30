@@ -1,3 +1,4 @@
+import { fromHex } from '../../bytes.js';
 import {
   V3_DIGEST_ERROR_CODES,
   V3DigestProfileError,
@@ -15,9 +16,18 @@ import {
   failV3M2,
 } from './common.js';
 import { isExploratoryV3VerifiedQvic } from './qvic.js';
-import { withExploratoryV3ReconstructedQvpl } from './qvfr.js';
+import {
+  defineExploratoryV3QvfrTentativeOutputOperations,
+  withExploratoryV3ReconstructedQvpl,
+  withExploratoryV3StreamedReconstructedQvpl,
+} from './qvfr.js';
 import { withExploratoryV3ReconstructedSecret } from './qvsh.js';
 import { readExploratoryV3Qvrp } from './qvrp.js';
+import {
+  createExploratoryV3EncryptedTransactionalSpool,
+  rollbackExploratoryV3EncryptedTransactionalSpool,
+  withExploratoryV3EncryptedTransactionalSpoolRecords,
+} from './transactional-spool.js';
 import {
   V3_QENC_ERROR_CODES,
   V3QencError,
@@ -36,6 +46,8 @@ import {
 
 export const V3_RECOVERY_CAPSULE_MAXIMUM_COUNT = 255;
 export const V3_STAGE11_QVPL_LOCAL_MAXIMUM_BYTES = 1_048_576;
+export const V3_STAGE11_QVPL_SPOOL_PURPOSE =
+  'reconstructed-qvpl-before-payload-authentication';
 const STAGE10_RESULTS = new WeakSet();
 
 function exactKeys(value, expected) {
@@ -305,22 +317,7 @@ function mapPayload(error) {
   failV3M2(V3_M2_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED);
 }
 
-export async function reconstructExploratoryV3Archive({
-  authorizePlaintextRelease,
-  consume,
-  digestProvider,
-  maximumRsWorkUnits,
-  payloadOperations,
-  signal,
-  slotOperations,
-  stage10,
-  testOnlyRsWorkCounter,
-  testOnlyShamirWorkCounter,
-}) {
-  checkV3M2Cancellation(signal);
-  if (typeof authorizePlaintextRelease !== 'function' || typeof consume !== 'function') {
-    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  }
+function prepareStage11(stage10, signal) {
   const normalized = normalizeStage11Capsules(stage10, signal);
   const { capsules, context } = normalized;
   if (capsules[0].capsule.fragment.originalLength
@@ -331,22 +328,24 @@ export async function reconstructExploratoryV3Archive({
   if (capsules.length < context.shareThreshold) {
     failV3M2(V3_M2_ERROR_CODES.INSUFFICIENT_SHARE_COVERAGE);
   }
-  let qvplBytes;
-  let recoverySecret;
-  try {
-    await withExploratoryV3ReconstructedQvpl({
-      authenticatedFragments: capsules.map(({ capsule }) => capsule.fragment),
-      consume: (chunks) => {
-        qvplBytes = concatenateChunks(chunks, V3_STAGE11_QVPL_LOCAL_MAXIMUM_BYTES, signal);
-      },
-      ...(maximumRsWorkUnits === undefined ? {} : { maximumRsWorkUnits }),
-      signal,
-      testOnlyWorkCounter: testOnlyRsWorkCounter,
-    });
-  } catch (error) {
-    throw error;
-  }
+  return normalized;
+}
+
+async function recoverAuthenticatedQvpl({
+  authorizePlaintextRelease,
+  capsules,
+  consume,
+  context,
+  digestProvider,
+  payloadOperations,
+  qvplBytes,
+  signal,
+  slotOperations,
+  stage10,
+  testOnlyShamirWorkCounter,
+}) {
   let payload;
+  let recoverySecret;
   try {
     try {
       payload = readExploratoryV3PayloadFrame({ bytes: qvplBytes, digestProvider, signal });
@@ -421,9 +420,175 @@ export async function reconstructExploratoryV3Archive({
         signal,
       });
     } catch (error) { mapSlot(error); }
-    finally { recoverySecret.fill(0); }
-  } finally {
-    recoverySecret?.fill(0);
-    qvplBytes?.fill(0);
+    finally { recoverySecret?.fill(0); }
+  } finally { recoverySecret?.fill(0); }
+}
+
+async function materializeAuthenticatedQvplSpool({
+  expectedSourceBindingSha3_512,
+  signal,
+  spool,
+}) {
+  if (!Number.isSafeInteger(spool?.totalPlaintextLength)
+    || spool.totalPlaintextLength < 1
+    || spool.totalPlaintextLength > V3_STAGE11_QVPL_LOCAL_MAXIMUM_BYTES) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
+  const qvplBytes = new Uint8Array(spool.totalPlaintextLength);
+  let expectedRecordIndex = 0;
+  let offset = 0;
+  try {
+    await withExploratoryV3EncryptedTransactionalSpoolRecords({
+      consume: (bytes, recordContext) => {
+        checkV3M2Cancellation(signal);
+        if (recordContext.recordIndex !== expectedRecordIndex
+          || recordContext.recordCount !== spool.recordCount
+          || recordContext.currentRecordPlaintextLength !== bytes.byteLength
+          || recordContext.totalPlaintextLength !== qvplBytes.byteLength
+          || bytes.byteLength > qvplBytes.byteLength - offset) {
+          failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+        }
+        qvplBytes.set(bytes, offset);
+        offset += bytes.byteLength;
+        expectedRecordIndex += 1;
+      },
+      expectedSourceBindingSha3_512,
+      expectedSpoolPurpose: V3_STAGE11_QVPL_SPOOL_PURPOSE,
+      signal,
+      spool,
+    });
+    if (offset !== qvplBytes.byteLength || expectedRecordIndex !== spool.recordCount) {
+      failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    }
+    return qvplBytes;
+  } catch (error) {
+    qvplBytes.fill(0);
+    throw error;
+  }
+}
+
+export async function reconstructExploratoryV3Archive({
+  authorizePlaintextRelease,
+  consume,
+  digestProvider,
+  maximumRsWorkUnits,
+  payloadOperations,
+  signal,
+  slotOperations,
+  stage10,
+  testOnlyRsWorkCounter,
+  testOnlyShamirWorkCounter,
+}) {
+  checkV3M2Cancellation(signal);
+  if (typeof authorizePlaintextRelease !== 'function' || typeof consume !== 'function') {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const normalized = prepareStage11(stage10, signal);
+  const { capsules, context } = normalized;
+  let qvplBytes;
+  try {
+    await withExploratoryV3ReconstructedQvpl({
+      authenticatedFragments: capsules.map(({ capsule }) => capsule.fragment),
+      consume: (chunks) => {
+        qvplBytes = concatenateChunks(chunks, V3_STAGE11_QVPL_LOCAL_MAXIMUM_BYTES, signal);
+      },
+      ...(maximumRsWorkUnits === undefined ? {} : { maximumRsWorkUnits }),
+      signal,
+      testOnlyWorkCounter: testOnlyRsWorkCounter,
+    });
+    return await recoverAuthenticatedQvpl({
+      authorizePlaintextRelease,
+      capsules,
+      consume,
+      context,
+      digestProvider,
+      payloadOperations,
+      qvplBytes,
+      signal,
+      slotOperations,
+      stage10,
+      testOnlyShamirWorkCounter,
+    });
+  } finally { qvplBytes?.fill(0); }
+}
+
+export async function reconstructExploratoryV3ArchiveWithTransactionalSpool({
+  authorizePlaintextRelease,
+  consume,
+  digestProvider,
+  maximumRsWorkUnits,
+  payloadOperations,
+  signal,
+  slotOperations,
+  stage10,
+  testOnlyRsWorkCounter,
+  testOnlyShamirWorkCounter,
+  transactionalSpoolOperations,
+}) {
+  checkV3M2Cancellation(signal);
+  if (typeof authorizePlaintextRelease !== 'function' || typeof consume !== 'function') {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const normalized = prepareStage11(stage10, signal);
+  const { capsules, context } = normalized;
+  let sourceBinding;
+  try {
+    sourceBinding = fromHex(context.payloadRef.digestValue);
+  } catch {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (sourceBinding.byteLength !== 64) {
+    sourceBinding.fill(0);
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const tentativeOutputOperations = defineExploratoryV3QvfrTentativeOutputOperations({
+    rollback: async ({ output }) => {
+      const result = await rollbackExploratoryV3EncryptedTransactionalSpool({ spool: output });
+      return result.rolledBack === true;
+    },
+    stage: ({ expectedByteLength, signal: stageSignal, source }) => (
+      createExploratoryV3EncryptedTransactionalSpool({
+        digestProvider,
+        maximumTotalPlaintextBytes: V3_STAGE11_QVPL_LOCAL_MAXIMUM_BYTES,
+        operations: transactionalSpoolOperations,
+        signal: stageSignal,
+        source,
+        sourceBindingSha3_512: sourceBinding,
+        spoolPurpose: V3_STAGE11_QVPL_SPOOL_PURPOSE,
+        totalPlaintextLength: expectedByteLength,
+      })
+    ),
+  });
+  try {
+    return await withExploratoryV3StreamedReconstructedQvpl({
+      authenticatedFragments: capsules.map(({ capsule }) => capsule.fragment),
+      consume: async (spool) => {
+        let qvplBytes;
+        try {
+          qvplBytes = await materializeAuthenticatedQvplSpool({
+            expectedSourceBindingSha3_512: sourceBinding,
+            signal,
+            spool,
+          });
+          return await recoverAuthenticatedQvpl({
+            authorizePlaintextRelease,
+            capsules,
+            consume,
+            context,
+            digestProvider,
+            payloadOperations,
+            qvplBytes,
+            signal,
+            slotOperations,
+            stage10,
+            testOnlyShamirWorkCounter,
+          });
+        } finally { qvplBytes?.fill(0); }
+      },
+      ...(maximumRsWorkUnits === undefined ? {} : { maximumRsWorkUnits }),
+      operations: tentativeOutputOperations,
+      signal,
+      testOnlyWorkCounter: testOnlyRsWorkCounter,
+    });
+  } finally { sourceBinding.fill(0); }
 }
