@@ -331,6 +331,29 @@ function prepareStage11(stage10, signal) {
   return normalized;
 }
 
+async function requireStage11SecretWorkAuthorization({
+  authorizeSecretWork,
+  context,
+  eligibleCapsuleCount,
+  signal,
+  stage10,
+}) {
+  let authorized = false;
+  try {
+    authorized = await authorizeSecretWork(Object.freeze({
+      anchoredStateRef: stage10.expectedStateRef,
+      eligibleCapsuleCount,
+      fragmentRecoveryCount: context.fragmentRecoveryCount,
+      shareThreshold: context.shareThreshold,
+    }));
+  } catch {
+    if (signal?.aborted === true) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+    failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+  }
+  checkV3M2Cancellation(signal);
+  if (authorized !== true) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+}
+
 async function recoverAuthenticatedQvpl({
   authorizePlaintextRelease,
   capsules,
@@ -469,6 +492,7 @@ async function materializeAuthenticatedQvplSpool({
 
 export async function reconstructExploratoryV3Archive({
   authorizePlaintextRelease,
+  authorizeSecretWork,
   consume,
   digestProvider,
   maximumRsWorkUnits,
@@ -480,11 +504,20 @@ export async function reconstructExploratoryV3Archive({
   testOnlyShamirWorkCounter,
 }) {
   checkV3M2Cancellation(signal);
-  if (typeof authorizePlaintextRelease !== 'function' || typeof consume !== 'function') {
+  if (typeof authorizePlaintextRelease !== 'function'
+    || typeof authorizeSecretWork !== 'function'
+    || typeof consume !== 'function') {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
   const normalized = prepareStage11(stage10, signal);
   const { capsules, context } = normalized;
+  await requireStage11SecretWorkAuthorization({
+    authorizeSecretWork,
+    context,
+    eligibleCapsuleCount: capsules.length,
+    signal,
+    stage10,
+  });
   let qvplBytes;
   try {
     await withExploratoryV3ReconstructedQvpl({
@@ -514,6 +547,7 @@ export async function reconstructExploratoryV3Archive({
 
 export async function reconstructExploratoryV3ArchiveWithTransactionalSpool({
   authorizePlaintextRelease,
+  authorizeSecretWork,
   consume,
   digestProvider,
   maximumRsWorkUnits,
@@ -526,11 +560,20 @@ export async function reconstructExploratoryV3ArchiveWithTransactionalSpool({
   transactionalSpoolOperations,
 }) {
   checkV3M2Cancellation(signal);
-  if (typeof authorizePlaintextRelease !== 'function' || typeof consume !== 'function') {
+  if (typeof authorizePlaintextRelease !== 'function'
+    || typeof authorizeSecretWork !== 'function'
+    || typeof consume !== 'function') {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
   const normalized = prepareStage11(stage10, signal);
   const { capsules, context } = normalized;
+  await requireStage11SecretWorkAuthorization({
+    authorizeSecretWork,
+    context,
+    eligibleCapsuleCount: capsules.length,
+    signal,
+    stage10,
+  });
   let sourceBinding;
   try {
     sourceBinding = fromHex(context.payloadRef.digestValue);

@@ -366,6 +366,7 @@ test('sealed carriers open into the full authenticated stage-11 recovery pipelin
   let callbackCount = 0;
   await reconstructExploratoryV3Archive({
     authorizePlaintextRelease: async () => true,
+    authorizeSecretWork: async () => true,
     consume: (_plaintext, context) => {
       callbackCount += 1;
       assert.deepEqual(context.qvrp.entries, [fixture.expectedEntry]);

@@ -42,6 +42,7 @@ function stage10(capsules) {
 async function recover(capsules, overrides = {}) {
   return reconstructExploratoryV3Archive({
     authorizePlaintextRelease: async () => true,
+    authorizeSecretWork: async () => true,
     consume: (plaintext, context) => ({
       entry: context.qvrp.entries[0],
       qvrpBytes: Uint8Array.from(plaintext),
@@ -81,6 +82,7 @@ test('stage 11 tests fragment coverage before share coverage and performs no rel
   let consumeCalls = 0;
   await assert.rejects(reconstructExploratoryV3Archive({
     authorizePlaintextRelease: async () => { releaseCalls += 1; return true; },
+    authorizeSecretWork: async () => true,
     consume: () => { consumeCalls += 1; },
     digestProvider: fixture.digestProvider,
     payloadOperations: fixture.payloadOperations,
@@ -91,10 +93,44 @@ test('stage 11 tests fragment coverage before share coverage and performs no rel
   assert.equal(consumeCalls, 0);
 });
 
+test('stage 11 requires explicit secret-work authorization before RS, Shamir, or providers', async () => {
+  const rsWork = {};
+  const shamirWork = {};
+  let secretAuthorizationCalls = 0;
+  let releaseCalls = 0;
+  let consumeCalls = 0;
+  const beforeProviderCalls = secretProviderCalls(fixture.workCounter);
+  await assert.rejects(reconstructExploratoryV3Archive({
+    authorizePlaintextRelease: async () => { releaseCalls += 1; return true; },
+    authorizeSecretWork: async (context) => {
+      secretAuthorizationCalls += 1;
+      assert.equal(context.eligibleCapsuleCount, 2);
+      assert.equal(context.fragmentRecoveryCount, 2);
+      assert.equal(context.shareThreshold, 2);
+      assert.deepEqual(context.anchoredStateRef, fixture.expectedStateRef);
+      return false;
+    },
+    consume: () => { consumeCalls += 1; },
+    digestProvider: fixture.digestProvider,
+    payloadOperations: fixture.payloadOperations,
+    slotOperations: fixture.slotOperations,
+    stage10: stage10(verified.slice(0, 2)),
+    testOnlyRsWorkCounter: rsWork,
+    testOnlyShamirWorkCounter: shamirWork,
+  }), m2Error(V3_M2_ERROR_CODES.POLICY_INELIGIBLE));
+  assert.equal(secretAuthorizationCalls, 1);
+  assert.equal(releaseCalls, 0);
+  assert.equal(consumeCalls, 0);
+  assert.deepEqual(rsWork, {});
+  assert.deepEqual(shamirWork, {});
+  assert.equal(secretProviderCalls(fixture.workCounter), beforeProviderCalls);
+});
+
 test('stage 11 release authorization denial leaves the plaintext callback at zero', async () => {
   let consumeCalls = 0;
   await assert.rejects(reconstructExploratoryV3Archive({
     authorizePlaintextRelease: async () => false,
+    authorizeSecretWork: async () => true,
     consume: () => { consumeCalls += 1; },
     digestProvider: fixture.digestProvider,
     payloadOperations: fixture.payloadOperations,
@@ -108,6 +144,7 @@ test('stage 11 cancellation and RS work limits fail before plaintext release', a
   let consumeCalls = 0;
   await assert.rejects(reconstructExploratoryV3Archive({
     authorizePlaintextRelease: async () => true,
+    authorizeSecretWork: async () => true,
     consume: () => { consumeCalls += 1; },
     digestProvider: fixture.digestProvider,
     maximumRsWorkUnits: 1n,
@@ -119,6 +156,7 @@ test('stage 11 cancellation and RS work limits fail before plaintext release', a
   controller.abort();
   await assert.rejects(reconstructExploratoryV3Archive({
     authorizePlaintextRelease: async () => true,
+    authorizeSecretWork: async () => true,
     consume: () => { consumeCalls += 1; },
     digestProvider: fixture.digestProvider,
     payloadOperations: fixture.payloadOperations,
@@ -158,6 +196,7 @@ test('stage 11 slot, payload, and QVRP tamper vectors release zero plaintext', a
     const beforeProviderCalls = secretProviderCalls(tampered.workCounter);
     await assert.rejects(reconstructExploratoryV3Archive({
       authorizePlaintextRelease: async () => { authorizeCalls += 1; return true; },
+      authorizeSecretWork: async () => true,
       consume: () => { consumeCalls += 1; },
       digestProvider: tampered.digestProvider,
       payloadOperations: tampered.payloadOperations,
@@ -196,6 +235,7 @@ test('stage 11 consumes the immutable recovery corpus with exact work and releas
     const before = secretProviderCalls(fixture.workCounter);
     const operation = reconstructExploratoryV3Archive({
       authorizePlaintextRelease: async () => true,
+      authorizeSecretWork: async () => true,
       consume: (_plaintext, context) => {
         callbackCount += 1;
         assert.equal(Buffer.from(context.qvrp.entries[0]).toString('hex'), index.expectedEntryHex);

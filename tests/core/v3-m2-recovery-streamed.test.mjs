@@ -127,6 +127,7 @@ function stage10() {
 function recover({ authorizePlaintextRelease, consume, harness, signal }) {
   return reconstructExploratoryV3ArchiveWithTransactionalSpool({
     authorizePlaintextRelease,
+    authorizeSecretWork: async () => true,
     consume,
     digestProvider: fixture.digestProvider,
     payloadOperations: fixture.payloadOperations,
