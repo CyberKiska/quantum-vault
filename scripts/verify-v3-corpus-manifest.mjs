@@ -82,7 +82,7 @@ const M2_BINARY_CORPORA = Object.freeze([
     vectorCount: 6,
   },
   {
-    count: 16,
+    count: 17,
     format: 'quantum-vault-v3-m2-structural-readers/v1',
     member: 'm2StructuralReaderCorpus',
     path: 'docs/schema/corpus/v3/m2/structural-readers/index.json',

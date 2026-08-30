@@ -131,7 +131,7 @@ function createLiveHandlerRegistry(rootDir) {
     }],
     ['m2-structural-readers', async () => {
       await runNodeTestFile(rootDir, M2_STRUCTURAL_READER_TEST_PATH);
-      return { cases: 16, laterPhasesEvaluated: false };
+      return { cases: 17, laterPhasesEvaluated: false };
     }],
     ['ml-kem-key-object', async () => {
       const report = await runV3MlKemKeyKatCheck({ rootDir });

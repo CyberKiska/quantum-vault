@@ -91,6 +91,16 @@ async function fixtures() {
     ]),
     purpose: V3_DIGEST_PURPOSES.representationEntryId,
   });
+  const emptyEntry = new Uint8Array(0);
+  const emptyEntryDigest = digestExploratoryV3HashFrame({
+    digestProvider,
+    fields: Object.freeze([
+      Object.freeze({ id: 1, type: 'ASCII_ID', value: 'QV-REPRESENTATION-ENTRY-BYTES-v1' }),
+      Object.freeze({ id: 2, type: 'UINT64', value: emptyEntry.byteLength }),
+      Object.freeze({ id: 3, type: 'OCTETS', value: emptyEntry }),
+    ]),
+    purpose: V3_DIGEST_PURPOSES.representationEntryId,
+  });
   const qvrp = writeExploratoryV3Qvrp({
     digestProvider,
     entries: [entry],
@@ -104,6 +114,36 @@ async function fixtures() {
         logicalName: 'entry.bin',
         mediaType: 'application/octet-stream',
       }],
+      profile: 'QV-PRIVATE-REPRESENTATION-v1',
+      salt: 'a5'.repeat(32),
+      schema: 'quantum-vault-private-representation-manifest/v3',
+      version: 3,
+    },
+  }).bytes;
+  const multiEntryQvrp = writeExploratoryV3Qvrp({
+    digestProvider,
+    entries: [emptyEntry, entry],
+    manifest: {
+      entries: [
+        {
+          digest: createExploratoryV3TypedReference({
+            digest: emptyEntryDigest,
+            purpose: V3_DIGEST_PURPOSES.representationEntryId,
+          }),
+          length: emptyEntry.byteLength,
+          logicalName: '0.bin',
+          mediaType: null,
+        },
+        {
+          digest: createExploratoryV3TypedReference({
+            digest: entryDigest,
+            purpose: V3_DIGEST_PURPOSES.representationEntryId,
+          }),
+          length: entry.byteLength,
+          logicalName: '1.bin',
+          mediaType: null,
+        },
+      ],
       profile: 'QV-PRIVATE-REPRESENTATION-v1',
       salt: 'a5'.repeat(32),
       schema: 'quantum-vault-private-representation-manifest/v3',
@@ -210,6 +250,7 @@ async function fixtures() {
   new DataView(badQvcsIndex.buffer).setUint32(1_668, 1, false);
   return [
     ['qvrp-positive.qvrp', qvrp, 'positive', null],
+    ['qvrp-stream-multi-positive.qvrp', multiEntryQvrp, 'positive', null],
     ['qvrp-trailing-byte.qvrp', concatBytes([qvrp, Uint8Array.of(0)]), 'negative', 'format-invalid'],
     ['qvrp-entry-fixity.qvrp', badQvrp, 'negative', 'fixity-failed'],
     ['qvsh-positive.qvsh', qvsh.bytes, 'positive', null],
