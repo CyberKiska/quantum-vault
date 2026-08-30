@@ -1,18 +1,36 @@
 import { fromHex, timingSafeEqual, toHex } from '../../bytes.js';
 import { canonicalizeJsonToBytes } from '../../manifest/jcs.js';
 import { compareV3TypedReferences } from '../digest-profile.js';
+import {
+  assertV3ExploratoryDigestProvider,
+} from '../providers/digest-operation.js';
+import {
+  V3_M2_ERROR_CODES,
+  V3M2Error,
+  failV3M2,
+} from '../m2/common.js';
+import { readExploratoryV3ByteSource } from '../m2/byte-source.js';
+import {
+  createExploratoryV3EncryptedTransactionalSpool,
+  rollbackExploratoryV3EncryptedTransactionalSpool,
+} from '../m2/transactional-spool.js';
+import { createExploratoryV3QvrpValidationSink } from '../m2/qvrp.js';
 import { V3_QENC_CONTEXTS, encodeExploratoryV3QencContext } from './contexts.js';
 import {
   V3_PAYLOAD_IN_MEMORY_DEVELOPMENT_MAXIMUM_BYTES,
   V3_QENC_ERROR_CODES,
   V3QencError,
   encodeExploratoryV3PayloadFrame,
+  isExploratoryV3PayloadFrameSource,
   payloadRecordAadFields,
   readExploratoryV3PayloadFrame,
 } from './framing.js';
 
 export const V3_PAYLOAD_OPERATIONS_STATUS = 'exploratory-disabled';
 export const V3_PAYLOAD_RECORD_MAXIMUM_BYTES = 1024 * 1024;
+export const V3_PAYLOAD_TWO_PASS_MINIMUM_BYTES =
+  V3_PAYLOAD_IN_MEMORY_DEVELOPMENT_MAXIMUM_BYTES + 1;
+export const V3_PAYLOAD_QVRP_SPOOL_PURPOSE = 'validated-qvrp-before-stage12-release';
 
 export const V3_PAYLOAD_ERROR_CODES = Object.freeze({
   CANCELLED: 'cancelled',
@@ -61,7 +79,11 @@ function exactKeys(value, expected) {
 }
 
 function requireBytes(value, length) {
-  if (!(value instanceof Uint8Array) || (length !== undefined && value.byteLength !== length)) {
+  const shared = typeof SharedArrayBuffer === 'function'
+    && value?.buffer instanceof SharedArrayBuffer;
+  if (!(value instanceof Uint8Array)
+    || shared
+    || (length !== undefined && value.byteLength !== length)) {
     fail(V3_PAYLOAD_ERROR_CODES.FORMAT_INVALID);
   }
   return value;
@@ -75,7 +97,11 @@ function lowerHex(value, length) {
 }
 
 function wipe(...values) {
-  for (const value of values) if (value instanceof Uint8Array) value.fill(0);
+  for (const value of values) {
+    if (value instanceof Uint8Array) {
+      try { value.fill(0); } catch { /* detached provider or caller view */ }
+    }
+  }
 }
 
 function normalizeOperations(operations) {
@@ -100,6 +126,27 @@ function normalizeOperations(operations) {
   return operations;
 }
 
+function normalizeTransactionalSpoolOperations(operations) {
+  exactKeys(operations, [
+    'conformingBytesEnabled', 'createStore', 'decryptRecord', 'encryptRecord', 'finishStore',
+    'operationallyEnabled', 'productionEligible', 'quarantineStore', 'randomBytes',
+    'readStore', 'releaseEligible', 'removeStore', 'status', 'writeStore',
+  ]);
+  if (operations.status !== 'exploratory-disabled'
+    || operations.conformingBytesEnabled !== false
+    || operations.operationallyEnabled !== false
+    || operations.productionEligible !== false
+    || operations.releaseEligible !== false
+    || [
+      operations.createStore, operations.decryptRecord, operations.encryptRecord,
+      operations.finishStore, operations.quarantineStore, operations.randomBytes,
+      operations.readStore, operations.removeStore, operations.writeStore,
+    ].some((operation) => typeof operation !== 'function')) {
+    fail(V3_PAYLOAD_ERROR_CODES.FORMAT_INVALID);
+  }
+  return operations;
+}
+
 export function defineExploratoryV3PayloadOperations({ decryptRecord, encryptRecord, kmac256 }) {
   if (typeof decryptRecord !== 'function'
     || typeof encryptRecord !== 'function'
@@ -120,7 +167,10 @@ async function kmac(operations, key, input, outputBytes, customization, signal) 
   checkCancelled(signal);
   const keyInput = Uint8Array.from(key);
   const messageInput = Uint8Array.from(input);
+  const expectedKey = Uint8Array.from(keyInput);
+  const expectedMessage = Uint8Array.from(messageInput);
   let output;
+  let snapshot;
   try {
     output = await operations.kmac256({
       customization,
@@ -129,19 +179,22 @@ async function kmac(operations, key, input, outputBytes, customization, signal) 
       outputBytes,
       signal,
     });
+    checkCancelled(signal);
+    if (!timingSafeEqual(keyInput, expectedKey)
+      || !timingSafeEqual(messageInput, expectedMessage)) {
+      fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
+    }
+    requireBytes(output, outputBytes);
+    snapshot = Uint8Array.from(output);
   } catch (error) {
     if (signal?.aborted) fail(V3_PAYLOAD_ERROR_CODES.CANCELLED);
     if (error instanceof V3PayloadError) throw error;
     fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
   } finally {
-    wipe(keyInput, messageInput);
+    wipe(expectedKey, expectedMessage, keyInput, messageInput, output);
   }
   checkCancelled(signal);
-  if (!(output instanceof Uint8Array) || output.byteLength !== outputBytes) {
-    wipe(output);
-    fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
-  }
-  return output;
+  return snapshot;
 }
 
 async function derivePayloadKeys({ dek, header, operations, signal }) {
@@ -249,6 +302,305 @@ function mapFramingError(error) {
   if (error.code === V3_QENC_ERROR_CODES.CANCELLED) fail(V3_PAYLOAD_ERROR_CODES.CANCELLED);
   if (error.code === V3_QENC_ERROR_CODES.RESOURCE_LIMIT) fail(V3_PAYLOAD_ERROR_CODES.RESOURCE_LIMIT);
   fail(V3_PAYLOAD_ERROR_CODES.FORMAT_INVALID);
+}
+
+function createRawSha3Stream(digestProvider, signal) {
+  checkCancelled(signal);
+  try {
+    assertV3ExploratoryDigestProvider(digestProvider);
+    return digestProvider.createStream({ signal });
+  } catch {
+    if (signal?.aborted) fail(V3_PAYLOAD_ERROR_CODES.CANCELLED);
+    fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
+  }
+}
+
+function updateRawSha3(stream, bytes, signal) {
+  checkCancelled(signal);
+  if (bytes.byteLength === 0) return;
+  const input = Uint8Array.from(bytes);
+  const expected = Uint8Array.from(input);
+  try {
+    stream.update(input);
+    checkCancelled(signal);
+    if (!timingSafeEqual(input, expected)) fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
+  } catch (error) {
+    if (signal?.aborted) fail(V3_PAYLOAD_ERROR_CODES.CANCELLED);
+    if (error instanceof V3PayloadError) throw error;
+    fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
+  } finally { wipe(expected, input); }
+}
+
+function finalizeRawSha3(stream, signal) {
+  checkCancelled(signal);
+  let output;
+  try {
+    output = stream.finalize();
+    checkCancelled(signal);
+    requireBytes(output, 64);
+    return Uint8Array.from(output);
+  } catch (error) {
+    if (signal?.aborted) fail(V3_PAYLOAD_ERROR_CODES.CANCELLED);
+    if (error instanceof V3PayloadError) throw error;
+    fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
+  } finally { wipe(output); }
+}
+
+async function readPayloadSourcePart({ length, offset, signal, source }) {
+  try {
+    return await readExploratoryV3ByteSource({ length, offset, signal, source });
+  } catch (error) {
+    if (signal?.aborted
+      || (error instanceof V3M2Error && error.code === V3_M2_ERROR_CODES.CANCELLED)) {
+      fail(V3_PAYLOAD_ERROR_CODES.CANCELLED);
+    }
+    if (error instanceof V3M2Error && error.code === V3_M2_ERROR_CODES.RESOURCE_LIMIT) {
+      fail(V3_PAYLOAD_ERROR_CODES.RESOURCE_LIMIT);
+    }
+    fail(V3_PAYLOAD_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED);
+  }
+}
+
+async function readExpectedPayloadSourcePart({
+  expected,
+  length,
+  offset,
+  rawSha3,
+  signal,
+  source,
+}) {
+  const bytes = await readPayloadSourcePart({ length, offset, signal, source });
+  try {
+    if (expected !== undefined && !timingSafeEqual(bytes, expected)) {
+      fail(V3_PAYLOAD_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED);
+    }
+    updateRawSha3(rawSha3, bytes, signal);
+    return Uint8Array.from(bytes);
+  } finally { wipe(bytes); }
+}
+
+function payloadRecordPrefix(record) {
+  const bytes = new Uint8Array(8);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, record.index, false);
+  view.setUint32(4, record.ciphertextLength, false);
+  return bytes;
+}
+
+async function decryptPayloadSourceRecord({
+  keys,
+  parsed,
+  passState,
+  rawSha3,
+  record,
+  operations,
+  signal,
+}) {
+  const expectedPrefix = payloadRecordPrefix(record);
+  let aad;
+  let ciphertext;
+  let ciphertextInput;
+  let expectedAad;
+  let expectedCiphertext;
+  let expectedKey;
+  let expectedNonce;
+  let expectedTag;
+  let keyInput;
+  let nonce;
+  let output;
+  let plaintext;
+  let prefix;
+  let tag;
+  let tagInput;
+  try {
+    prefix = await readExpectedPayloadSourcePart({
+      expected: expectedPrefix,
+      length: expectedPrefix.byteLength,
+      offset: record.prefixOffset,
+      rawSha3,
+      signal,
+      source: parsed.source,
+    });
+    ciphertext = record.ciphertextLength === 0
+      ? new Uint8Array(0)
+      : await readExpectedPayloadSourcePart({
+        length: record.ciphertextLength,
+        offset: record.ciphertextOffset,
+        rawSha3,
+        signal,
+        source: parsed.source,
+      });
+    tag = await readExpectedPayloadSourcePart({
+      length: 16,
+      offset: record.tagOffset,
+      rawSha3,
+      signal,
+      source: parsed.source,
+    });
+    keyInput = Uint8Array.from(keys.encryptionKey);
+    ciphertextInput = Uint8Array.from(ciphertext);
+    tagInput = Uint8Array.from(tag);
+    nonce = recordNonce(keys.noncePrefix, record.index);
+    aad = recordAad(
+      parsed.header,
+      record.index,
+      record.ciphertextLength,
+      parsed.records.length,
+    );
+    expectedAad = Uint8Array.from(aad);
+    expectedCiphertext = Uint8Array.from(ciphertextInput);
+    expectedKey = Uint8Array.from(keyInput);
+    expectedNonce = Uint8Array.from(nonce);
+    expectedTag = Uint8Array.from(tagInput);
+    try {
+      passState.decryptions += 1;
+      output = await operations.decryptRecord({
+        aad,
+        ciphertext: ciphertextInput,
+        key: keyInput,
+        nonce,
+        signal,
+        tag: tagInput,
+      });
+      checkCancelled(signal);
+      if (!timingSafeEqual(aad, expectedAad)
+        || !timingSafeEqual(ciphertextInput, expectedCiphertext)
+        || !timingSafeEqual(keyInput, expectedKey)
+        || !timingSafeEqual(nonce, expectedNonce)
+        || !timingSafeEqual(tagInput, expectedTag)) {
+        fail(V3_PAYLOAD_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED);
+      }
+      requireBytes(output, record.ciphertextLength);
+      plaintext = Uint8Array.from(output);
+      return plaintext;
+    } catch (error) {
+      wipe(plaintext);
+      if (signal?.aborted) fail(V3_PAYLOAD_ERROR_CODES.CANCELLED);
+      if (error instanceof V3PayloadError) throw error;
+      fail(V3_PAYLOAD_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED);
+    }
+  } finally {
+    wipe(aad, ciphertext, ciphertextInput, expectedAad, expectedCiphertext, expectedKey,
+      expectedNonce, expectedPrefix, expectedTag, keyInput, nonce, output, prefix, tag, tagInput);
+  }
+}
+
+async function* authenticatedPayloadSourceRecords({
+  keys,
+  parsed,
+  passState,
+  operations,
+  signal,
+  tee,
+}) {
+  const rawSha3 = createRawSha3Stream(passState.digestProvider, signal);
+  let header;
+  let prefix;
+  let plaintextOffset = 0;
+  try {
+    prefix = await readExpectedPayloadSourcePart({
+      expected: parsed.prefixBytes,
+      length: parsed.prefixBytes.byteLength,
+      offset: 0n,
+      rawSha3,
+      signal,
+      source: parsed.source,
+    });
+    header = await readExpectedPayloadSourcePart({
+      expected: parsed.headerBytes,
+      length: parsed.headerBytes.byteLength,
+      offset: BigInt(parsed.prefixBytes.byteLength),
+      rawSha3,
+      signal,
+      source: parsed.source,
+    });
+    for (const record of parsed.records) {
+      checkCancelled(signal);
+      const plaintext = await decryptPayloadSourceRecord({
+        keys,
+        operations,
+        parsed,
+        passState,
+        rawSha3,
+        record,
+        signal,
+      });
+      let yieldedPlaintext;
+      try {
+        if (tee !== undefined) {
+          const teeInput = Uint8Array.from(plaintext);
+          try {
+            await tee({ bytes: teeInput, offset: plaintextOffset, signal });
+            checkCancelled(signal);
+            if (!timingSafeEqual(teeInput, plaintext)) {
+              fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
+            }
+          } finally { wipe(teeInput); }
+        }
+        plaintextOffset += plaintext.byteLength;
+        yieldedPlaintext = Uint8Array.from(plaintext);
+        wipe(plaintext);
+        yield yieldedPlaintext;
+      } finally { wipe(plaintext, yieldedPlaintext); }
+    }
+    if (plaintextOffset !== parsed.header.plaintextLength) {
+      fail(V3_PAYLOAD_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED);
+    }
+    passState.rawSha3_512 = finalizeRawSha3(rawSha3, signal);
+    passState.complete = true;
+  } finally { wipe(header, prefix); }
+}
+
+async function authenticateAndDiscardPayloadSource(options) {
+  for await (const plaintext of authenticatedPayloadSourceRecords(options)) {
+    checkCancelled(options.signal);
+    if (!(plaintext instanceof Uint8Array)) fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
+  }
+}
+
+function latentDrainSource(source) {
+  const iterator = source[Symbol.asyncIterator]();
+  let done = false;
+  let sourceError;
+
+  async function next() {
+    if (done) return Object.freeze({ done: true, value: undefined });
+    try {
+      const step = await iterator.next();
+      if (!step || typeof step !== 'object') {
+        fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
+      }
+      if (step.done === true) done = true;
+      return step;
+    } catch (error) {
+      sourceError ??= error;
+      done = true;
+      throw error;
+    }
+  }
+
+  async function drain() {
+    while (!done) {
+      try { await next(); } catch { break; }
+    }
+  }
+
+  const iterable = Object.freeze({
+    [Symbol.asyncIterator]() {
+      return Object.freeze({
+        next,
+        async return() {
+          await drain();
+          return Object.freeze({ done: true, value: undefined });
+        },
+      });
+    },
+  });
+  return Object.freeze({
+    drain,
+    get sourceError() { return sourceError; },
+    iterable,
+  });
 }
 
 export async function encryptExploratoryV3Payload({
@@ -444,4 +796,170 @@ export async function withExploratoryV3AuthenticatedPayload({
   } finally {
     wipe(dekSnapshot, keys?.encryptionKey, keys?.ivKey, keys?.noncePrefix, staged);
   }
+}
+
+export async function withExploratoryV3TwoPassAuthenticatedPayloadSpool({
+  consume,
+  dek,
+  digestProvider,
+  expectedPayloadRef,
+  operations: candidateOperations,
+  parsedPayload,
+  signal,
+  testOnlyWorkCounter,
+  transactionalSpoolOperations,
+}) {
+  checkCancelled(signal);
+  requireBytes(dek, 32);
+  if (typeof consume !== 'function'
+    || !isExploratoryV3PayloadFrameSource(parsedPayload)
+    || parsedPayload.header.plaintextLength < V3_PAYLOAD_TWO_PASS_MINIMUM_BYTES
+    || (testOnlyWorkCounter !== undefined
+      && (!testOnlyWorkCounter || typeof testOnlyWorkCounter !== 'object'
+        || Array.isArray(testOnlyWorkCounter)))) {
+    fail(V3_PAYLOAD_ERROR_CODES.FORMAT_INVALID);
+  }
+  let identityMatches = false;
+  try { identityMatches = compareV3TypedReferences(parsedPayload.reference, expectedPayloadRef); }
+  catch { fail(V3_PAYLOAD_ERROR_CODES.FORMAT_INVALID); }
+  if (!identityMatches) fail(V3_PAYLOAD_ERROR_CODES.FIXITY_FAILED);
+  const operations = normalizeOperations(candidateOperations);
+  normalizeTransactionalSpoolOperations(transactionalSpoolOperations);
+  try { assertV3ExploratoryDigestProvider(digestProvider); } catch {
+    if (signal?.aborted) fail(V3_PAYLOAD_ERROR_CODES.CANCELLED);
+    fail(V3_PAYLOAD_ERROR_CODES.FORMAT_INVALID);
+  }
+  const dekSnapshot = Uint8Array.from(dek);
+  const passOne = {
+    complete: false,
+    decryptions: 0,
+    digestProvider,
+    rawSha3_512: undefined,
+  };
+  const passTwo = {
+    complete: false,
+    decryptions: 0,
+    digestProvider,
+    rawSha3_512: undefined,
+  };
+  let keys;
+  let primaryError;
+  let qvrp;
+  let result;
+  let sink;
+  let spool;
+  let spoolError;
+  let parsedSourceSha3_512;
+  let cleanupFailed = false;
+  try {
+    keys = await derivePayloadKeys({
+      dek: dekSnapshot,
+      header: parsedPayload.header,
+      operations,
+      signal,
+    });
+    await authenticateAndDiscardPayloadSource({
+      keys,
+      operations,
+      parsed: parsedPayload,
+      passState: passOne,
+      signal,
+    });
+    if (!passOne.complete || !(passOne.rawSha3_512 instanceof Uint8Array)) {
+      fail(V3_PAYLOAD_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED);
+    }
+    parsedSourceSha3_512 = parsedPayload.sourceSha3_512;
+    requireBytes(parsedSourceSha3_512, 64);
+    if (!timingSafeEqual(passOne.rawSha3_512, parsedSourceSha3_512)) {
+      fail(V3_PAYLOAD_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED);
+    }
+    sink = createExploratoryV3QvrpValidationSink({
+      digestProvider,
+      signal,
+      totalByteLength: parsedPayload.header.plaintextLength,
+    });
+    const drainable = latentDrainSource(authenticatedPayloadSourceRecords({
+      keys,
+      operations,
+      parsed: parsedPayload,
+      passState: passTwo,
+      signal,
+      tee: async ({ bytes, offset, signal: teeSignal }) => {
+        const written = await sink.write({ bytes, offset, signal: teeSignal });
+        if (written !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+      },
+    }));
+    try {
+      spool = await createExploratoryV3EncryptedTransactionalSpool({
+        digestProvider,
+        maximumTotalPlaintextBytes: parsedPayload.header.plaintextLength,
+        operations: transactionalSpoolOperations,
+        signal,
+        source: drainable.iterable,
+        sourceBindingSha3_512: passOne.rawSha3_512,
+        spoolPurpose: V3_PAYLOAD_QVRP_SPOOL_PURPOSE,
+        totalPlaintextLength: parsedPayload.header.plaintextLength,
+      });
+    } catch (error) {
+      spoolError = error;
+      await drainable.drain();
+    }
+    if (drainable.sourceError !== undefined) throw drainable.sourceError;
+    if (!passTwo.complete
+      || !(passTwo.rawSha3_512 instanceof Uint8Array)
+      || !timingSafeEqual(passOne.rawSha3_512, passTwo.rawSha3_512)) {
+      fail(V3_PAYLOAD_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED);
+    }
+    qvrp = await sink.finish({ signal });
+    let representationMatches = false;
+    try {
+      representationMatches = compareV3TypedReferences(
+        qvrp.representationReference,
+        parsedPayload.header.representationRootRef,
+      );
+    } catch { failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID); }
+    if (!representationMatches) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+    if (spoolError !== undefined) throw spoolError;
+    result = await consume(spool, Object.freeze({
+      payloadAuthenticated: true,
+      payloadReference: parsedPayload.reference,
+      qvrpValidated: true,
+      representationReference: qvrp.representationReference,
+      sourceIdentityRevalidated: true,
+    }));
+  } catch (error) { primaryError = error; }
+  if (spool !== undefined) {
+    try {
+      const rolledBack = await rollbackExploratoryV3EncryptedTransactionalSpool({ spool });
+      if (rolledBack.rolledBack !== true) cleanupFailed = true;
+    } catch { cleanupFailed = true; }
+  }
+  if (sink !== undefined) {
+    try {
+      if (await sink.rollback() !== true) cleanupFailed = true;
+    } catch { cleanupFailed = true; }
+  }
+  if (testOnlyWorkCounter !== undefined) {
+    testOnlyWorkCounter.passOnePayloadDecryptions = passOne.decryptions;
+    testOnlyWorkCounter.passTwoPayloadDecryptions = passTwo.decryptions;
+    testOnlyWorkCounter.qvrpSpoolCreated = spool === undefined ? 0 : 1;
+    testOnlyWorkCounter.qvrpValidationCompleted = qvrp === undefined ? 0 : 1;
+  }
+  wipe(dekSnapshot, keys?.encryptionKey, keys?.ivKey, keys?.noncePrefix,
+    parsedSourceSha3_512, passOne.rawSha3_512, passTwo.rawSha3_512);
+  if (cleanupFailed) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+  if (primaryError) {
+    if (signal?.aborted
+      || (primaryError instanceof V3PayloadError
+        && primaryError.code === V3_PAYLOAD_ERROR_CODES.CANCELLED)
+      || (primaryError instanceof V3M2Error
+        && primaryError.code === V3_M2_ERROR_CODES.CANCELLED)) {
+      fail(V3_PAYLOAD_ERROR_CODES.CANCELLED);
+    }
+    if (primaryError instanceof V3PayloadError || primaryError instanceof V3M2Error) {
+      throw primaryError;
+    }
+    failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+  }
+  return result;
 }

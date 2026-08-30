@@ -1,9 +1,12 @@
 import { fromHex } from '../../bytes.js';
 import { canonicalizeJsonToBytes } from '../../manifest/jcs.js';
 import {
+  V3_DIGEST_ERROR_CODES,
   V3_DIGEST_PURPOSES,
+  V3DigestProfileError,
   createExploratoryV3TypedReference,
   digestExploratoryV3HashFrame,
+  digestExploratoryV3HashFrameStreaming,
 } from '../digest-profile.js';
 import { readExploratoryV3EnvelopeDocument } from '../archive-objects/envelope-manifest.js';
 import {
@@ -12,11 +15,21 @@ import {
 } from '../archive-objects/common.js';
 import { decodeV3CanonicalJson } from '../format/canonical-json.js';
 import { V3_DECODER_ERROR_CODES, V3DecoderError } from '../format/errors.js';
+import {
+  V3_M2_ERROR_CODES,
+  V3M2Error,
+} from '../m2/common.js';
+import {
+  isExploratoryV3ImmutableByteSource,
+  readExploratoryV3ByteSource,
+} from '../m2/byte-source.js';
+import { assertV3ExploratoryDigestProvider } from '../providers/digest-operation.js';
 
 export const V3_QENC_STATUS = 'exploratory-disabled';
 export const V3_PAYLOAD_FRAME_PROFILE_ID = 'QV-PAYLOAD-FRAME-v1';
 export const V3_ENVELOPE_FRAME_PROFILE_ID = 'QV-ENVELOPE-FRAME-v1';
 export const V3_PAYLOAD_IN_MEMORY_DEVELOPMENT_MAXIMUM_BYTES = 8 * 1024 * 1024;
+export const V3_PAYLOAD_WIRE_MAXIMUM_BYTES = 17_181_311_000n;
 
 const PAYLOAD_MAGIC = Uint8Array.of(0x51, 0x56, 0x50, 0x4c); // QVPL
 const ENVELOPE_MAGIC = Uint8Array.of(0x51, 0x56, 0x45, 0x4e); // QVEN
@@ -41,6 +54,7 @@ const HEADER_FIELDS = Object.freeze([
   'schema',
   'version',
 ]);
+const PAYLOAD_SOURCE_RESULTS = new WeakSet();
 
 export const V3_QENC_ERROR_CODES = Object.freeze({
   CANCELLED: 'cancelled',
@@ -95,6 +109,14 @@ function bytesEqual(left, right) {
   let difference = 0;
   for (let index = 0; index < left.byteLength; index += 1) difference |= left[index] ^ right[index];
   return difference === 0;
+}
+
+function wipeBytes(...values) {
+  for (const value of values) {
+    if (value instanceof Uint8Array) {
+      try { value.fill(0); } catch { /* detached provider or source view */ }
+    }
+  }
 }
 
 function checkedEnd(offset, length, maximum) {
@@ -204,6 +226,278 @@ function disabledResult(fields) {
     status: V3_QENC_STATUS,
   });
   return Object.freeze(result);
+}
+
+async function readPayloadSourceBytes({ length, offset, signal, source }) {
+  try {
+    return await readExploratoryV3ByteSource({ length, offset, signal, source });
+  } catch (error) {
+    if (signal?.aborted === true
+      || (error instanceof V3M2Error && error.code === V3_M2_ERROR_CODES.CANCELLED)) {
+      fail(V3_QENC_ERROR_CODES.CANCELLED);
+    }
+    if (error instanceof V3M2Error && error.code === V3_M2_ERROR_CODES.RESOURCE_LIMIT) {
+      fail(V3_QENC_ERROR_CODES.RESOURCE_LIMIT);
+    }
+    fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+  }
+}
+
+async function* checkedPayloadSourceChunk({
+  bytes,
+  rawSha3,
+  signal,
+}) {
+  const frozen = Uint8Array.from(bytes);
+  const rawInput = Uint8Array.from(bytes);
+  const expectedRawInput = Uint8Array.from(rawInput);
+  try {
+    rawSha3.update(rawInput);
+    checkCancelled(signal);
+    if (!bytesEqual(rawInput, expectedRawInput)) fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+    yield bytes;
+    if (!bytesEqual(bytes, frozen)) fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+  } finally {
+    wipeBytes(bytes, expectedRawInput, frozen, rawInput);
+  }
+}
+
+async function* exactPayloadSourceChunks({
+  headerBytes,
+  plaintextLengthBig,
+  prefixBytes,
+  rawSha3,
+  recordCount,
+  records,
+  scanState,
+  signal,
+  source,
+}) {
+  let aggregate = 0n;
+  let offset = BigInt(PAYLOAD_PREFIX_BYTES + headerBytes.byteLength);
+  try {
+    yield* checkedPayloadSourceChunk({ bytes: prefixBytes, rawSha3, signal });
+    yield* checkedPayloadSourceChunk({ bytes: headerBytes, rawSha3, signal });
+    for (let index = 0; index < recordCount; index += 1) {
+      checkCancelled(signal);
+      if (offset + BigInt(RECORD_PREFIX_BYTES) > source.byteLength) {
+        fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+      }
+      const recordPrefix = await readPayloadSourceBytes({
+        length: RECORD_PREFIX_BYTES,
+        offset,
+        signal,
+        source,
+      });
+      const recordView = new DataView(
+        recordPrefix.buffer, recordPrefix.byteOffset, recordPrefix.byteLength,
+      );
+      const encodedIndex = recordView.getUint32(0, false);
+      const ciphertextLength = recordView.getUint32(4, false);
+      if (encodedIndex !== index || ciphertextLength > RECORD_MAXIMUM_BYTES) {
+        recordPrefix.fill(0);
+        fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+      }
+      const expected = index + 1 < recordCount
+        ? RECORD_MAXIMUM_BYTES
+        : Number(plaintextLengthBig) - (RECORD_MAXIMUM_BYTES * (recordCount - 1));
+      if (ciphertextLength !== expected) {
+        recordPrefix.fill(0);
+        fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+      }
+      const ciphertextOffset = offset + BigInt(RECORD_PREFIX_BYTES);
+      const tagOffset = ciphertextOffset + BigInt(ciphertextLength);
+      const recordEnd = tagOffset + BigInt(TAG_BYTES);
+      if (recordEnd > source.byteLength) {
+        recordPrefix.fill(0);
+        fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+      }
+      records.push(Object.freeze({
+        ciphertextLength,
+        ciphertextOffset,
+        index,
+        prefixOffset: offset,
+        tagOffset,
+      }));
+      aggregate += BigInt(ciphertextLength);
+      offset = recordEnd;
+      yield* checkedPayloadSourceChunk({ bytes: recordPrefix, rawSha3, signal });
+      if (ciphertextLength > 0) {
+        const ciphertext = await readPayloadSourceBytes({
+          length: ciphertextLength,
+          offset: ciphertextOffset,
+          signal,
+          source,
+        });
+        yield* checkedPayloadSourceChunk({ bytes: ciphertext, rawSha3, signal });
+      }
+      const tag = await readPayloadSourceBytes({
+        length: TAG_BYTES,
+        offset: tagOffset,
+        signal,
+        source,
+      });
+      yield* checkedPayloadSourceChunk({ bytes: tag, rawSha3, signal });
+    }
+    if (offset !== source.byteLength || aggregate !== plaintextLengthBig) {
+      fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+    }
+    scanState.complete = true;
+  } catch (error) {
+    scanState.error ??= error;
+    throw error;
+  }
+}
+
+function mapStreamingDigestError(error) {
+  if (!(error instanceof V3DigestProfileError)) throw error;
+  if (error.code === V3_DIGEST_ERROR_CODES.CANCELLED) {
+    fail(V3_QENC_ERROR_CODES.CANCELLED);
+  }
+  if (error.code === V3_DIGEST_ERROR_CODES.RESOURCE_LIMIT) {
+    fail(V3_QENC_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+}
+
+export function isExploratoryV3PayloadFrameSource(value) {
+  return PAYLOAD_SOURCE_RESULTS.has(value);
+}
+
+export async function readExploratoryV3PayloadFrameSource({
+  digestProvider,
+  signal,
+  source,
+}) {
+  checkCancelled(signal);
+  if (!isExploratoryV3ImmutableByteSource(source)) {
+    fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (source.byteLength < BigInt(PAYLOAD_PREFIX_BYTES)) {
+    fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (source.byteLength > V3_PAYLOAD_WIRE_MAXIMUM_BYTES) {
+    fail(V3_QENC_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  const prefixBytes = await readPayloadSourceBytes({
+    length: PAYLOAD_PREFIX_BYTES,
+    offset: 0n,
+    signal,
+    source,
+  });
+  let headerBytes;
+  let digest;
+  let rawDigest;
+  let retainedHeaderBytes;
+  let retainedPrefixBytes;
+  let retainedTransferred = false;
+  try {
+    const prefix = new DataView(
+      prefixBytes.buffer, prefixBytes.byteOffset, prefixBytes.byteLength,
+    );
+    if (!bytesEqual(prefixBytes.subarray(0, 4), PAYLOAD_MAGIC)
+      || prefix.getUint16(4, false) !== 1
+      || prefix.getUint16(6, false) !== 0) {
+      fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+    }
+    const headerLength = prefix.getUint32(8, false);
+    const recordCount = prefix.getUint32(12, false);
+    const plaintextLengthBig = prefix.getBigUint64(16, false);
+    if (recordCount < 1) fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+    if (headerLength < 1) fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+    if (headerLength > CONTROL_MAXIMUM_BYTES
+      || recordCount > RECORD_MAXIMUM_COUNT
+      || plaintextLengthBig > BigInt(PROFILE_PLAINTEXT_MAXIMUM_BYTES)) {
+      fail(V3_QENC_ERROR_CODES.RESOURCE_LIMIT);
+    }
+    const headerEnd = BigInt(PAYLOAD_PREFIX_BYTES) + BigInt(headerLength);
+    if (headerEnd > source.byteLength) fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+    headerBytes = await readPayloadSourceBytes({
+      length: headerLength,
+      offset: BigInt(PAYLOAD_PREFIX_BYTES),
+      signal,
+      source,
+    });
+    const decodedHeader = decodePayloadHeader(headerBytes);
+    const header = decodedHeader.value;
+    const plaintextLength = Number(plaintextLengthBig);
+    if (header.plaintextLength !== plaintextLength || header.chunkCount !== recordCount) {
+      fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+    }
+    const records = [];
+    retainedHeaderBytes = Uint8Array.from(headerBytes);
+    retainedPrefixBytes = Uint8Array.from(prefixBytes);
+    const scanState = { complete: false, error: undefined };
+    let rawSha3;
+    try {
+      assertV3ExploratoryDigestProvider(digestProvider);
+      rawSha3 = digestProvider.createStream({ signal });
+      digest = await digestExploratoryV3HashFrameStreaming({
+        digestProvider,
+        fields: Object.freeze([
+          Object.freeze({ id: 1, type: 'ASCII_ID', value: V3_PAYLOAD_FRAME_PROFILE_ID }),
+          Object.freeze({
+            byteLength: source.byteLength,
+            chunks: exactPayloadSourceChunks({
+              headerBytes,
+              plaintextLengthBig,
+              prefixBytes,
+              rawSha3,
+              recordCount,
+              records,
+              scanState,
+              signal,
+              source,
+            }),
+            id: 2,
+            type: 'OCTETS',
+          }),
+        ]),
+        purpose: V3_DIGEST_PURPOSES.payloadId,
+        signal,
+      });
+      if (!scanState.complete) fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+      rawDigest = rawSha3.finalize();
+      if (!(rawDigest instanceof Uint8Array) || rawDigest.byteLength !== 64) {
+        fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+      }
+    } catch (error) {
+      if (scanState.error instanceof V3QencError) throw scanState.error;
+      if (error instanceof V3QencError) throw error;
+      if (error instanceof V3DigestProfileError) mapStreamingDigestError(error);
+      if (signal?.aborted) fail(V3_QENC_ERROR_CODES.CANCELLED);
+      fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
+    }
+    const digestBytes = Uint8Array.from(digest);
+    const rawSourceSha3_512 = Uint8Array.from(rawDigest);
+    const result = disabledResult({
+      get digestBytes() { return Uint8Array.from(digestBytes); },
+      get headerBytes() { return Uint8Array.from(retainedHeaderBytes); },
+      header,
+      metrics: Object.freeze({
+        headerBytes: decodedHeader.canonicalBytes.byteLength,
+        payloadBytes: Number(source.byteLength),
+        plaintextBytes: plaintextLength,
+        recordCount,
+      }),
+      get prefixBytes() { return Uint8Array.from(retainedPrefixBytes); },
+      records: Object.freeze(records),
+      reference: createExploratoryV3TypedReference({
+        digest: digestBytes,
+        purpose: V3_DIGEST_PURPOSES.payloadId,
+      }),
+      get sourceSha3_512() { return Uint8Array.from(rawSourceSha3_512); },
+      source,
+    });
+    PAYLOAD_SOURCE_RESULTS.add(result);
+    retainedTransferred = true;
+    return result;
+  } finally {
+    wipeBytes(digest, headerBytes, prefixBytes, rawDigest);
+    if (!retainedTransferred) {
+      wipeBytes(retainedHeaderBytes, retainedPrefixBytes);
+    }
+  }
 }
 
 export function encodeExploratoryV3PayloadFrame({ header, records, signal }) {
