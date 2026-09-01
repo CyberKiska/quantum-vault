@@ -104,6 +104,7 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/verify-v3-development-readiness.mjs',
   'scripts/verify-v3-g0-readiness.mjs',
   'scripts/verify-v3-live-corpus.mjs',
+  'scripts/verify-v3-m2-complete.mjs',
   'scripts/verify-v3-m2-sealed-carrier-registry.mjs',
   'scripts/verify-v3-m2-wire-profiles.mjs',
   'scripts/verify-v3-ml-kem-key-kat.mjs',
