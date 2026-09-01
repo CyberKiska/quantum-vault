@@ -1,4 +1,5 @@
 import { V3_BYTE_SOURCE_READ_MAXIMUM_BYTES } from './byte-source.js';
+import { V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES } from './common.js';
 import {
   V3_QVFR_DEFAULT_MAXIMUM_RS_WORK_UNITS,
   V3_QVFR_LOCAL_FRAGMENT_MAXIMUM_BYTES,
@@ -19,6 +20,7 @@ export const V3_M2_STABLE_FACADE_ID = 'QV-M2-PERSONAL-BACKUP-FACADE-v1';
 const implementation = Object.freeze({
   advertisedMaximumRepresentationBytes: 8 * 1_048_576,
   byteSourceReadMaximumBytes: V3_BYTE_SOURCE_READ_MAXIMUM_BYTES,
+  inMemoryRecoveryBatchMaximumBytes: V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES,
   qvctWholeBufferMaximumBytes: V3_QVCT_LOCAL_MAXIMUM_BYTES,
   qvcsWholeBufferMaximumBytes: V3_QVCS_LOCAL_MAXIMUM_BYTES,
   qvicWholeBufferMaximumBytes: V3_QVIC_LOCAL_MAXIMUM_BYTES,

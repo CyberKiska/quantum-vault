@@ -1,5 +1,7 @@
 import * as nodeCrypto from 'node:crypto';
 import { kmac256 } from '@noble/hashes/sha3-addons.js';
+import { sha3_256 } from '@noble/hashes/sha3.js';
+import { ml_kem1024 } from '@noble/post-quantum/ml-kem.js';
 import { concatBytes } from '../../src/core/crypto/bytes.js';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 import {
@@ -13,6 +15,14 @@ import { readExploratoryV3CustodyCohort } from '../../src/core/crypto/v3/archive
 import { readExploratoryV3RecoveryRoute } from '../../src/core/crypto/v3/archive-objects/recovery-route.js';
 import { buildExploratoryV3CohortMerkleTree } from '../../src/core/crypto/v3/qcont/cohort-merkle.js';
 import { readExploratoryV3Qvcl } from '../../src/core/crypto/v3/m2/qvcl.js';
+import { defineExploratoryV3QvcsOperations } from '../../src/core/crypto/v3/m2/qvcs.js';
+import { defineExploratoryV3QvctRecoveryOperations } from '../../src/core/crypto/v3/m2/qvct.js';
+import {
+  bindExploratoryV3RecoveryProviderPreflightReceipt,
+  createExploratoryV3RecoveryProviderPlan,
+  runExploratoryV3QvcsRecoveryProviderPreflight,
+  runExploratoryV3QvctRecoveryProviderPreflight,
+} from '../../src/core/crypto/v3/m2/recovery-provider-preflight.js';
 import {
   V3_QVFR_SYMBOL_BYTES,
   readExploratoryV3Qvfr,
@@ -53,6 +63,94 @@ import {
 } from '../../src/core/crypto/v3/qenc/slots.js';
 
 const text = new TextEncoder();
+
+export async function bindV3M2TestRecoveryProvider({
+  digestProvider,
+  payloadOperations,
+  slotOperations,
+  transactionalSpoolOperations,
+  verifiedCapsules,
+}) {
+  if (!Array.isArray(verifiedCapsules) || verifiedCapsules.length === 0) {
+    throw new TypeError('test recovery provider binding requires verified capsules');
+  }
+  const carrierKind = verifiedCapsules[0].carrierKind;
+  if (!['qvct', 'qvcs'].includes(carrierKind)
+    || verifiedCapsules.some((capsule) => capsule.carrierKind !== carrierKind)) {
+    throw new TypeError('test recovery provider binding requires one carrier kind');
+  }
+  let randomCounter = 0;
+  const common = {
+    decryptRecord: payloadOperations.decryptRecord,
+    encryptRecord: payloadOperations.encryptRecord,
+    kmac256: payloadOperations.kmac256,
+    randomBytes: ({ bytes }) => new Uint8Array(bytes).fill((++randomCounter) & 0xff),
+    unwrapDek: slotOperations.unwrapDek,
+  };
+  let operations;
+  let receipt;
+  let recoveryProviderPlan;
+  const spoolOperations = transactionalSpoolOperations ?? Object.freeze({
+    decryptRecord: payloadOperations.decryptRecord,
+    encryptRecord: payloadOperations.encryptRecord,
+    randomBytes: common.randomBytes,
+  });
+  if (carrierKind === 'qvct') {
+    operations = defineExploratoryV3QvctRecoveryOperations(common);
+    recoveryProviderPlan = createExploratoryV3RecoveryProviderPlan({
+      carrierKind,
+      carrierOperations: operations,
+      payloadOperations,
+      slotOperations,
+      transactionalSpoolOperations: spoolOperations,
+    });
+    receipt = await runExploratoryV3QvctRecoveryProviderPreflight({
+      digestProvider, operations, recoveryProviderPlan,
+    });
+  } else {
+    let encapsulationCounter = 0;
+    operations = defineExploratoryV3QvcsOperations({
+      ...common,
+      decapsulate: ({ ciphertext, privateKey }) => Uint8Array.from(
+        ml_kem1024.decapsulate(ciphertext, privateKey),
+      ),
+      encapsulate: ({ publicKey }) => {
+        const pair = ml_kem1024.encapsulate(
+          publicKey, new Uint8Array(32).fill((++encapsulationCounter) & 0xff),
+        );
+        return {
+          ciphertext: Uint8Array.from(pair.cipherText),
+          sharedSecret: Uint8Array.from(pair.sharedSecret),
+        };
+      },
+      preflight: () => { throw new Error('standalone preflight is forbidden in test facade'); },
+      seedExpand: ({ seed }) => {
+        const keys = ml_kem1024.keygen(seed);
+        return {
+          privateKey: Uint8Array.from(keys.secretKey),
+          publicKey: Uint8Array.from(keys.publicKey),
+        };
+      },
+      sha3_256: ({ bytes }) => Uint8Array.from(sha3_256(bytes)),
+    });
+    recoveryProviderPlan = createExploratoryV3RecoveryProviderPlan({
+      carrierKind,
+      carrierOperations: operations,
+      payloadOperations,
+      slotOperations,
+      transactionalSpoolOperations: spoolOperations,
+    });
+    ({ receipt } = await runExploratoryV3QvcsRecoveryProviderPreflight({
+      digestProvider, operations, recoveryProviderPlan,
+    }));
+  }
+  for (const verifiedCapsule of verifiedCapsules) {
+    bindExploratoryV3RecoveryProviderPreflightReceipt({
+      carrierKind, digestProvider, operations, receipt, verifiedCapsule,
+    });
+  }
+  return Object.freeze({ operations, receipt, recoveryProviderPlan });
+}
 
 function integer(width, value) {
   const bytes = new Uint8Array(width);

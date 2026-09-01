@@ -100,6 +100,15 @@ const operations = defineExploratoryV3QvcsOperations({
     };
   },
   sha3_256: ({ bytes }) => Uint8Array.from(sha3_256(bytes)),
+  unwrapDek: async ({ kek, wrappedDek }) => {
+    const wrappingKey = await nodeCrypto.webcrypto.subtle.importKey(
+      'raw', kek, 'AES-KW', false, ['unwrapKey'],
+    );
+    const unwrapped = await nodeCrypto.webcrypto.subtle.unwrapKey(
+      'raw', wrappedDek, wrappingKey, 'AES-KW', { name: 'AES-GCM' }, true, ['encrypt'],
+    );
+    return new Uint8Array(await nodeCrypto.webcrypto.subtle.exportKey('raw', unwrapped));
+  },
 });
 
 const seed = Uint8Array.from({ length: 64 }, (_, index) => index + 1);

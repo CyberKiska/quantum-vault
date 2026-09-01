@@ -51,6 +51,7 @@ test('M2 publishes separate frozen wire and advertised implementation maxima', (
   assert.equal(local.qvfrOriginalMaximumBytes, local.advertisedMaximumRepresentationBytes);
   assert.equal(local.qvrpRetainedPlaintextMaximumBytes, local.advertisedMaximumRepresentationBytes);
   assert.equal(local.byteSourceReadMaximumBytes, 1_048_576);
+  assert.equal(local.inMemoryRecoveryBatchMaximumBytes, 64 * 1_048_576);
   assert.equal(local.singleSecretAllocationMaximumBytes, 1_048_576);
   assert.equal(local.trackedLiveSecretMaximumBytes, 9 * 1_048_576);
   assert.ok(BigInt(profile.wire.qvrpMaximumBytes)

@@ -13,6 +13,7 @@ import {
   encodeExploratoryV3SealedCarrierContext,
 } from '../qenc/contexts.js';
 import {
+  V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES,
   V3_M2_ERROR_CODES,
   checkV3M2Cancellation,
   disabledV3M2Result,
@@ -23,6 +24,8 @@ import {
   createExploratoryV3QvicStreamRouter,
   disposeExploratoryV3QvicStreamedControl,
   disposeExploratoryV3QvicStreamedShare,
+  disposeExploratoryV3VerifiedQvic,
+  isExploratoryV3VerifiedQvic,
   verifyExploratoryV3Qvic,
   verifyExploratoryV3QvicStreamedControl,
 } from './qvic.js';
@@ -34,6 +37,7 @@ import {
 import {
   V3_BYTE_SOURCE_READ_MAXIMUM_BYTES,
   isExploratoryV3SeekableImmutableByteSource,
+  isExploratoryV3StableSnapshotByteSource,
   readExploratoryV3ByteSource,
 } from './byte-source.js';
 import {
@@ -44,6 +48,15 @@ import {
   rollbackExploratoryV3EncryptedTransactionalSpool,
 } from './transactional-spool.js';
 import { V3_QVFR_PROFILE_ID } from './qvfr.js';
+import {
+  bindExploratoryV3RecoveryDigestProvider,
+  bindExploratoryV3RecoveryProviderOperationRole,
+  bindExploratoryV3RecoveryProviderPlanOperationRole,
+  bindExploratoryV3RecoveryProviderPreflightReceipt,
+  createExploratoryV3RecoveryProviderPlan,
+  isExploratoryV3RecoveryProviderPreflightReceipt,
+  runExploratoryV3QvcsRecoveryProviderPreflight,
+} from './recovery-provider-preflight.js';
 
 export const V3_QVCS_HEADER_BYTES = 1_668;
 export const V3_QVCS_OUTER_CORE_BYTES = 1_636;
@@ -69,12 +82,13 @@ const CANDIDATE_FIELDS = Object.freeze([
 const OPERATION_FIELDS = Object.freeze([
   'conformingBytesEnabled', 'decapsulate', 'decryptRecord', 'encryptRecord', 'encapsulate', 'kmac256',
   'operationallyEnabled', 'preflight', 'productionEligible', 'releaseEligible', 'seedExpand',
-  'sha3_256', 'status', 'randomBytes',
+  'sha3_256', 'status', 'randomBytes', 'unwrapDek',
 ]);
 const CREATION_TRANSACTIONS = new WeakMap();
 const SOURCE_STRUCTURES = new WeakMap();
 const SOURCE_BACKED_VERIFIED_CAPSULES = new WeakMap();
 const SOURCE_BACKED_PENDING_SHARES = new WeakSet();
+const RECOVERY_BATCHES = new WeakMap();
 
 export function createExploratoryV3QvcsCreationTransaction() {
   const transaction = Object.freeze({
@@ -115,11 +129,24 @@ function normalizeOperations(operations) {
     || operations.productionEligible !== false
     || operations.releaseEligible !== false
     || ['decapsulate', 'decryptRecord', 'encryptRecord', 'encapsulate', 'kmac256', 'preflight',
-      'randomBytes', 'seedExpand', 'sha3_256']
+      'randomBytes', 'seedExpand', 'sha3_256', 'unwrapDek']
       .some((name) => typeof operations[name] !== 'function')) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
   return operations;
+}
+
+function snapshotNormalizedOperations(operations) {
+  exactKeys(operations, OPERATION_FIELDS);
+  try {
+    const snapshot = Object.freeze(Object.fromEntries(
+      OPERATION_FIELDS.map((field) => [field, operations[field]]),
+    ));
+    normalizeOperations(snapshot);
+    return snapshot;
+  } catch {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
 }
 
 export function defineExploratoryV3QvcsOperations({
@@ -132,9 +159,10 @@ export function defineExploratoryV3QvcsOperations({
   randomBytes,
   seedExpand,
   sha3_256,
+  unwrapDek,
 }) {
   for (const operation of [decapsulate, decryptRecord, encryptRecord, encapsulate, kmac256,
-    preflight, randomBytes, seedExpand, sha3_256]) {
+    preflight, randomBytes, seedExpand, sha3_256, unwrapDek]) {
     if (typeof operation !== 'function') throw new TypeError('QVCS operations must be functions');
   }
   return Object.freeze({
@@ -152,6 +180,7 @@ export function defineExploratoryV3QvcsOperations({
     seedExpand,
     sha3_256,
     status: V3_QVCS_OPERATIONS_STATUS,
+    unwrapDek,
   });
 }
 
@@ -255,7 +284,10 @@ function snapshotCandidates(candidates) {
     if (referenceOrder(
       snapshots[index - 1].claimedPublicKeyRef,
       snapshots[index].claimedPublicKeyRef,
-    ) === 0) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+    ) === 0) {
+      for (const candidate of snapshots) candidate.privateKeyDer.fill(0);
+      failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+    }
   }
   return snapshots;
 }
@@ -312,8 +344,10 @@ function keyContext(structure, claimedPublicKeyRef) {
 async function normalizeCandidates({ candidates, digestProvider, operations, preflight,
   signal, workCounter }) {
   let failed = false;
+  let completed = false;
   const normalized = [];
-  for (const candidate of candidates) {
+  try {
+    for (const candidate of candidates) {
     checkV3M2Cancellation(signal);
     const seed = parseSeed(candidate.privateKeyDer);
     let expanded;
@@ -386,12 +420,119 @@ async function normalizeCandidates({ candidates, digestProvider, operations, pre
         pairwise?.ciphertext, pairwise?.sharedSecret, recovered, seedInput, pairwisePublicInput,
         pairwiseCiphertextInput, pairwisePrivateInput);
     }
+    }
+    if (failed) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+    completed = true;
+    return normalized;
+  } finally {
+    if (!completed) {
+      for (const candidate of normalized) candidate.privateKey.fill(0);
+    }
   }
-  if (failed) {
+}
+
+async function createRecoveryBatch({
+  candidates,
+  digestProvider,
+  operations: candidateOperations,
+  recoveryProviderPlan,
+  signal,
+  workCounter,
+}) {
+  const snapshots = snapshotCandidates(candidates);
+  if (snapshots.length === 0) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
+  let bindingOperations;
+  let operations;
+  let normalized = [];
+  let preflight;
+  let preflightReceipt;
+  let stableDigestProvider;
+  try {
+    bindingOperations = candidateOperations;
+    operations = snapshotNormalizedOperations(bindingOperations);
+    if (recoveryProviderPlan !== undefined) {
+      try {
+        bindExploratoryV3RecoveryProviderPlanOperationRole({
+          carrierKind: 'qvcs',
+          operations: bindingOperations,
+          recoveryProviderPlan,
+          role: 'carrier',
+        });
+      } catch {
+        failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+      }
+    }
+    try {
+      bump(workCounter, 'preflightCalls');
+      const result = await runExploratoryV3QvcsRecoveryProviderPreflight({
+        digestProvider,
+        operationSnapshot: operations,
+        operations: bindingOperations,
+        recoveryProviderPlan,
+        signal,
+        testOnlyWorkCounter: workCounter,
+      });
+      if (!isExploratoryV3RecoveryProviderPreflightReceipt({
+        carrierKind: 'qvcs', digestProvider,
+        operationSnapshot: operations,
+        operations: bindingOperations, receipt: result?.receipt,
+      })) failV3M2(V3_M2_ERROR_CODES.PROVIDER_FAILURE);
+      preflightReceipt = result.receipt;
+      stableDigestProvider = bindExploratoryV3RecoveryDigestProvider({
+        digestProvider, receipt: preflightReceipt,
+      });
+      preflight = validatePreflight(result.retained);
+      checkV3M2Cancellation(signal);
+    } catch (error) {
+      if (signal?.aborted) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+      failV3M2(V3_M2_ERROR_CODES.PROVIDER_FAILURE);
+    }
+    normalized = await normalizeCandidates({
+      candidates: snapshots,
+      digestProvider: stableDigestProvider,
+      operations,
+      preflight,
+      signal,
+      workCounter,
+    });
+    const batch = Object.freeze({});
+    RECOVERY_BATCHES.set(batch, {
+      bindingDigestProvider: digestProvider,
+      bindingOperations,
+      digestProvider: stableDigestProvider,
+      normalized,
+      operations,
+      preflightReceipt,
+      snapshots,
+    });
+    return batch;
+  } catch (error) {
+    for (const candidate of snapshots) candidate.privateKeyDer.fill(0);
     for (const candidate of normalized) candidate.privateKey.fill(0);
-    failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+    throw error;
+  } finally {
+    wipe(preflight?.ciphertext, preflight?.privateKey, preflight?.publicKey,
+      preflight?.sharedSecret);
   }
-  return normalized;
+}
+
+function disposeRecoveryBatch(batch) {
+  const retained = RECOVERY_BATCHES.get(batch);
+  if (!retained) return false;
+  RECOVERY_BATCHES.delete(batch);
+  for (const candidate of retained.snapshots) candidate.privateKeyDer.fill(0);
+  for (const candidate of retained.normalized) candidate.privateKey.fill(0);
+  return true;
+}
+
+function recoveryBatchContext(batch, digestProvider, candidateOperations) {
+  const retained = RECOVERY_BATCHES.get(batch);
+  if (!retained
+    || retained.bindingDigestProvider !== digestProvider
+    || retained.bindingOperations !== candidateOperations) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  return retained;
 }
 
 async function selectCandidate({ normalized, operations, signal, structure, workCounter }) {
@@ -439,7 +580,8 @@ async function selectCandidate({ normalized, operations, signal, structure, work
         wipe(check);
         check = new Uint8Array(32);
       }
-      if (!failure && timingSafeEqual(check, structure.keyCheck)) {
+      const matched = timingSafeEqual(check, structure.keyCheck);
+      if (!failure && matched) {
         matches += 1;
         wipe(selected?.sharedSecret);
         selected = { entry, keyContext: context, sharedSecret: Uint8Array.from(sharedSecret) };
@@ -542,7 +684,9 @@ async function* decryptSourceRecords({
 }) {
   const internal = SOURCE_STRUCTURES.get(structure);
   if (!internal) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  checkV3M2Cancellation(signal);
   const digestStream = digestProvider.createStream({ signal });
+  checkV3M2Cancellation(signal);
   const header = await readExploratoryV3ByteSource({
     length: V3_QVCS_HEADER_BYTES,
     offset: 0n,
@@ -553,7 +697,9 @@ async function* decryptSourceRecords({
     if (!timingSafeEqual(header, internal.headerBytes)) {
       failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
     }
+    checkV3M2Cancellation(signal);
     digestStream.update(header);
+    checkV3M2Cancellation(signal);
   } finally { header.fill(0); }
   for (const record of internal.records) {
     checkV3M2Cancellation(signal);
@@ -583,9 +729,13 @@ async function* decryptSourceRecords({
       wipe(recordHeader, ciphertext, tag);
       failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
     }
+    checkV3M2Cancellation(signal);
     digestStream.update(recordHeader);
+    checkV3M2Cancellation(signal);
     digestStream.update(ciphertext);
+    checkV3M2Cancellation(signal);
     digestStream.update(tag);
+    checkV3M2Cancellation(signal);
     const keyInput = recordContext(structure, record, 'sealedCarrierRecordKeyContext');
     let recordKey;
     let recordKeyInput;
@@ -634,17 +784,33 @@ async function* decryptSourceRecords({
         keyInput, plaintext, recordHeader, recordKey, recordKeyInput, recordNonce, tag);
     }
   }
+  checkV3M2Cancellation(signal);
   passResult.identity = digestStream.finalize();
+  checkV3M2Cancellation(signal);
+  requireUnsharedBytes(passResult.identity, 64);
   passResult.completed = true;
 }
 
 function carrierIdentity(bytes, digestProvider, signal) {
+  checkV3M2Cancellation(signal);
   const stream = digestProvider.createStream({ signal });
+  checkV3M2Cancellation(signal);
   for (let offset = 0; offset < bytes.byteLength; offset += 1_048_576) {
     checkV3M2Cancellation(signal);
     stream.update(bytes.subarray(offset, Math.min(bytes.byteLength, offset + 1_048_576)));
+    checkV3M2Cancellation(signal);
   }
-  return stream.finalize();
+  let digest;
+  try {
+    checkV3M2Cancellation(signal);
+    digest = stream.finalize();
+    checkV3M2Cancellation(signal);
+    requireUnsharedBytes(digest, 64);
+    return digest;
+  } catch (error) {
+    digest?.fill(0);
+    throw error;
+  }
 }
 
 function coarsen(error, signal) {
@@ -1067,6 +1233,7 @@ export async function createExploratoryV3Qvcs({
     let selfCheckCollector;
     let selfCheckQvsp;
     let selfCheckInner;
+    let selfCheckVerified;
     try {
       selfCheckCollector = createExploratoryV3QvspStreamCollector({
         signal,
@@ -1079,7 +1246,7 @@ export async function createExploratoryV3Qvcs({
         fromHex(publicReference.digestValue),
       )) failV3M2(V3_M2_ERROR_CODES.OPERATION_FAILED);
       selfCheckInner = selfCheckQvsp.innerCapsuleBytes;
-      await verifyExploratoryV3Qvic({
+      selfCheckVerified = await verifyExploratoryV3Qvic({
         bytes: selfCheckInner,
         carrierKind: 'qvcs',
         digestProvider,
@@ -1091,8 +1258,18 @@ export async function createExploratoryV3Qvcs({
       output.fill(0);
       throw error;
     } finally {
+      let cleanupError;
+      if (selfCheckVerified !== undefined) {
+        try {
+          disposeExploratoryV3VerifiedQvic({ verifiedCapsule: selfCheckVerified });
+        } catch (error) {
+          output.fill(0);
+          cleanupError = error;
+        }
+      }
       for (const chunk of retained) chunk.fill(0);
       wipe(selfCheckInner);
+      if (cleanupError) throw cleanupError;
     }
     return disabledV3M2Result({
       get bytes() { return Uint8Array.from(output); },
@@ -1115,6 +1292,7 @@ export async function createExploratoryV3Qvcs({
 }
 
 export async function openExploratoryV3Qvcs({
+  _recoveryBatch,
   authorizeSecretWork,
   bytes,
   candidates,
@@ -1125,50 +1303,64 @@ export async function openExploratoryV3Qvcs({
 }) {
   checkV3M2Cancellation(signal);
   requireUnsharedBytes(bytes);
-  if (typeof authorizeSecretWork !== 'function'
+  const recoveryBatch = _recoveryBatch === undefined
+    ? null : recoveryBatchContext(_recoveryBatch, digestProvider, candidateOperations);
+  if (recoveryBatch !== null) digestProvider = recoveryBatch.digestProvider;
+  if ((recoveryBatch === null && typeof authorizeSecretWork !== 'function')
     || (testOnlyWorkCounter !== undefined
       && (!testOnlyWorkCounter || typeof testOnlyWorkCounter !== 'object'
         || Array.isArray(testOnlyWorkCounter)))) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   const structure = readExploratoryV3QvcsStructure({ bytes, signal });
-  let authorized = false;
-  try {
-    authorized = await authorizeSecretWork(Object.freeze({
-      paddedSizeClassId: structure.paddedSizeClassId,
-      recordCount: structure.recordCount,
-      suiteId: 'QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1',
-    }));
-  } catch {
-    failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+  if (recoveryBatch === null) {
+    let authorized = false;
+    try {
+      authorized = await authorizeSecretWork(Object.freeze({
+        paddedSizeClassId: structure.paddedSizeClassId,
+        recordCount: structure.recordCount,
+        suiteId: 'QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1',
+      }));
+    } catch {
+      failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+    }
+    checkV3M2Cancellation(signal);
+    if (authorized !== true) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
   }
-  checkV3M2Cancellation(signal);
-  if (authorized !== true) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
-  const operations = normalizeOperations(candidateOperations);
-  const snapshots = snapshotCandidates(candidates);
-  if (snapshots.length === 0) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
-  assertV3ExploratoryDigestProvider(digestProvider);
+  const operations = recoveryBatch?.operations ?? snapshotNormalizedOperations(candidateOperations);
+  const snapshots = recoveryBatch?.snapshots ?? snapshotCandidates(candidates);
+  if (recoveryBatch === null && snapshots.length === 0) {
+    failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
+  }
+  if (recoveryBatch === null) {
+    try { assertV3ExploratoryDigestProvider(digestProvider); } catch (error) {
+      for (const candidate of snapshots) candidate.privateKeyDer.fill(0);
+      throw error;
+    }
+  }
   let preflight;
-  let normalized = [];
+  let normalized = recoveryBatch?.normalized ?? [];
   let selected;
   let keys;
   let collector;
   let qvsp;
   try {
-    try {
-      bump(testOnlyWorkCounter, 'preflightCalls');
-      preflight = validatePreflight(await operations.preflight({ signal }));
-      checkV3M2Cancellation(signal);
-    } catch (error) {
-      if (signal?.aborted) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
-      failV3M2(V3_M2_ERROR_CODES.PROVIDER_FAILURE);
+    if (recoveryBatch === null) {
+      try {
+        bump(testOnlyWorkCounter, 'preflightCalls');
+        preflight = validatePreflight(await operations.preflight({ signal }));
+        checkV3M2Cancellation(signal);
+      } catch (error) {
+        if (signal?.aborted) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+        failV3M2(V3_M2_ERROR_CODES.PROVIDER_FAILURE);
+      }
+      normalized = await normalizeCandidates({
+        candidates: snapshots,
+        digestProvider,
+        operations,
+        preflight,
+        signal,
+        workCounter: testOnlyWorkCounter,
+      });
     }
-    normalized = await normalizeCandidates({
-      candidates: snapshots,
-      digestProvider,
-      operations,
-      preflight,
-      signal,
-      workCounter: testOnlyWorkCounter,
-    });
     selected = await selectCandidate({
       normalized,
       operations,
@@ -1277,8 +1469,10 @@ export async function openExploratoryV3Qvcs({
       verifiedCapsule,
     });
   } finally {
-    for (const candidate of snapshots) candidate.privateKeyDer.fill(0);
-    for (const candidate of normalized) candidate.privateKey.fill(0);
+    if (recoveryBatch === null) {
+      for (const candidate of snapshots) candidate.privateKeyDer.fill(0);
+      for (const candidate of normalized) candidate.privateKey.fill(0);
+    }
     wipe(preflight?.ciphertext, preflight?.privateKey, preflight?.publicKey,
       preflight?.sharedSecret, selected?.sharedSecret, selected?.keyContext,
       keys?.noncePrefix, keys?.recordRootKey);
@@ -1429,6 +1623,7 @@ export function disposeExploratoryV3SourceBackedQvcsShare({ verifiedCapsule }) {
 }
 
 export async function openExploratoryV3QvcsSource({
+  _recoveryBatch,
   authorizeSecretWork,
   candidates,
   digestProvider,
@@ -1440,7 +1635,10 @@ export async function openExploratoryV3QvcsSource({
   testOnlyWorkCounter,
 }) {
   checkV3M2Cancellation(signal);
-  if (typeof authorizeSecretWork !== 'function'
+  const recoveryBatch = _recoveryBatch === undefined
+    ? null : recoveryBatchContext(_recoveryBatch, digestProvider, candidateOperations);
+  if (recoveryBatch !== null) digestProvider = recoveryBatch.digestProvider;
+  if ((recoveryBatch === null && typeof authorizeSecretWork !== 'function')
     || (testOnlyWorkCounter !== undefined
       && (!testOnlyWorkCounter || typeof testOnlyWorkCounter !== 'object'
         || Array.isArray(testOnlyWorkCounter)))) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
@@ -1451,26 +1649,35 @@ export async function openExploratoryV3QvcsSource({
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
   const structure = await readExploratoryV3QvcsStructureSource({ source, signal });
-  let authorized = false;
-  try {
-    authorized = await authorizeSecretWork(Object.freeze({
-      paddedSizeClassId: structure.paddedSizeClassId,
-      recordCount: structure.recordCount,
-      suiteId: 'QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1',
-    }));
-  } catch {
-    if (signal?.aborted) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
-    failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+  if (recoveryBatch === null) {
+    let authorized = false;
+    try {
+      authorized = await authorizeSecretWork(Object.freeze({
+        paddedSizeClassId: structure.paddedSizeClassId,
+        recordCount: structure.recordCount,
+        suiteId: 'QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1',
+      }));
+    } catch {
+      if (signal?.aborted) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+      failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+    }
+    checkV3M2Cancellation(signal);
+    if (authorized !== true) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
   }
-  checkV3M2Cancellation(signal);
-  if (authorized !== true) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
-  const operations = normalizeOperations(candidateOperations);
-  const snapshots = snapshotCandidates(candidates);
-  if (snapshots.length === 0) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
-  assertV3ExploratoryDigestProvider(digestProvider);
+  const operations = recoveryBatch?.operations ?? snapshotNormalizedOperations(candidateOperations);
+  const snapshots = recoveryBatch?.snapshots ?? snapshotCandidates(candidates);
+  if (recoveryBatch === null && snapshots.length === 0) {
+    failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
+  }
+  if (recoveryBatch === null) {
+    try { assertV3ExploratoryDigestProvider(digestProvider); } catch (error) {
+      for (const candidate of snapshots) candidate.privateKeyDer.fill(0);
+      throw error;
+    }
+  }
   let handoff;
   let keys;
-  let normalized = [];
+  let normalized = recoveryBatch?.normalized ?? [];
   let pass1;
   let pass2;
   let preflight;
@@ -1478,22 +1685,24 @@ export async function openExploratoryV3QvcsSource({
   let selected;
   let success = false;
   try {
-    try {
-      bump(testOnlyWorkCounter, 'preflightCalls');
-      preflight = validatePreflight(await operations.preflight({ signal }));
-      checkV3M2Cancellation(signal);
-    } catch (error) {
-      if (signal?.aborted) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
-      failV3M2(V3_M2_ERROR_CODES.PROVIDER_FAILURE);
+    if (recoveryBatch === null) {
+      try {
+        bump(testOnlyWorkCounter, 'preflightCalls');
+        preflight = validatePreflight(await operations.preflight({ signal }));
+        checkV3M2Cancellation(signal);
+      } catch (error) {
+        if (signal?.aborted) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+        failV3M2(V3_M2_ERROR_CODES.PROVIDER_FAILURE);
+      }
+      normalized = await normalizeCandidates({
+        candidates: snapshots,
+        digestProvider,
+        operations,
+        preflight,
+        signal,
+        workCounter: testOnlyWorkCounter,
+      });
     }
-    normalized = await normalizeCandidates({
-      candidates: snapshots,
-      digestProvider,
-      operations,
-      preflight,
-      signal,
-      workCounter: testOnlyWorkCounter,
-    });
     selected = await selectCandidate({
       normalized,
       operations,
@@ -1737,11 +1946,293 @@ export async function openExploratoryV3QvcsSource({
       }
       if (cleanupError) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
     }
-    for (const candidate of snapshots) candidate.privateKeyDer.fill(0);
-    for (const candidate of normalized) candidate.privateKey.fill(0);
+    if (recoveryBatch === null) {
+      for (const candidate of snapshots) candidate.privateKeyDer.fill(0);
+      for (const candidate of normalized) candidate.privateKey.fill(0);
+    }
     wipe(preflight?.ciphertext, preflight?.privateKey, preflight?.publicKey,
       preflight?.sharedSecret, selected?.sharedSecret, selected?.keyContext,
       keys?.noncePrefix, keys?.recordRootKey, pass1?.identity,
       pass2?.fragmentDigest, pass2?.identity);
+  }
+}
+
+function recoveryBatchInputs(carriers, authorizeSecretWork, testOnlyWorkCounter) {
+  if (!Array.isArray(carriers) || carriers.length < 1
+    || typeof authorizeSecretWork !== 'function'
+    || (testOnlyWorkCounter !== undefined
+      && (!testOnlyWorkCounter || typeof testOnlyWorkCounter !== 'object'
+        || Array.isArray(testOnlyWorkCounter)))) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (carriers.length > 255) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  return Array.from(carriers);
+}
+
+function snapshotRecoveryCarriers(carriers) {
+  let aggregateBytes = 0n;
+  for (const carrier of carriers) {
+    requireUnsharedBytes(carrier);
+    if (carrier.byteLength > V3_QVCS_LOCAL_MAXIMUM_BYTES) {
+      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    }
+    aggregateBytes += BigInt(carrier.byteLength);
+    if (aggregateBytes > BigInt(V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES)) {
+      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    }
+  }
+  const snapshots = [];
+  try {
+    for (const carrier of carriers) snapshots.push(Uint8Array.from(carrier));
+    return snapshots;
+  } catch {
+    for (const snapshot of snapshots) snapshot.fill(0);
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+}
+
+async function authorizeRecoveryBatch({ authorizeSecretWork, signal, structures }) {
+  for (let carrierIndex = 0; carrierIndex < structures.length; carrierIndex += 1) {
+    checkV3M2Cancellation(signal);
+    const structure = structures[carrierIndex];
+    let authorized = false;
+    try {
+      authorized = await authorizeSecretWork(Object.freeze({
+        carrierIndex,
+        paddedSizeClassId: structure.paddedSizeClassId,
+        recordCount: structure.recordCount,
+        suiteId: 'QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1',
+      }));
+    } catch {
+      if (signal?.aborted) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+      failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+    }
+    checkV3M2Cancellation(signal);
+    if (authorized !== true) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+  }
+}
+
+export async function withExploratoryV3QvcsRecoveryBatch({
+  authorizeSecretWork,
+  candidates,
+  carriers,
+  consume,
+  digestProvider,
+  operations,
+  recoveryProviderPlan,
+  signal,
+  testOnlyWorkCounter,
+}) {
+  checkV3M2Cancellation(signal);
+  const carrierInputs = recoveryBatchInputs(
+    carriers, authorizeSecretWork, testOnlyWorkCounter,
+  );
+  if (typeof consume !== 'function') failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const carrierSnapshot = snapshotRecoveryCarriers(carrierInputs);
+  let batch;
+  let providerPreflightReceipt;
+  const openings = [];
+  try {
+    const structures = carrierSnapshot.map(
+      (bytes) => readExploratoryV3QvcsStructure({ bytes, signal }),
+    );
+    await authorizeRecoveryBatch({ authorizeSecretWork, signal, structures });
+    batch = await createRecoveryBatch({
+      candidates,
+      digestProvider,
+      operations,
+      recoveryProviderPlan,
+      signal,
+      workCounter: testOnlyWorkCounter,
+    });
+    for (const bytes of carrierSnapshot) {
+      checkV3M2Cancellation(signal);
+      const opening = await openExploratoryV3Qvcs({
+        _recoveryBatch: batch,
+        bytes,
+        digestProvider,
+        operations,
+        signal,
+        testOnlyWorkCounter,
+      });
+      openings.push(opening);
+      try {
+        bindExploratoryV3RecoveryProviderPreflightReceipt({
+          carrierKind: 'qvcs', digestProvider, operations,
+          operationSnapshot: recoveryBatchContext(batch, digestProvider, operations).operations,
+          receipt: recoveryBatchContext(batch, digestProvider, operations).preflightReceipt,
+          verifiedCapsule: opening.verifiedCapsule,
+        });
+      } catch {
+        failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
+      }
+    }
+    providerPreflightReceipt = recoveryBatchContext(batch, digestProvider, operations)
+      .preflightReceipt;
+    disposeRecoveryBatch(batch);
+    batch = undefined;
+    return await consume(Object.freeze(openings.map(({ verifiedCapsule }) => verifiedCapsule)),
+      disabledV3M2Result({
+      candidateNormalizationPasses: 1,
+      carrierCount: openings.length,
+      providerPreflightReceipt,
+      providerPreflightCalls: 1,
+      recoveryWideProviderPreflight: true,
+      }));
+  } finally {
+    disposeRecoveryBatch(batch);
+    let cleanupError;
+    for (const opening of openings) {
+      if (isExploratoryV3VerifiedQvic(opening.verifiedCapsule)) {
+        try {
+          disposeExploratoryV3VerifiedQvic({
+            verifiedCapsule: opening.verifiedCapsule,
+          });
+        } catch (error) { cleanupError ??= error; }
+      }
+    }
+    for (const bytes of carrierSnapshot) bytes.fill(0);
+    if (cleanupError) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
+  }
+}
+
+export async function withExploratoryV3QvcsSourceRecoveryBatch({
+  authorizeSecretWork,
+  candidates,
+  consume,
+  digestProvider,
+  maximumAuthenticatedQvfrBytes,
+  operations,
+  recoveryProviderPlan,
+  signal,
+  sources,
+  spoolOperations,
+  testOnlyWorkCounter,
+}) {
+  checkV3M2Cancellation(signal);
+  const sourceSnapshot = recoveryBatchInputs(
+    sources, authorizeSecretWork, testOnlyWorkCounter,
+  );
+  if (typeof consume !== 'function') failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const structures = [];
+  let aggregateBytes = 0n;
+  for (const source of sourceSnapshot) {
+    if (!isExploratoryV3SeekableImmutableByteSource(source)) {
+      failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    }
+    if (source.byteLength > BigInt(V3_QVCS_LOCAL_MAXIMUM_BYTES)) {
+      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    }
+    if (!isExploratoryV3StableSnapshotByteSource(source)) {
+      failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    }
+    aggregateBytes += source.byteLength;
+    if (aggregateBytes > BigInt(V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES)) {
+      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    }
+  }
+  for (const source of sourceSnapshot) {
+    structures.push(await readExploratoryV3QvcsStructureSource({ source, signal }));
+  }
+  await authorizeRecoveryBatch({ authorizeSecretWork, signal, structures });
+  let stableSpoolOperations;
+  let providerPlan = recoveryProviderPlan;
+  try {
+    providerPlan ??= createExploratoryV3RecoveryProviderPlan({
+      carrierKind: 'qvcs',
+      carrierOperations: operations,
+      transactionalSpoolOperations: spoolOperations,
+    });
+  } catch {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  try {
+    stableSpoolOperations = bindExploratoryV3RecoveryProviderPlanOperationRole({
+      carrierKind: 'qvcs',
+      operations: spoolOperations,
+      recoveryProviderPlan: providerPlan,
+      role: 'transactionalSpool',
+    });
+  } catch {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  let batch;
+  let providerPreflightReceipt;
+  const openings = [];
+  try {
+    batch = await createRecoveryBatch({
+      candidates,
+      digestProvider,
+      operations,
+      recoveryProviderPlan: providerPlan,
+      signal,
+      workCounter: testOnlyWorkCounter,
+    });
+    providerPreflightReceipt = recoveryBatchContext(batch, digestProvider, operations)
+      .preflightReceipt;
+    try {
+      bindExploratoryV3RecoveryProviderOperationRole({
+        digestProvider,
+        operationSnapshot: stableSpoolOperations,
+        operations: spoolOperations,
+        receipt: providerPreflightReceipt,
+        role: 'transactionalSpool',
+      });
+    } catch {
+      failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    }
+    for (const source of sourceSnapshot) {
+      checkV3M2Cancellation(signal);
+      const opening = await openExploratoryV3QvcsSource({
+        _recoveryBatch: batch,
+        digestProvider,
+        maximumAuthenticatedQvfrBytes,
+        operations,
+        signal,
+        source,
+        spoolOperations: stableSpoolOperations,
+        testOnlyWorkCounter,
+      });
+      openings.push(opening);
+      try {
+        bindExploratoryV3RecoveryProviderPreflightReceipt({
+          carrierKind: 'qvcs', digestProvider, operations, receipt: providerPreflightReceipt,
+          operationSnapshot: recoveryBatchContext(batch, digestProvider, operations).operations,
+          verifiedCapsule: opening.verifiedCapsule,
+        });
+      } catch {
+        failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
+      }
+    }
+    disposeRecoveryBatch(batch);
+    batch = undefined;
+    return await consume(Object.freeze(openings.map(({ verifiedCapsule }) => verifiedCapsule)),
+      disabledV3M2Result({
+      candidateNormalizationPasses: 1,
+      carrierCount: openings.length,
+      providerPreflightReceipt,
+      providerPreflightCalls: 1,
+      recoveryWideProviderPreflight: true,
+      sourceNative: true,
+      }));
+  } finally {
+    disposeRecoveryBatch(batch);
+    let cleanupError;
+    for (const opening of openings) {
+      if (SOURCE_BACKED_VERIFIED_CAPSULES.has(opening.verifiedCapsule)) {
+        try {
+          await rollbackExploratoryV3SourceBackedQvcsCapsule({
+            verifiedCapsule: opening.verifiedCapsule,
+          });
+        } catch (error) { cleanupError ??= error; }
+      } else if (SOURCE_BACKED_PENDING_SHARES.has(opening.verifiedCapsule)) {
+        try {
+          disposeExploratoryV3SourceBackedQvcsShare({
+            verifiedCapsule: opening.verifiedCapsule,
+          });
+        } catch (error) { cleanupError ??= error; }
+      }
+    }
+    if (cleanupError) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
   }
 }

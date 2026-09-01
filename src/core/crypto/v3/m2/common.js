@@ -1,4 +1,5 @@
 export const V3_M2_STATUS = 'exploratory-disabled';
+export const V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES = 64 * 1024 * 1024;
 
 export const V3_M2_ERROR_CODES = Object.freeze({
   CANCELLED: 'cancelled',

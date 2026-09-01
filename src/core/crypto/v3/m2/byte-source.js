@@ -11,6 +11,7 @@ export const V3_BYTE_SOURCE_READ_MAXIMUM_BYTES = 1_048_576;
 export const V3_BYTE_SOURCE_MAXIMUM_BYTES = 0xffff_ffff_ffff_ffffn;
 
 const READERS = new WeakMap();
+const STABLE_SNAPSHOT_SOURCES = new WeakSet();
 
 function unsignedLength(value) {
   if (typeof value !== 'bigint' && !Number.isSafeInteger(value)) {
@@ -59,13 +60,22 @@ export function isExploratoryV3SeekableImmutableByteSource(value) {
     && value?.seekable === true;
 }
 
+// Operational recovery accepts only sources whose storage lifetime and bytes
+// are owned by this module. Generic callback sources remain available for
+// bounded structural inspection and adversarial mutation tests, but a caller's
+// unverified immutability assertion is not an authorization boundary.
+export function isExploratoryV3StableSnapshotByteSource(value) {
+  return isExploratoryV3SeekableImmutableByteSource(value)
+    && STABLE_SNAPSHOT_SOURCES.has(value);
+}
+
 export function sliceExploratoryV3ImmutableByteSource({ byteLength, offset, source }) {
   if (!isExploratoryV3SeekableImmutableByteSource(source)
     || typeof offset !== 'bigint'
     || offset < 0n) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   const length = unsignedLength(byteLength);
   if (offset + length > source.byteLength) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  return defineExploratoryV3ImmutableByteSource({
+  const slice = defineExploratoryV3ImmutableByteSource({
     byteLength: length,
     read: ({ length: readLength, offset: readOffset, signal }) => (
       readExploratoryV3ByteSource({
@@ -76,6 +86,8 @@ export function sliceExploratoryV3ImmutableByteSource({ byteLength, offset, sour
       })
     ),
   });
+  if (STABLE_SNAPSHOT_SOURCES.has(source)) STABLE_SNAPSHOT_SOURCES.add(slice);
+  return slice;
 }
 
 export async function readExploratoryV3ByteSource({ length, offset, signal, source }) {
@@ -119,7 +131,7 @@ export function createExploratoryV3MemoryByteSource(bytes) {
       Math.min(bytes.byteLength, offset + V3_BYTE_SOURCE_READ_MAXIMUM_BYTES),
     ));
   }
-  return defineExploratoryV3ImmutableByteSource({
+  const source = defineExploratoryV3ImmutableByteSource({
     byteLength: BigInt(bytes.byteLength),
     read: ({ length, offset }) => {
       const output = new Uint8Array(length);
@@ -136,4 +148,6 @@ export function createExploratoryV3MemoryByteSource(bytes) {
       return output;
     },
   });
+  STABLE_SNAPSHOT_SOURCES.add(source);
+  return source;
 }

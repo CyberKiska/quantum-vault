@@ -3,31 +3,53 @@ import * as nodeCrypto from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { before, test } from 'node:test';
+import { kmac256 } from '@noble/hashes/sha3-addons.js';
 import { concatBytes } from '../../src/core/crypto/bytes.js';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
-import { V3_M2_ERROR_CODES, V3M2Error } from '../../src/core/crypto/v3/m2/common.js';
+import {
+  V3_M2_ERROR_CODES,
+  V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES,
+  V3M2Error,
+} from '../../src/core/crypto/v3/m2/common.js';
 import {
   createExploratoryV3MemoryByteSource,
   defineExploratoryV3ImmutableByteSource,
 } from '../../src/core/crypto/v3/m2/byte-source.js';
 import { readExploratoryV3Qvcl } from '../../src/core/crypto/v3/m2/qvcl.js';
 import { readExploratoryV3Qvfr, writeExploratoryV3Qvfr } from '../../src/core/crypto/v3/m2/qvfr.js';
-import { readExploratoryV3Qvsh, writeExploratoryV3Qvsh } from '../../src/core/crypto/v3/m2/qvsh.js';
+import {
+  disposeExploratoryV3Qvsh,
+  readExploratoryV3Qvsh,
+  writeExploratoryV3Qvsh,
+} from '../../src/core/crypto/v3/m2/qvsh.js';
 import { readExploratoryV3Qvrp } from '../../src/core/crypto/v3/m2/qvrp.js';
 import {
   V3_QVIC_LOCAL_MAXIMUM_BYTES,
+  V3_QVIC_HEADER_BYTES,
+  disposeExploratoryV3VerifiedQvic,
   readExploratoryV3Qvic,
   readExploratoryV3QvicSource,
+  isExploratoryV3VerifiedQvic,
+  verifyExploratoryV3Qvic,
   verifyExploratoryV3QvicSource,
 } from '../../src/core/crypto/v3/m2/qvic.js';
 import {
   V3_QVCT_LOCAL_MAXIMUM_BYTES,
   V3_QVCT_WIRE_MAXIMUM_BYTES,
+  defineExploratoryV3QvctRecoveryOperations,
   openExploratoryV3QvctSource,
   readExploratoryV3Qvct,
   readExploratoryV3QvctSource,
+  readExploratoryV3QvctStructureSource,
+  withExploratoryV3QvctRecoveryBatch,
+  withExploratoryV3QvctSourceRecoveryBatch,
 } from '../../src/core/crypto/v3/m2/qvct.js';
 import { readExploratoryV3QvcsStructure } from '../../src/core/crypto/v3/m2/qvcs.js';
+import {
+  V3_QVCT_RECOVERY_PROVIDER_PREFLIGHT_CALL_COUNTS,
+  V3_QVCT_RECOVERY_PROVIDER_PREFLIGHT_TRACE,
+  isExploratoryV3RecoveryProviderPreflightReceipt,
+} from '../../src/core/crypto/v3/m2/recovery-provider-preflight.js';
 import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
 import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
 
@@ -64,6 +86,91 @@ function u64(value) {
   const bytes = new Uint8Array(8);
   new DataView(bytes.buffer).setBigUint64(0, BigInt(value), false);
   return bytes;
+}
+
+async function importAesKey(key, algorithm, usage) {
+  return nodeCrypto.webcrypto.subtle.importKey('raw', key, algorithm, false, [usage]);
+}
+
+const qvctRecoveryFunctions = Object.freeze({
+  decryptRecord: async ({ aad, ciphertext, key, nonce, tag }) => {
+    const combined = concatBytes([ciphertext, tag]);
+    return new Uint8Array(await nodeCrypto.webcrypto.subtle.decrypt(
+      { additionalData: aad, iv: nonce, name: 'AES-GCM', tagLength: 128 },
+      await importAesKey(key, 'AES-GCM', 'decrypt'),
+      combined,
+    ));
+  },
+  encryptRecord: async ({ aad, key, nonce, plaintext }) => {
+    const combined = new Uint8Array(await nodeCrypto.webcrypto.subtle.encrypt(
+      { additionalData: aad, iv: nonce, name: 'AES-GCM', tagLength: 128 },
+      await importAesKey(key, 'AES-GCM', 'encrypt'),
+      plaintext,
+    ));
+    return { ciphertext: combined.slice(0, -16), tag: combined.slice(-16) };
+  },
+  kmac256: ({ customization, input, key, outputBytes }) => Uint8Array.from(
+    kmac256(key, input, {
+      dkLen: outputBytes,
+      personalization: new TextEncoder().encode(customization),
+    }),
+  ),
+  randomBytes: ({ bytes }) => new Uint8Array(bytes).fill(0x5a),
+  unwrapDek: async ({ kek, wrappedDek }) => {
+    const wrappingKey = await importAesKey(kek, 'AES-KW', 'unwrapKey');
+    const unwrapped = await nodeCrypto.webcrypto.subtle.unwrapKey(
+      'raw', wrappedDek, wrappingKey, 'AES-KW', { name: 'AES-GCM' }, true, ['encrypt'],
+    );
+    return new Uint8Array(await nodeCrypto.webcrypto.subtle.exportKey('raw', unwrapped));
+  },
+});
+
+function qvctRecoveryOperations(overrides = {}) {
+  return defineExploratoryV3QvctRecoveryOperations({
+    ...qvctRecoveryFunctions,
+    ...overrides,
+  });
+}
+
+function invalidDigestProviders(provider) {
+  const { createStream: _createStream, ...missingCreateStream } = provider;
+  return [
+    {
+      id: 'descriptor',
+      provider: { ...provider, format: `${provider.format}-invalid` },
+    },
+    { id: 'member', provider: missingCreateStream },
+    {
+      id: 'status',
+      provider: { ...provider, status: 'operational' },
+    },
+  ];
+}
+
+function cancellingStreamingDigestProvider(provider, boundary, controller) {
+  let updateCalls = 0;
+  return Object.freeze({
+    ...provider,
+    createStream: (options) => {
+      const inner = provider.createStream(options);
+      if (boundary === 'create-stream') controller.abort();
+      let stream;
+      stream = Object.freeze({
+        finalize: () => {
+          const output = inner.finalize();
+          if (boundary === 'finalize') controller.abort();
+          return output;
+        },
+        update: (bytes) => {
+          inner.update(bytes);
+          updateCalls += 1;
+          if (boundary === `update-${updateCalls}`) controller.abort();
+          return stream;
+        },
+      });
+      return stream;
+    },
+  });
 }
 
 function qvclBytes(closureBytes, snapshotBytes, records) {
@@ -195,6 +302,69 @@ test('QVIC parses canonical descriptor and exact QVSH/QVCL/QVFR body order', asy
   assert.equal(parsed.standaloneFramingValidated, true);
   assert.equal(parsed.orderedJoinsEvaluated, false);
   assert.equal(parsed.plaintextReleaseEnabled, false);
+
+  const shareInvalid = Uint8Array.from(fixture.qvic);
+  const descriptorLength = new DataView(
+    shareInvalid.buffer, shareInvalid.byteOffset, shareInvalid.byteLength,
+  ).getUint32(8, false);
+  shareInvalid[32 + descriptorLength] ^= 0xff;
+  await assert.rejects(
+    readExploratoryV3Qvic({ bytes: shareInvalid, digestProvider }),
+    m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID),
+  );
+});
+
+test('QVIC verification has one QVCL owner on success and post-QVCL join failure', async () => {
+  const bytes = Uint8Array.from(await readFile(
+    'docs/schema/corpus/v3/m2/qvic-joins/personal-three-leaf.qvic',
+  ));
+  const success = {};
+  const verified = await verifyExploratoryV3Qvic({
+    bytes,
+    digestProvider,
+    testOnlyCleanupCounter: success,
+  });
+  assert.equal(verified.closure.qvcl, verified.capsule.closureCarrier);
+  assert.equal(success.qvclVerificationCount, 1);
+  assert.equal(success.qvclReusedParsedObject, true);
+  disposeExploratoryV3VerifiedQvic({ verifiedCapsule: verified });
+  assert.deepEqual(success, {
+    qvclDisposalCount: 1,
+    qvclRawClosureWiped: true,
+    qvclRawRecordsWiped: true,
+    qvclRawSnapshotWiped: true,
+    qvclReusedParsedObject: true,
+    qvclVerificationCount: 1,
+    qvicRetainedClosureWiped: true,
+  });
+
+  const descriptorLength = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    .getUint32(8, false);
+  const descriptor = JSON.parse(new TextDecoder().decode(
+    bytes.subarray(V3_QVIC_HEADER_BYTES, V3_QVIC_HEADER_BYTES + descriptorLength),
+  ));
+  descriptor.closureRef.digestValue = `${descriptor.closureRef.digestValue[0] === '0' ? '1' : '0'}${
+    descriptor.closureRef.digestValue.slice(1)}`;
+  const substitutedDescriptor = canonicalizeJsonToBytes(descriptor);
+  assert.equal(substitutedDescriptor.byteLength, descriptorLength);
+  const joinFailureBytes = Uint8Array.from(bytes);
+  joinFailureBytes.set(substitutedDescriptor, V3_QVIC_HEADER_BYTES);
+  substitutedDescriptor.fill(0);
+  const failure = {};
+  await assert.rejects(verifyExploratoryV3Qvic({
+    bytes: joinFailureBytes,
+    digestProvider,
+    testOnlyCleanupCounter: failure,
+  }), m2Error(V3_M2_ERROR_CODES.FIXITY_FAILED));
+  assert.deepEqual(failure, {
+    qvclDisposalCount: 1,
+    qvclRawClosureWiped: true,
+    qvclRawRecordsWiped: true,
+    qvclRawSnapshotWiped: true,
+    qvclReusedParsedObject: true,
+    qvclVerificationCount: 1,
+    qvicRetainedClosureWiped: true,
+  });
 });
 
 test('QVCT exposes only an explicitly transparent, still-disabled QVIC result', async () => {
@@ -276,7 +446,354 @@ test('source-native QVCT revalidates one exact transparent carrier before stage 
   }), m2Error(V3_M2_ERROR_CODES.CANCELLED));
 });
 
+test('QVCT recovery batches run one full-recovery preflight after every authorization',
+  async () => {
+    const inner = Uint8Array.from(await readFile(
+      'docs/schema/corpus/v3/m2/qvic-joins/personal-three-leaf.qvic',
+    ));
+    const bytes = concatBytes([
+      new TextEncoder().encode('QVCT'), u16(3), u16(0), u64(inner.byteLength), inner,
+    ]);
+    const operations = qvctRecoveryOperations();
+
+    for (const sourceNative of [false, true]) {
+      const authorizationOrder = [];
+      const counter = {};
+      let retained;
+      let retainedQvcl;
+      let info;
+      const common = {
+        authorizeSecretWork: async ({ carrierIndex, carrierKind }) => {
+          assert.equal(carrierKind, 'qvct');
+          authorizationOrder.push(carrierIndex);
+          return true;
+        },
+        consume: async (capsules, batchInfo) => {
+          retained = capsules;
+          info = batchInfo;
+          assert.ok(capsules.every((capsule) => capsule.stage9Eligible));
+          retainedQvcl = capsules[0].closure.qvcl;
+          assert.equal(retainedQvcl, capsules[0].capsule.closureCarrier);
+          return true;
+        },
+        digestProvider,
+        operations,
+        testOnlyWorkCounter: counter,
+      };
+      if (sourceNative) {
+        await withExploratoryV3QvctSourceRecoveryBatch({
+          ...common,
+          sources: [
+            createExploratoryV3MemoryByteSource(bytes),
+            createExploratoryV3MemoryByteSource(bytes),
+          ],
+        });
+      } else {
+        await withExploratoryV3QvctRecoveryBatch({
+          ...common,
+          carriers: [bytes, bytes],
+        });
+      }
+      assert.deepEqual(authorizationOrder, [0, 1]);
+      assert.equal(counter.preflightCalls, 1);
+      assert.deepEqual(
+        counter.recoveryProviderPreflightOperationCalls,
+        V3_QVCT_RECOVERY_PROVIDER_PREFLIGHT_CALL_COUNTS,
+      );
+      assert.deepEqual(
+        counter.recoveryProviderPreflightTrace,
+        V3_QVCT_RECOVERY_PROVIDER_PREFLIGHT_TRACE,
+      );
+      assert.equal(info.providerPreflightCalls, 1);
+      assert.equal(info.recoveryWideProviderPreflight, true);
+      assert.equal(isExploratoryV3RecoveryProviderPreflightReceipt({
+        carrierKind: 'qvct',
+        digestProvider,
+        operations,
+        receipt: info.providerPreflightReceipt,
+      }), true);
+      assert.equal(isExploratoryV3RecoveryProviderPreflightReceipt({
+        carrierKind: 'qvct',
+        digestProvider,
+        operations,
+        receipt: Object.freeze({}),
+      }), false);
+      assert.ok(retained.every((capsule) => !isExploratoryV3VerifiedQvic(capsule)));
+      assert.ok(retained.every(({ capsule }) => (
+        capsule.share.evaluations.every((byte) => byte === 0)
+      )));
+      assert.ok(retained.every(({ capsule }) => (
+        capsule.closureCarrierBytes.every((byte) => byte === 0)
+      )));
+      assert.ok(retainedQvcl.closureBytes.every((byte) => byte === 0));
+      assert.ok(retainedQvcl.snapshotBytes.every((byte) => byte === 0));
+      assert.ok(retainedQvcl.records.every(({ bytes: recordBytes }) => (
+        recordBytes.every((byte) => byte === 0)
+      )));
+    }
+
+    const authorizationMutable = Uint8Array.from(bytes);
+    const preflightMutable = Uint8Array.from(bytes);
+    let mutationConsumerCalls = 0;
+    await withExploratoryV3QvctRecoveryBatch({
+      authorizeSecretWork: async ({ carrierIndex }) => {
+        if (carrierIndex === 0) authorizationMutable.fill(0);
+        return true;
+      },
+      carriers: [authorizationMutable, preflightMutable],
+      consume: async () => { mutationConsumerCalls += 1; return true; },
+      digestProvider,
+      operations: qvctRecoveryOperations({
+        kmac256: async (input) => {
+          preflightMutable.fill(0);
+          return qvctRecoveryFunctions.kmac256(input);
+        },
+      }),
+    });
+    assert.equal(mutationConsumerCalls, 1);
+    assert.ok(authorizationMutable.every((byte) => byte === 0));
+    assert.ok(preflightMutable.every((byte) => byte === 0));
+
+    for (const vector of [
+      {
+        authorizeSecretWork: async ({ carrierIndex }) => carrierIndex === 0,
+        operations,
+        expected: V3_M2_ERROR_CODES.POLICY_INELIGIBLE,
+        expectedPreflight: 0,
+      },
+      {
+        authorizeSecretWork: async () => true,
+        operations: qvctRecoveryOperations({
+          kmac256: async () => { throw new Error('provider unavailable'); },
+        }),
+        expected: V3_M2_ERROR_CODES.PROVIDER_FAILURE,
+        expectedPreflight: 1,
+      },
+    ]) {
+      const counter = {};
+      let consumeCalls = 0;
+      await assert.rejects(withExploratoryV3QvctRecoveryBatch({
+        authorizeSecretWork: vector.authorizeSecretWork,
+        carriers: [bytes, bytes],
+        consume: async () => { consumeCalls += 1; },
+        digestProvider,
+        operations: vector.operations,
+        testOnlyWorkCounter: counter,
+      }), m2Error(vector.expected));
+      assert.equal(counter.preflightCalls ?? 0, vector.expectedPreflight);
+      assert.equal(consumeCalls, 0);
+    }
+
+    let cleanupCapsules;
+    await assert.rejects(withExploratoryV3QvctRecoveryBatch({
+      authorizeSecretWork: async () => true,
+      carriers: [bytes, bytes],
+      consume: async (capsules) => {
+        cleanupCapsules = capsules;
+        disposeExploratoryV3Qvsh({ share: capsules[0].capsule.share });
+        return true;
+      },
+      digestProvider,
+      operations,
+    }), m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+    assert.ok(cleanupCapsules.every((capsule) => !isExploratoryV3VerifiedQvic(capsule)));
+
+    const cancellation = new AbortController();
+    const cancellationCounter = {};
+    let cancellationConsumers = 0;
+    await assert.rejects(withExploratoryV3QvctRecoveryBatch({
+      authorizeSecretWork: async () => true,
+      carriers: [bytes, bytes],
+      consume: async () => { cancellationConsumers += 1; },
+      digestProvider,
+      operations: qvctRecoveryOperations({
+        kmac256: async (input) => {
+          const output = await qvctRecoveryFunctions.kmac256(input);
+          cancellation.abort();
+          return output;
+        },
+      }),
+      signal: cancellation.signal,
+      testOnlyWorkCounter: cancellationCounter,
+    }), m2Error(V3_M2_ERROR_CODES.CANCELLED));
+    assert.equal(cancellationCounter.preflightCalls, 1);
+    assert.equal(cancellationConsumers, 0);
+  });
+
+test('QVCT stage 5 maps invalid digest descriptor, member, and status to provider failure',
+  async () => {
+    const inner = Uint8Array.from(await readFile(
+      'docs/schema/corpus/v3/m2/qvic-joins/personal-three-leaf.qvic',
+    ));
+    const bytes = concatBytes([
+      new TextEncoder().encode('QVCT'), u16(3), u16(0), u64(inner.byteLength), inner,
+    ]);
+    const operations = qvctRecoveryOperations();
+    for (const vector of invalidDigestProviders(digestProvider)) {
+      const counter = {};
+      let authorizationCalls = 0;
+      let consumeCalls = 0;
+      await assert.rejects(withExploratoryV3QvctRecoveryBatch({
+        authorizeSecretWork: async () => { authorizationCalls += 1; return true; },
+        carriers: [bytes],
+        consume: async () => { consumeCalls += 1; },
+        digestProvider: vector.provider,
+        operations,
+        testOnlyWorkCounter: counter,
+      }), m2Error(V3_M2_ERROR_CODES.PROVIDER_FAILURE), vector.id);
+      assert.equal(authorizationCalls, 1, vector.id);
+      assert.equal(counter.preflightCalls, 1, vector.id);
+      assert.equal(counter.recoveryProviderPreflightTrace, undefined, vector.id);
+      assert.equal(consumeCalls, 0, vector.id);
+    }
+  });
+
+test('QVCT stage 5 observes cancellation at every streaming digest boundary', async () => {
+  const inner = Uint8Array.from(await readFile(
+    'docs/schema/corpus/v3/m2/qvic-joins/personal-three-leaf.qvic',
+  ));
+  const bytes = concatBytes([
+    new TextEncoder().encode('QVCT'), u16(3), u16(0), u64(inner.byteLength), inner,
+  ]);
+  for (const boundary of ['create-stream', 'update-1', 'update-2', 'finalize']) {
+    const controller = new AbortController();
+    const counter = {};
+    let consumeCalls = 0;
+    await assert.rejects(withExploratoryV3QvctRecoveryBatch({
+      authorizeSecretWork: async () => true,
+      carriers: [bytes],
+      consume: async () => { consumeCalls += 1; },
+      digestProvider: cancellingStreamingDigestProvider(
+        digestProvider, boundary, controller,
+      ),
+      operations: qvctRecoveryOperations(),
+      signal: controller.signal,
+      testOnlyWorkCounter: counter,
+    }), m2Error(V3_M2_ERROR_CODES.CANCELLED), boundary);
+    assert.equal(counter.preflightCalls, 1, boundary);
+    assert.equal(counter.recoveryProviderPreflightTrace, undefined, boundary);
+    assert.equal(consumeCalls, 0, boundary);
+  }
+});
+
 test('operational source opens reject excessive geometry before bulk reads', async () => {
+  const aggregateExcessCarrier = new Uint8Array(
+    (V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES / 4) + 1,
+  );
+  let aggregateAuthorizations = 0;
+  const aggregateCounter = {};
+  await assert.rejects(withExploratoryV3QvctRecoveryBatch({
+    authorizeSecretWork: async () => { aggregateAuthorizations += 1; return true; },
+    carriers: Array(4).fill(aggregateExcessCarrier),
+    consume: async () => { throw new Error('must not be reached'); },
+    digestProvider,
+    operations: qvctRecoveryOperations(),
+    testOnlyWorkCounter: aggregateCounter,
+  }), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
+  assert.equal(aggregateAuthorizations, 0);
+  assert.equal(aggregateCounter.preflightCalls ?? 0, 0);
+
+  const aggregateExcessSource = createExploratoryV3MemoryByteSource(
+    aggregateExcessCarrier,
+  );
+  aggregateAuthorizations = 0;
+  await assert.rejects(withExploratoryV3QvctSourceRecoveryBatch({
+    authorizeSecretWork: async () => { aggregateAuthorizations += 1; return true; },
+    consume: async () => { throw new Error('must not be reached'); },
+    digestProvider,
+    operations: qvctRecoveryOperations(),
+    sources: Array(4).fill(aggregateExcessSource),
+  }), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
+  assert.equal(aggregateAuthorizations, 0);
+
+  const exactAggregateSource = createExploratoryV3MemoryByteSource(
+    aggregateExcessCarrier.subarray(
+      0, V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES / 4,
+    ),
+  );
+  await assert.rejects(withExploratoryV3QvctSourceRecoveryBatch({
+    authorizeSecretWork: async () => { aggregateAuthorizations += 1; return true; },
+    consume: async () => { throw new Error('must not be reached'); },
+    digestProvider,
+    operations: qvctRecoveryOperations(),
+    sources: Array(4).fill(exactAggregateSource),
+  }), m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+  assert.equal(aggregateAuthorizations, 0);
+
+  let unverifiedSourceReads = 0;
+  const unverifiedSource = defineExploratoryV3ImmutableByteSource({
+    byteLength: BigInt(fixture.qvct.byteLength),
+    read: ({ length, offset }) => {
+      unverifiedSourceReads += 1;
+      return fixture.qvct.slice(Number(offset), Number(offset) + length);
+    },
+  });
+  await assert.rejects(withExploratoryV3QvctSourceRecoveryBatch({
+    authorizeSecretWork: async () => { aggregateAuthorizations += 1; return true; },
+    consume: async () => { throw new Error('must not be reached'); },
+    digestProvider,
+    operations: qvctRecoveryOperations(),
+    sources: [unverifiedSource],
+  }), m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+  assert.equal(unverifiedSourceReads, 0);
+  assert.equal(aggregateAuthorizations, 0);
+
+  let wireReads = 0;
+  const wireHeader = concatBytes([
+    new TextEncoder().encode('QVCT'), u16(3), u16(0),
+    u64(V3_QVCT_WIRE_MAXIMUM_BYTES - 16n),
+  ]);
+  const wireMaximum = defineExploratoryV3ImmutableByteSource({
+    byteLength: V3_QVCT_WIRE_MAXIMUM_BYTES,
+    read: ({ length, offset }) => {
+      wireReads += 1;
+      assert.equal(offset, 0n);
+      assert.equal(length, 16);
+      return Uint8Array.from(wireHeader);
+    },
+  });
+  const structural = await readExploratoryV3QvctStructureSource({ source: wireMaximum });
+  assert.equal(structural.innerCapsuleLength, Number(V3_QVCT_WIRE_MAXIMUM_BYTES - 16n));
+  assert.equal(wireReads, 1);
+
+  const localExcessHeader = concatBytes([
+    new TextEncoder().encode('QVCT'), u16(3), u16(0),
+    u64(BigInt(V3_QVCT_LOCAL_MAXIMUM_BYTES) + 1n - 16n),
+  ]);
+  for (const operation of ['read', 'open', 'batch']) {
+    let reads = 0;
+    let authorizations = 0;
+    const workCounter = {};
+    let consumers = 0;
+    const source = defineExploratoryV3ImmutableByteSource({
+      byteLength: BigInt(V3_QVCT_LOCAL_MAXIMUM_BYTES) + 1n,
+      read: ({ length }) => {
+        reads += 1;
+        return localExcessHeader.slice(0, length);
+      },
+    });
+    const controller = new AbortController();
+    controller.abort();
+    const call = operation === 'read'
+      ? readExploratoryV3QvctSource({ source, digestProvider, signal: controller.signal })
+      : operation === 'open'
+        ? openExploratoryV3QvctSource({ source, digestProvider, signal: controller.signal })
+        : withExploratoryV3QvctSourceRecoveryBatch({
+          authorizeSecretWork: async () => { authorizations += 1; return true; },
+          consume: async () => { consumers += 1; },
+          digestProvider,
+          operations: qvctRecoveryOperations(),
+          signal: controller.signal,
+          sources: [source],
+          testOnlyWorkCounter: workCounter,
+        });
+    await assert.rejects(call, m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
+    assert.equal(reads, 0);
+    assert.equal(authorizations, 0);
+    assert.equal(workCounter.preflightCalls ?? 0, 0);
+    assert.equal(consumers, 0);
+  }
+
   let malformedReads = 0;
   const malformed = defineExploratoryV3ImmutableByteSource({
     byteLength: V3_QVCT_WIRE_MAXIMUM_BYTES,
@@ -287,9 +804,9 @@ test('operational source opens reject excessive geometry before bulk reads', asy
   });
   await assert.rejects(
     openExploratoryV3QvctSource({ source: malformed, digestProvider }),
-    m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID),
+    m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT),
   );
-  assert.equal(malformedReads, 1);
+  assert.equal(malformedReads, 0);
 
   const oversizedHeader = concatBytes([
     new TextEncoder().encode('QVCT'), u16(3), u16(0),
@@ -309,7 +826,7 @@ test('operational source opens reject excessive geometry before bulk reads', asy
     openExploratoryV3QvctSource({ source: oversized, digestProvider }),
     m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT),
   );
-  assert.equal(oversizedReads, 1);
+  assert.equal(oversizedReads, 0);
 
   let qvicReads = 0;
   const oversizedQvic = defineExploratoryV3ImmutableByteSource({

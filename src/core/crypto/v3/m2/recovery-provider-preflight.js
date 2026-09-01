@@ -9,6 +9,7 @@ import {
   checkV3M2Cancellation,
   requireUnsharedBytes,
 } from './common.js';
+import { assertV3ExploratoryDigestProvider } from '../providers/digest-operation.js';
 
 export const V3_QVCT_RECOVERY_PROVIDER_PREFLIGHT_CALL_COUNTS = Object.freeze({
   'aes-256-gcm-decrypt': 2,
@@ -60,6 +61,17 @@ const text = new TextEncoder();
 const PREFLIGHT_RECEIPTS = new WeakMap();
 const PREFLIGHT_PLANS = new WeakMap();
 const CAPSULE_PREFLIGHT_RECEIPTS = new WeakMap();
+const DIGEST_PROVIDER_FIELDS = Object.freeze([
+  'conformingBytesEnabled',
+  'createStream',
+  'format',
+  'oneShot',
+  'operationallyEnabled',
+  'productionEligible',
+  'providerId',
+  'releaseEligible',
+  'status',
+]);
 const COMPOSITION = Object.freeze({
   aadSha3_512: '3476108edbd53e763b102d653fe3d1ab8efdaf0fec629902479e3d13f21e420365aafb4758f34b8c36de84e97fd57d5aaaed4f1045eeef6c0b765c056889e448',
   archiveId: '11'.repeat(32),
@@ -135,9 +147,43 @@ function wipe(...values) {
   for (const value of values) if (value instanceof Uint8Array) value.fill(0);
 }
 
-function createReceipt(planState) {
+function snapshotDigestProvider(digestProvider) {
+  if (!digestProvider || typeof digestProvider !== 'object') {
+    throw new TypeError('recovery digest provider is invalid');
+  }
+  let snapshot;
+  try {
+    snapshot = Object.freeze(Object.fromEntries(
+      DIGEST_PROVIDER_FIELDS.map((field) => [field, digestProvider[field]]),
+    ));
+    assertV3ExploratoryDigestProvider(snapshot);
+  } catch {
+    throw new TypeError('recovery digest provider is invalid');
+  }
+  return Object.freeze({
+    digestProvider,
+    functions: Object.freeze({
+      createStream: snapshot.createStream,
+      oneShot: snapshot.oneShot,
+    }),
+    snapshot,
+  });
+}
+
+function digestProviderMatches(role, digestProvider) {
+  return role?.digestProvider === digestProvider;
+}
+
+function stableDigestProvider(role) {
+  return role.snapshot;
+}
+
+function createReceipt(planState, digest) {
   const receipt = Object.freeze({});
-  PREFLIGHT_RECEIPTS.set(receipt, planState);
+  PREFLIGHT_RECEIPTS.set(receipt, Object.freeze({
+    digest,
+    plan: planState,
+  }));
   return receipt;
 }
 
@@ -162,6 +208,27 @@ function roleMatches(role, operations) {
     && Object.entries(role.functions).every(([name, operation]) => (
       operations?.[name] === operation
     ));
+}
+
+function captureOperationBundle(operations) {
+  if (!operations || typeof operations !== 'object' || Array.isArray(operations)) {
+    throw new TypeError('recovery provider operation bundle is invalid');
+  }
+  return Object.freeze({ ...operations });
+}
+
+function roleMatchesSnapshot(role, operations, snapshot) {
+  return role?.operations === operations
+    && Object.entries(role.functions).every(([name, operation]) => (
+      snapshot?.[name] === operation
+    ));
+}
+
+function planRole(plan, role) {
+  if (!['carrier', 'payload', 'slot', 'transactionalSpool'].includes(role)) {
+    throw new TypeError('recovery provider role is invalid');
+  }
+  return plan?.[role];
 }
 
 export function createExploratoryV3RecoveryProviderPlan({
@@ -201,34 +268,95 @@ export function createExploratoryV3RecoveryProviderPlan({
   return plan;
 }
 
-function selectPlan({ carrierKind, operations, recoveryProviderPlan }) {
+function selectPlan({ carrierKind, operationSnapshot, operations, recoveryProviderPlan }) {
   const plan = recoveryProviderPlan ?? createExploratoryV3RecoveryProviderPlan({
     carrierKind, carrierOperations: operations,
   });
   const state = PREFLIGHT_PLANS.get(plan);
-  if (state?.carrierKind !== carrierKind || !roleMatches(state.carrier, operations)) {
+  if (state?.carrierKind !== carrierKind
+    || !roleMatchesSnapshot(state.carrier, operations, operationSnapshot)) {
     throw new TypeError('recovery provider plan does not bind the carrier operations');
   }
   return state;
 }
 
+export function bindExploratoryV3RecoveryProviderPlanOperationRole({
+  carrierKind,
+  operations,
+  recoveryProviderPlan,
+  role,
+}) {
+  const plan = PREFLIGHT_PLANS.get(recoveryProviderPlan);
+  const snapshot = captureOperationBundle(operations);
+  if (plan?.carrierKind !== carrierKind
+    || !roleMatchesSnapshot(planRole(plan, role), operations, snapshot)) {
+    throw new TypeError('recovery provider plan role binding is invalid');
+  }
+  return snapshot;
+}
+
+export function isExploratoryV3RecoveryProviderPlanBinding({
+  carrierKind,
+  carrierOperations,
+  payloadOperations,
+  recoveryProviderPlan,
+  slotOperations,
+  transactionalSpoolOperations,
+}) {
+  const plan = PREFLIGHT_PLANS.get(recoveryProviderPlan);
+  return plan?.carrierKind === carrierKind
+    && roleMatches(plan.carrier, carrierOperations)
+    && (payloadOperations === undefined || roleMatches(plan.payload, payloadOperations))
+    && (slotOperations === undefined || roleMatches(plan.slot, slotOperations))
+    && (transactionalSpoolOperations === undefined
+      || roleMatches(plan.transactionalSpool, transactionalSpoolOperations));
+}
+
 export function isExploratoryV3RecoveryProviderPreflightReceipt({
-  carrierKind, operations, receipt,
+  carrierKind, digestProvider, operationSnapshot, operations, receipt,
 }) {
   const retained = PREFLIGHT_RECEIPTS.get(receipt);
-  return retained?.carrierKind === carrierKind && roleMatches(retained.carrier, operations);
+  let snapshot;
+  try { snapshot = operationSnapshot ?? captureOperationBundle(operations); } catch { return false; }
+  return retained?.plan.carrierKind === carrierKind
+    && digestProviderMatches(retained.digest, digestProvider)
+    && roleMatchesSnapshot(retained.plan.carrier, operations, snapshot);
+}
+
+export function bindExploratoryV3RecoveryDigestProvider({ digestProvider, receipt }) {
+  const retained = PREFLIGHT_RECEIPTS.get(receipt);
+  if (!digestProviderMatches(retained?.digest, digestProvider)) {
+    throw new TypeError('recovery digest provider does not match preflight');
+  }
+  return stableDigestProvider(retained.digest);
 }
 
 export function bindExploratoryV3RecoveryProviderPreflightReceipt({
-  carrierKind, operations, receipt, verifiedCapsule,
+  carrierKind, digestProvider, operationSnapshot, operations, receipt, verifiedCapsule,
 }) {
   if ((typeof verifiedCapsule !== 'object' && typeof verifiedCapsule !== 'function')
     || verifiedCapsule === null
     || !isExploratoryV3RecoveryProviderPreflightReceipt({
-      carrierKind, operations, receipt,
+      carrierKind, digestProvider, operationSnapshot, operations, receipt,
     })) throw new TypeError('invalid recovery provider preflight binding');
   CAPSULE_PREFLIGHT_RECEIPTS.set(verifiedCapsule, receipt);
   return true;
+}
+
+export function bindExploratoryV3RecoveryProviderOperationRole({
+  digestProvider,
+  operationSnapshot: suppliedOperationSnapshot,
+  operations,
+  receipt,
+  role,
+}) {
+  const retained = PREFLIGHT_RECEIPTS.get(receipt);
+  const snapshot = suppliedOperationSnapshot ?? captureOperationBundle(operations);
+  if (!digestProviderMatches(retained?.digest, digestProvider)
+    || !roleMatchesSnapshot(planRole(retained?.plan, role), operations, snapshot)) {
+    throw new TypeError('recovery provider operation role does not match preflight');
+  }
+  return snapshot;
 }
 
 export function recoveryProviderPreflightReceiptForCapsules(capsules) {
@@ -246,13 +374,17 @@ export function recoveryProviderPreflightReceiptForCapsules(capsules) {
 }
 
 export function isExploratoryV3RecoveryProviderOperationBinding({
+  digestProvider,
   payloadOperations,
   receipt,
   slotOperations,
   transactionalSpoolOperations,
 }) {
-  const plan = PREFLIGHT_RECEIPTS.get(receipt);
-  if (plan === undefined) return false;
+  const retained = PREFLIGHT_RECEIPTS.get(receipt);
+  if (retained === undefined || !digestProviderMatches(retained.digest, digestProvider)) {
+    return false;
+  }
+  const { plan } = retained;
   if (slotOperations !== undefined
     && !roleMatches(plan.slot, slotOperations)) return false;
   if (payloadOperations !== undefined
@@ -329,7 +461,10 @@ function requireExact(value, expected) {
 function digestExact({ bytes, digestProvider, expectedHex, signal }) {
   const input = Uint8Array.from(bytes);
   const expectedInput = Uint8Array.from(input);
+  const streamInput = Uint8Array.from(input);
+  const expectedStreamInput = Uint8Array.from(streamInput);
   let digest;
+  let streamedDigest;
   const expected = fromHex(expectedHex);
   try {
     checkV3M2Cancellation(signal);
@@ -337,7 +472,22 @@ function digestExact({ bytes, digestProvider, expectedHex, signal }) {
     checkV3M2Cancellation(signal);
     requireExact(digest, expected);
     requireExact(input, expectedInput);
-  } finally { wipe(digest, expected, expectedInput, input); }
+    checkV3M2Cancellation(signal);
+    const stream = digestProvider.createStream({ signal });
+    checkV3M2Cancellation(signal);
+    const split = Math.max(1, Math.floor(streamInput.byteLength / 2));
+    checkV3M2Cancellation(signal);
+    stream.update(streamInput.subarray(0, split));
+    checkV3M2Cancellation(signal);
+    stream.update(streamInput.subarray(split));
+    checkV3M2Cancellation(signal);
+    streamedDigest = stream.finalize();
+    checkV3M2Cancellation(signal);
+    requireExact(streamedDigest, expected);
+    requireExact(streamInput, expectedStreamInput);
+  } finally {
+    wipe(digest, streamedDigest, expected, expectedInput, expectedStreamInput, input, streamInput);
+  }
 }
 
 async function callKmac({
@@ -766,49 +916,57 @@ async function sealedCompositionTuple({ counter, digestProvider, operations, sig
 }
 
 export async function runExploratoryV3QvctRecoveryProviderPreflight({
-  digestProvider, operations, recoveryProviderPlan, signal, testOnlyWorkCounter,
+  digestProvider, operationSnapshot: suppliedOperationSnapshot, operations,
+  recoveryProviderPlan, signal, testOnlyWorkCounter,
 }) {
+  const digest = snapshotDigestProvider(digestProvider);
+  const stableDigest = stableDigestProvider(digest);
+  const operationSnapshot = suppliedOperationSnapshot ?? captureOperationBundle(operations);
   const providerPlan = selectPlan({
-    carrierKind: 'qvct', operations, recoveryProviderPlan,
+    carrierKind: 'qvct', operationSnapshot, operations, recoveryProviderPlan,
   });
   const counter = createOperationCounter(testOnlyWorkCounter);
   await qvctTuple({
-    counter, digestProvider, providerPlan, signal,
+    counter, digestProvider: stableDigest, providerPlan, signal,
   });
   requireExactOperationCounts(counter, V3_QVCT_RECOVERY_PROVIDER_PREFLIGHT_CALL_COUNTS);
   requireExactTrace(counter, V3_QVCT_RECOVERY_PROVIDER_PREFLIGHT_TRACE);
-  return createReceipt(providerPlan);
+  return createReceipt(providerPlan, digest);
 }
 
 export async function runExploratoryV3QvcsRecoveryProviderPreflight({
-  digestProvider, operations, recoveryProviderPlan, signal, testOnlyWorkCounter,
+  digestProvider, operationSnapshot: suppliedOperationSnapshot, operations,
+  recoveryProviderPlan, signal, testOnlyWorkCounter,
 }) {
+  const digest = snapshotDigestProvider(digestProvider);
+  const stableDigest = stableDigestProvider(digest);
+  const operationSnapshot = suppliedOperationSnapshot ?? captureOperationBundle(operations);
   const providerPlan = selectPlan({
-    carrierKind: 'qvcs', operations, recoveryProviderPlan,
+    carrierKind: 'qvcs', operationSnapshot, operations, recoveryProviderPlan,
   });
   const counter = createOperationCounter(testOnlyWorkCounter);
   await qvctTuple({
-    counter, digestProvider, providerPlan, signal,
+    counter, digestProvider: stableDigest, providerPlan, signal,
   });
   let retained;
   try {
     const carrierCounter = forRole(counter, 'carrier');
     retained = await mlKemTuple({
       counter: carrierCounter,
-      digestProvider,
+      digestProvider: stableDigest,
       operations: providerPlan.carrier.functions,
       signal,
     });
     await sealedCompositionTuple({
       counter: carrierCounter,
-      digestProvider,
+      digestProvider: stableDigest,
       operations: providerPlan.carrier.functions,
       signal,
     });
     requireExactOperationCounts(counter, V3_QVCS_RECOVERY_PROVIDER_PREFLIGHT_CALL_COUNTS);
     requireExactTrace(counter, V3_QVCS_RECOVERY_PROVIDER_PREFLIGHT_TRACE);
     return Object.freeze({
-      receipt: createReceipt(providerPlan),
+      receipt: createReceipt(providerPlan, digest),
       retained,
     });
   } catch (error) {

@@ -6,12 +6,19 @@ import { kmac256 } from '@noble/hashes/sha3-addons.js';
 import { sha3_256 } from '@noble/hashes/sha3.js';
 import { ml_kem1024 } from '@noble/post-quantum/ml-kem.js';
 import {
+  defineExploratoryV3PayloadOperations,
+} from '../../src/core/crypto/v3/qenc/payload.js';
+import {
+  defineExploratoryV3SlotOperations,
+} from '../../src/core/crypto/v3/qenc/slots.js';
+import {
   V3_DIGEST_PURPOSES,
   createExploratoryV3TypedReference,
   digestExploratoryV3HashFrame,
 } from '../../src/core/crypto/v3/digest-profile.js';
 import {
   V3_M2_ERROR_CODES,
+  V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES,
   V3M2Error,
 } from '../../src/core/crypto/v3/m2/common.js';
 import {
@@ -38,18 +45,29 @@ import {
   openExploratoryV3QvcsSource,
   readExploratoryV3QvcsStructureSource,
   rollbackExploratoryV3SourceBackedQvcsCapsule,
+  withExploratoryV3QvcsRecoveryBatch,
+  withExploratoryV3QvcsSourceRecoveryBatch,
 } from '../../src/core/crypto/v3/m2/qvcs.js';
 import {
   defineExploratoryV3TransactionalSpoolOperations,
 } from '../../src/core/crypto/v3/m2/transactional-spool.js';
 import { isExploratoryV3VerifiedQvic } from '../../src/core/crypto/v3/m2/qvic.js';
 import {
+  V3_QVCS_RECOVERY_PROVIDER_PREFLIGHT_CALL_COUNTS,
+  V3_QVCS_RECOVERY_PROVIDER_PREFLIGHT_TRACE,
+  createExploratoryV3RecoveryProviderPlan,
+  isExploratoryV3RecoveryProviderPreflightReceipt,
+} from '../../src/core/crypto/v3/m2/recovery-provider-preflight.js';
+import {
   createBrowserBundledExploratoryDigestProvider,
 } from '../../src/core/crypto/v3/providers/browser-bundled.js';
 import {
   buildBrowserV3ExploratoryPlan,
 } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
-import { buildV3M2RecoveryFixture } from '../helpers/v3-m2-recovery-fixture.mjs';
+import {
+  bindV3M2TestRecoveryProvider,
+  buildV3M2RecoveryFixture,
+} from '../helpers/v3-m2-recovery-fixture.mjs';
 
 const PRIVATE_PREFIX = Uint8Array.from(Buffer.from(
   '3054020100300b060960864801650304040304428040', 'hex',
@@ -85,6 +103,21 @@ function seedDer(seed) {
 
 function m2Error(code) {
   return (error) => error instanceof V3M2Error && error.code === code;
+}
+
+function invalidDigestProviders(provider) {
+  const { createStream: _createStream, ...missingCreateStream } = provider;
+  return [
+    {
+      id: 'descriptor',
+      provider: { ...provider, format: `${provider.format}-invalid` },
+    },
+    { id: 'member', provider: missingCreateStream },
+    {
+      id: 'status',
+      provider: { ...provider, status: 'operational' },
+    },
+  ];
 }
 
 async function multiRecordCarrier() {
@@ -132,36 +165,15 @@ async function aesKey(key, usage) {
 
 function spoolHarness({ cleanupFails = false, controller, tamperRead = false } = {}) {
   const stores = [];
-  const counters = { decrypt: 0, encrypt: 0, remove: 0 };
+  const counters = { readHeaders: 0, remove: 0, stagedRecords: 0 };
   const spoolOperations = defineExploratoryV3TransactionalSpoolOperations({
     createStore: async () => {
       const store = { chunks: [], data: null, removed: false };
       stores.push(store);
       return store;
     },
-    decryptRecord: ({ aad, ciphertext, key, nonce, tag }) => {
-      counters.decrypt += 1;
-      const decipher = nodeCrypto.createDecipheriv('aes-256-gcm', key, nonce, {
-        authTagLength: 16,
-      });
-      decipher.setAAD(aad);
-      decipher.setAuthTag(tag);
-      return Uint8Array.from(Buffer.concat([
-        decipher.update(ciphertext), decipher.final(),
-      ]));
-    },
-    encryptRecord: ({ aad, key, nonce, plaintext }) => {
-      counters.encrypt += 1;
-      const cipher = nodeCrypto.createCipheriv('aes-256-gcm', key, nonce, {
-        authTagLength: 16,
-      });
-      cipher.setAAD(aad);
-      const ciphertext = Uint8Array.from(Buffer.concat([
-        cipher.update(plaintext), cipher.final(),
-      ]));
-      controller?.abort();
-      return { ciphertext, tag: Uint8Array.from(cipher.getAuthTag()) };
-    },
+    decryptRecord: operations.decryptRecord,
+    encryptRecord: operations.encryptRecord,
     finishStore: async ({ expectedByteLength, store }) => {
       const total = store.chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
       store.data = new Uint8Array(total);
@@ -177,8 +189,9 @@ function spoolHarness({ cleanupFails = false, controller, tamperRead = false } =
       store.removed = true;
       return true;
     },
-    randomBytes: async ({ bytes }) => Uint8Array.from({ length: bytes }, (_, index) => index),
+    randomBytes: operations.randomBytes,
     readStore: async ({ length, offset, store }) => {
+      if (length === 8) counters.readHeaders += 1;
       const output = store.data.slice(Number(offset), Number(offset) + length);
       if (tamperRead && output.byteLength > 0) output[output.byteLength - 1] ^= 1;
       return output;
@@ -191,11 +204,42 @@ function spoolHarness({ cleanupFails = false, controller, tamperRead = false } =
       return true;
     },
     writeStore: async ({ bytes, store }) => {
+      if (bytes.byteLength === 8) counters.stagedRecords += 1;
       store.chunks.push(Uint8Array.from(bytes));
+      controller?.abort();
       return true;
     },
   });
   return { counters, spoolOperations, stores };
+}
+
+function stage11OperationsBoundToRecoveryProvider(fixture) {
+  return Object.freeze({
+    payloadOperations: defineExploratoryV3PayloadOperations({
+      decryptRecord: operations.decryptRecord,
+      encryptRecord: operations.encryptRecord,
+      kmac256: operations.kmac256,
+    }),
+    slotOperations: defineExploratoryV3SlotOperations({
+      kmac256: operations.kmac256,
+      unwrapDek: operations.unwrapDek,
+      wrapDek: fixture.slotOperations.wrapDek,
+    }),
+  });
+}
+
+function recoveryProviderPlan({
+  payloadOperations = operations,
+  slotOperations = operations,
+  transactionalSpoolOperations = operations,
+} = {}) {
+  return createExploratoryV3RecoveryProviderPlan({
+    carrierKind: 'qvcs',
+    carrierOperations: operations,
+    payloadOperations,
+    slotOperations,
+    transactionalSpoolOperations,
+  });
 }
 
 before(async () => {
@@ -258,6 +302,15 @@ before(async () => {
       };
     },
     sha3_256: ({ bytes }) => Uint8Array.from(sha3_256(bytes)),
+    unwrapDek: async ({ kek, wrappedDek }) => {
+      const wrappingKey = await nodeCrypto.webcrypto.subtle.importKey(
+        'raw', kek, 'AES-KW', false, ['unwrapKey'],
+      );
+      const unwrapped = await nodeCrypto.webcrypto.subtle.unwrapKey(
+        'raw', wrappedDek, wrappingKey, 'AES-KW', { name: 'AES-GCM' }, true, ['encrypt'],
+      );
+      return new Uint8Array(await nodeCrypto.webcrypto.subtle.exportKey('raw', unwrapped));
+    },
   });
   const seed = Uint8Array.from({ length: 64 }, (_, index) => index + 1);
   const keys = ml_kem1024.keygen(seed);
@@ -319,13 +372,475 @@ test('QVCS opens only after fixed candidate checks and complete record authentic
   assert.equal(opened.plaintextReleaseEnabled, false);
 });
 
+test('the in-memory recovery batch preflights and normalizes once before all carrier trials',
+  async () => {
+    const counter = {};
+    const authorizationOrder = [];
+    let batchInfo;
+    let verifiedCapsules;
+    await withExploratoryV3QvcsRecoveryBatch({
+      authorizeSecretWork: async ({ carrierIndex }) => {
+        authorizationOrder.push(carrierIndex);
+        return true;
+      },
+      candidates: [candidate],
+      carriers: [carrier, carrier],
+      consume: async (capsules, info) => {
+        verifiedCapsules = capsules;
+        batchInfo = info;
+        assert.ok(capsules.every((capsule) => capsule.stage9Eligible));
+        return true;
+      },
+      digestProvider,
+      operations,
+      testOnlyWorkCounter: counter,
+    });
+    assert.deepEqual(authorizationOrder, [0, 1]);
+    assert.equal(batchInfo.recoveryWideProviderPreflight, true);
+    assert.equal(batchInfo.providerPreflightCalls, 1);
+    assert.equal(batchInfo.candidateNormalizationPasses, 1);
+    assert.equal(batchInfo.carrierCount, 2);
+    assert.equal(isExploratoryV3RecoveryProviderPreflightReceipt({
+      carrierKind: 'qvcs',
+      digestProvider,
+      operations,
+      receipt: batchInfo.providerPreflightReceipt,
+    }), true);
+    assert.equal(isExploratoryV3RecoveryProviderPreflightReceipt({
+      carrierKind: 'qvcs',
+      digestProvider,
+      operations,
+      receipt: Object.freeze({}),
+    }), false);
+    assert.equal(isExploratoryV3RecoveryProviderPreflightReceipt({
+      carrierKind: 'qvcs',
+      digestProvider,
+      operations: defineExploratoryV3QvcsOperations({ ...operations }),
+      receipt: batchInfo.providerPreflightReceipt,
+    }), false);
+    assert.equal(isExploratoryV3RecoveryProviderPreflightReceipt({
+      carrierKind: 'qvcs',
+      digestProvider: Object.freeze({ ...digestProvider }),
+      operations,
+      receipt: batchInfo.providerPreflightReceipt,
+    }), false);
+    assert.ok(verifiedCapsules.every((capsule) => !isExploratoryV3VerifiedQvic(capsule)));
+    assert.ok(verifiedCapsules.every(({ capsule }) => (
+      capsule.share.evaluations.every((byte) => byte === 0)
+    )));
+    assert.equal(counter.preflightCalls, 1);
+    assert.deepEqual(
+      counter.recoveryProviderPreflightOperationCalls,
+      V3_QVCS_RECOVERY_PROVIDER_PREFLIGHT_CALL_COUNTS,
+    );
+    assert.deepEqual(
+      counter.recoveryProviderPreflightTrace,
+      V3_QVCS_RECOVERY_PROVIDER_PREFLIGHT_TRACE,
+    );
+    assert.equal(counter.seedExpandCalls, 1);
+    assert.equal(counter.pairwiseEncapsulationCalls, 1);
+    assert.equal(counter.pairwiseDecapsulationCalls, 1);
+    assert.equal(counter.carrierDecapsulationCalls, 2);
+    assert.equal(counter.gcmDecryptCalls, 2);
+  });
+
+test('the in-memory recovery batch finishes authorization and candidate checks before preflight',
+  async () => {
+    for (const vector of [
+      {
+        authorizeSecretWork: async ({ carrierIndex }) => carrierIndex === 0,
+        candidates: [candidate],
+        expected: V3_M2_ERROR_CODES.POLICY_INELIGIBLE,
+      },
+      {
+        authorizeSecretWork: async () => true,
+        candidates: [{ ...candidate, privateKeyDer: new Uint8Array(85) }],
+        expected: V3_M2_ERROR_CODES.POLICY_INELIGIBLE,
+      },
+    ]) {
+      const counter = {};
+      await assert.rejects(withExploratoryV3QvcsRecoveryBatch({
+        authorizeSecretWork: vector.authorizeSecretWork,
+        candidates: vector.candidates,
+        carriers: [carrier, carrier],
+        consume: async () => { throw new Error('must not be reached'); },
+        digestProvider,
+        operations,
+        testOnlyWorkCounter: counter,
+      }), m2Error(vector.expected));
+      assert.equal(counter.preflightCalls ?? 0, 0);
+      assert.equal(counter.seedExpandCalls ?? 0, 0);
+      assert.equal(counter.carrierDecapsulationCalls ?? 0, 0);
+      assert.equal(counter.gcmDecryptCalls ?? 0, 0);
+    }
+
+    const counter = {};
+    const failingProvider = defineExploratoryV3QvcsOperations({
+      ...operations,
+      kmac256: async () => { throw new Error('provider unavailable'); },
+    });
+    await assert.rejects(withExploratoryV3QvcsRecoveryBatch({
+      authorizeSecretWork: async () => true,
+      candidates: [candidate],
+      carriers: [carrier, carrier],
+      consume: async () => { throw new Error('must not be reached'); },
+      digestProvider,
+      operations: failingProvider,
+      testOnlyWorkCounter: counter,
+    }), m2Error(V3_M2_ERROR_CODES.PROVIDER_FAILURE));
+    assert.equal(counter.preflightCalls, 1);
+    assert.equal(counter.seedExpandCalls ?? 0, 0);
+    assert.equal(counter.carrierDecapsulationCalls ?? 0, 0);
+    assert.equal(counter.gcmDecryptCalls ?? 0, 0);
+
+    const cancellation = new AbortController();
+    const cancellationCounter = {};
+    let cancellationConsumers = 0;
+    const cancellingProvider = defineExploratoryV3QvcsOperations({
+      ...operations,
+      kmac256: async (input) => {
+        const output = await operations.kmac256(input);
+        cancellation.abort();
+        return output;
+      },
+    });
+    await assert.rejects(withExploratoryV3QvcsRecoveryBatch({
+      authorizeSecretWork: async () => true,
+      candidates: [candidate],
+      carriers: [carrier, carrier],
+      consume: async () => { cancellationConsumers += 1; },
+      digestProvider,
+      operations: cancellingProvider,
+      signal: cancellation.signal,
+      testOnlyWorkCounter: cancellationCounter,
+    }), m2Error(V3_M2_ERROR_CODES.CANCELLED));
+    assert.equal(cancellationCounter.preflightCalls, 1);
+    assert.equal(cancellationCounter.seedExpandCalls ?? 0, 0);
+    assert.equal(cancellationCounter.carrierDecapsulationCalls ?? 0, 0);
+    assert.equal(cancellationCounter.gcmDecryptCalls ?? 0, 0);
+    assert.equal(cancellationConsumers, 0);
+  });
+
+test('QVCS stage 5 maps invalid digest descriptor, member, and status to provider failure',
+  async () => {
+    for (const vector of invalidDigestProviders(digestProvider)) {
+      const counter = {};
+      let authorizationCalls = 0;
+      let consumeCalls = 0;
+      await assert.rejects(withExploratoryV3QvcsRecoveryBatch({
+        authorizeSecretWork: async () => { authorizationCalls += 1; return true; },
+        candidates: [candidate],
+        carriers: [carrier],
+        consume: async () => { consumeCalls += 1; },
+        digestProvider: vector.provider,
+        operations,
+        testOnlyWorkCounter: counter,
+      }), m2Error(V3_M2_ERROR_CODES.PROVIDER_FAILURE), vector.id);
+      assert.equal(authorizationCalls, 1, vector.id);
+      assert.equal(counter.preflightCalls, 1, vector.id);
+      assert.equal(counter.seedExpandCalls ?? 0, 0, vector.id);
+      assert.equal(counter.carrierDecapsulationCalls ?? 0, 0, vector.id);
+      assert.equal(counter.gcmDecryptCalls ?? 0, 0, vector.id);
+      assert.equal(consumeCalls, 0, vector.id);
+    }
+  });
+
+test('the recovery batch snapshots candidates before preflight and releases no partial batch',
+  async () => {
+    const snapshottedCandidate = {
+      ...candidate,
+      privateKeyDer: Uint8Array.from(candidate.privateKeyDer),
+    };
+    const mutatingPreflight = defineExploratoryV3QvcsOperations({
+      ...operations,
+      kmac256: async (input) => {
+        snapshottedCandidate.privateKeyDer.fill(0);
+        return operations.kmac256(input);
+      },
+    });
+    let consumeCalls = 0;
+    await withExploratoryV3QvcsRecoveryBatch({
+      authorizeSecretWork: async () => true,
+      candidates: [snapshottedCandidate],
+      carriers: [carrier],
+      consume: async () => { consumeCalls += 1; return true; },
+      digestProvider,
+      operations: mutatingPreflight,
+    });
+    assert.equal(consumeCalls, 1);
+
+    const tampered = Uint8Array.from(carrier);
+    tampered[tampered.byteLength - 1] ^= 1;
+    consumeCalls = 0;
+    await assert.rejects(withExploratoryV3QvcsRecoveryBatch({
+      authorizeSecretWork: async () => true,
+      candidates: [candidate],
+      carriers: [carrier, tampered],
+      consume: async () => { consumeCalls += 1; },
+      digestProvider,
+      operations,
+    }), m2Error(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT));
+    assert.equal(consumeCalls, 0);
+  });
+
+test('the recovery batch never executes a provider function swapped after preflight', async () => {
+  let decapsulationCalls = 0;
+  let swappedDecryptCalls = 0;
+  let consumeCalls = 0;
+  const mutableOperations = { ...operations };
+  mutableOperations.decapsulate = async (input) => {
+    const output = await operations.decapsulate(input);
+    decapsulationCalls += 1;
+    if (decapsulationCalls === 2) {
+      mutableOperations.decryptRecord = async () => {
+        swappedDecryptCalls += 1;
+        return new Uint8Array(0);
+      };
+    }
+    return output;
+  };
+  const plan = createExploratoryV3RecoveryProviderPlan({
+    carrierKind: 'qvcs',
+    carrierOperations: mutableOperations,
+    payloadOperations: mutableOperations,
+    slotOperations: mutableOperations,
+    transactionalSpoolOperations: mutableOperations,
+  });
+  await withExploratoryV3QvcsRecoveryBatch({
+    authorizeSecretWork: async () => true,
+    candidates: [candidate],
+    carriers: [carrier],
+    consume: async () => { consumeCalls += 1; },
+    digestProvider,
+    operations: mutableOperations,
+    recoveryProviderPlan: plan,
+  });
+  assert.ok(decapsulationCalls >= 2);
+  assert.equal(swappedDecryptCalls, 0);
+  assert.equal(consumeCalls, 1);
+});
+
+test('the in-memory recovery batch owns carrier views and enforces its aggregate cap',
+  async () => {
+    const authorizationMutable = Uint8Array.from(carrier);
+    const preflightMutable = Uint8Array.from(carrier);
+    const mutatingOperations = defineExploratoryV3QvcsOperations({
+      ...operations,
+      kmac256: async (input) => {
+        preflightMutable.fill(0);
+        return operations.kmac256(input);
+      },
+    });
+    let consumeCalls = 0;
+    await withExploratoryV3QvcsRecoveryBatch({
+      authorizeSecretWork: async ({ carrierIndex }) => {
+        if (carrierIndex === 0) authorizationMutable.fill(0);
+        return true;
+      },
+      candidates: [candidate],
+      carriers: [authorizationMutable, preflightMutable],
+      consume: async () => { consumeCalls += 1; return true; },
+      digestProvider,
+      operations: mutatingOperations,
+    });
+    assert.equal(consumeCalls, 1);
+    assert.ok(authorizationMutable.every((byte) => byte === 0));
+    assert.ok(preflightMutable.every((byte) => byte === 0));
+
+    const aggregateExcessCarrier = new Uint8Array(
+      (V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES / 4) + 1,
+    );
+    let authorizations = 0;
+    const counter = {};
+    await assert.rejects(withExploratoryV3QvcsRecoveryBatch({
+      authorizeSecretWork: async () => { authorizations += 1; return true; },
+      candidates: [candidate],
+      carriers: Array(4).fill(aggregateExcessCarrier),
+      consume: async () => { throw new Error('must not be reached'); },
+      digestProvider,
+      operations,
+      testOnlyWorkCounter: counter,
+    }), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
+    assert.equal(authorizations, 0);
+    assert.equal(counter.preflightCalls ?? 0, 0);
+    assert.equal(counter.carrierDecapsulationCalls ?? 0, 0);
+
+    const aggregateExcessSource = createExploratoryV3MemoryByteSource(
+      aggregateExcessCarrier,
+    );
+    const spool = spoolHarness();
+    await assert.rejects(withExploratoryV3QvcsSourceRecoveryBatch({
+      authorizeSecretWork: async () => { authorizations += 1; return true; },
+      candidates: [candidate],
+      consume: async () => { throw new Error('must not be reached'); },
+      digestProvider,
+      operations,
+      recoveryProviderPlan: recoveryProviderPlan({
+        transactionalSpoolOperations: spool.spoolOperations,
+      }),
+      sources: Array(4).fill(aggregateExcessSource),
+      spoolOperations: spool.spoolOperations,
+      testOnlyWorkCounter: counter,
+    }), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
+    assert.equal(authorizations, 0);
+    assert.equal(counter.preflightCalls ?? 0, 0);
+
+    const exactAggregateSource = createExploratoryV3MemoryByteSource(
+      aggregateExcessCarrier.subarray(
+        0, V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES / 4,
+      ),
+    );
+    await assert.rejects(withExploratoryV3QvcsSourceRecoveryBatch({
+      authorizeSecretWork: async () => { authorizations += 1; return true; },
+      candidates: [candidate],
+      consume: async () => { throw new Error('must not be reached'); },
+      digestProvider,
+      operations,
+      recoveryProviderPlan: recoveryProviderPlan({
+        transactionalSpoolOperations: spool.spoolOperations,
+      }),
+      sources: Array(4).fill(exactAggregateSource),
+      spoolOperations: spool.spoolOperations,
+      testOnlyWorkCounter: counter,
+    }), m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+    assert.equal(authorizations, 0);
+    assert.equal(counter.preflightCalls ?? 0, 0);
+
+    let unverifiedSourceReads = 0;
+    const unverifiedSource = defineExploratoryV3ImmutableByteSource({
+      byteLength: BigInt(carrier.byteLength),
+      read: ({ length, offset }) => {
+        unverifiedSourceReads += 1;
+        return carrier.slice(Number(offset), Number(offset) + length);
+      },
+    });
+    await assert.rejects(withExploratoryV3QvcsSourceRecoveryBatch({
+      authorizeSecretWork: async () => { authorizations += 1; return true; },
+      candidates: [candidate],
+      consume: async () => { throw new Error('must not be reached'); },
+      digestProvider,
+      operations,
+      recoveryProviderPlan: recoveryProviderPlan({
+        transactionalSpoolOperations: spool.spoolOperations,
+      }),
+      sources: [unverifiedSource],
+      spoolOperations: spool.spoolOperations,
+      testOnlyWorkCounter: counter,
+    }), m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+    assert.equal(unverifiedSourceReads, 0);
+    assert.equal(authorizations, 0);
+  });
+
+test('the source-native recovery batch shares one preflight and cleans every handoff', async () => {
+  const spool = spoolHarness();
+  const counter = {};
+  let batchInfo;
+  let verifiedCapsules;
+  await withExploratoryV3QvcsSourceRecoveryBatch({
+    authorizeSecretWork: async () => true,
+    candidates: [candidate],
+    consume: async (capsules, info) => {
+      verifiedCapsules = capsules;
+      batchInfo = info;
+      assert.ok(capsules.every((capsule) => capsule.stage9Eligible));
+      return true;
+    },
+    digestProvider,
+    operations,
+    recoveryProviderPlan: recoveryProviderPlan({
+      transactionalSpoolOperations: spool.spoolOperations,
+    }),
+    sources: [
+      createExploratoryV3MemoryByteSource(carrier),
+      createExploratoryV3MemoryByteSource(carrier),
+    ],
+    spoolOperations: spool.spoolOperations,
+    testOnlyWorkCounter: counter,
+  });
+  assert.equal(batchInfo.recoveryWideProviderPreflight, true);
+  assert.equal(batchInfo.carrierCount, 2);
+  assert.equal(counter.preflightCalls, 1);
+  assert.equal(counter.seedExpandCalls, 1);
+  assert.equal(counter.pairwiseEncapsulationCalls, 1);
+  assert.equal(counter.pairwiseDecapsulationCalls, 1);
+  assert.equal(counter.carrierDecapsulationCalls, 2);
+  assert.equal(counter.gcmDecryptCalls, 4);
+  assert.equal(spool.stores.length, 2);
+  assert.ok(verifiedCapsules.every((capsule) => !isExploratoryV3VerifiedQvic(capsule)));
+  assert.ok(verifiedCapsules.every(({ capsule }) => (
+    capsule.share.evaluations.every((byte) => byte === 0)
+  )));
+  assert.ok(spool.stores.every(({ removed }) => removed));
+  assert.ok(spool.stores.every(({ data }) => data.every((byte) => byte === 0)));
+});
+
+test('a later source-batch carrier failure rolls back every earlier encrypted handoff', async () => {
+  const tampered = Uint8Array.from(carrier);
+  tampered[tampered.byteLength - 1] ^= 1;
+  const spool = spoolHarness();
+  let consumeCalls = 0;
+  await assert.rejects(withExploratoryV3QvcsSourceRecoveryBatch({
+    authorizeSecretWork: async () => true,
+    candidates: [candidate],
+    consume: async () => { consumeCalls += 1; },
+    digestProvider,
+    operations,
+    recoveryProviderPlan: recoveryProviderPlan({
+      transactionalSpoolOperations: spool.spoolOperations,
+    }),
+    sources: [
+      createExploratoryV3MemoryByteSource(carrier),
+      createExploratoryV3MemoryByteSource(tampered),
+    ],
+    spoolOperations: spool.spoolOperations,
+  }), m2Error(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT));
+  assert.equal(consumeCalls, 0);
+  assert.ok(spool.stores.length >= 1);
+  assert.ok(spool.stores.every(({ removed }) => removed));
+  assert.ok(spool.stores.every(({ data }) => data === null
+    || data.every((byte) => byte === 0)));
+});
+
+test('a source-batch spool-role mismatch fails before preflight or candidate work', async () => {
+  const declaredSpool = spoolHarness();
+  const suppliedSpool = spoolHarness();
+  const counter = {};
+  let authorizationCalls = 0;
+  await assert.rejects(withExploratoryV3QvcsSourceRecoveryBatch({
+    authorizeSecretWork: async () => { authorizationCalls += 1; return true; },
+    candidates: [candidate],
+    consume: async () => assert.fail('no capsule may be released'),
+    digestProvider,
+    operations,
+    recoveryProviderPlan: recoveryProviderPlan({
+      transactionalSpoolOperations: declaredSpool.spoolOperations,
+    }),
+    sources: [createExploratoryV3MemoryByteSource(carrier)],
+    spoolOperations: suppliedSpool.spoolOperations,
+    testOnlyWorkCounter: counter,
+  }), m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+  assert.equal(authorizationCalls, 1);
+  assert.equal(counter.preflightCalls ?? 0, 0);
+  assert.equal(counter.seedExpandCalls ?? 0, 0);
+  assert.equal(counter.carrierDecapsulationCalls ?? 0, 0);
+  assert.equal(declaredSpool.stores.length, 0);
+  assert.equal(suppliedSpool.stores.length, 0);
+});
+
 test('the transactional recovery facade coarsens authenticated QVCS coverage failure', async () => {
+  const providerFixture = await buildV3M2RecoveryFixture();
   const opened = await openExploratoryV3Qvcs({
     authorizeSecretWork: async () => true,
     bytes: carrier,
     candidates: [candidate],
     digestProvider,
     operations,
+  });
+  await bindV3M2TestRecoveryProvider({
+    digestProvider,
+    payloadOperations: providerFixture.payloadOperations,
+    slotOperations: providerFixture.slotOperations,
+    verifiedCapsules: [opened.verifiedCapsule],
   });
   const expectedStateRef = opened.verifiedCapsule.closure.records.find(
     ({ reference: recordReference }) => recordReference.objectType === 'archive-state',
@@ -504,43 +1019,189 @@ test('sealed carriers open into the full authenticated stage-11 recovery pipelin
   const root = 'docs/schema/corpus/v3/m2/sealed-recovery';
   const index = JSON.parse(await readFile(`${root}/index.json`, 'utf8'));
   const vector = index.vectors[0];
-  const opened = [];
-  let outerProviderWork = 0;
-  for (const capsule of vector.capsules) {
-    const counter = {};
-    opened.push((await openExploratoryV3Qvcs({
-      authorizeSecretWork: async () => true,
-      bytes: Uint8Array.from(await readFile(`${root}/${capsule.file}`)),
-      candidates: [candidate],
-      digestProvider,
-      operations,
-      testOnlyWorkCounter: counter,
-    })).verifiedCapsule);
-    outerProviderWork += Object.values(counter).reduce((sum, count) => sum + count, 0);
-  }
-  const stage10 = aggregateExploratoryV3RecoveryCapsules({
-    capsules: opened,
-    recoveryIntent: { expectedStateRef: index.expectedStateRef },
-  });
+  const carriers = await Promise.all(vector.capsules.map(async (capsule) => (
+    Uint8Array.from(await readFile(`${root}/${capsule.file}`))
+  )));
   const fixture = await buildV3M2RecoveryFixture();
+  const bound = stage11OperationsBoundToRecoveryProvider(fixture);
   const rs = {};
+  const counter = {};
   let callbackCount = 0;
-  await reconstructExploratoryV3Archive({
-    authorizePlaintextRelease: async () => true,
+  await withExploratoryV3QvcsRecoveryBatch({
     authorizeSecretWork: async () => true,
-    consume: (_plaintext, context) => {
-      callbackCount += 1;
-      assert.deepEqual(context.qvrp.entries, [fixture.expectedEntry]);
+    candidates: [candidate],
+    carriers,
+    consume: (capsules) => {
+      const stage10 = aggregateExploratoryV3RecoveryCapsules({
+        capsules,
+        recoveryIntent: { expectedStateRef: index.expectedStateRef },
+      });
+      return reconstructExploratoryV3Archive({
+        authorizePlaintextRelease: async () => true,
+        authorizeSecretWork: async () => true,
+        consume: (_plaintext, context) => {
+          callbackCount += 1;
+          assert.deepEqual(context.qvrp.entries, [fixture.expectedEntry]);
+        },
+        digestProvider,
+        payloadOperations: bound.payloadOperations,
+        slotOperations: bound.slotOperations,
+        stage10,
+        testOnlyRsWorkCounter: rs,
+      });
     },
-    digestProvider: fixture.digestProvider,
-    payloadOperations: fixture.payloadOperations,
-    slotOperations: fixture.slotOperations,
-    stage10,
-    testOnlyRsWorkCounter: rs,
+    digestProvider,
+    operations,
+    recoveryProviderPlan: recoveryProviderPlan({
+      payloadOperations: bound.payloadOperations,
+      slotOperations: bound.slotOperations,
+    }),
+    testOnlyWorkCounter: counter,
   });
   assert.equal(rs.chargedWorkUnits, BigInt(vector.expectedWorkCount));
   assert.equal(callbackCount, vector.expectedPlaintextCallbackCount);
-  assert.equal(outerProviderWork + 8, vector.expectedProviderWorkCount);
+  assert.equal(counter.preflightCalls, 1);
+  assert.equal(counter.seedExpandCalls, 1);
+  assert.equal(counter.carrierDecapsulationCalls, vector.capsules.length);
+  assert.equal(Object.values(counter).filter(Number.isInteger)
+    .reduce((sum, count) => sum + count, 0), 26);
+});
+
+test('stage 11 rejects a role-function mutation after the exact stage-5 preflight', async () => {
+  const root = 'docs/schema/corpus/v3/m2/sealed-recovery';
+  const index = JSON.parse(await readFile(`${root}/index.json`, 'utf8'));
+  const carriers = await Promise.all(index.vectors[0].capsules.map(async (capsule) => (
+    Uint8Array.from(await readFile(`${root}/${capsule.file}`))
+  )));
+  const fixture = await buildV3M2RecoveryFixture();
+  const bound = stage11OperationsBoundToRecoveryProvider(fixture);
+  const mutablePayloadOperations = { ...bound.payloadOperations };
+  const plan = recoveryProviderPlan({
+    payloadOperations: mutablePayloadOperations,
+    slotOperations: bound.slotOperations,
+  });
+  let secretAuthorizationCalls = 0;
+  let plaintextCalls = 0;
+  await assert.rejects(withExploratoryV3QvcsRecoveryBatch({
+    authorizeSecretWork: async () => true,
+    candidates: [candidate],
+    carriers,
+    consume: (capsules) => {
+      mutablePayloadOperations.kmac256 = () => new Uint8Array(32);
+      const stage10 = aggregateExploratoryV3RecoveryCapsules({
+        capsules,
+        recoveryIntent: { expectedStateRef: index.expectedStateRef },
+      });
+      return reconstructExploratoryV3Archive({
+        authorizePlaintextRelease: async () => true,
+        authorizeSecretWork: async () => { secretAuthorizationCalls += 1; return true; },
+        consume: () => { plaintextCalls += 1; },
+        digestProvider,
+        payloadOperations: mutablePayloadOperations,
+        slotOperations: bound.slotOperations,
+        stage10,
+      });
+    },
+    digestProvider,
+    operations,
+    recoveryProviderPlan: plan,
+  }), m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+  assert.equal(secretAuthorizationCalls, 0);
+  assert.equal(plaintextCalls, 0);
+});
+
+test('stage 11 rejects an unpreflighted digest instance before secret work', async () => {
+  const root = 'docs/schema/corpus/v3/m2/sealed-recovery';
+  const index = JSON.parse(await readFile(`${root}/index.json`, 'utf8'));
+  const carriers = await Promise.all(index.vectors[0].capsules.map(async (capsule) => (
+    Uint8Array.from(await readFile(`${root}/${capsule.file}`))
+  )));
+  const fixture = await buildV3M2RecoveryFixture();
+  const bound = stage11OperationsBoundToRecoveryProvider(fixture);
+  let secretAuthorizationCalls = 0;
+  let plaintextCalls = 0;
+  await assert.rejects(withExploratoryV3QvcsRecoveryBatch({
+    authorizeSecretWork: async () => true,
+    candidates: [candidate],
+    carriers,
+    consume: (capsules) => {
+      const stage10 = aggregateExploratoryV3RecoveryCapsules({
+        capsules,
+        recoveryIntent: { expectedStateRef: index.expectedStateRef },
+      });
+      return reconstructExploratoryV3Archive({
+        authorizePlaintextRelease: async () => true,
+        authorizeSecretWork: async () => { secretAuthorizationCalls += 1; return true; },
+        consume: () => { plaintextCalls += 1; },
+        digestProvider: fixture.digestProvider,
+        payloadOperations: bound.payloadOperations,
+        slotOperations: bound.slotOperations,
+        stage10,
+      });
+    },
+    digestProvider,
+    operations,
+    recoveryProviderPlan: recoveryProviderPlan({
+      payloadOperations: bound.payloadOperations,
+      slotOperations: bound.slotOperations,
+    }),
+  }), m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+  assert.notEqual(fixture.digestProvider, digestProvider);
+  assert.equal(secretAuthorizationCalls, 0);
+  assert.equal(plaintextCalls, 0);
+});
+
+test('stage 11 executes only the provider-role snapshot bound by preflight', async () => {
+  const root = 'docs/schema/corpus/v3/m2/sealed-recovery';
+  const index = JSON.parse(await readFile(`${root}/index.json`, 'utf8'));
+  const carriers = await Promise.all(index.vectors[0].capsules.map(async (capsule) => (
+    Uint8Array.from(await readFile(`${root}/${capsule.file}`))
+  )));
+  const fixture = await buildV3M2RecoveryFixture();
+  const bound = stage11OperationsBoundToRecoveryProvider(fixture);
+  const mutablePayloadOperations = { ...bound.payloadOperations };
+  let stage11Started = false;
+  let swappedDecryptCalls = 0;
+  let plaintextCalls = 0;
+  mutablePayloadOperations.kmac256 = async (input) => {
+    const output = await bound.payloadOperations.kmac256(input);
+    if (stage11Started) {
+      mutablePayloadOperations.decryptRecord = async () => {
+        swappedDecryptCalls += 1;
+        return new Uint8Array(0);
+      };
+    }
+    return output;
+  };
+  await withExploratoryV3QvcsRecoveryBatch({
+    authorizeSecretWork: async () => true,
+    candidates: [candidate],
+    carriers,
+    consume: (capsules) => {
+      stage11Started = true;
+      const stage10 = aggregateExploratoryV3RecoveryCapsules({
+        capsules,
+        recoveryIntent: { expectedStateRef: index.expectedStateRef },
+      });
+      return reconstructExploratoryV3Archive({
+        authorizePlaintextRelease: async () => true,
+        authorizeSecretWork: async () => true,
+        consume: () => { plaintextCalls += 1; },
+        digestProvider,
+        payloadOperations: mutablePayloadOperations,
+        slotOperations: bound.slotOperations,
+        stage10,
+      });
+    },
+    digestProvider,
+    operations,
+    recoveryProviderPlan: recoveryProviderPlan({
+      payloadOperations: mutablePayloadOperations,
+      slotOperations: bound.slotOperations,
+    }),
+  });
+  assert.equal(swappedDecryptCalls, 0);
+  assert.equal(plaintextCalls, 1);
 });
 
 test('source-native sealed carriers recover through encrypted QVFR handoffs and clean them', async () => {
@@ -548,41 +1209,55 @@ test('source-native sealed carriers recover through encrypted QVFR handoffs and 
   const index = JSON.parse(await readFile(`${root}/index.json`, 'utf8'));
   const vector = index.vectors[0];
   const spool = spoolHarness();
-  const opened = [];
-  for (const capsule of vector.capsules) {
-    opened.push((await openExploratoryV3QvcsSource({
-      authorizeSecretWork: async () => true,
-      candidates: [candidate],
-      digestProvider,
-      operations,
-      source: createExploratoryV3MemoryByteSource(Uint8Array.from(
-        await readFile(`${root}/${capsule.file}`),
-      )),
-      spoolOperations: spool.spoolOperations,
-    })).verifiedCapsule);
-  }
-  const stage10 = aggregateExploratoryV3RecoveryCapsules({
-    capsules: opened,
-    recoveryIntent: { expectedStateRef: index.expectedStateRef },
-  });
+  const sources = await Promise.all(vector.capsules.map(async (capsule) => (
+    createExploratoryV3MemoryByteSource(Uint8Array.from(
+      await readFile(`${root}/${capsule.file}`),
+    ))
+  )));
   const fixture = await buildV3M2RecoveryFixture();
+  const bound = stage11OperationsBoundToRecoveryProvider(fixture);
+  const counter = {};
+  let opened = [];
   let callbackCount = 0;
-  await reconstructExploratoryV3ArchiveWithTransactionalSpool({
-    authorizePlaintextRelease: async () => true,
+  await withExploratoryV3QvcsSourceRecoveryBatch({
     authorizeSecretWork: async () => true,
-    consume: () => {
-      callbackCount += 1;
-      assert.ok(spool.stores.slice(0, opened.length).every(({ removed }) => removed));
+    candidates: [candidate],
+    consume: (capsules) => {
+      opened = capsules;
+      const stage10 = aggregateExploratoryV3RecoveryCapsules({
+        capsules,
+        recoveryIntent: { expectedStateRef: index.expectedStateRef },
+      });
+      return reconstructExploratoryV3ArchiveWithTransactionalSpool({
+        authorizePlaintextRelease: async () => true,
+        authorizeSecretWork: async () => true,
+        consume: () => {
+          callbackCount += 1;
+          assert.ok(spool.stores.slice(0, opened.length).every(({ removed }) => removed));
+        },
+        digestProvider,
+        payloadOperations: bound.payloadOperations,
+        slotOperations: bound.slotOperations,
+        stage10,
+        transactionalSpoolOperations: spool.spoolOperations,
+      });
     },
-    digestProvider: fixture.digestProvider,
-    payloadOperations: fixture.payloadOperations,
-    slotOperations: fixture.slotOperations,
-    stage10,
-    transactionalSpoolOperations: spool.spoolOperations,
+    digestProvider,
+    operations,
+    recoveryProviderPlan: recoveryProviderPlan({
+      payloadOperations: bound.payloadOperations,
+      slotOperations: bound.slotOperations,
+      transactionalSpoolOperations: spool.spoolOperations,
+    }),
+    sources,
+    spoolOperations: spool.spoolOperations,
+    testOnlyWorkCounter: counter,
   });
   assert.equal(callbackCount, 1);
+  assert.equal(counter.preflightCalls, 1);
+  assert.equal(counter.seedExpandCalls, 1);
   assert.equal(spool.stores.length, opened.length + 1);
-  assert.equal(spool.counters.decrypt, spool.stores.length);
+  assert.equal(spool.counters.readHeaders, spool.stores.length * 2);
   assert.ok(spool.stores.every(({ removed }) => removed));
   assert.ok(spool.stores.every(({ data }) => data === null
     || data.every((byte) => byte === 0)));
@@ -634,8 +1309,8 @@ test('source-native QVCS performs fixed two-pass opening and hands off only encr
   assert.equal(opened.verifiedCapsule.stage9Eligible, true);
   assert.equal(opened.plaintextReleaseEnabled, false);
   assert.equal(counter.gcmDecryptCalls, 2);
-  assert.equal(spool.counters.encrypt, 1);
-  assert.equal(spool.counters.decrypt, 0);
+  assert.equal(spool.counters.stagedRecords, 1);
+  assert.equal(spool.counters.readHeaders, 1);
   assert.equal(spool.stores[0].removed, false);
   await rollbackExploratoryV3SourceBackedQvcsCapsule({
     verifiedCapsule: opened.verifiedCapsule,
@@ -690,7 +1365,7 @@ test('source-native multi-record QVCS authenticates exactly two passes and ignor
   assert.equal(opened.verifiedCapsule.stage9Eligible, true);
   assert.equal(counter.gcmDecryptCalls, 2 * fixture.structure.recordCount);
   assert.equal(providerDecryptCalls, 2 * fixture.structure.recordCount);
-  assert.ok(spool.counters.encrypt > 1);
+  assert.ok(spool.counters.stagedRecords > 1);
   await rollbackExploratoryV3SourceBackedQvcsCapsule({
     verifiedCapsule: opened.verifiedCapsule,
   });
@@ -828,11 +1503,18 @@ test('in-memory recovery rejects source-backed capsules before secret work and c
     )),
     spoolOperations: spool.spoolOperations,
   });
+  const recoveryFixture = await buildV3M2RecoveryFixture();
+  await bindV3M2TestRecoveryProvider({
+    digestProvider,
+    payloadOperations: recoveryFixture.payloadOperations,
+    slotOperations: recoveryFixture.slotOperations,
+    transactionalSpoolOperations: spool.spoolOperations,
+    verifiedCapsules: [opened.verifiedCapsule],
+  });
   const stage10 = aggregateExploratoryV3RecoveryCapsules({
     capsules: [opened.verifiedCapsule],
     recoveryIntent: { expectedStateRef: index.expectedStateRef },
   });
-  const recoveryFixture = await buildV3M2RecoveryFixture();
   let authorizationCalls = 0;
   await assert.rejects(reconstructExploratoryV3Archive({
     authorizePlaintextRelease: async () => true,
