@@ -45,6 +45,7 @@ test('M2 completion fails closed on evidence, runtime, enablement, and limit dri
     [(value) => { value.implementationProfile.networkRequired = true; }, /disabled, offline/],
     [(value) => { value.implementationProfile.participantModeGateRequired = true; }, /optional-participant/],
     [(value) => { value.implementationProfile.implementation.advertisedMaximumRepresentationBytes += 1; }, /resource profile mismatch/],
+    [(value) => { value.implementationProfile.implementation.inMemoryRecoveryBatchMaximumBytes += 1; }, /resource profile mismatch/],
     [(value) => { value.implementationProfile.wire.qvrpMaximumBytes = '1'; }, /maxima are not distinct/],
   ]) assert.throws(() => verifyV3M2CompletionState(request(mutator)), pattern);
 });

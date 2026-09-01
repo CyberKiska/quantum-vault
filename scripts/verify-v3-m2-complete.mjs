@@ -13,6 +13,7 @@ const REQUIRED_NODE = Object.freeze({ major: 24, minor: 20, patch: 0 });
 const REQUIRED_OPENSSL = Object.freeze({ major: 3, minor: 5, patch: 0 });
 
 const STATIC_VERIFIER_COMMANDS = Object.freeze([
+  ['scripts/verify-v3-corpus-manifest.mjs'],
   ['scripts/verify-v3-m2-wire-profiles.mjs'],
   ['scripts/generate-v3-m2-math-kats.mjs', '--verify'],
   ['scripts/generate-v3-m2-local-spool-kats.mjs', '--verify'],
@@ -109,6 +110,8 @@ export function verifyV3M2CompletionState({ implementationProfile, runtime, seal
   assert(implementationProfile.implementation.advertisedMaximumRepresentationBytes
       === 8 * 1_048_576
     && implementationProfile.implementation.byteSourceReadMaximumBytes === 1_048_576
+    && implementationProfile.implementation.inMemoryRecoveryBatchMaximumBytes
+      === 64 * 1_048_576
     && implementationProfile.implementation.singleSecretAllocationMaximumBytes === 1_048_576
     && implementationProfile.implementation.trackedLiveSecretMaximumBytes === 9 * 1_048_576,
   'M2 advertised implementation resource profile mismatch');
