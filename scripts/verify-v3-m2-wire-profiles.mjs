@@ -9,7 +9,7 @@ import { buildV3M2SealedCarrierContextKats } from './generate-v3-m2-sealed-conte
 import { readJsonStrict } from './lib/strict-json.mjs';
 
 const PROFILE_SHA3_512 =
-  '7d514a0fe3b445bc4fcc70bca582533d5ad29d2512c5ad496409c382266584884a099eb65d7a7ce2448a071a9609a875ef2b303adbdf93a945392a3e977245f8';
+  '8dcfda062637bc62b5c607436e4312fe913fd5dae132ba2a27b0b5a53c035cb89d417cc15290d8a83209b15695c0aca5275e829b8d8d5e389bc49d72719551b4';
 const QVCL_RECORD_READERS_SHA3_512 =
   '979b7c6b3bd3b4bde43b12a10404322be16537699ff2d8b25e9ea9602554a5450ebd4fb5194ef6fe8faff873d1ed8d57818bcaa2791563047d8b3906e7688fc9';
 const QVCL_TRAVERSAL_SHA3_512 =
@@ -23,7 +23,7 @@ const RECOVERY_EXECUTION_SHA3_512 = '2f4220080c0f7ee2a09912f152620ef9f1e12d0fbfd
 const QVCS_KEY_TRIAL_SHA3_512 =
   '7e61afcc8f60f5bc42b23b219d5d77ff86b54ba04c554aefeb5f6f8621aed1721ec801a27e79f00b15dc790f9ce6bde1cc8bc0d7a1f90c644b9e3bed256a4eeb';
 const QVCS_STREAMING_SHA3_512 =
-  '68112c5abe6f3bafc542695e56a069fb7501dddfdd078714d15ade3d67a7e2e0c97a998c58d0c467d6430f5b6bc19abf8367f132eb2cd9d9ae514605130884f5';
+  '97a2250020879f1823c23d2f4a579c13a48f85746377d216608795cfbc9ab2055d6791190737ffd090b390a9cdfa50d41e380940f979523f473a8b8378064183';
 const RESULT_TAXONOMY_SHA3_512 =
   '5da1396c8e1487f4ca87a36f197989907e0b294095dcbebf76edd9948c731f932b7093ab752545b47d1cb9113a789a7213bcf8a53aac118fc229fb9a65f65e96';
 const FAILURE_ORDER_SHA3_512 =
@@ -1044,6 +1044,12 @@ function verifySealedCarrier(profile, providerRegistry) {
   assert(sealed.limits.maximumPaddingBytesAtMaximumInner
     === paddedMaximum - sealed.limits.truePlaintextMaximumBytes,
   'QVSP maximum padding mismatch');
+  assert(sealed.limits.sourceNativeStructuralInspectionMaximumBytes
+      === sealed.limits.carrierMaximumBytes
+    && sealed.limits.sourceNativeAdvertisedOperationalMaximumBytes === 17 * MIB
+    && sealed.limits.sourceNativeAdvertisedOperationalMaximumBytes
+      < sealed.limits.sourceNativeStructuralInspectionMaximumBytes,
+  'QVCS source-native structural and operational limits mismatch');
   const customizations = Object.values(sealed.derivations)
     .filter((value) => value && typeof value === 'object' && typeof value.customization === 'string')
     .map(({ customization }) => customization);
@@ -1057,6 +1063,22 @@ function verifySealedCarrier(profile, providerRegistry) {
     && sealed.streaming.largeOpenPassTwo.includes('reauthenticate each byte-identical nonce AAD ciphertext and tag')
     && sealed.streaming.largeOpenInvocationCount.includes('exactly 2*recordCount GCM decryption invocations'),
   'QVCS two-pass open must account for two byte-identical decryptions per record');
+  assert(sealed.streaming.sourceNativeStructuralInspection.includes('12885198468-byte QVCS wire maximum')
+    && sealed.streaming.sourceNativeStructuralInspection.includes('exactly recordCount separate 8-byte record framing headers')
+    && sealed.streaming.sourceNativeStructuralInspection.includes('reads no ciphertext or tag body byte')
+    && sealed.streaming.sourceNativeStructuralInspection.includes('invokes no cryptographic provider')
+    && sealed.streaming.sourceNativeOperationalAdmission.includes('17825792-byte implementation maximum')
+    && sealed.streaming.sourceNativeOperationalAdmission.includes('before any source read or cryptographic provider entry')
+    && sealed.streaming.sourceNativeOperationalAdmission.includes('zero record-body reads and zero provider calls')
+    && sealed.streaming.sourceNativeOpenPassOne.includes('regardless of paddedPlaintextLength or the 8388608-byte byte-array threshold')
+    && sealed.streaming.sourceNativeOpenPassOne.includes('parse or count no QVSP QVIC padding closure share fragment or other hidden field')
+    && sealed.streaming.sourceNativeOpenPassTwo.includes('purpose authenticated-qvfr-from-qvcs-pass2')
+    && sealed.streaming.sourceNativeOpenPassTwo.includes('forbid a third outer pass')
+    && sealed.streaming.sourceNativeOpenInvocationCount.includes('exactly 2*N outer AES-256-GCM decryption invocations regardless of source size')
+    && sealed.streaming.sourceNativeRecordFailureCounters.includes('pass-one failure attempts exactly f+1')
+    && sealed.streaming.sourceNativeRecordFailureCounters.includes('pass-two failure attempts exactly N+f+1')
+    && sealed.streaming.sourceNativeRecordFailureCounters.includes('commits and releases nothing'),
+  'QVCS source-native two-pass and bounded-admission contract mismatch');
   const keyTrial = sealed.keyTrial;
   assert(keyTrial.candidateMinimumCount === 0
     && keyTrial.candidateMaximumCount === 64
