@@ -5,6 +5,7 @@ import {
   V3DigestProfileError,
   createExploratoryV3TypedReference,
   digestExploratoryV3HashFrameStreaming,
+  validateV3TypedReference,
 } from '../digest-profile.js';
 import {
   V3_M2_ERROR_CODES,
@@ -17,7 +18,7 @@ import {
 import {
   V3_BYTE_SOURCE_READ_MAXIMUM_BYTES,
   defineExploratoryV3ImmutableByteSource,
-  isExploratoryV3ImmutableByteSource,
+  isExploratoryV3SeekableImmutableByteSource,
   readExploratoryV3ByteSource,
 } from './byte-source.js';
 
@@ -259,7 +260,7 @@ function sourceResult(parsed, source, fragmentReference, headerBytes, legacyChun
 
 export async function readExploratoryV3QvfrSource({ source, digestProvider, signal }) {
   checkV3M2Cancellation(signal);
-  if (!isExploratoryV3ImmutableByteSource(source)) {
+  if (!isExploratoryV3SeekableImmutableByteSource(source)) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
   if (source.byteLength < BigInt(V3_QVFR_HEADER_BYTES)) {
@@ -283,6 +284,31 @@ export async function readExploratoryV3QvfrSource({ source, digestProvider, sign
       ? await sourceFragmentCommitment(source, parsed, digestProvider, signal) : null;
     return sourceResult(parsed, source, fragmentReference, header);
   } finally { header.fill(0); }
+}
+
+export function admitExploratoryV3AuthenticatedQvfrSource({
+  fragmentReference,
+  headerBytes,
+  signal,
+  source,
+}) {
+  checkV3M2Cancellation(signal);
+  if (!isExploratoryV3SeekableImmutableByteSource(source)) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  requireUnsharedBytes(headerBytes, V3_QVFR_HEADER_BYTES);
+  let reference;
+  try { reference = validateV3TypedReference(fragmentReference); } catch {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (reference.objectType !== 'payload-fragment') {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const parsed = parseHeader(headerBytes, {
+    enforceLocalMaximum: false,
+    totalBytes: source.byteLength,
+  });
+  return sourceResult(parsed, source, Object.freeze({ ...reference }), headerBytes);
 }
 
 export async function readExploratoryV3Qvfr({ bytes, digestProvider, signal }) {
@@ -801,7 +827,7 @@ async function fragmentSourcesEqual(left, right, scratch, signal) {
 
 async function normalizeStreamingFragment(candidate, signal) {
   if (INTERNALS.has(candidate)) return candidate;
-  if (isExploratoryV3ImmutableByteSource(candidate)) {
+  if (isExploratoryV3SeekableImmutableByteSource(candidate)) {
     return readExploratoryV3QvfrSource({ source: candidate, signal });
   }
   return readExploratoryV3Qvfr({ bytes: requireUnsharedBytes(candidate), signal });

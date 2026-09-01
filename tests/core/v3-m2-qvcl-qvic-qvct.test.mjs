@@ -6,12 +6,27 @@ import { before, test } from 'node:test';
 import { concatBytes } from '../../src/core/crypto/bytes.js';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 import { V3_M2_ERROR_CODES, V3M2Error } from '../../src/core/crypto/v3/m2/common.js';
+import {
+  createExploratoryV3MemoryByteSource,
+  defineExploratoryV3ImmutableByteSource,
+} from '../../src/core/crypto/v3/m2/byte-source.js';
 import { readExploratoryV3Qvcl } from '../../src/core/crypto/v3/m2/qvcl.js';
 import { readExploratoryV3Qvfr, writeExploratoryV3Qvfr } from '../../src/core/crypto/v3/m2/qvfr.js';
 import { readExploratoryV3Qvsh, writeExploratoryV3Qvsh } from '../../src/core/crypto/v3/m2/qvsh.js';
 import { readExploratoryV3Qvrp } from '../../src/core/crypto/v3/m2/qvrp.js';
-import { readExploratoryV3Qvic } from '../../src/core/crypto/v3/m2/qvic.js';
-import { readExploratoryV3Qvct } from '../../src/core/crypto/v3/m2/qvct.js';
+import {
+  V3_QVIC_LOCAL_MAXIMUM_BYTES,
+  readExploratoryV3Qvic,
+  readExploratoryV3QvicSource,
+  verifyExploratoryV3QvicSource,
+} from '../../src/core/crypto/v3/m2/qvic.js';
+import {
+  V3_QVCT_LOCAL_MAXIMUM_BYTES,
+  V3_QVCT_WIRE_MAXIMUM_BYTES,
+  openExploratoryV3QvctSource,
+  readExploratoryV3Qvct,
+  readExploratoryV3QvctSource,
+} from '../../src/core/crypto/v3/m2/qvct.js';
 import { readExploratoryV3QvcsStructure } from '../../src/core/crypto/v3/m2/qvcs.js';
 import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
 import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
@@ -188,6 +203,127 @@ test('QVCT exposes only an explicitly transparent, still-disabled QVIC result', 
   assert.equal(parsed.disclosure, 'complete-inner-capsule-public');
   assert.equal(parsed.disclosureFloorEvaluated, false);
   assert.equal(parsed.releaseEligible, false);
+});
+
+test('QVIC and QVCT source readers preserve exact framing without whole-source reads', async () => {
+  let maximumRead = 0;
+  const source = defineExploratoryV3ImmutableByteSource({
+    byteLength: BigInt(fixture.qvct.byteLength),
+    read: ({ length, offset }) => {
+      maximumRead = Math.max(maximumRead, length);
+      return fixture.qvct.slice(Number(offset), Number(offset) + length);
+    },
+  });
+  const parsed = await readExploratoryV3QvctSource({ source, digestProvider });
+  assert.equal(parsed.innerCapsuleLength, fixture.qvic.byteLength);
+  assert.equal(parsed.innerCapsule.sourceNative, true);
+  assert.equal(maximumRead <= 1_048_576, true);
+
+  const qvic = await readExploratoryV3QvicSource({
+    source: createExploratoryV3MemoryByteSource(fixture.qvic),
+    digestProvider,
+  });
+  assert.equal(qvic.fragment.fragmentIndex, 0);
+  assert.equal(qvic.sourceNative, true);
+  assert.equal(qvic.plaintextReleaseEnabled, false);
+});
+
+test('source-native QVCT revalidates one exact transparent carrier before stage 9', async () => {
+  const inner = Uint8Array.from(await readFile(
+    'docs/schema/corpus/v3/m2/qvic-joins/personal-three-leaf.qvic',
+  ));
+  const bytes = concatBytes([
+    new TextEncoder().encode('QVCT'), u16(3), u16(0), u64(inner.byteLength), inner,
+  ]);
+  const opened = await openExploratoryV3QvctSource({
+    source: createExploratoryV3MemoryByteSource(bytes),
+    digestProvider,
+  });
+  assert.equal(opened.carrierIdentityRevalidated, true);
+  assert.equal(opened.verifiedCapsule.stage9Eligible, true);
+  assert.equal(opened.sourceNative, true);
+  assert.equal(opened.plaintextReleaseEnabled, false);
+
+  let completeReads = 0;
+  const changingSource = defineExploratoryV3ImmutableByteSource({
+    byteLength: BigInt(bytes.byteLength),
+    read: ({ length, offset }) => {
+      const output = bytes.slice(Number(offset), Number(offset) + length);
+      if (offset === 0n && length === bytes.byteLength) {
+        completeReads += 1;
+        if (completeReads === 2) output[output.byteLength - 1] ^= 1;
+      }
+      return output;
+    },
+  });
+  await assert.rejects(
+    openExploratoryV3QvctSource({ source: changingSource, digestProvider }),
+    m2Error(V3_M2_ERROR_CODES.STAGING_FAILED),
+  );
+  assert.equal(completeReads, 2);
+
+  const truncated = createExploratoryV3MemoryByteSource(bytes.subarray(0, bytes.byteLength - 1));
+  await assert.rejects(
+    readExploratoryV3QvctSource({ source: truncated, digestProvider }),
+    m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID),
+  );
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(openExploratoryV3QvctSource({
+    source: createExploratoryV3MemoryByteSource(bytes),
+    digestProvider,
+    signal: controller.signal,
+  }), m2Error(V3_M2_ERROR_CODES.CANCELLED));
+});
+
+test('operational source opens reject excessive geometry before bulk reads', async () => {
+  let malformedReads = 0;
+  const malformed = defineExploratoryV3ImmutableByteSource({
+    byteLength: V3_QVCT_WIRE_MAXIMUM_BYTES,
+    read: ({ length }) => {
+      malformedReads += 1;
+      return new Uint8Array(length);
+    },
+  });
+  await assert.rejects(
+    openExploratoryV3QvctSource({ source: malformed, digestProvider }),
+    m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID),
+  );
+  assert.equal(malformedReads, 1);
+
+  const oversizedHeader = concatBytes([
+    new TextEncoder().encode('QVCT'), u16(3), u16(0),
+    u64(BigInt(V3_QVCT_LOCAL_MAXIMUM_BYTES) + 1n - 16n),
+  ]);
+  let oversizedReads = 0;
+  const oversized = defineExploratoryV3ImmutableByteSource({
+    byteLength: BigInt(V3_QVCT_LOCAL_MAXIMUM_BYTES) + 1n,
+    read: ({ length, offset }) => {
+      oversizedReads += 1;
+      assert.equal(offset, 0n);
+      assert.equal(length, 16);
+      return Uint8Array.from(oversizedHeader);
+    },
+  });
+  await assert.rejects(
+    openExploratoryV3QvctSource({ source: oversized, digestProvider }),
+    m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT),
+  );
+  assert.equal(oversizedReads, 1);
+
+  let qvicReads = 0;
+  const oversizedQvic = defineExploratoryV3ImmutableByteSource({
+    byteLength: BigInt(V3_QVIC_LOCAL_MAXIMUM_BYTES) + 1n,
+    read: ({ length }) => {
+      qvicReads += 1;
+      return new Uint8Array(length);
+    },
+  });
+  await assert.rejects(
+    verifyExploratoryV3QvicSource({ source: oversizedQvic, digestProvider }),
+    m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT),
+  );
+  assert.equal(qvicReads, 0);
 });
 
 test('carrier negatives declare failure stage, work, allocation, and no plaintext callback', async () => {

@@ -53,6 +53,31 @@ export function isExploratoryV3ImmutableByteSource(value) {
   return READERS.has(value);
 }
 
+export function isExploratoryV3SeekableImmutableByteSource(value) {
+  return READERS.has(value)
+    && value?.immutable === true
+    && value?.seekable === true;
+}
+
+export function sliceExploratoryV3ImmutableByteSource({ byteLength, offset, source }) {
+  if (!isExploratoryV3SeekableImmutableByteSource(source)
+    || typeof offset !== 'bigint'
+    || offset < 0n) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const length = unsignedLength(byteLength);
+  if (offset + length > source.byteLength) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  return defineExploratoryV3ImmutableByteSource({
+    byteLength: length,
+    read: ({ length: readLength, offset: readOffset, signal }) => (
+      readExploratoryV3ByteSource({
+        length: readLength,
+        offset: offset + readOffset,
+        signal,
+        source,
+      })
+    ),
+  });
+}
+
 export async function readExploratoryV3ByteSource({ length, offset, signal, source }) {
   checkV3M2Cancellation(signal);
   if (!READERS.has(source)

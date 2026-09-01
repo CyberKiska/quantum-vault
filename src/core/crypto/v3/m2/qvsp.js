@@ -14,7 +14,8 @@ import {
 export const V3_QVSP_PRELUDE_BYTES = 184;
 export const V3_QVSP_FIXED_PRELUDE_BYTES = 176;
 export const V3_QVSP_LOCAL_MAXIMUM_BYTES = 16 * 1024 * 1024;
-export const V3_QVSP_STREAMED_INNER_LOCAL_MAXIMUM_BYTES = 1_048_576;
+export const V3_QVSP_STREAMED_INNER_LOCAL_MAXIMUM_BYTES =
+  V3_QVSP_LOCAL_MAXIMUM_BYTES - V3_QVSP_PRELUDE_BYTES;
 
 const MAGIC = new Uint8Array([0x51, 0x56, 0x53, 0x50]);
 const ZERO_32 = new Uint8Array(32);
@@ -172,6 +173,99 @@ export function createExploratoryV3QvspStreamCollector({ signal, totalBytes }) {
     finalized = true;
     prelude.fill(0);
     for (const chunk of innerChunks) chunk.fill(0);
+  }
+
+  return Object.freeze({ finish, push, rollback });
+}
+
+export function createExploratoryV3QvspStreamRouter({ consumeInner, signal, totalBytes }) {
+  checkV3M2Cancellation(signal);
+  if (typeof consumeInner !== 'function'
+    || !Number.isSafeInteger(totalBytes)
+    || totalBytes < V3_QVSP_PRELUDE_BYTES) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const paddedSizeClassId = capacityFor(totalBytes);
+  const prelude = new Uint8Array(V3_QVSP_PRELUDE_BYTES);
+  let finalized = false;
+  let innerReceived = 0;
+  let offset = 0;
+  let paddingMismatch = 0;
+  let parsed = null;
+
+  async function push(chunk) {
+    checkV3M2Cancellation(signal);
+    if (finalized) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    requireUnsharedBytes(chunk);
+    if (chunk.byteLength < 1
+      || chunk.byteLength > 1_048_576
+      || chunk.byteLength > totalBytes - offset) {
+      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    }
+    const start = offset;
+    const end = start + chunk.byteLength;
+    if (start < V3_QVSP_PRELUDE_BYTES) {
+      const copyEnd = Math.min(end, V3_QVSP_PRELUDE_BYTES);
+      prelude.set(chunk.subarray(0, copyEnd - start), start);
+      if (copyEnd === V3_QVSP_PRELUDE_BYTES) parsed = parsePrelude(prelude, totalBytes);
+    }
+    if (parsed !== null) {
+      const innerStart = V3_QVSP_PRELUDE_BYTES;
+      const innerEnd = innerStart + parsed.innerCapsuleLength;
+      const overlapStart = Math.max(start, innerStart);
+      const overlapEnd = Math.min(end, innerEnd);
+      if (overlapStart < overlapEnd) {
+        const routed = chunk.slice(overlapStart - start, overlapEnd - start);
+        try {
+          const accepted = await consumeInner(routed, Object.freeze({
+            innerCapsuleLength: parsed.innerCapsuleLength,
+            offset: innerReceived,
+          }));
+          checkV3M2Cancellation(signal);
+          if (accepted !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+        } finally { routed.fill(0); }
+        innerReceived += overlapEnd - overlapStart;
+      }
+      const paddingStart = Math.max(start, innerEnd);
+      if (paddingStart < end) {
+        for (let index = paddingStart - start; index < chunk.byteLength; index += 1) {
+          paddingMismatch |= chunk[index];
+        }
+      }
+    }
+    offset = end;
+    return true;
+  }
+
+  function finish() {
+    checkV3M2Cancellation(signal);
+    if (finalized || parsed === null || offset !== totalBytes
+      || innerReceived !== parsed.innerCapsuleLength
+      || paddingMismatch !== 0) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    finalized = true;
+    const result = disabledV3M2Result({
+      innerCapsuleLength: parsed.innerCapsuleLength,
+      paddedPlaintextLength: totalBytes,
+      paddedSizeClassId,
+      paddingValidated: true,
+      participantBinding: Object.freeze({
+        participantBindingKind: parsed.participantBindingKind,
+        get participantId() { return Uint8Array.from(parsed.participantId); },
+        get participantSetReferenceDigest() {
+          return Uint8Array.from(parsed.participantSetReferenceDigest);
+        },
+        get recipientPublicKeyReferenceDigest() {
+          return Uint8Array.from(parsed.recipientPublicKeyReferenceDigest);
+        },
+      }),
+      routedWithoutRetention: true,
+      standaloneFramingValidated: true,
+    });
+    prelude.fill(0);
+    return result;
+  }
+
+  function rollback() {
+    finalized = true;
+    prelude.fill(0);
   }
 
   return Object.freeze({ finish, push, rollback });
