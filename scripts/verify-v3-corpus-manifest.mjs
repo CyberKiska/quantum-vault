@@ -33,6 +33,7 @@ const FORMAT_DECODER_CORPUS_PATH = 'docs/schema/corpus/v3/vectors/format-decoder
 const MERKLE_CORPUS_PATH = 'docs/schema/corpus/v3/vectors/merkle/cohort-merkle.json';
 const M2_MATHEMATICS_KAT_PATH = 'docs/schema/corpus/v3/m2/mathematics.kat.json';
 const M2_LOCAL_SPOOL_CONTEXT_KAT_PATH = 'docs/schema/corpus/v3/m2/local-spool-contexts.kat.json';
+const M2_PROVIDER_PREFLIGHT_KAT_PATH = 'docs/schema/corpus/v3/m2/provider-preflight.kat.json';
 const M2_SEALED_CONTEXT_KAT_PATH = 'docs/schema/corpus/v3/m2/sealed-carrier-contexts.kat.json';
 const M2_BINARY_CORPORA = Object.freeze([
   {
@@ -331,6 +332,15 @@ export function verifyV3CorpusManifest(index, reviewInvariantIds) {
     && SHA3_512_HEX.test(index.m2LocalSpoolContextKat.sha3_512)
     && index.m2LocalSpoolContextKat.status === 'proposed-disabled-public-test-constants-not-independent-evidence',
   'v3 M2 local-spool context KAT record mismatch');
+  assert(index.m2ProviderPreflightKat && sameJson(
+    Object.keys(index.m2ProviderPreflightKat).sort(compareText),
+    ['format', 'path', 'sha3_512', 'status'],
+  ), 'v3 M2 provider-preflight KAT record has an invalid member set');
+  assert(index.m2ProviderPreflightKat.format === 'quantum-vault-v3-m2-provider-preflight-kat/v1'
+    && index.m2ProviderPreflightKat.path === M2_PROVIDER_PREFLIGHT_KAT_PATH
+    && SHA3_512_HEX.test(index.m2ProviderPreflightKat.sha3_512)
+    && index.m2ProviderPreflightKat.status === 'exploratory-disabled-public-test-data',
+  'v3 M2 provider-preflight KAT record mismatch');
   assert(index.m2SealedCarrierContextKat && sameJson(
     Object.keys(index.m2SealedCarrierContextKat).sort(compareText),
     ['format', 'path', 'sha3_512', 'status'],
@@ -868,6 +878,28 @@ export async function runV3CorpusManifestCheck({
     && m2LocalSpoolContextKat.semanticConstructionNegatives?.length === 6
     && m2LocalSpoolContextKat.claims?.providerOrReleaseEnabled === false,
   'v3 M2 local-spool context KAT identity/status/vector inventory mismatch');
+  const m2ProviderPreflightKatBytes = await readFile(resolve(
+    resolvedRoot,
+    index.m2ProviderPreflightKat.path,
+  ));
+  assert(createHash('sha3-512').update(m2ProviderPreflightKatBytes).digest('hex')
+    === index.m2ProviderPreflightKat.sha3_512,
+  'v3 M2 provider-preflight KAT digest mismatch');
+  const m2ProviderPreflightKat = parseJsonBytesStrict(m2ProviderPreflightKatBytes, {
+    maxBytes: 64 * 1024,
+    maxDepth: 24,
+    source: index.m2ProviderPreflightKat.path,
+  });
+  assert(m2ProviderPreflightKat.format === index.m2ProviderPreflightKat.format
+    && m2ProviderPreflightKat.status === index.m2ProviderPreflightKat.status
+    && m2ProviderPreflightKat.sharedSources?.thresholdAndPayload === COMPOSITION_KAT_PATH
+    && m2ProviderPreflightKat.sharedSources?.mlKem === KEY_OBJECT_KAT_PATH
+    && m2ProviderPreflightKat.sharedSources?.sealedContexts === M2_SEALED_CONTEXT_KAT_PATH
+    && m2ProviderPreflightKat.localSpool?.source === M2_LOCAL_SPOOL_CONTEXT_KAT_PATH
+    && m2ProviderPreflightKat.randomProbe?.requestBytes === 40
+    && m2ProviderPreflightKat.orderedTraces?.qvct?.length === 11
+    && m2ProviderPreflightKat.orderedTraces?.qvcs?.length === 20,
+  'v3 M2 provider-preflight KAT identity/status/source/trace inventory mismatch');
   const m2BinaryReports = [];
   for (const declaration of M2_BINARY_CORPORA) {
     m2BinaryReports.push(await verifyM2BinaryCorpus(resolvedRoot, index, declaration));
@@ -899,6 +931,7 @@ export async function runV3CorpusManifestCheck({
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.merkleCorpus.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.m2MathematicsKat.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.m2LocalSpoolContextKat.path)),
+    relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.m2ProviderPreflightKat.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.m2SealedCarrierContextKat.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.qsigCorpus.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.preimageVectorIndexPath)),
@@ -927,6 +960,7 @@ export async function runV3CorpusManifestCheck({
   report.merkleNegativeCases = merkleCorpus.negativeCases.length;
   report.m2MathematicsKats = 1;
   report.m2LocalSpoolContextKats = 1;
+  report.m2ProviderPreflightKats = 1;
   report.m2SealedCarrierContextKats = 1;
   report.m2BinaryCorpusVectors = m2BinaryReports.reduce(
     (total, entry) => total + entry.vectors,
@@ -958,7 +992,7 @@ async function main() {
   const report = await runV3CorpusManifestCheck(verifyInternal ? {
     internalReviewBriefPath: resolve(rootDir, 'docs/internal/rework-v3/review-brief.md'),
   } : undefined);
-  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.liveHandlers} live handlers, ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT, ${report.keyObjectKats} key-object KAT, ${report.providerKats} provider vector families/${report.providerNegativeCases} negatives, ${report.formatDecoderCases} format-decoder cases, ${report.merkleTrees} Merkle trees/${report.merkleProofs} proofs/${report.merkleNegativeCases} negatives, ${report.m2MathematicsKats} M2 mathematics KAT, ${report.m2LocalSpoolContextKats} M2 local-spool KAT, ${report.m2SealedCarrierContextKats} M2 sealed-context KAT, ${report.m2BinaryCorpusVectors} M2 binary vectors/${report.m2BinaryCorpusNegatives} negatives, ${report.qsigVectors} QSIG vector, ${report.releaseEvidenceInstances} release-evidence instance set; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
+  console.log(`V3 corpus manifest: VALID PHASE STATE (${report.invariants} invariants, ${report.plannedCases} lane cases, ${report.criticalCases} critical cases; ${report.liveHandlers} live handlers, ${report.preimageVectors} preimage vectors, ${report.compositionKats} composition KAT, ${report.keyObjectKats} key-object KAT, ${report.providerKats} provider vector families/${report.providerNegativeCases} negatives, ${report.formatDecoderCases} format-decoder cases, ${report.merkleTrees} Merkle trees/${report.merkleProofs} proofs/${report.merkleNegativeCases} negatives, ${report.m2MathematicsKats} M2 mathematics KAT, ${report.m2LocalSpoolContextKats} M2 local-spool KAT, ${report.m2ProviderPreflightKats} M2 provider-preflight KAT, ${report.m2SealedCarrierContextKats} M2 sealed-context KAT, ${report.m2BinaryCorpusVectors} M2 binary vectors/${report.m2BinaryCorpusNegatives} negatives, ${report.qsigVectors} QSIG vector, ${report.releaseEvidenceInstances} release-evidence instance set; internal=${report.internalVerified ? 'verified' : 'not-requested'})`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
