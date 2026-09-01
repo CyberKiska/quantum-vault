@@ -13,7 +13,10 @@ import {
 import {
   defineExploratoryV3TransactionalSpoolOperations,
 } from '../../src/core/crypto/v3/m2/transactional-spool.js';
-import { buildV3M2RecoveryFixture } from '../helpers/v3-m2-recovery-fixture.mjs';
+import {
+  bindV3M2TestRecoveryProvider,
+  buildV3M2RecoveryFixture,
+} from '../helpers/v3-m2-recovery-fixture.mjs';
 
 let fixture;
 let verified;
@@ -114,7 +117,17 @@ function spoolHarness({ onRead } = {}) {
       return true;
     },
   });
-  return { counters, operations, sensitiveReferences, stores };
+  return {
+    counters,
+    operations,
+    resetAfterPreflight() {
+      counters.decrypt = 0;
+      counters.read = 0;
+      counters.remove = 0;
+    },
+    sensitiveReferences,
+    stores,
+  };
 }
 
 function stage10() {
@@ -124,7 +137,15 @@ function stage10() {
   });
 }
 
-function recover({ authorizePlaintextRelease, consume, harness, signal }) {
+async function recover({ authorizePlaintextRelease, consume, harness, signal }) {
+  await bindV3M2TestRecoveryProvider({
+    digestProvider: fixture.digestProvider,
+    payloadOperations: fixture.payloadOperations,
+    slotOperations: fixture.slotOperations,
+    transactionalSpoolOperations: harness.operations,
+    verifiedCapsules: verified,
+  });
+  harness.resetAfterPreflight();
   return reconstructExploratoryV3ArchiveWithTransactionalSpool({
     authorizePlaintextRelease,
     authorizeSecretWork: async () => true,

@@ -11,7 +11,10 @@ import {
   aggregateExploratoryV3RecoveryCapsules,
   reconstructExploratoryV3Archive,
 } from '../../src/core/crypto/v3/m2/recovery.js';
-import { buildV3M2RecoveryFixture } from '../helpers/v3-m2-recovery-fixture.mjs';
+import {
+  bindV3M2TestRecoveryProvider,
+  buildV3M2RecoveryFixture,
+} from '../helpers/v3-m2-recovery-fixture.mjs';
 
 let fixture;
 let verified;
@@ -22,6 +25,12 @@ before(async () => {
     bytes,
     digestProvider: fixture.digestProvider,
   })));
+  await bindV3M2TestRecoveryProvider({
+    digestProvider: fixture.digestProvider,
+    payloadOperations: fixture.payloadOperations,
+    slotOperations: fixture.slotOperations,
+    verifiedCapsules: verified,
+  });
 });
 
 function m2Error(code) {
@@ -98,6 +107,12 @@ test('stage 11 rejects share loss independently after fragment coverage succeeds
   const capsules = await Promise.all(shareThree.capsules.slice(0, 2).map((bytes) => (
     verifyExploratoryV3Qvic({ bytes, digestProvider: shareThree.digestProvider })
   )));
+  await bindV3M2TestRecoveryProvider({
+    digestProvider: shareThree.digestProvider,
+    payloadOperations: shareThree.payloadOperations,
+    slotOperations: shareThree.slotOperations,
+    verifiedCapsules: capsules,
+  });
   const anchored = aggregateExploratoryV3RecoveryCapsules({
     capsules,
     recoveryIntent: { expectedStateRef: shareThree.expectedStateRef },
@@ -209,6 +224,12 @@ test('stage 11 slot, payload, and QVRP tamper vectors release zero plaintext', a
     const capsules = await Promise.all(tampered.capsules.map((bytes) => (
       verifyExploratoryV3Qvic({ bytes, digestProvider: tampered.digestProvider })
     )));
+    await bindV3M2TestRecoveryProvider({
+      digestProvider: tampered.digestProvider,
+      payloadOperations: tampered.payloadOperations,
+      slotOperations: tampered.slotOperations,
+      verifiedCapsules: capsules,
+    });
     const anchored = aggregateExploratoryV3RecoveryCapsules({
       capsules,
       recoveryIntent: { expectedStateRef: tampered.expectedStateRef },
@@ -249,6 +270,12 @@ test('stage 11 consumes the immutable recovery corpus with exact work and releas
         digestProvider: fixture.digestProvider,
       }));
     }
+    await bindV3M2TestRecoveryProvider({
+      digestProvider: fixture.digestProvider,
+      payloadOperations: fixture.payloadOperations,
+      slotOperations: fixture.slotOperations,
+      verifiedCapsules: capsules,
+    });
     const anchored = aggregateExploratoryV3RecoveryCapsules({
       capsules,
       recoveryIntent: { expectedStateRef: vector.expectedStateRef },

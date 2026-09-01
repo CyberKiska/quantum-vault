@@ -9,22 +9,31 @@ import {
 import {
   aggregateExploratoryV3RecoveryCapsules,
 } from '../../src/core/crypto/v3/m2/recovery.js';
-import { verifyExploratoryV3Qvic } from '../../src/core/crypto/v3/m2/qvic.js';
+import {
+  disposeExploratoryV3VerifiedQvic,
+  verifyExploratoryV3Qvic,
+} from '../../src/core/crypto/v3/m2/qvic.js';
 import {
   createBrowserBundledExploratoryDigestProvider,
 } from '../../src/core/crypto/v3/providers/browser-bundled.js';
 import {
   buildBrowserV3ExploratoryPlan,
 } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
+import {
+  bindV3M2TestRecoveryProvider,
+  buildV3M2RecoveryFixture,
+} from '../helpers/v3-m2-recovery-fixture.mjs';
 
 const FIXTURE = 'docs/schema/corpus/v3/m2/qvic-joins/personal-three-leaf.qvic';
 let digestProvider;
+let providerFixture;
 let qvicBytes;
 
 before(async () => {
   const resolved = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
   digestProvider = createBrowserBundledExploratoryDigestProvider({ resolved });
   qvicBytes = Uint8Array.from(await readFile(FIXTURE));
+  providerFixture = await buildV3M2RecoveryFixture();
 });
 
 function m2Error(code) {
@@ -38,7 +47,7 @@ function stateReference(verified) {
 }
 
 async function sealedVerified() {
-  return verifyExploratoryV3Qvic({
+  const verified = await verifyExploratoryV3Qvic({
     bytes: qvicBytes,
     carrierKind: 'qvcs',
     digestProvider,
@@ -48,6 +57,13 @@ async function sealedVerified() {
       participantSetReferenceDigest: new Uint8Array(64),
     },
   });
+  await bindV3M2TestRecoveryProvider({
+    digestProvider,
+    payloadOperations: providerFixture.payloadOperations,
+    slotOperations: providerFixture.slotOperations,
+    verifiedCapsules: [verified],
+  });
+  return verified;
 }
 
 test('stage 10 requires the independent state anchor before counting a sealed capsule', async () => {
@@ -64,6 +80,26 @@ test('stage 10 requires the independent state anchor before counting a sealed ca
   assert.equal(result.operationallyEnabled, false);
   assert.equal(result.plaintextReleaseEnabled, false);
 });
+
+test('stage 10 rejects verified capsules that did not complete the exact stage-5 preflight',
+  async () => {
+    const verified = await verifyExploratoryV3Qvic({
+      bytes: qvicBytes,
+      carrierKind: 'qvcs',
+      digestProvider,
+      participantBinding: {
+        participantBindingKind: 0,
+        participantId: new Uint8Array(32),
+        participantSetReferenceDigest: new Uint8Array(64),
+      },
+    });
+    try {
+      assert.throws(() => aggregateExploratoryV3RecoveryCapsules({
+        capsules: [verified],
+        recoveryIntent: { expectedStateRef: stateReference(verified) },
+      }), m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+    } finally { disposeExploratoryV3VerifiedQvic({ verifiedCapsule: verified }); }
+  });
 
 test('stage 10 rejects missing, mismatched, and package-self-asserted anchors', async () => {
   const verified = await sealedVerified();

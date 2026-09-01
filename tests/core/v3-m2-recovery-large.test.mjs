@@ -17,7 +17,10 @@ import {
   defineExploratoryV3TransactionalSpoolOperations,
   isExploratoryV3BoundedPrivateBufferTracker,
 } from '../../src/core/crypto/v3/m2/transactional-spool.js';
-import { buildV3M2RecoveryFixture } from '../helpers/v3-m2-recovery-fixture.mjs';
+import {
+  bindV3M2TestRecoveryProvider,
+  buildV3M2RecoveryFixture,
+} from '../helpers/v3-m2-recovery-fixture.mjs';
 
 let fixture;
 let verified;
@@ -66,6 +69,7 @@ function spoolHarness({
   let externalCallsAfterCommit = 0;
   let tampered = false;
   let randomCalls = 0;
+  let faultsArmed = false;
 
   function external(event) {
     if (committed) externalCallsAfterCommit += 1;
@@ -85,7 +89,8 @@ function spoolHarness({
       keyInputs.push(input.key);
       const plaintext = aesDecrypt(input);
       plaintextInputs.push(plaintext);
-      if (cancelOnOuterDecrypt && controller && events.filter((event) => event === 'decrypt').length === 1) {
+      if (faultsArmed && cancelOnOuterDecrypt && controller
+        && events.filter((event) => event === 'decrypt').length === 1) {
         controller.abort();
       }
       return plaintext;
@@ -123,7 +128,7 @@ function spoolHarness({
     readStore: async ({ length, offset, store }) => {
       external(`store-read:${store.id}`);
       const outerDecryptions = decryptKeyMarkers.filter((marker) => marker === 0x21).length;
-      if (store.id === 0 && !tampered
+      if (faultsArmed && store.id === 0 && !tampered
         && (tamperOuter
           || (Number.isSafeInteger(tamperOuterAfterDecryptions)
             && outerDecryptions >= tamperOuterAfterDecryptions))) {
@@ -148,6 +153,17 @@ function spoolHarness({
     },
   });
   return {
+    armAfterPreflight() {
+      events.length = 0;
+      decryptKeyMarkers.length = 0;
+      keyInputs.length = 0;
+      plaintextInputs.length = 0;
+      committed = false;
+      externalCallsAfterCommit = 0;
+      tampered = false;
+      randomCalls = 0;
+      faultsArmed = true;
+    },
     decryptKeyMarkers,
     events,
     get externalCallsAfterCommit() { return externalCallsAfterCommit; },
@@ -176,6 +192,14 @@ async function recoverBoundaryFixture(boundaryFixture, {
     markCommitted: () => spool.markCommitted(),
   });
   const work = suppliedWork ?? { payload: {}, rs: {}, shamir: {} };
+  await bindV3M2TestRecoveryProvider({
+    digestProvider: boundaryFixture.digestProvider,
+    payloadOperations: boundaryFixture.payloadOperations,
+    slotOperations: boundaryFixture.slotOperations,
+    transactionalSpoolOperations: spool.operations,
+    verifiedCapsules: boundaryVerified,
+  });
+  spool.armAfterPreflight();
   const result = await reconstructExploratoryV3ArchiveToTransactionalPublication({
     authorizePlaintextRelease,
     authorizeSecretWork: async () => true,
@@ -265,7 +289,7 @@ function stage10(capsuleIndices = [0, 1]) {
   });
 }
 
-function recover({
+async function recover({
   authorizePlaintextRelease,
   capsuleIndices,
   controller,
@@ -273,6 +297,14 @@ function recover({
   spool,
   work = {},
 }) {
+  await bindV3M2TestRecoveryProvider({
+    digestProvider: fixture.digestProvider,
+    payloadOperations: fixture.payloadOperations,
+    slotOperations: fixture.slotOperations,
+    transactionalSpoolOperations: spool.operations,
+    verifiedCapsules: verified,
+  });
+  spool.armAfterPreflight();
   return reconstructExploratoryV3ArchiveToTransactionalPublication({
     authorizePlaintextRelease,
     authorizeSecretWork: async () => true,
@@ -466,6 +498,14 @@ test('a committed but inconsistent parity fragment fails before payload release'
     markCommitted: () => spool.markCommitted(),
   });
   let releaseCalls = 0;
+  await bindV3M2TestRecoveryProvider({
+    digestProvider: inconsistent.digestProvider,
+    payloadOperations: inconsistent.payloadOperations,
+    slotOperations: inconsistent.slotOperations,
+    transactionalSpoolOperations: spool.operations,
+    verifiedCapsules: capsules,
+  });
+  spool.armAfterPreflight();
   await assert.rejects(reconstructExploratoryV3ArchiveToTransactionalPublication({
     authorizePlaintextRelease: async () => { releaseCalls += 1; return true; },
     authorizeSecretWork: async () => true,

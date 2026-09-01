@@ -59,12 +59,18 @@ import {
   withExploratoryV3AuthenticatedPayloadSource,
   withExploratoryV3TwoPassAuthenticatedPayloadSpool,
 } from '../qenc/payload.js';
+import {
+  bindExploratoryV3RecoveryDigestProvider,
+  bindExploratoryV3RecoveryProviderOperationRole,
+  recoveryProviderPreflightReceiptForCapsules,
+} from './recovery-provider-preflight.js';
 
 export const V3_RECOVERY_CAPSULE_MAXIMUM_COUNT = 255;
 export const V3_STAGE11_QVPL_LOCAL_MAXIMUM_BYTES = 1_048_576;
 export const V3_STAGE11_QVPL_SPOOL_PURPOSE =
   'reconstructed-qvpl-before-payload-authentication';
 const STAGE10_RESULTS = new WeakSet();
+const STAGE10_PROVIDER_PREFLIGHT_RECEIPTS = new WeakMap();
 
 function exactKeys(value, expected) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -158,6 +164,13 @@ export function aggregateExploratoryV3RecoveryCapsules({
     expectedStateRef: Object.freeze({ ...expectedStateRef }),
     stage10Eligible: true,
   });
+  let providerPreflightReceipt;
+  try {
+    providerPreflightReceipt = recoveryProviderPreflightReceiptForCapsules(eligible);
+  } catch {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  STAGE10_PROVIDER_PREFLIGHT_RECEIPTS.set(result, providerPreflightReceipt);
   STAGE10_RESULTS.add(result);
   return result;
 }
@@ -414,6 +427,35 @@ function prepareTransactionalPublicationStage11(stage10, signal) {
   return normalized;
 }
 
+function requireStage11ProviderOperationBinding(stage10, digestProvider, operationBundles) {
+  const receipt = STAGE10_PROVIDER_PREFLIGHT_RECEIPTS.get(stage10);
+  if (receipt === undefined) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  try {
+    const roleNames = Object.freeze({
+      payloadOperations: 'payload',
+      slotOperations: 'slot',
+      transactionalSpoolOperations: 'transactionalSpool',
+    });
+    const boundOperations = Object.fromEntries(
+      Object.entries(operationBundles).map(([field, operations]) => [
+        field,
+        bindExploratoryV3RecoveryProviderOperationRole({
+          digestProvider,
+          operations,
+          receipt,
+          role: roleNames[field],
+        }),
+      ]),
+    );
+    return Object.freeze({
+      digestProvider: bindExploratoryV3RecoveryDigestProvider({ digestProvider, receipt }),
+      ...boundOperations,
+    });
+  } catch {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+}
+
 async function requireStage11SecretWorkAuthorization({
   authorizeSecretWork,
   context,
@@ -608,6 +650,10 @@ async function reconstructExploratoryV3ArchiveInternal({
   }
   const normalized = prepareStage11(stage10, signal);
   const { capsules, context } = normalized;
+  ({ digestProvider, payloadOperations, slotOperations } =
+    requireStage11ProviderOperationBinding(
+    stage10, digestProvider, { payloadOperations, slotOperations },
+    ));
   await requireStage11SecretWorkAuthorization({
     authorizeSecretWork,
     context,
@@ -673,6 +719,12 @@ async function reconstructExploratoryV3ArchiveWithTransactionalSpoolInternal({
   }
   const normalized = prepareStage11(stage10, signal, { allowSourceBacked: true });
   const { capsules, context } = normalized;
+  ({ digestProvider, payloadOperations, slotOperations, transactionalSpoolOperations } =
+    requireStage11ProviderOperationBinding(stage10, digestProvider, {
+      payloadOperations,
+      slotOperations,
+      transactionalSpoolOperations,
+    }));
   await requireStage11SecretWorkAuthorization({
     authorizeSecretWork,
     context,
@@ -776,6 +828,12 @@ async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal
   }
   const normalized = prepareTransactionalPublicationStage11(stage10, signal);
   const { capsules, context } = normalized;
+  ({ digestProvider, payloadOperations, slotOperations, transactionalSpoolOperations } =
+    requireStage11ProviderOperationBinding(stage10, digestProvider, {
+      payloadOperations,
+      slotOperations,
+      transactionalSpoolOperations,
+    }));
   await requireStage11SecretWorkAuthorization({
     authorizeSecretWork,
     context,
