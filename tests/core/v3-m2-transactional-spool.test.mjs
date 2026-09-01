@@ -893,6 +893,8 @@ test('removal falls back to encrypted quarantine and dual cleanup failure stays 
   const second = await createSpool(failed, new Uint8Array(32).fill(0x22));
   await assert.rejects(rollbackExploratoryV3EncryptedTransactionalSpool({ spool: second }),
     m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+  await assert.rejects(rollbackExploratoryV3EncryptedTransactionalSpool({ spool: second }),
+    m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
   await assert.rejects(readSpool(second), m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
 });
 

@@ -19,6 +19,11 @@ import {
 import { isExploratoryV3VerifiedQvic } from './qvic.js';
 import { copyExploratoryV3QvclRecordBytes } from './qvcl.js';
 import {
+  disposeExploratoryV3SourceBackedQvcsShare,
+  isExploratoryV3SourceBackedQvcsCapsule,
+  rollbackExploratoryV3SourceBackedQvcsCapsule,
+} from './qvcs.js';
+import {
   defineExploratoryV3QvfrTentativeOutputOperations,
   withExploratoryV3ReconstructedQvpl,
   withExploratoryV3StreamedReconstructedQvpl,
@@ -238,10 +243,49 @@ function chunksEqual(left, right, signal) {
 }
 
 function sameCapsuleBytes(left, right, signal) {
-  return bytesEqual(left.capsule.descriptorBytes, right.capsule.descriptorBytes, signal)
+  const sameControl = bytesEqual(
+    left.capsule.descriptorBytes, right.capsule.descriptorBytes, signal,
+  )
     && bytesEqual(left.capsule.share.bytes, right.capsule.share.bytes, signal)
-    && bytesEqual(left.capsule.closureCarrierBytes, right.capsule.closureCarrierBytes, signal)
-    && chunksEqual(left.capsule.fragment.frameChunks, right.capsule.fragment.frameChunks, signal);
+    && bytesEqual(left.capsule.closureCarrierBytes, right.capsule.closureCarrierBytes, signal);
+  if (!sameControl) return false;
+  const leftChunks = left.capsule.fragment.frameChunks;
+  const rightChunks = right.capsule.fragment.frameChunks;
+  if (Array.isArray(leftChunks) && Array.isArray(rightChunks)) {
+    return chunksEqual(leftChunks, rightChunks, signal);
+  }
+  return sameReference(
+    left.capsule.fragment.fragmentReference,
+    right.capsule.fragment.fragmentReference,
+  );
+}
+
+async function cleanupSourceBackedCapsules(stage10, { preserveShares = false } = {}) {
+  if (!STAGE10_RESULTS.has(stage10)) return true;
+  const capsules = Array.from(stage10.eligibleCapsules);
+  let cleanupError;
+  for (const capsule of capsules) {
+    if (isExploratoryV3SourceBackedQvcsCapsule(capsule)) {
+      try {
+        await rollbackExploratoryV3SourceBackedQvcsCapsule({
+          preserveAuthenticatedShare: preserveShares,
+          verifiedCapsule: capsule,
+        });
+      } catch (error) {
+        cleanupError ??= error;
+      }
+    }
+  }
+  if (cleanupError) throw cleanupError;
+  return true;
+}
+
+function disposeSourceBackedShares(stage10) {
+  if (!Array.isArray(stage10?.eligibleCapsules)) return true;
+  for (const capsule of stage10.eligibleCapsules) {
+    disposeExploratoryV3SourceBackedQvcsShare({ verifiedCapsule: capsule });
+  }
+  return true;
 }
 
 function normalizeStage11Capsules(stage10, signal) {
@@ -334,9 +378,12 @@ function mapPayload(error) {
   failV3M2(V3_M2_ERROR_CODES.PAYLOAD_AUTHENTICATION_FAILED);
 }
 
-function prepareStage11(stage10, signal) {
+function prepareStage11(stage10, signal, { allowSourceBacked = false } = {}) {
   const normalized = normalizeStage11Capsules(stage10, signal);
   const { capsules, context } = normalized;
+  if (!allowSourceBacked && capsules.some(isExploratoryV3SourceBackedQvcsCapsule)) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
   if (capsules[0].capsule.fragment.originalLength
     > V3_STAGE11_QVPL_LOCAL_MAXIMUM_BYTES) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   if (capsules.length < context.fragmentRecoveryCount) {
@@ -540,7 +587,7 @@ async function materializeAuthenticatedQvplSpool({
   }
 }
 
-export async function reconstructExploratoryV3Archive({
+async function reconstructExploratoryV3ArchiveInternal({
   authorizePlaintextRelease,
   authorizeSecretWork,
   consume,
@@ -579,6 +626,7 @@ export async function reconstructExploratoryV3Archive({
       signal,
       testOnlyWorkCounter: testOnlyRsWorkCounter,
     });
+    await cleanupSourceBackedCapsules(stage10);
     return await recoverAuthenticatedQvpl({
       authorizePlaintextRelease,
       capsules,
@@ -595,7 +643,15 @@ export async function reconstructExploratoryV3Archive({
   } finally { qvplBytes?.fill(0); }
 }
 
-export async function reconstructExploratoryV3ArchiveWithTransactionalSpool({
+export async function reconstructExploratoryV3Archive(options) {
+  try {
+    return await reconstructExploratoryV3ArchiveInternal(options);
+  } finally {
+    await cleanupSourceBackedCapsules(options?.stage10);
+  }
+}
+
+async function reconstructExploratoryV3ArchiveWithTransactionalSpoolInternal({
   authorizePlaintextRelease,
   authorizeSecretWork,
   consume,
@@ -615,7 +671,7 @@ export async function reconstructExploratoryV3ArchiveWithTransactionalSpool({
     || typeof consume !== 'function') {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
-  const normalized = prepareStage11(stage10, signal);
+  const normalized = prepareStage11(stage10, signal, { allowSourceBacked: true });
   const { capsules, context } = normalized;
   await requireStage11SecretWorkAuthorization({
     authorizeSecretWork,
@@ -658,6 +714,7 @@ export async function reconstructExploratoryV3ArchiveWithTransactionalSpool({
       consume: async (spool) => {
         let qvplBytes;
         try {
+          await cleanupSourceBackedCapsules(stage10, { preserveShares: true });
           qvplBytes = await materializeAuthenticatedQvplSpool({
             expectedSourceBindingSha3_512: sourceBinding,
             signal,
@@ -684,6 +741,16 @@ export async function reconstructExploratoryV3ArchiveWithTransactionalSpool({
       testOnlyWorkCounter: testOnlyRsWorkCounter,
     });
   } finally { sourceBinding.fill(0); }
+}
+
+export async function reconstructExploratoryV3ArchiveWithTransactionalSpool(options) {
+  try {
+    return await reconstructExploratoryV3ArchiveWithTransactionalSpoolInternal(options);
+  } finally {
+    try { await cleanupSourceBackedCapsules(options?.stage10); } finally {
+      disposeSourceBackedShares(options?.stage10);
+    }
+  }
 }
 
 async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal({
@@ -853,7 +920,10 @@ async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal
                   consume: (qvrpChunks, payloadContext) => (
                     publishExploratoryV3ValidatedQvrpChunks({
                       authorizePublication: async () => releaseAuthorized,
-                      cleanupBeforeCommit,
+                      cleanupBeforeCommit: async () => {
+                        if (await cleanupBeforeCommit() !== true) return false;
+                        return cleanupSourceBackedCapsules(stage10);
+                      },
                       digestProvider,
                       expectedRepresentationReference:
                         context.representationManifestRef,
@@ -889,6 +959,7 @@ async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal
                       ...stage12PublicationOperations,
                       commit: async (commitContext) => {
                         if (await cleanupBeforeCommit() !== true) return false;
+                        if (await cleanupSourceBackedCapsules(stage10) !== true) return false;
                         checkV3M2Cancellation(signal);
                         return originalCommit(commitContext);
                       },
@@ -953,15 +1024,22 @@ export async function reconstructExploratoryV3ArchiveToTransactionalPublication(
       );
   } catch { /* the ordinary input validator owns malformed stage-10 inputs */ }
   try {
-    return await reconstructExploratoryV3ArchiveToTransactionalPublicationInternal(options);
-  } catch (error) {
-    if (!sealedOrigin) throw error;
-    if (options?.signal?.aborted === true) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
-    if (error instanceof V3M2Error && [
-      V3_M2_ERROR_CODES.CANCELLED,
-      V3_M2_ERROR_CODES.POLICY_INELIGIBLE,
-      V3_M2_ERROR_CODES.RESOURCE_LIMIT,
-    ].includes(error.code)) throw error;
-    failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
+    try {
+      return await reconstructExploratoryV3ArchiveToTransactionalPublicationInternal(options);
+    } catch (error) {
+      if (!sealedOrigin) throw error;
+      if (options?.signal?.aborted === true) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+      if (error instanceof V3M2Error && [
+        V3_M2_ERROR_CODES.CANCELLED,
+        V3_M2_ERROR_CODES.POLICY_INELIGIBLE,
+        V3_M2_ERROR_CODES.RESOURCE_LIMIT,
+      ].includes(error.code)) throw error;
+      failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
+    }
+  } finally {
+    try { await cleanupSourceBackedCapsules(options?.stage10); } catch {
+      if (sealedOrigin) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
+      failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    }
   }
 }

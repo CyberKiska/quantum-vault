@@ -18,7 +18,10 @@ import {
   failV3M2,
   requireUnsharedBytes,
 } from './common.js';
-import { defineExploratoryV3MonotonicByteSource } from './byte-source.js';
+import {
+  defineExploratoryV3ImmutableByteSource,
+  defineExploratoryV3MonotonicByteSource,
+} from './byte-source.js';
 import {
   V3_QVRP_HEADER_BYTES,
   V3_QVRP_LOCAL_MAXIMUM_BYTES,
@@ -35,6 +38,8 @@ export const V3_TRANSACTIONAL_SPOOL_RECORD_BYTES = Number(
 const RECONSTRUCTED_QVPL_SPOOL_PURPOSE =
   'reconstructed-qvpl-before-payload-authentication';
 const VALIDATED_QVRP_SPOOL_PURPOSE = 'validated-qvrp-before-stage12-release';
+export const V3_AUTHENTICATED_QVFR_SPOOL_PURPOSE =
+  'authenticated-qvfr-from-qvcs-pass2';
 
 const SPOOL_OPERATION_FIELDS = Object.freeze([
   'conformingBytesEnabled', 'createStore', 'decryptRecord', 'encryptRecord', 'finishStore',
@@ -54,6 +59,7 @@ const SPOOLS = new WeakMap();
 const SPOOL_CLEANUP_FAILURES = new WeakSet();
 const PRIVATE_BUFFER_TRACKERS = new WeakSet();
 const PRIVATE_BUFFER_TRACKER_STATES = new WeakMap();
+const AUTHENTICATED_QVFR_HANDOFFS = new WeakMap();
 
 function exactKeys(value, expected, code = V3_M2_ERROR_CODES.FORMAT_INVALID) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -494,10 +500,14 @@ async function cleanupStore(operations, store) {
 }
 
 async function cleanupState(state) {
-  if (state.destroyed) return;
+  if (state.destroyed) {
+    if (state.cleanupFailed) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    return;
+  }
   let cleanupError;
   try { await cleanupStore(state.operations, state.store); } catch (error) { cleanupError = error; }
   state.destroyed = true;
+  state.cleanupFailed = cleanupError !== undefined;
   wipe(state.frozenCiphertextSha3_512, state.key, state.noncePrefix,
     state.sourceBindingSha3_512);
   if (cleanupError) throw cleanupError;
@@ -672,6 +682,7 @@ export async function createExploratoryV3EncryptedTransactionalSpool({
     checkV3M2Cancellation(signal);
     state = {
       ...geometry,
+      cleanupFailed: false,
       destroyed: false,
       frozenCiphertextSha3_512: null,
       inUse: false,
@@ -844,6 +855,144 @@ async function scanStoredSource(state, { consume, decrypt, signal }) {
       failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
     }
   } finally { wipe(identity); }
+}
+
+async function decryptStoredRecord(state, recordIndex, signal) {
+  const expectedLength = recordLength(
+    state.totalPlaintextLength, state.recordCount, recordIndex,
+  );
+  const recordOffset = (BigInt(recordIndex) * BigInt(V3_TRANSACTIONAL_SPOOL_RECORD_BYTES + 24));
+  const header = await readStoreExactly(state, recordOffset, 8, signal);
+  const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+  if (view.getUint32(0, false) !== recordIndex
+    || view.getUint32(4, false) !== expectedLength) {
+    wipe(header);
+    failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+  }
+  const ciphertext = await readStoreExactly(state, recordOffset + 8n, expectedLength, signal);
+  const tag = await readStoreExactly(
+    state, recordOffset + 8n + BigInt(expectedLength), 16, signal,
+  );
+  const aad = recordAad(state, recordIndex, expectedLength);
+  const expectedAad = Uint8Array.from(aad);
+  const ciphertextInput = Uint8Array.from(ciphertext);
+  const expectedCiphertext = Uint8Array.from(ciphertext);
+  const keyInput = Uint8Array.from(state.key);
+  const nonce = recordNonce(state.noncePrefix, recordIndex);
+  const expectedNonce = Uint8Array.from(nonce);
+  const tagInput = Uint8Array.from(tag);
+  const expectedTag = Uint8Array.from(tag);
+  let decryptedOutput;
+  let plaintext;
+  try {
+    decryptedOutput = await acquireStaging(() => state.operations.decryptRecord({
+      aad,
+      ciphertext: ciphertextInput,
+      key: keyInput,
+      nonce,
+      signal,
+      tag: tagInput,
+    }), signal);
+    checkV3M2Cancellation(signal);
+    plaintext = snapshotBytes(
+      decryptedOutput, expectedLength, V3_M2_ERROR_CODES.STAGING_FAILED,
+    );
+    if (!equal(aad, expectedAad)
+      || !equal(ciphertextInput, expectedCiphertext)
+      || !equal(keyInput, state.key)
+      || !equal(nonce, expectedNonce)
+      || !equal(tagInput, expectedTag)) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    return plaintext;
+  } catch (error) {
+    wipe(plaintext);
+    throw error;
+  } finally {
+    wipe(aad, ciphertext, ciphertextInput, decryptedOutput, expectedAad,
+      expectedCiphertext, expectedNonce, expectedTag, header, keyInput, nonce, tag,
+      tagInput);
+  }
+}
+
+async function readAuthenticatedQvfrRange(state, offset, length, signal) {
+  const output = new Uint8Array(length);
+  const end = offset + BigInt(length);
+  let outputOffset = 0;
+  let cursor = offset;
+  try {
+    while (cursor < end) {
+      const recordIndex = Number(cursor / BigInt(V3_TRANSACTIONAL_SPOOL_RECORD_BYTES));
+      const recordStart = BigInt(recordIndex) * BigInt(V3_TRANSACTIONAL_SPOOL_RECORD_BYTES);
+      const plaintext = await decryptStoredRecord(state, recordIndex, signal);
+      try {
+        const within = Number(cursor - recordStart);
+        const take = Math.min(plaintext.byteLength - within, length - outputOffset);
+        output.set(plaintext.subarray(within, within + take), outputOffset);
+        outputOffset += take;
+        cursor += BigInt(take);
+      } finally { plaintext.fill(0); }
+    }
+    return output;
+  } catch (error) {
+    output.fill(0);
+    throw error;
+  }
+}
+
+export async function createExploratoryV3AuthenticatedQvfrSpoolHandoff({
+  expectedSourceBindingSha3_512,
+  signal,
+  spool,
+}) {
+  checkV3M2Cancellation(signal);
+  const state = spoolState(spool);
+  if (state.spoolPurpose !== V3_AUTHENTICATED_QVFR_SPOOL_PURPOSE
+    || state.inUse) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  verifyReadContext(
+    state,
+    expectedSourceBindingSha3_512,
+    V3_AUTHENTICATED_QVFR_SPOOL_PURPOSE,
+  );
+  state.inUse = true;
+  try { await scanStoredSource(state, { consume: null, decrypt: false, signal }); } finally {
+    state.inUse = false;
+  }
+  const handoffState = { destroyed: false, spool, state };
+  const source = defineExploratoryV3ImmutableByteSource({
+    byteLength: state.totalPlaintextLength,
+    read: async ({ length, offset, signal: readSignal }) => {
+      if (handoffState.destroyed || state.destroyed || state.inUse) {
+        failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+      }
+      state.inUse = true;
+      try { return await readAuthenticatedQvfrRange(state, offset, length, readSignal); } finally {
+        state.inUse = false;
+      }
+    },
+  });
+  const handoff = disabledV3M2Result({
+    authenticatedCiphertextSpool: true,
+    source,
+    sourceIdentityRevalidated: true,
+    spoolPurpose: V3_AUTHENTICATED_QVFR_SPOOL_PURPOSE,
+    totalPlaintextLength: Number(state.totalPlaintextLength),
+    transactionLocal: true,
+  });
+  AUTHENTICATED_QVFR_HANDOFFS.set(handoff, handoffState);
+  return handoff;
+}
+
+export function isExploratoryV3AuthenticatedQvfrSpoolHandoff(value) {
+  return AUTHENTICATED_QVFR_HANDOFFS.has(value);
+}
+
+export async function rollbackExploratoryV3AuthenticatedQvfrSpoolHandoff({ handoff }) {
+  const handoffState = AUTHENTICATED_QVFR_HANDOFFS.get(handoff);
+  if (!handoffState || handoffState.destroyed || handoffState.state.inUse) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  await cleanupState(handoffState.state);
+  handoffState.destroyed = true;
+  return disabledV3M2Result({ rolledBack: true });
 }
 
 function verifyReadContext(state, expectedSourceBindingSha3_512, expectedSpoolPurpose) {

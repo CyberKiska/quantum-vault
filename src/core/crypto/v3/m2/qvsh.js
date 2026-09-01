@@ -15,6 +15,7 @@ import {
 export const V3_QVSH_BYTES = 41;
 export const V3_QVSH_PROFILE_ID = 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1';
 const MAGIC = new Uint8Array([0x51, 0x56, 0x53, 0x48]);
+const RETAINED_SHARES = new WeakMap();
 
 function multiply(left, right) {
   let a = left;
@@ -75,27 +76,47 @@ export function writeExploratoryV3Qvsh({ coordinate, digestProvider, evaluations
   bytes[8] = coordinate;
   bytes.set(snapshot, 9);
   snapshot.fill(0);
-  return readExploratoryV3Qvsh({ bytes, digestProvider, signal });
+  try {
+    return readExploratoryV3Qvsh({ bytes, digestProvider, signal });
+  } finally { bytes.fill(0); }
 }
 
 export function readExploratoryV3Qvsh({ bytes, digestProvider, signal }) {
   checkV3M2Cancellation(signal);
   requireUnsharedBytes(bytes, V3_QVSH_BYTES);
   const input = Uint8Array.from(bytes);
-  const view = new DataView(input.buffer);
-  if (!timingSafeEqual(input.subarray(0, 4), MAGIC)
-    || view.getUint16(4, false) !== 1
-    || view.getUint16(6, false) !== 0
-    || input[8] === 0) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  const evaluations = input.slice(9);
-  const shareCommitment = digestProvider
-    ? commitment(input, input[8], digestProvider, signal) : null;
-  return disabledV3M2Result({
-    get bytes() { return Uint8Array.from(input); },
-    coordinate: input[8],
-    get evaluations() { return Uint8Array.from(evaluations); },
-    shareCommitment,
-  });
+  let evaluations;
+  try {
+    const view = new DataView(input.buffer);
+    if (!timingSafeEqual(input.subarray(0, 4), MAGIC)
+      || view.getUint16(4, false) !== 1
+      || view.getUint16(6, false) !== 0
+      || input[8] === 0) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    evaluations = input.slice(9);
+    const shareCommitment = digestProvider
+      ? commitment(input, input[8], digestProvider, signal) : null;
+    const result = disabledV3M2Result({
+      get bytes() { return Uint8Array.from(input); },
+      coordinate: input[8],
+      get evaluations() { return Uint8Array.from(evaluations); },
+      shareCommitment,
+    });
+    RETAINED_SHARES.set(result, { evaluations, input });
+    return result;
+  } catch (error) {
+    input.fill(0);
+    evaluations?.fill(0);
+    throw error;
+  }
+}
+
+export function disposeExploratoryV3Qvsh({ share }) {
+  const retained = RETAINED_SHARES.get(share);
+  if (!retained) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  retained.evaluations.fill(0);
+  retained.input.fill(0);
+  RETAINED_SHARES.delete(share);
+  return true;
 }
 
 export async function writeExploratoryV3QvshSet({

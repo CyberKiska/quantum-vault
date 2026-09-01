@@ -47,6 +47,7 @@ import {
 import {
   V3_QVSH_BYTES,
   V3_QVSH_PROFILE_ID,
+  disposeExploratoryV3Qvsh,
   readExploratoryV3Qvsh,
 } from './qvsh.js';
 import {
@@ -79,6 +80,7 @@ const LOWER_HEX_32 = /^[0-9a-f]{64}$/;
 const LOWER_HEX_PROOF = /^(?:[0-9a-f]{2})+$/;
 const VERIFIED_CAPSULES = new WeakSet();
 const STREAMED_CONTROLS = new WeakMap();
+const STREAMED_VERIFIED_SHARES = new WeakMap();
 
 function writeUint(output, offset, width, value) {
   const view = new DataView(output.buffer, output.byteOffset, output.byteLength);
@@ -609,9 +611,15 @@ export function createExploratoryV3QvicStreamRouter({
   return Object.freeze({ finish, push, rollback });
 }
 
-export function disposeExploratoryV3QvicStreamedControl({ control }) {
+export function disposeExploratoryV3QvicStreamedControl({ control, verifiedCapsule }) {
   const retained = STREAMED_CONTROLS.get(control);
   if (!retained) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  if (verifiedCapsule !== undefined) {
+    if (STREAMED_VERIFIED_SHARES.get(verifiedCapsule) !== retained.share) {
+      failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    }
+    VERIFIED_CAPSULES.delete(verifiedCapsule);
+  } else disposeExploratoryV3Qvsh({ share: retained.share });
   retained.closureBytes.fill(0);
   retained.descriptor.canonicalBytes.fill(0);
   retained.descriptor.proof.fill(0);
@@ -621,6 +629,15 @@ export function disposeExploratoryV3QvicStreamedControl({ control }) {
   // this duplicate wire buffer is no longer needed after streamed verification.
   retained.shareBytes.fill(0);
   STREAMED_CONTROLS.delete(control);
+  return true;
+}
+
+export function disposeExploratoryV3QvicStreamedShare({ verifiedCapsule }) {
+  const share = STREAMED_VERIFIED_SHARES.get(verifiedCapsule);
+  if (!share) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  disposeExploratoryV3Qvsh({ share });
+  STREAMED_VERIFIED_SHARES.delete(verifiedCapsule);
+  VERIFIED_CAPSULES.delete(verifiedCapsule);
   return true;
 }
 
@@ -909,11 +926,13 @@ export async function verifyExploratoryV3QvicStreamedControl({
     sourceNative: true,
     standaloneFramingValidated: true,
   });
-  return verifyParsedQvic({
+  const verified = await verifyParsedQvic({
     capsule,
     carrierKind,
     digestProvider,
     participantBinding,
     signal,
   });
+  STREAMED_VERIFIED_SHARES.set(verified, retained.share);
+  return verified;
 }
