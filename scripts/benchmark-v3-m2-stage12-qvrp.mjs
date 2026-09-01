@@ -41,9 +41,17 @@ const PURPOSE = 'validated-qvrp-before-stage12-release';
 
 function parseEntryBytes(arguments_) {
   let bytes = DEFAULT_ENTRY_BYTES;
+  let qualifyAdvertisedMaximum = false;
   for (const argument of arguments_) {
-    if (!argument.startsWith('--bytes=')) throw new Error(`unknown argument ${argument}`);
-    bytes = Number(argument.slice('--bytes='.length));
+    if (argument === '--qualify-advertised-maximum') {
+      qualifyAdvertisedMaximum = true;
+      continue;
+    }
+    if (argument.startsWith('--bytes=')) {
+      bytes = Number(argument.slice('--bytes='.length));
+      continue;
+    }
+    throw new Error(`unknown argument ${argument}`);
   }
   if (!Number.isSafeInteger(bytes)
     || bytes < OBSERVATIONAL_MINIMUM_ENTRY_BYTES
@@ -51,7 +59,11 @@ function parseEntryBytes(arguments_) {
     throw new Error('--bytes must be an integer in '
       + `${OBSERVATIONAL_MINIMUM_ENTRY_BYTES}..${OBSERVATIONAL_MAXIMUM_ENTRY_BYTES}`);
   }
-  return bytes;
+  if (qualifyAdvertisedMaximum && bytes !== V3_QVRP_LOCAL_MAXIMUM_BYTES) {
+    throw new Error('--qualify-advertised-maximum requires --bytes='
+      + V3_QVRP_LOCAL_MAXIMUM_BYTES);
+  }
+  return { bytes, qualifyAdvertisedMaximum };
 }
 
 function memory() {
@@ -352,7 +364,10 @@ function publicationOperations({ expectedRawSha3_512, keyInputs, sample, stores,
 }
 
 async function main() {
-  const entryBytes = parseEntryBytes(process.argv.slice(2));
+  const {
+    bytes: entryBytes,
+    qualifyAdvertisedMaximum,
+  } = parseEntryBytes(process.argv.slice(2));
   const runtimePlan = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: webcrypto });
   const digestProvider = createBrowserBundledExploratoryDigestProvider({ resolved: runtimePlan });
   const before = memory();
@@ -430,7 +445,9 @@ async function main() {
     }
     process.stdout.write(`${JSON.stringify({
       format: 'quantum-vault-v3-m2-stage12-qvrp-observation/v1',
-      status: 'observational-nonqualifying-exploratory-disabled',
+      status: qualifyAdvertisedMaximum
+        ? 'technical-advertised-maximum-measurement-exploratory-disabled'
+        : 'observational-nonqualifying-exploratory-disabled',
       runtime: {
         architecture: process.arch,
         node: process.version,
@@ -466,13 +483,16 @@ async function main() {
       },
       verification: {
         ...verification,
+        advertisedMaximumPhysicallyExercised: qualifyAdvertisedMaximum,
         exactEntryLength: true,
         noVisibilityBeforeCommit: true,
         qvhfEntryDigestValue: fixture.entryReference.digestValue,
         rawEntrySha3_512: publication.published.rawSha3_512,
       },
       claimLimits: [
-        'This is an observational temporary-file ciphertext-spool measurement, not a supported maximum.',
+        qualifyAdvertisedMaximum
+          ? 'This run physically exercises the frozen 8 MiB aggregate-entry implementation maximum; it does not qualify larger wire geometry.'
+          : 'This is an observational temporary-file ciphertext-spool measurement, not an advertised-maximum qualification run.',
         'The private staged destination is a digest-only benchmark capability; destination durability and filesystem atomicity are not measured.',
         'The runtime is not qualified merely because it matches the recorded Node/OpenSSL tuple.',
         'Process memory samples are observational and do not prove a hard peak allocation bound.',
