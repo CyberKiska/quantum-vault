@@ -387,8 +387,11 @@ function createEntryDigestState(digestProvider, byteLength, signal) {
   new DataView(prefix.buffer, prefix.byteOffset, prefix.byteLength)
     .setBigUint64(prefix.byteLength - 8, byteLength, false);
   try {
+    checkV3M2Cancellation(signal);
     const stream = digestProvider.createStream({ signal });
+    checkV3M2Cancellation(signal);
     stream.update(prefix);
+    checkV3M2Cancellation(signal);
     return stream;
   } finally { prefix.fill(0); }
 }
@@ -398,7 +401,10 @@ function finishValidationSinkEntry(state, signal) {
   let digest;
   let computed;
   try {
+    checkV3M2Cancellation(signal);
     digest = state.entryDigest.finalize();
+    checkV3M2Cancellation(signal);
+    requireUnsharedBytes(digest, 64);
     computed = createExploratoryV3TypedReference({
       digest,
       purpose: V3_DIGEST_PURPOSES.representationEntryId,
@@ -568,6 +574,7 @@ function processValidationSinkBytes(state, bytes, signal) {
       const take = Number(state.entryRemaining > BigInt(bytes.byteLength - cursor)
         ? BigInt(bytes.byteLength - cursor) : state.entryRemaining);
       const part = bytes.subarray(cursor, cursor + take);
+      checkV3M2Cancellation(signal);
       state.entryDigest.update(part);
       checkV3M2Cancellation(signal);
       state.entryRemaining -= BigInt(take);

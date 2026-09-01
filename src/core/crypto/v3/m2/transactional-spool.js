@@ -456,8 +456,11 @@ async function acquireStaging(operation, signal) {
 }
 
 function createDigestStream(digestProvider, signal) {
+  checkV3M2Cancellation(signal);
   try {
-    return digestProvider.createStream({ signal });
+    const stream = digestProvider.createStream({ signal });
+    checkV3M2Cancellation(signal);
+    return stream;
   } catch (error) {
     if (signal?.aborted === true) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
     failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
