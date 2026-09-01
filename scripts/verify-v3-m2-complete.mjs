@@ -132,7 +132,7 @@ async function regularFile(path, label) {
   assert(info.isFile() && !info.isSymbolicLink(), `${label} must be a regular non-symbolic file`);
 }
 
-async function assertOfflineM2Source() {
+async function assertOfflineM2Source(rustRoot) {
   const sourceRoot = resolve(root, 'src/core/crypto/v3/m2');
   const files = (await readdir(sourceRoot, { withFileTypes: true }))
     .filter((entry) => entry.isFile() && entry.name.endsWith('.js'))
@@ -141,6 +141,20 @@ async function assertOfflineM2Source() {
   for (const path of files) {
     const text = await readFile(path, 'utf8');
     assert(!forbidden.test(text), `M2 core contains a network surface: ${path}`);
+  }
+  const rustDirectories = [
+    resolve(rustRoot, 'crates/qvault-core/src/v3/m2'),
+    resolve(rustRoot, 'crates/qvault-core/src/v3/qenc'),
+  ];
+  const rustForbidden = /\b(?:std|tokio|async_std)::net\b|\b(?:hyper|reqwest|ureq)::/;
+  for (const directory of rustDirectories) {
+    const rustFiles = (await readdir(directory, { withFileTypes: true }))
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.rs'))
+      .map((entry) => resolve(directory, entry.name));
+    for (const path of rustFiles) {
+      const text = await readFile(path, 'utf8');
+      assert(!rustForbidden.test(text), `Rust M2 core contains a network surface: ${path}`);
+    }
   }
 }
 
@@ -250,7 +264,7 @@ async function main() {
   assert(arguments_.length <= 1 && arguments_.every((value) => value === '--plan'),
     'usage: node scripts/verify-v3-m2-complete.mjs [--plan]');
   const summary = verifyV3M2CompletionState(await loadState());
-  await assertOfflineM2Source();
+  await assertOfflineM2Source(companionRoot());
   const plan = await buildV3M2CompletionPlan();
   if (arguments_[0] === '--plan') {
     process.stdout.write(`${JSON.stringify({
