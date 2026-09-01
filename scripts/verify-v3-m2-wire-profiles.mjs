@@ -9,7 +9,7 @@ import { buildV3M2SealedCarrierContextKats } from './generate-v3-m2-sealed-conte
 import { readJsonStrict } from './lib/strict-json.mjs';
 
 const PROFILE_SHA3_512 =
-  '8dcfda062637bc62b5c607436e4312fe913fd5dae132ba2a27b0b5a53c035cb89d417cc15290d8a83209b15695c0aca5275e829b8d8d5e389bc49d72719551b4';
+  'd293ceb9588804b6092946c205caf7d187f3a317c5a33851c8e6fd76dd41df3bef140b11334a1e452a234e06322e70434545ec623327e17fe6e2c114309fdbf4';
 const QVCL_RECORD_READERS_SHA3_512 =
   '979b7c6b3bd3b4bde43b12a10404322be16537699ff2d8b25e9ea9602554a5450ebd4fb5194ef6fe8faff873d1ed8d57818bcaa2791563047d8b3906e7688fc9';
 const QVCL_TRAVERSAL_SHA3_512 =
@@ -19,7 +19,7 @@ const QVFR_STANDALONE_VALIDATION_SHA3_512 = 'ec24db961327159be4662b02a2c3a91497e
 const QVIC_STAGE9_FAILURE_PRECEDENCE_SHA3_512 = 'f4bec02fb7b8f3814050466d334b87582e16d8be9fb0707d6833493366f867d88ace504d1c81fc243c017b07323f54f6e5c72765bbb0b3c48998526cad3f4b0e';
 const QVIC_STAGE9_JOIN_ORDER_SHA3_512 =
   'fb37491d9fe5089d64422a098b8e650f3eeec2a286f2f3e112f6d75e1fbd54cefc8cdd45b5194a97a5a28135b9257f2ddc961ce9ce65466626712907386c9428';
-const RECOVERY_EXECUTION_SHA3_512 = '2f4220080c0f7ee2a09912f152620ef9f1e12d0fbfdc6df112e3e931b7e0a19d915a0cd94ea65484ce8745090daf801b4c3c637dc7beeb00d60e956105ecdcee';
+const RECOVERY_EXECUTION_SHA3_512 = '9712c8dd178f9efe9fcac950ce4cfd53b44b633fa86d3888fa78a0ead8516979f64479dccea0639d2a12af3c96f955d9d372ad731f0738fdb67f07f226fcc947';
 const QVCS_KEY_TRIAL_SHA3_512 =
   '7e61afcc8f60f5bc42b23b219d5d77ff86b54ba04c554aefeb5f6f8621aed1721ec801a27e79f00b15dc790f9ce6bde1cc8bc0d7a1f90c644b9e3bed256a4eeb';
 const QVCS_STREAMING_SHA3_512 =
@@ -819,6 +819,14 @@ function verifyRecoveryExecution(profile, localSpoolKats, providerRegistry) {
     && spool.qvplSourceChangeRule.includes('orders 4 8 and large-only 9')
     && spool.qvplSourceChangeRule.includes('any other change is staging-failed')
     && spool.qvfrBoundedScratch.includes('9437184-byte tracked-live-secret ceiling')
+    && spool.qvfrBoundedScratch.includes('checked arithmetic over exact per-record maxima')
+    && spool.qvfrBoundedScratch.includes('retained basis-record plaintext clones')
+    && spool.qvfrBoundedScratch.includes('one output working record')
+    && spool.qvfrBoundedScratch.includes('one retained extra-record plaintext clone when extras exist')
+    && spool.qvfrBoundedScratch.includes('recoveryCount*4096-byte block output')
+    && spool.qvfrBoundedScratch.includes('maximum-record transient-copy allowance')
+    && spool.qvfrBoundedScratch.includes('mutually exclusive source/provider result')
+    && spool.qvfrBoundedScratch.includes('tentative-spool pending-plaintext copy')
     && spool.qvfrBoundedScratch.includes('every individual allocation is at most 1048576 bytes')
     && spool.qvfrBoundedScratch.includes('return resource-limit with zero order-3 source-spool decryptions')
     && spool.qvfrBoundedScratch.includes('never raw QVPL QVRP or representation plaintext')

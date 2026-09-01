@@ -65,6 +65,7 @@ const REGISTERED_RECORD_TYPES = new Set([
   'representation-manifest',
 ]);
 const QVCL_RECORDS = new WeakMap();
+const QVCL_RETAINED_BYTES = new WeakMap();
 
 function writeUint(output, offset, width, value) {
   const view = new DataView(output.buffer, output.byteOffset, output.byteLength);
@@ -316,7 +317,19 @@ export function readExploratoryV3Qvcl({ bytes, digestProvider, signal }) {
     standaloneFramingValidated: true,
   });
   QVCL_RECORDS.set(result, records);
+  QVCL_RETAINED_BYTES.set(result, { closureBytes, records, snapshotBytes });
   return result;
+}
+
+export function disposeExploratoryV3Qvcl({ qvcl }) {
+  const retained = QVCL_RETAINED_BYTES.get(qvcl);
+  if (!retained) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  retained.closureBytes.fill(0);
+  retained.snapshotBytes.fill(0);
+  for (const record of retained.records) record.bytes.fill(0);
+  QVCL_RECORDS.delete(qvcl);
+  QVCL_RETAINED_BYTES.delete(qvcl);
+  return true;
 }
 
 export function copyExploratoryV3QvclRecordBytes({ qvcl, reference, signal }) {
@@ -541,43 +554,59 @@ function graphResult({ qvcl, records, signal }) {
   });
 }
 
+export function verifyExploratoryV3ParsedQvcl({ qvcl, digestProvider, signal }) {
+  checkV3M2Cancellation(signal);
+  if (!QVCL_RETAINED_BYTES.has(qvcl)) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const parsedRecords = [];
+  const unknownRecordTypes = [];
+  const rawRecordCopies = qvcl.records;
+  try {
+    for (const record of rawRecordCopies) {
+      checkV3M2Cancellation(signal);
+      const parsed = parseInventoryRecord({
+        bytes: record.bytes,
+        digestProvider,
+        reference: record.reference,
+        signal,
+      });
+      if (parsed === null) unknownRecordTypes.push(record.reference.objectType);
+      else parsedRecords.push(Object.freeze({
+        ...parsed,
+        expected: record.reference,
+      }));
+    }
+    for (const record of parsedRecords) {
+      checkV3M2Cancellation(signal);
+      if (!compareV3TypedReferences(record.reference, record.expected)) {
+        failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+      }
+    }
+    if (unknownRecordTypes.length > 0) failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+    const graph = graphResult({ qvcl, records: parsedRecords, signal });
+    return disabledV3M2Result({
+      ...graph,
+      graphClosureEvaluated: true,
+      inventoryIdentityEvaluated: true,
+      inventoryRecordsSemanticallyValidated: true,
+      qvcl,
+      recordCount: parsedRecords.length,
+      records: Object.freeze(parsedRecords.map((record) => Object.freeze({
+        reference: record.expected,
+        value: record.value,
+      }))),
+    });
+  } finally {
+    for (const record of rawRecordCopies) record.bytes.fill(0);
+  }
+}
+
 export function verifyExploratoryV3Qvcl({ bytes, digestProvider, signal }) {
   checkV3M2Cancellation(signal);
   const qvcl = readExploratoryV3Qvcl({ bytes, digestProvider, signal });
-  const parsedRecords = [];
-  const unknownRecordTypes = [];
-  for (const record of qvcl.records) {
-    checkV3M2Cancellation(signal);
-    const parsed = parseInventoryRecord({
-      bytes: record.bytes,
-      digestProvider,
-      reference: record.reference,
-      signal,
-    });
-    if (parsed === null) unknownRecordTypes.push(record.reference.objectType);
-    else parsedRecords.push(Object.freeze({
-      ...parsed,
-      expected: record.reference,
-    }));
+  try {
+    return verifyExploratoryV3ParsedQvcl({ qvcl, digestProvider, signal });
+  } catch (error) {
+    disposeExploratoryV3Qvcl({ qvcl });
+    throw error;
   }
-  for (const record of parsedRecords) {
-    checkV3M2Cancellation(signal);
-    if (!compareV3TypedReferences(record.reference, record.expected)) {
-      failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
-    }
-  }
-  if (unknownRecordTypes.length > 0) failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
-  const graph = graphResult({ qvcl, records: parsedRecords, signal });
-  return disabledV3M2Result({
-    ...graph,
-    graphClosureEvaluated: true,
-    inventoryIdentityEvaluated: true,
-    inventoryRecordsSemanticallyValidated: true,
-    qvcl,
-    recordCount: parsedRecords.length,
-    records: Object.freeze(parsedRecords.map((record) => Object.freeze({
-      reference: record.expected,
-      value: record.value,
-    }))),
-  });
 }

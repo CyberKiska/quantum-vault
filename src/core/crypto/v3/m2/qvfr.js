@@ -350,6 +350,15 @@ export async function readExploratoryV3Qvfr({ bytes, digestProvider, signal }) {
   return result;
 }
 
+export function disposeExploratoryV3Qvfr({ fragment }) {
+  const internal = INTERNALS.get(fragment);
+  if (!internal) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  internal.headerBytes.fill(0);
+  for (const chunk of internal.chunks ?? []) chunk.fill(0);
+  INTERNALS.delete(fragment);
+  return true;
+}
+
 export async function writeExploratoryV3Qvfr({
   blockCount,
   body,
@@ -917,12 +926,16 @@ export async function withExploratoryV3StreamedReconstructedQvpl({
   const maximumRecordBytes = Math.min(
     first.totalBytes, V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES,
   );
+  const maximumOutputRecordBytes = Math.min(
+    first.originalLength, V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES,
+  );
   const scratchPreflight = (basis.length * maximumRecordBytes)
-    + V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES
+    + maximumOutputRecordBytes
     + (extras.length === 0 ? 0 : maximumRecordBytes)
     + (basis.length * V3_QVFR_SYMBOL_BYTES)
-    + V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES;
-  if (scratchPreflight > V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES) {
+    + maximumRecordBytes;
+  if (!Number.isSafeInteger(scratchPreflight)
+    || scratchPreflight > V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
   const chargedWorkUnits = (BigInt(first.blockCount) * 4_096n

@@ -203,6 +203,48 @@ test('wire-maximum k2/n3 geometry reaches bounded record recovery without whole 
   assert.equal(audit.rollbackCalls, 0);
 });
 
+test('scratch preflight rejects oversized live geometry before body or tentative-output work', async () => {
+  const recoveryCount = 7;
+  const fragmentCount = 8;
+  const originalLength = 8n * 1024n * 1024n;
+  const blockCount = (originalLength + BigInt(recoveryCount * 4_096) - 1n)
+    / BigInt(recoveryCount * 4_096);
+  const totalBytes = BigInt(V3_QVFR_HEADER_BYTES) + (blockCount * 4_096n);
+  let bodyReads = 0;
+  const fragments = [];
+  for (let fragmentIndex = 0; fragmentIndex < fragmentCount; fragmentIndex += 1) {
+    const source = virtualQvfrSource({
+      byteLength: totalBytes,
+      header: qvfrHeader({
+        blockCount,
+        fragmentCount,
+        fragmentIndex,
+        originalLength,
+        recoveryCount,
+      }),
+      onRead: ({ length, offset }) => {
+        if (offset !== 0n || length !== V3_QVFR_HEADER_BYTES) bodyReads += 1;
+      },
+    });
+    fragments.push(await readExploratoryV3QvfrSource({ source }));
+  }
+  let rollbackCalls = 0;
+  let stageCalls = 0;
+  const operations = defineExploratoryV3QvfrTentativeOutputOperations({
+    rollback: async () => { rollbackCalls += 1; return true; },
+    stage: async () => { stageCalls += 1; return {}; },
+  });
+  await assert.rejects(withExploratoryV3StreamedReconstructedQvpl({
+    authenticatedFragments: fragments,
+    consume: () => undefined,
+    maximumRsWorkUnits: 0xffff_ffff_ffff_ffffn,
+    operations,
+  }), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
+  assert.equal(bodyReads, 0);
+  assert.equal(stageCalls, 0);
+  assert.equal(rollbackCalls, 0);
+});
+
 test('streaming QVFR recovery preserves exact bytes, fixed work, and scoped rollback', async () => {
   const vector = mathematics.erasure.qvfrCases.find(({ caseId }) => (
     caseId === 'k3-n5-mod-one'
@@ -220,6 +262,22 @@ test('streaming QVFR recovery preserves exact bytes, fixed work, and scoped roll
   assert.equal(recovered.context.outputRecordCount, 1);
   assert.ok(recovered.context.peakTrackedSecretBytes
     <= V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES);
+  const maximumInputRecordBytes = Math.min(
+    vector.fragments[0].frameHex.length / 2,
+    V3_BYTE_SOURCE_READ_MAXIMUM_BYTES,
+  );
+  const maximumOutputRecordBytes = Math.min(
+    vector.originalHex.length / 2,
+    V3_BYTE_SOURCE_READ_MAXIMUM_BYTES,
+  );
+  assert.equal(
+    recovered.context.scratchPreflightBytes,
+    (vector.recoveryCount * maximumInputRecordBytes)
+      + maximumOutputRecordBytes
+      + maximumInputRecordBytes
+      + (vector.recoveryCount * 4_096)
+      + maximumInputRecordBytes,
+  );
   assert.ok(recovered.context.scratchPreflightBytes
     <= V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES);
   assert.equal(work.extraBodyComparisons,

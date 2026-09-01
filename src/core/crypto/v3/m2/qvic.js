@@ -33,14 +33,16 @@ import {
 import {
   V3_QVCL_LOCAL_MAXIMUM_BYTES,
   V3_QVCL_WIRE_MAXIMUM_BYTES,
+  disposeExploratoryV3Qvcl,
   readExploratoryV3Qvcl,
-  verifyExploratoryV3Qvcl,
+  verifyExploratoryV3ParsedQvcl,
 } from './qvcl.js';
 import {
   V3_QVFR_HEADER_BYTES,
   V3_QVFR_PROFILE_ID,
   V3_QVFR_WIRE_MAXIMUM_BYTES,
   admitExploratoryV3AuthenticatedQvfrSource,
+  disposeExploratoryV3Qvfr,
   readExploratoryV3Qvfr,
   readExploratoryV3QvfrSource,
 } from './qvfr.js';
@@ -79,8 +81,23 @@ const LEAF_FIELDS = Object.freeze([
 const LOWER_HEX_32 = /^[0-9a-f]{64}$/;
 const LOWER_HEX_PROOF = /^(?:[0-9a-f]{2})+$/;
 const VERIFIED_CAPSULES = new WeakSet();
+const PARSED_CAPSULES = new WeakMap();
 const STREAMED_CONTROLS = new WeakMap();
+const STREAMED_VERIFIED_CONTROLS = new WeakMap();
 const STREAMED_VERIFIED_SHARES = new WeakMap();
+const TEST_ONLY_CLEANUP_COUNTERS = new WeakMap();
+
+function setTestOnlyCounter(counter, field, value) {
+  if (counter === undefined) return;
+  try { counter[field] = value; } catch { /* diagnostic only */ }
+}
+
+function incrementTestOnlyCounter(counter, field) {
+  if (counter === undefined) return;
+  let value = 1;
+  try { value = (counter[field] ?? 0) + 1; } catch { /* diagnostic only */ }
+  setTestOnlyCounter(counter, field, value);
+}
 
 function writeUint(output, offset, width, value) {
   const view = new DataView(output.buffer, output.byteOffset, output.byteLength);
@@ -311,30 +328,48 @@ export async function readExploratoryV3Qvic({ bytes, digestProvider, signal }) {
   const header = parseHeader(bytes);
   let offset = V3_QVIC_HEADER_BYTES;
   const descriptorBytes = bytes.slice(offset, offset + header.descriptorLength);
-  offset += header.descriptorLength;
-  const descriptor = parseDescriptor(descriptorBytes);
-  const shareBytes = bytes.subarray(offset, offset + V3_QVSH_BYTES);
-  offset += V3_QVSH_BYTES;
-  const closureBytes = bytes.subarray(offset, offset + header.closureCarrierLength);
-  offset += header.closureCarrierLength;
-  const fragmentBytes = bytes.subarray(offset, offset + header.fragmentLength);
-  checkV3M2Cancellation(signal);
-  const closureCarrier = readExploratoryV3Qvcl({ bytes: closureBytes, digestProvider, signal });
-  const fragment = await readExploratoryV3Qvfr({ bytes: fragmentBytes, digestProvider, signal });
-  checkV3M2Cancellation(signal);
-  // Parse the secret-bearing share last so no later structural failure retains it.
-  const share = readExploratoryV3Qvsh({ bytes: shareBytes, digestProvider, signal });
-  return disabledV3M2Result({
-    closureCarrier,
-    get closureCarrierBytes() { return Uint8Array.from(closureBytes); },
-    descriptor: descriptor.value,
-    get descriptorBytes() { return Uint8Array.from(descriptor.canonicalBytes); },
-    fragment,
-    get merkleProof() { return Uint8Array.from(descriptor.proof); },
-    orderedJoinsEvaluated: false,
-    share,
-    standaloneFramingValidated: true,
-  });
+  let closureCarrier;
+  let descriptor;
+  let fragment;
+  let retainedClosure;
+  let share;
+  try {
+    offset += header.descriptorLength;
+    descriptor = parseDescriptor(descriptorBytes);
+    const shareBytes = bytes.subarray(offset, offset + V3_QVSH_BYTES);
+    offset += V3_QVSH_BYTES;
+    const closureBytes = bytes.subarray(offset, offset + header.closureCarrierLength);
+    offset += header.closureCarrierLength;
+    const fragmentBytes = bytes.subarray(offset, offset + header.fragmentLength);
+    checkV3M2Cancellation(signal);
+    retainedClosure = Uint8Array.from(closureBytes);
+    closureCarrier = readExploratoryV3Qvcl({
+      bytes: retainedClosure, digestProvider, signal,
+    });
+    fragment = await readExploratoryV3Qvfr({ bytes: fragmentBytes, digestProvider, signal });
+    checkV3M2Cancellation(signal);
+    // Parse the secret-bearing share last so no later structural failure retains it.
+    share = readExploratoryV3Qvsh({ bytes: shareBytes, digestProvider, signal });
+    const result = disabledV3M2Result({
+      closureCarrier,
+      get closureCarrierBytes() { return Uint8Array.from(retainedClosure); },
+      descriptor: descriptor.value,
+      get descriptorBytes() { return Uint8Array.from(descriptor.canonicalBytes); },
+      fragment,
+      get merkleProof() { return Uint8Array.from(descriptor.proof); },
+      orderedJoinsEvaluated: false,
+      share,
+      standaloneFramingValidated: true,
+    });
+    PARSED_CAPSULES.set(result, Object.freeze({
+      closureCarrierBytes: retainedClosure,
+      descriptor,
+    }));
+    return result;
+  } catch (error) {
+    cleanupPartialParsedQvic({ closureCarrier, descriptor, fragment, retainedClosure, share });
+    throw error;
+  } finally { descriptorBytes.fill(0); }
 }
 
 export async function readExploratoryV3QvicSource({ source, digestProvider, signal }) {
@@ -355,7 +390,12 @@ export async function readExploratoryV3QvicSource({ source, digestProvider, sign
     source,
   });
   let closureBytes;
+  let closureCarrier;
+  let descriptor;
   let descriptorBytes;
+  let fragment;
+  let retainedClosure;
+  let share;
   let shareBytes;
   try {
     const header = parseHeader(headerBytes, {
@@ -370,20 +410,23 @@ export async function readExploratoryV3QvicSource({ source, digestProvider, sign
       length: header.descriptorLength, offset, signal, source,
     });
     offset += BigInt(header.descriptorLength);
-    const descriptor = parseDescriptor(descriptorBytes);
+    descriptor = parseDescriptor(descriptorBytes);
     const shareOffset = offset;
     offset += BigInt(V3_QVSH_BYTES);
     closureBytes = await readSourceRange({
       length: header.closureCarrierLength, offset, signal, source,
     });
     offset += BigInt(header.closureCarrierLength);
-    const closureCarrier = readExploratoryV3Qvcl({ bytes: closureBytes, digestProvider, signal });
+    retainedClosure = Uint8Array.from(closureBytes);
+    closureCarrier = readExploratoryV3Qvcl({
+      bytes: retainedClosure, digestProvider, signal,
+    });
     const fragmentSource = sliceExploratoryV3ImmutableByteSource({
       byteLength: BigInt(header.fragmentLength),
       offset,
       source,
     });
-    const fragment = await readExploratoryV3QvfrSource({
+    fragment = await readExploratoryV3QvfrSource({
       source: fragmentSource,
       digestProvider,
       signal,
@@ -393,9 +436,8 @@ export async function readExploratoryV3QvicSource({ source, digestProvider, sign
     shareBytes = await readSourceRange({
       length: V3_QVSH_BYTES, offset: shareOffset, signal, source,
     });
-    const share = readExploratoryV3Qvsh({ bytes: shareBytes, digestProvider, signal });
-    const retainedClosure = Uint8Array.from(closureBytes);
-    return disabledV3M2Result({
+    share = readExploratoryV3Qvsh({ bytes: shareBytes, digestProvider, signal });
+    const result = disabledV3M2Result({
       closureCarrier,
       get closureCarrierBytes() { return Uint8Array.from(retainedClosure); },
       descriptor: descriptor.value,
@@ -407,6 +449,14 @@ export async function readExploratoryV3QvicSource({ source, digestProvider, sign
       sourceNative: true,
       standaloneFramingValidated: true,
     });
+    PARSED_CAPSULES.set(result, Object.freeze({
+      closureCarrierBytes: retainedClosure,
+      descriptor,
+    }));
+    return result;
+  } catch (error) {
+    cleanupPartialParsedQvic({ closureCarrier, descriptor, fragment, retainedClosure, share });
+    throw error;
   } finally {
     headerBytes.fill(0);
     closureBytes?.fill(0);
@@ -614,12 +664,25 @@ export function createExploratoryV3QvicStreamRouter({
 export function disposeExploratoryV3QvicStreamedControl({ control, verifiedCapsule }) {
   const retained = STREAMED_CONTROLS.get(control);
   if (!retained) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  let cleanupError;
   if (verifiedCapsule !== undefined) {
     if (STREAMED_VERIFIED_SHARES.get(verifiedCapsule) !== retained.share) {
       failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
     }
+    try {
+      disposeExploratoryV3Qvfr({ fragment: verifiedCapsule.capsule.fragment });
+    } catch (error) { cleanupError = error; }
     VERIFIED_CAPSULES.delete(verifiedCapsule);
-  } else disposeExploratoryV3Qvsh({ share: retained.share });
+  } else {
+    try { disposeExploratoryV3Qvsh({ share: retained.share }); } catch (error) {
+      cleanupError = error;
+    }
+  }
+  if (verifiedCapsule === undefined) {
+    try { disposeExploratoryV3Qvcl({ qvcl: retained.closureCarrier }); } catch (error) {
+      cleanupError ??= error;
+    }
+  }
   retained.closureBytes.fill(0);
   retained.descriptor.canonicalBytes.fill(0);
   retained.descriptor.proof.fill(0);
@@ -629,15 +692,88 @@ export function disposeExploratoryV3QvicStreamedControl({ control, verifiedCapsu
   // this duplicate wire buffer is no longer needed after streamed verification.
   retained.shareBytes.fill(0);
   STREAMED_CONTROLS.delete(control);
+  if (cleanupError) throw cleanupError;
   return true;
 }
 
 export function disposeExploratoryV3QvicStreamedShare({ verifiedCapsule }) {
   const share = STREAMED_VERIFIED_SHARES.get(verifiedCapsule);
-  if (!share) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  disposeExploratoryV3Qvsh({ share });
+  const retained = STREAMED_VERIFIED_CONTROLS.get(verifiedCapsule);
+  if (!share || !retained) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  let cleanupError;
+  try { disposeExploratoryV3Qvsh({ share }); } catch (error) { cleanupError = error; }
+  try { disposeExploratoryV3Qvcl({ qvcl: retained.closureCarrier }); } catch (error) {
+    cleanupError ??= error;
+  }
   STREAMED_VERIFIED_SHARES.delete(verifiedCapsule);
+  STREAMED_VERIFIED_CONTROLS.delete(verifiedCapsule);
   VERIFIED_CAPSULES.delete(verifiedCapsule);
+  if (cleanupError) throw cleanupError;
+  return true;
+}
+
+function cleanupPartialParsedQvic({
+  closureCarrier, descriptor, fragment, retainedClosure, share,
+}) {
+  let cleanupError;
+  for (const [value, cleanup] of [
+    [share, () => disposeExploratoryV3Qvsh({ share })],
+    [fragment, () => disposeExploratoryV3Qvfr({ fragment })],
+    [closureCarrier, () => disposeExploratoryV3Qvcl({ qvcl: closureCarrier })],
+  ]) {
+    if (value === undefined) continue;
+    try { cleanup(); } catch (error) { cleanupError ??= error; }
+  }
+  retainedClosure?.fill(0);
+  descriptor?.canonicalBytes?.fill(0);
+  descriptor?.proof?.fill(0);
+  if (cleanupError) throw cleanupError;
+}
+
+function disposeParsedQvic(capsule) {
+  const retained = PARSED_CAPSULES.get(capsule);
+  if (!retained) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const testOnlyCleanupCounter = TEST_ONLY_CLEANUP_COUNTERS.get(capsule);
+  try {
+    cleanupPartialParsedQvic({
+      closureCarrier: capsule.closureCarrier,
+      descriptor: retained.descriptor,
+      fragment: capsule.fragment,
+      retainedClosure: retained.closureCarrierBytes,
+      share: capsule.share,
+    });
+  } finally {
+    incrementTestOnlyCounter(testOnlyCleanupCounter, 'qvclDisposalCount');
+    const copies = [];
+    try {
+      const closureBytes = capsule.closureCarrier.closureBytes;
+      const snapshotBytes = capsule.closureCarrier.snapshotBytes;
+      const recordBytes = capsule.closureCarrier.records.map((record) => record.bytes);
+      const retainedClosureBytes = capsule.closureCarrierBytes;
+      copies.push(closureBytes, snapshotBytes, retainedClosureBytes, ...recordBytes);
+      setTestOnlyCounter(testOnlyCleanupCounter, 'qvclRawClosureWiped',
+        closureBytes.every((byte) => byte === 0));
+      setTestOnlyCounter(testOnlyCleanupCounter, 'qvclRawSnapshotWiped',
+        snapshotBytes.every((byte) => byte === 0));
+      setTestOnlyCounter(testOnlyCleanupCounter, 'qvclRawRecordsWiped',
+        recordBytes.every((bytes) => bytes.every((byte) => byte === 0)));
+      setTestOnlyCounter(testOnlyCleanupCounter, 'qvicRetainedClosureWiped',
+        retainedClosureBytes.every((byte) => byte === 0));
+    } catch { /* diagnostic only */ } finally {
+      for (const copy of copies) copy.fill(0);
+    }
+    PARSED_CAPSULES.delete(capsule);
+    TEST_ONLY_CLEANUP_COUNTERS.delete(capsule);
+  }
+}
+
+export function disposeExploratoryV3VerifiedQvic({ verifiedCapsule }) {
+  if (!VERIFIED_CAPSULES.has(verifiedCapsule)
+    || STREAMED_VERIFIED_SHARES.has(verifiedCapsule)) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const capsule = verifiedCapsule.capsule;
+  try { disposeParsedQvic(capsule); } finally { VERIFIED_CAPSULES.delete(verifiedCapsule); }
   return true;
 }
 
@@ -671,11 +807,15 @@ async function verifyParsedQvic({
   signal,
 }) {
   checkV3M2Cancellation(signal);
-  const closure = verifyExploratoryV3Qvcl({
-    bytes: capsule.closureCarrierBytes,
+  const closure = verifyExploratoryV3ParsedQvcl({
+    qvcl: capsule.closureCarrier,
     digestProvider,
     signal,
   });
+  const testOnlyCleanupCounter = TEST_ONLY_CLEANUP_COUNTERS.get(capsule);
+  incrementTestOnlyCounter(testOnlyCleanupCounter, 'qvclVerificationCount');
+  setTestOnlyCounter(testOnlyCleanupCounter, 'qvclReusedParsedObject',
+    closure.qvcl === capsule.closureCarrier);
   const trace = [];
   const checked = (order, suborder, condition, code) => {
     checkV3M2Cancellation(signal);
@@ -857,10 +997,26 @@ export async function verifyExploratoryV3Qvic({
   digestProvider,
   participantBinding = null,
   signal,
+  testOnlyCleanupCounter,
 }) {
   checkV3M2Cancellation(signal);
+  if (testOnlyCleanupCounter !== undefined
+    && (!testOnlyCleanupCounter || typeof testOnlyCleanupCounter !== 'object'
+      || Array.isArray(testOnlyCleanupCounter))) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
   const capsule = await readExploratoryV3Qvic({ bytes, digestProvider, signal });
-  return verifyParsedQvic({ capsule, carrierKind, digestProvider, participantBinding, signal });
+  if (testOnlyCleanupCounter !== undefined) {
+    TEST_ONLY_CLEANUP_COUNTERS.set(capsule, testOnlyCleanupCounter);
+  }
+  try {
+    return await verifyParsedQvic({
+      capsule, carrierKind, digestProvider, participantBinding, signal,
+    });
+  } catch (error) {
+    disposeParsedQvic(capsule);
+    throw error;
+  }
 }
 
 export async function verifyExploratoryV3QvicSource({
@@ -869,8 +1025,14 @@ export async function verifyExploratoryV3QvicSource({
   digestProvider,
   participantBinding = null,
   signal,
+  testOnlyCleanupCounter,
 }) {
   checkV3M2Cancellation(signal);
+  if (testOnlyCleanupCounter !== undefined
+    && (!testOnlyCleanupCounter || typeof testOnlyCleanupCounter !== 'object'
+      || Array.isArray(testOnlyCleanupCounter))) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
   if (!isExploratoryV3SeekableImmutableByteSource(source)) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
@@ -878,7 +1040,17 @@ export async function verifyExploratoryV3QvicSource({
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
   const capsule = await readExploratoryV3QvicSource({ source, digestProvider, signal });
-  return verifyParsedQvic({ capsule, carrierKind, digestProvider, participantBinding, signal });
+  if (testOnlyCleanupCounter !== undefined) {
+    TEST_ONLY_CLEANUP_COUNTERS.set(capsule, testOnlyCleanupCounter);
+  }
+  try {
+    return await verifyParsedQvic({
+      capsule, carrierKind, digestProvider, participantBinding, signal,
+    });
+  } catch (error) {
+    disposeParsedQvic(capsule);
+    throw error;
+  }
 }
 
 export async function verifyExploratoryV3QvicStreamedControl({
@@ -906,33 +1078,41 @@ export async function verifyExploratoryV3QvicStreamedControl({
     source: fragmentSource,
     signal,
   });
-  if (fragment.totalBytes !== retained.fragmentShape.totalBytes
-    || fragment.fragmentIndex !== retained.fragmentShape.fragmentIndex
-    || fragment.fragmentCount !== retained.fragmentShape.fragmentCount
-    || fragment.recoveryCount !== retained.fragmentShape.recoveryCount
-    || fragment.originalLength !== retained.fragmentShape.originalLength
-    || fragment.blockCount !== retained.fragmentShape.blockCount) {
-    failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+  try {
+    if (fragment.totalBytes !== retained.fragmentShape.totalBytes
+      || fragment.fragmentIndex !== retained.fragmentShape.fragmentIndex
+      || fragment.fragmentCount !== retained.fragmentShape.fragmentCount
+      || fragment.recoveryCount !== retained.fragmentShape.recoveryCount
+      || fragment.originalLength !== retained.fragmentShape.originalLength
+      || fragment.blockCount !== retained.fragmentShape.blockCount) {
+      failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+    }
+    const capsule = disabledV3M2Result({
+      closureCarrier: retained.closureCarrier,
+      get closureCarrierBytes() { return Uint8Array.from(retained.closureBytes); },
+      descriptor: retained.descriptor.value,
+      get descriptorBytes() { return Uint8Array.from(retained.descriptor.canonicalBytes); },
+      fragment,
+      get merkleProof() { return Uint8Array.from(retained.descriptor.proof); },
+      orderedJoinsEvaluated: false,
+      share: retained.share,
+      sourceNative: true,
+      standaloneFramingValidated: true,
+    });
+    const verified = await verifyParsedQvic({
+      capsule,
+      carrierKind,
+      digestProvider,
+      participantBinding,
+      signal,
+    });
+    STREAMED_VERIFIED_CONTROLS.set(verified, retained);
+    STREAMED_VERIFIED_SHARES.set(verified, retained.share);
+    return verified;
+  } catch (error) {
+    try { disposeExploratoryV3Qvfr({ fragment }); } catch (cleanupError) {
+      throw cleanupError;
+    }
+    throw error;
   }
-  const capsule = disabledV3M2Result({
-    closureCarrier: retained.closureCarrier,
-    get closureCarrierBytes() { return Uint8Array.from(retained.closureBytes); },
-    descriptor: retained.descriptor.value,
-    get descriptorBytes() { return Uint8Array.from(retained.descriptor.canonicalBytes); },
-    fragment,
-    get merkleProof() { return Uint8Array.from(retained.descriptor.proof); },
-    orderedJoinsEvaluated: false,
-    share: retained.share,
-    sourceNative: true,
-    standaloneFramingValidated: true,
-  });
-  const verified = await verifyParsedQvic({
-    capsule,
-    carrierKind,
-    digestProvider,
-    participantBinding,
-    signal,
-  });
-  STREAMED_VERIFIED_SHARES.set(verified, retained.share);
-  return verified;
 }
