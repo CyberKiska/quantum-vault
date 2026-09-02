@@ -66,7 +66,7 @@ test('M2 wire profile verifier rejects gate, field, field-polynomial, and resour
     [(value) => { value.profile.recoveryExecution.ephemeralRollbackSpool.qvfrBoundedScratch = 'retain all admitted fragment records'; }, /authenticated rollback-spool contract mismatch/],
     [(value) => { value.profile.recoveryExecution.ephemeralRollbackSpool.qvplSchedule = 'persist raw QVPL'; }, /authenticated rollback-spool contract mismatch/],
     [(value) => { value.profile.recoveryExecution.ephemeralRollbackSpool.qvplSourceChangeRule = 'trust the path'; }, /authenticated rollback-spool contract mismatch/],
-    [(value) => { value.profile.recoveryExecution.ephemeralRollbackSpool.aadContext.purposeLimits[2].recordCountMaximum = 16384; }, /local-spool QVHF context descriptor mismatch/],
+    [(value) => { value.profile.recoveryExecution.ephemeralRollbackSpool.aadContext.purposeLimits[0].recordCountMaximum = 8192; }, /local-spool QVHF context descriptor mismatch/],
     [(value) => { value.profile.recoveryExecution.ephemeralRollbackSpool.cleanup = 'commit output and clean up later'; }, /authenticated rollback-spool contract mismatch/],
     [(value) => { value.profile.recoveryExecution.ephemeralRollbackSpool.qvrpSchedule = 'validate then spool'; }, /authenticated rollback-spool contract mismatch/],
     [(value) => { value.localSpoolKats.substitutionNegatives[0].expectedAesGcmDecryptCalls = 0; }, /local-spool context KAT contract mismatch/],
@@ -132,6 +132,24 @@ test('local rollback-spool QVHF context enforces exact source and record geometr
   ]);
   assert.equal(maximumQvplFrame.byteLength, 276);
 
+  const qvctFrame = encodeExploratoryV3LocalRollbackSpoolRecordAad([
+    'authenticated-qvfr-from-qvct-source', source, 0, 1, 32, 32,
+  ]);
+  const qvcsFrame = encodeExploratoryV3LocalRollbackSpoolRecordAad([
+    'authenticated-qvfr-from-qvcs-pass2', source, 0, 1, 32, 32,
+  ]);
+  assert.notDeepEqual(qvctFrame, qvcsFrame);
+  const qvctKat = base.localSpoolKats.context.purposeContextFrames
+    .find(({ spoolPurpose }) => spoolPurpose === 'authenticated-qvfr-from-qvct-source');
+  const qvcsKat = base.localSpoolKats.context.purposeContextFrames
+    .find(({ spoolPurpose }) => spoolPurpose === 'authenticated-qvfr-from-qvcs-pass2');
+  assert.notEqual(qvctKat.expectedFrameSha3_512, qvcsKat.expectedFrameSha3_512);
+
+  const maximumQvctFrame = encodeExploratoryV3LocalRollbackSpoolRecordAad([
+    'authenticated-qvfr-from-qvct-source', source, 8_192, 8_193, 725_028, 8_590_659_620,
+  ]);
+  assert.equal(maximumQvctFrame.byteLength, 263);
+
   for (const mutate of [
     (input) => { input[0] = 'unregistered-spool-purpose'; },
     (input) => { input[1] = Buffer.alloc(63); },
@@ -144,6 +162,9 @@ test('local rollback-spool QVHF context enforces exact source and record geometr
     mutate(input);
     assert.throws(() => encodeExploratoryV3LocalRollbackSpoolRecordAad(input), /invalid/);
   }
+  assert.throws(() => encodeExploratoryV3LocalRollbackSpoolRecordAad([
+    'authenticated-qvfr-from-qvct-source', source, 8_192, 8_193, 725_029, 8_590_659_621,
+  ]), /invalid/);
   assert.throws(() => encodeExploratoryV3LocalRollbackSpoolRecordAad([
     'authenticated-qvfr-from-qvcs-pass2', source, 8_192, 8_193, 725_029, 8_590_659_621,
   ]), /invalid/);

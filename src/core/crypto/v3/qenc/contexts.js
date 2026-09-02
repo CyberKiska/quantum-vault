@@ -19,6 +19,10 @@ const SEALED_CARRIER_RECORD_MAXIMUM_BYTES = 1_048_576;
 const SEALED_CARRIER_RECORD_MAXIMUM_COUNT = 12_288;
 export const V3_LOCAL_ROLLBACK_SPOOL_RECORD_MAXIMUM_BYTES = 1_048_576n;
 export const V3_LOCAL_ROLLBACK_SPOOL_LIMITS = Object.freeze({
+  'authenticated-qvfr-from-qvct-source': Object.freeze({
+    maximumCount: 8_193n,
+    maximumTotalBytes: 8_590_659_620n,
+  }),
   'authenticated-qvfr-from-qvcs-pass2': Object.freeze({
     maximumCount: 8_193n,
     maximumTotalBytes: 8_590_659_620n,

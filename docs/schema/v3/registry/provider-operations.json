@@ -83,6 +83,7 @@
             "distinctMessageMaximumCountPerSpoolKey": 16386,
             "recordIndexMaximum": 16385,
             "purposeSpecificLimits": [
+              { "spoolPurpose": "authenticated-qvfr-from-qvct-source", "totalCiphertextMaximumBytesPerSpoolKey": 8590659620, "distinctMessageMaximumCountPerSpoolKey": 8193, "recordIndexMaximum": 8192 },
               { "spoolPurpose": "authenticated-qvfr-from-qvcs-pass2", "totalCiphertextMaximumBytesPerSpoolKey": 8590659620, "distinctMessageMaximumCountPerSpoolKey": 8193, "recordIndexMaximum": 8192 },
               { "spoolPurpose": "validated-qvrp-before-stage12-release", "totalCiphertextMaximumBytesPerSpoolKey": 17179869184, "distinctMessageMaximumCountPerSpoolKey": 16384, "recordIndexMaximum": 16383 },
               { "spoolPurpose": "reconstructed-qvpl-before-payload-authentication", "totalCiphertextMaximumBytesPerSpoolKey": 17181311000, "distinctMessageMaximumCountPerSpoolKey": 16386, "recordIndexMaximum": 16385 }
@@ -176,6 +177,7 @@
             "encryptionInvocationMaximumCountPerMessage": 1,
             "recordIndexMaximum": 16385,
             "purposeSpecificLimits": [
+              { "spoolPurpose": "authenticated-qvfr-from-qvct-source", "totalPlaintextMaximumBytesPerSpoolKey": 8590659620, "distinctMessageMaximumCountPerSpoolKey": 8193, "recordIndexMaximum": 8192 },
               { "spoolPurpose": "authenticated-qvfr-from-qvcs-pass2", "totalPlaintextMaximumBytesPerSpoolKey": 8590659620, "distinctMessageMaximumCountPerSpoolKey": 8193, "recordIndexMaximum": 8192 },
               { "spoolPurpose": "validated-qvrp-before-stage12-release", "totalPlaintextMaximumBytesPerSpoolKey": 17179869184, "distinctMessageMaximumCountPerSpoolKey": 16384, "recordIndexMaximum": 16383 },
               { "spoolPurpose": "reconstructed-qvpl-before-payload-authentication", "totalPlaintextMaximumBytesPerSpoolKey": 17181311000, "distinctMessageMaximumCountPerSpoolKey": 16386, "recordIndexMaximum": 16385 }

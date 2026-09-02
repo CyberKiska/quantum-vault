@@ -40,6 +40,8 @@ const RECONSTRUCTED_QVPL_SPOOL_PURPOSE =
 const VALIDATED_QVRP_SPOOL_PURPOSE = 'validated-qvrp-before-stage12-release';
 export const V3_AUTHENTICATED_QVFR_SPOOL_PURPOSE =
   'authenticated-qvfr-from-qvcs-pass2';
+export const V3_AUTHENTICATED_QVCT_QVFR_SPOOL_PURPOSE =
+  'authenticated-qvfr-from-qvct-source';
 
 const SPOOL_OPERATION_FIELDS = Object.freeze([
   'conformingBytesEnabled', 'createStore', 'decryptRecord', 'encryptRecord', 'finishStore',

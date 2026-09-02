@@ -104,6 +104,7 @@ export function buildV3M2LocalSpoolKats() {
   const { ciphertext, tag } = encrypt(key, nonce, aad, plaintext);
 
   const spoolPurposes = [
+    'authenticated-qvfr-from-qvct-source',
     'authenticated-qvfr-from-qvcs-pass2',
     'validated-qvrp-before-stage12-release',
     'reconstructed-qvpl-before-payload-authentication',

@@ -9,7 +9,7 @@ import { buildV3M2SealedCarrierContextKats } from './generate-v3-m2-sealed-conte
 import { readJsonStrict } from './lib/strict-json.mjs';
 
 const PROFILE_SHA3_512 =
-  'd293ceb9588804b6092946c205caf7d187f3a317c5a33851c8e6fd76dd41df3bef140b11334a1e452a234e06322e70434545ec623327e17fe6e2c114309fdbf4';
+  '0c21a32aa2a01f3afab58ae282454e3f75f31dd3a6620a47b41a547940730d2f57154f09175d8d58d945dda04476c289f576d41f37fcffb1eadd47f3c785c080';
 const QVCL_RECORD_READERS_SHA3_512 =
   '979b7c6b3bd3b4bde43b12a10404322be16537699ff2d8b25e9ea9602554a5450ebd4fb5194ef6fe8faff873d1ed8d57818bcaa2791563047d8b3906e7688fc9';
 const QVCL_TRAVERSAL_SHA3_512 =
@@ -19,7 +19,7 @@ const QVFR_STANDALONE_VALIDATION_SHA3_512 = 'ec24db961327159be4662b02a2c3a91497e
 const QVIC_STAGE9_FAILURE_PRECEDENCE_SHA3_512 = 'f4bec02fb7b8f3814050466d334b87582e16d8be9fb0707d6833493366f867d88ace504d1c81fc243c017b07323f54f6e5c72765bbb0b3c48998526cad3f4b0e';
 const QVIC_STAGE9_JOIN_ORDER_SHA3_512 =
   'fb37491d9fe5089d64422a098b8e650f3eeec2a286f2f3e112f6d75e1fbd54cefc8cdd45b5194a97a5a28135b9257f2ddc961ce9ce65466626712907386c9428';
-const RECOVERY_EXECUTION_SHA3_512 = '9712c8dd178f9efe9fcac950ce4cfd53b44b633fa86d3888fa78a0ead8516979f64479dccea0639d2a12af3c96f955d9d372ad731f0738fdb67f07f226fcc947';
+const RECOVERY_EXECUTION_SHA3_512 = '8b9d835e5f409fa1dbd54e261b3febe2a05ad14b2190a4bd33294bd9e377be54b98bed252124caa677f2494a3f15c025ae62a7cce5c1e5895e73851e4aa820a6';
 const QVCS_KEY_TRIAL_SHA3_512 =
   '7e61afcc8f60f5bc42b23b219d5d77ff86b54ba04c554aefeb5f6f8621aed1721ec801a27e79f00b15dc790f9ce6bde1cc8bc0d7a1f90c644b9e3bed256a4eeb';
 const QVCS_STREAMING_SHA3_512 =
@@ -794,6 +794,7 @@ function verifyRecoveryExecution(profile, localSpoolKats, providerRegistry) {
     && spool.keyAndNonce.includes('UINT32_BE(recordIndex)')
     && spool.records.includes('at most 1048576 plaintext octets')
     && sameJson(spool.purposes, [
+      'authenticated-qvfr-from-qvct-source',
       'authenticated-qvfr-from-qvcs-pass2',
       'validated-qvrp-before-stage12-release',
       'reconstructed-qvpl-before-payload-authentication',
@@ -805,6 +806,8 @@ function verifyRecoveryExecution(profile, localSpoolKats, providerRegistry) {
     && spool.qvfrSchedule.includes('zero-based spoolRecordIndex as the outer loop')
     && spool.qvfrSchedule.includes('increasing admitted fragmentIndex as the inner loop')
     && spool.qvfrSchedule.includes('lowest recoveryCount fragments are the basis and all later fragments are extras')
+    && spool.qvfrSchedule.includes('bind it to the first complete raw outer-QVCT SHA3-512')
+    && spool.qvfrSchedule.includes('admit it only after a second complete same-source identity is equal')
     && spool.qvfrSchedule.includes('decrypt and retain every basis record exactly once')
     && spool.qvfrSchedule.includes('decrypt each extra record exactly once')
     && spool.qvfrSchedule.includes('immediately encrypt it into one reconstructed-qvpl-before-payload-authentication spool')
@@ -840,7 +843,8 @@ function verifyRecoveryExecution(profile, localSpoolKats, providerRegistry) {
     && spool.qvrpSchedule.includes('stage12 decrypts records exactly once')
     && spool.failureResult.includes('staging-failed internally')
     && spool.failureResult.includes('locked-or-corrupt for QVCS')
-    && spool.plaintextPolicy.includes('no raw QVCS outer plaintext QVFR reconstructed QVPL QVRP entry')
+    && spool.plaintextPolicy.includes('no raw QVCS outer plaintext or QVCT public-but-sensitive QVFR')
+    && spool.plaintextPolicy.includes('QVFR staging is ciphertext-only and purpose-separated')
     && spool.plaintextPolicy.includes('no external consumer callback')
     && spool.cleanup.includes('only after that required cleanup succeeds atomically commit final output')
     && spool.cleanup.includes('cleanup failure keeps final output uncommitted'),
@@ -864,11 +868,14 @@ function verifyRecoveryExecution(profile, localSpoolKats, providerRegistry) {
     && aadContext.fields[4].maximum === MIB
     && aadContext.fields[5].maximum === MAX_PAYLOAD_FRAME
     && sameJson(aadContext.purposeLimits, [
+      { spoolPurpose: 'authenticated-qvfr-from-qvct-source', totalPlaintextMaximumBytes: 8590659620, recordCountMaximum: 8193, recordIndexMaximum: 8192 },
       { spoolPurpose: 'authenticated-qvfr-from-qvcs-pass2', totalPlaintextMaximumBytes: 8590659620, recordCountMaximum: 8193, recordIndexMaximum: 8192 },
       { spoolPurpose: 'validated-qvrp-before-stage12-release', totalPlaintextMaximumBytes: 17179869184, recordCountMaximum: 16384, recordIndexMaximum: 16383 },
       { spoolPurpose: 'reconstructed-qvpl-before-payload-authentication', totalPlaintextMaximumBytes: MAX_PAYLOAD_FRAME, recordCountMaximum: 16386, recordIndexMaximum: 16385 },
     ])
     && aadContext.geometry.includes('recordCount=ceil(totalPlaintextLength/1048576)')
+    && aadContext.sourceIdentityBinding.includes('exact outer QVCT source')
+    && aadContext.sourceIdentityBinding.includes('same complete source identity again before admitting the spool')
     && aadContext.sourceIdentityBinding.includes('exact pass-one QVCS carrier')
     && aadContext.sourceIdentityBinding.includes('exact pass-one QVPL frame')
     && aadContext.sourceIdentityBinding.includes('independently authenticated state.payloadRef')
@@ -892,7 +899,9 @@ function verifyRecoveryExecution(profile, localSpoolKats, providerRegistry) {
       && binding.nonceConstruction.includes('u32be-record-index')
       && binding.recordIndexMaximum === 16_385
       && binding.distinctMessageMaximumCountPerSpoolKey === 16_386
-      && binding.purposeSpecificLimits.length === 3,
+      && binding.purposeSpecificLimits.length === 4
+      && binding.purposeSpecificLimits[0].spoolPurpose === 'authenticated-qvfr-from-qvct-source'
+      && binding.purposeSpecificLimits[0].distinctMessageMaximumCountPerSpoolKey === 8_193,
     `M2 ${operationId} local-spool composition binding mismatch`);
   }
   assert(localSpoolKats.format === 'quantum-vault-v3-m2-local-spool-context-kat/v1'
@@ -963,7 +972,8 @@ function verifyRecoveryExecution(profile, localSpoolKats, providerRegistry) {
   'M2 fragment-before-share coverage order mismatch');
   assert(stage11[2].providerCallCounts['qvcs-local-spool-aes-256-gcm-decrypt']
       === 'sourceSpoolRecordCount*admittedFragmentCount where sourceSpoolRecordCount=ceil(fragmentLength/1048576)'
-    && stage11[2].providerCallCounts['qvct-local-spool-aes-256-gcm-decrypt'] === 0
+    && stage11[2].providerCallCounts['qvct-local-spool-aes-256-gcm-decrypt']
+      === 'sourceSpoolRecordCount*admittedFragmentCount where sourceSpoolRecordCount=ceil(fragmentLength/1048576)'
     && stage11[2].providerCallCounts['local-spool-aes-256-gcm-encrypt-reconstructed-qvpl'] === 'qvplSpoolRecordCount where qvplSpoolRecordCount=ceil(originalLength/1048576)'
     && stage11[2].action.includes('qvfrSchedule, qvfrBoundedScratch, and qvfrFailureSchedule')
     && stage11[2].subchecks[0].rule.includes('virtual tail byte')

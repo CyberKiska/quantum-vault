@@ -32,8 +32,8 @@ const KMAC256_L64_CUSTOMIZATIONS = Object.freeze([
   'QV-v3 sealed carrier nonce prefix',
 ]);
 const AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512 = Object.freeze({
-  'aes-256-gcm-decrypt': '1592f247a65c0a86ca13b27c808b71ea57a8d4698867669c97b62edcaa6d15c931430f768d0433ac2fa2d2babbc883da1eb5a7f7fc15aa81bc018a95375621d5',
-  'aes-256-gcm-encrypt': 'b59714315e85e57a4769f97f4ad8d991d04e602964abc93827d305661badc15001c2145204fdeb1cc0bb7468822a36a547fcb9c9910179aa04c6cf12f0bf0ade',
+  'aes-256-gcm-decrypt': '4558bb894f51e4751463f68ed3269ba6837418b89e7d5eb7b6f72e500a8f1b9472d4b5de972ce315c284e0475d93b0ad043f366b74a8d4a53e7b5b9bffb011d9',
+  'aes-256-gcm-encrypt': '203aa74c55f3d6fe511781e0908e705111769d06c2d0c176d1f30c0a346faedfe854e7fb5f271c472e597b26934b092609e0d4eb09927b33d15f973b4887ddb8',
   'aes-256-kw-unwrap-32': '4297c683127368cccad6de2a66ddb7311e8a4119a266e34da7db557bf7670c058a034a5ef9acee26a11f04237b84565b702ba350c19ab265f23e2ddbbfcd706f',
   'aes-256-kw-wrap-32': '4fd2951c11d66aaafbbdf6b3253013e40a92108c1656e39a67dde04675fead5af277eaa689124b3ae4cc77ef412e9d71384d54e80126945c3d37c56d4d76ae96',
   'kmac256-l256': '0ce7b1e24e360ca2db6657ad865361be993ecf48627e3822e1c600e5676f1647a44b539323164baac8e254008f8fcd805759e9259cf5b835b83b6c9eadad5da7',
@@ -51,7 +51,7 @@ const AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512 = Object.freeze({
 const AUTHORITATIVE_PROVIDER_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
   audit: '8fed653116c445f7a8ec5beb5ed9e1af6dc926b1b639dbbfe09348d18b32d50855f4efa5febcbcb2c579303bb129a9cee14ce3dc57b78a18a379d9c8edd540d5',
   candidates: 'fd3cd30140a01e58e3efe780c48a41bf9b7543ea174fa4c9ca235747175c7b4953161a2018a542048a5790c8d66a26b681ec1b239ee7b0ef0f906c3c41f6a942',
-  operations: '14179933d284128e74e27141b7841dda95ab75afe2f813b811508f974b5533a17ae8b2f0ccfde67baedbe5c8d585cd784e0a904a825fa0a273ba36377e61436a',
+  operations: 'be24c5ee982da5f9b91bfb32eaf3a81b44b18591fb8ed97650035b72c0f2050ba22be6b0fcc3cee727b823cb2b193c9f8b7df5844937278df077b9e787131c41',
   probes: '73f38fa8b4b64285d9f157f8e14b6ead007c0956cab88b8735da80f4be67030502c8ab592607ddc383ac9ea220c0381fb9a33e5ca037652f331d4fa25a332109',
 });
 
@@ -433,6 +433,7 @@ export function verifyV3ProviderMatrix(
     && localSpoolEncrypt?.distinctMessageMaximumCountPerSpoolKey === 16386
     && localSpoolEncrypt?.encryptionInvocationMaximumCountPerMessage === 1
     && sameJson(localSpoolEncrypt?.purposeSpecificLimits, [
+      { spoolPurpose: 'authenticated-qvfr-from-qvct-source', totalPlaintextMaximumBytesPerSpoolKey: 8590659620, distinctMessageMaximumCountPerSpoolKey: 8193, recordIndexMaximum: 8192 },
       { spoolPurpose: 'authenticated-qvfr-from-qvcs-pass2', totalPlaintextMaximumBytesPerSpoolKey: 8590659620, distinctMessageMaximumCountPerSpoolKey: 8193, recordIndexMaximum: 8192 },
       { spoolPurpose: 'validated-qvrp-before-stage12-release', totalPlaintextMaximumBytesPerSpoolKey: 17179869184, distinctMessageMaximumCountPerSpoolKey: 16384, recordIndexMaximum: 16383 },
       { spoolPurpose: 'reconstructed-qvpl-before-payload-authentication', totalPlaintextMaximumBytesPerSpoolKey: 17181311000, distinctMessageMaximumCountPerSpoolKey: 16386, recordIndexMaximum: 16385 },
@@ -444,6 +445,7 @@ export function verifyV3ProviderMatrix(
     && localSpoolDecrypt?.totalCiphertextMaximumBytesPerSpoolKey === 17181311000
     && localSpoolDecrypt?.distinctMessageMaximumCountPerSpoolKey === 16386
     && sameJson(localSpoolDecrypt?.purposeSpecificLimits, [
+      { spoolPurpose: 'authenticated-qvfr-from-qvct-source', totalCiphertextMaximumBytesPerSpoolKey: 8590659620, distinctMessageMaximumCountPerSpoolKey: 8193, recordIndexMaximum: 8192 },
       { spoolPurpose: 'authenticated-qvfr-from-qvcs-pass2', totalCiphertextMaximumBytesPerSpoolKey: 8590659620, distinctMessageMaximumCountPerSpoolKey: 8193, recordIndexMaximum: 8192 },
       { spoolPurpose: 'validated-qvrp-before-stage12-release', totalCiphertextMaximumBytesPerSpoolKey: 17179869184, distinctMessageMaximumCountPerSpoolKey: 16384, recordIndexMaximum: 16383 },
       { spoolPurpose: 'reconstructed-qvpl-before-payload-authentication', totalCiphertextMaximumBytesPerSpoolKey: 17181311000, distinctMessageMaximumCountPerSpoolKey: 16386, recordIndexMaximum: 16385 },
