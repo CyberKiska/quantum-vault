@@ -209,7 +209,7 @@ async function recoverBoundaryFixture(boundaryFixture, {
     slotOperations: boundaryFixture.slotOperations,
     stage10: aggregateExploratoryV3RecoveryCapsules({
       capsules: boundaryVerified.slice(0, 2),
-      recoveryIntent: { expectedStateRef: boundaryFixture.expectedStateRef },
+      recoveryIntent: { expectedCohortRef: boundaryFixture.expectedCohortRef },
     }),
     stage12PublicationOperations: publication.operations,
     testOnlyPayloadWorkCounter: work.payload,
@@ -285,7 +285,7 @@ function publicationHarness({ abortOnCommit, events, markCommitted }) {
 function stage10(capsuleIndices = [0, 1]) {
   return aggregateExploratoryV3RecoveryCapsules({
     capsules: capsuleIndices.map((index) => verified[index]),
-    recoveryIntent: { expectedStateRef: fixture.expectedStateRef },
+    recoveryIntent: { expectedCohortRef: fixture.expectedCohortRef },
   });
 }
 
@@ -514,7 +514,7 @@ test('a committed but inconsistent parity fragment fails before payload release'
     slotOperations: inconsistent.slotOperations,
     stage10: aggregateExploratoryV3RecoveryCapsules({
       capsules,
-      recoveryIntent: { expectedStateRef: inconsistent.expectedStateRef },
+      recoveryIntent: { expectedCohortRef: inconsistent.expectedCohortRef },
     }),
     stage12PublicationOperations: publication.operations,
     transactionalSpoolOperations: spool.operations,
@@ -571,13 +571,16 @@ test('streamed recovery uses the inner QVRP 8 MiB boundary and exact two/three-p
       const accounting = work.payload.privateBufferAccounting;
       assert.deepEqual(Object.keys(authorizationContext).sort(), [
         'aggregateEntryBytes',
+        'anchoredCohortRef',
         'anchoredStateRef',
         'disclosureFloorEvaluated',
+        'distributionOrigin',
         'entryCount',
         'payloadAuthenticated',
         'representationReference',
         'stage11Complete',
         'stagingKind',
+        'stateOrigin',
         'totalPlaintextLength',
       ]);
       assert.equal(work.payload.retainedPlaintextChunkCount, payloadRecords);

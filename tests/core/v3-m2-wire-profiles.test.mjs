@@ -15,6 +15,7 @@ const base = Object.freeze({
   providerRegistry: await load('docs/schema/v3/registry/provider-operations.json'),
   profile: await load('docs/schema/v3/m2/wire-profiles.json'),
   representationSchema: await load('docs/schema/v3/preimage-sources/representation-manifest-source.schema.json'),
+  recoveryIntentSchema: await load('docs/schema/v3/m2/recovery-intent.schema.json'),
   reviewPhase: await load('docs/schema/v3/registry/review-phase.json'),
   sealedContextKats: await load('docs/schema/corpus/v3/m2/sealed-carrier-contexts.kat.json'),
 });
@@ -230,4 +231,12 @@ test('M2 verifier refuses a review-phase promotion masquerading as profile evide
   assert.throws(() => verifyV3M2WireProfiles(request((value) => {
     value.reviewPhase.phase = 'm1-implementation';
   })), /must not promote the review phase/);
+});
+
+test('M2 verifier rejects portable intent schema and cohort-admission drift', () => {
+  for (const change of [
+    (value) => { value.recoveryIntentSchema.additionalProperties = true; },
+    (value) => { value.recoveryIntentSchema.required = ['expectedStateRef']; },
+    (value) => { value.profile.recoveryExecution.originAnchorPolicy.portableInput.maximumBytes = 4097; },
+  ]) assert.throws(() => verifyV3M2WireProfiles(request(change)), /RecoveryIntent|origin-anchor/);
 });

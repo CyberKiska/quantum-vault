@@ -133,7 +133,7 @@ function spoolHarness({ onRead } = {}) {
 function stage10() {
   return aggregateExploratoryV3RecoveryCapsules({
     capsules: verified,
-    recoveryIntent: { expectedStateRef: fixture.expectedStateRef },
+    recoveryIntent: { expectedCohortRef: fixture.expectedCohortRef },
   });
 }
 

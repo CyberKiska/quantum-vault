@@ -38,7 +38,7 @@ const MESSAGES = Object.freeze({
   [V3_M2_ERROR_CODES.RESOURCE_LIMIT]: 'V3 M2 resource limit exceeded',
   [V3_M2_ERROR_CODES.SLOT_AUTHENTICATION_FAILED]: 'V3 M2 slot authentication failed',
   [V3_M2_ERROR_CODES.STAGING_FAILED]: 'V3 M2 plaintext staging failed',
-  [V3_M2_ERROR_CODES.UNANCHORED]: 'V3 M2 recovery state is not independently anchored',
+  [V3_M2_ERROR_CODES.UNANCHORED]: 'V3 M2 recovery distribution is not independently anchored',
   [V3_M2_ERROR_CODES.UNSUPPORTED_GENERATION]: 'V3 M2 generation is unsupported',
   [V3_M2_ERROR_CODES.UNSUPPORTED_SUITE]: 'V3 M2 suite is unsupported',
 });

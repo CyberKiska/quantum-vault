@@ -40,9 +40,9 @@ function m2Error(code) {
   return (error) => error instanceof V3M2Error && error.code === code;
 }
 
-function stateReference(verified) {
+function cohortReference(verified) {
   return verified.closure.records.find(
-    ({ reference }) => reference.objectType === 'archive-state',
+    ({ reference }) => reference.objectType === 'custody-cohort',
   ).reference;
 }
 
@@ -66,11 +66,11 @@ async function sealedVerified() {
   return verified;
 }
 
-test('stage 10 requires the independent state anchor before counting a sealed capsule', async () => {
+test('stage 10 requires the independent cohort anchor before counting a sealed capsule', async () => {
   const verified = await sealedVerified();
   const result = aggregateExploratoryV3RecoveryCapsules({
     capsules: [verified],
-    recoveryIntent: { expectedStateRef: stateReference(verified) },
+    recoveryIntent: { expectedCohortRef: cohortReference(verified) },
   });
   assert.equal(result.anchored, true);
   assert.equal(result.disclosureFloorEvaluated, true);
@@ -96,19 +96,19 @@ test('stage 10 rejects verified capsules that did not complete the exact stage-5
     try {
       assert.throws(() => aggregateExploratoryV3RecoveryCapsules({
         capsules: [verified],
-        recoveryIntent: { expectedStateRef: stateReference(verified) },
+        recoveryIntent: { expectedCohortRef: cohortReference(verified) },
       }), m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
     } finally { disposeExploratoryV3VerifiedQvic({ verifiedCapsule: verified }); }
   });
 
 test('stage 10 rejects missing, mismatched, and package-self-asserted anchors', async () => {
   const verified = await sealedVerified();
-  const reference = stateReference(verified);
+  const reference = cohortReference(verified);
   const replacement = reference.digestValue.endsWith('0') ? '1' : '0';
   const wrong = { ...reference, digestValue: `${reference.digestValue.slice(0, -1)}${replacement}` };
   const vectors = [
     { intent: {}, publicErrorClass: V3_M2_ERROR_CODES.UNANCHORED },
-    { intent: { expectedStateRef: wrong }, publicErrorClass: V3_M2_ERROR_CODES.UNANCHORED },
+    { intent: { expectedCohortRef: wrong }, publicErrorClass: V3_M2_ERROR_CODES.UNANCHORED },
   ].map((vector) => ({
     allocationCeilingBytes: 17_825_792,
     expectedProviderCallCount: 0,
@@ -130,7 +130,7 @@ test('stage 10 rejects missing, mismatched, and package-self-asserted anchors', 
   assert.throws(
     () => aggregateExploratoryV3RecoveryCapsules({
       capsules: [{ ...verified }],
-      recoveryIntent: { expectedStateRef: reference },
+      recoveryIntent: { expectedCohortRef: reference },
     }),
     m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID),
   );
@@ -141,7 +141,7 @@ test('stage 10 applies the authenticated disclosure floor before capsule countin
   assert.throws(
     () => aggregateExploratoryV3RecoveryCapsules({
       capsules: [transparent],
-      recoveryIntent: { expectedStateRef: stateReference(transparent) },
+      recoveryIntent: { expectedCohortRef: cohortReference(transparent) },
     }),
     m2Error(V3_M2_ERROR_CODES.POLICY_INELIGIBLE),
   );
@@ -154,7 +154,7 @@ test('stage 10 cancellation and aggregate caps are checked before secret work', 
   assert.throws(
     () => aggregateExploratoryV3RecoveryCapsules({
       capsules: [verified],
-      recoveryIntent: { expectedStateRef: stateReference(verified) },
+      recoveryIntent: { expectedCohortRef: cohortReference(verified) },
       signal: controller.signal,
     }),
     m2Error(V3_M2_ERROR_CODES.CANCELLED),
@@ -162,7 +162,7 @@ test('stage 10 cancellation and aggregate caps are checked before secret work', 
   assert.throws(
     () => aggregateExploratoryV3RecoveryCapsules({
       capsules: Array.from({ length: 256 }, () => verified),
-      recoveryIntent: { expectedStateRef: stateReference(verified) },
+      recoveryIntent: { expectedCohortRef: cohortReference(verified) },
     }),
     m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT),
   );

@@ -26,10 +26,14 @@ import {
 } from '../../src/core/crypto/v3/m2/archive-package.js';
 import {
   aggregateExploratoryV3RecoveryCapsules,
+  publicExploratoryV3RecoveryAdmissionResult,
   reconstructExploratoryV3Archive,
   reconstructExploratoryV3ArchiveToTransactionalPublication,
   reconstructExploratoryV3ArchiveWithTransactionalSpool,
 } from '../../src/core/crypto/v3/m2/recovery.js';
+import {
+  importExploratoryV3RecoveryIntent,
+} from '../../src/core/crypto/v3/m2/recovery-intent.js';
 import {
   createExploratoryV3MemoryByteSource,
   defineExploratoryV3ImmutableByteSource,
@@ -943,12 +947,12 @@ test('the transactional recovery facade coarsens authenticated QVCS coverage fai
     slotOperations: providerFixture.slotOperations,
     verifiedCapsules: [opened.verifiedCapsule],
   });
-  const expectedStateRef = opened.verifiedCapsule.closure.records.find(
-    ({ reference: recordReference }) => recordReference.objectType === 'archive-state',
+  const expectedCohortRef = opened.verifiedCapsule.closure.records.find(
+    ({ reference: recordReference }) => recordReference.objectType === 'custody-cohort',
   ).reference;
   const stage10 = aggregateExploratoryV3RecoveryCapsules({
     capsules: [opened.verifiedCapsule],
-    recoveryIntent: { expectedStateRef },
+    recoveryIntent: { expectedCohortRef },
   });
   let commitCalls = 0;
   let releaseAuthorizationCalls = 0;
@@ -1135,7 +1139,7 @@ test('sealed carriers open into the full authenticated stage-11 recovery pipelin
     consume: (capsules) => {
       const stage10 = aggregateExploratoryV3RecoveryCapsules({
         capsules,
-        recoveryIntent: { expectedStateRef: index.expectedStateRef },
+        recoveryIntent: { expectedCohortRef: index.expectedCohortRef },
       });
       return reconstructExploratoryV3Archive({
         authorizePlaintextRelease: async () => true,
@@ -1191,7 +1195,7 @@ test('stage 11 rejects a role-function mutation after the exact stage-5 prefligh
       mutablePayloadOperations.kmac256 = () => new Uint8Array(32);
       const stage10 = aggregateExploratoryV3RecoveryCapsules({
         capsules,
-        recoveryIntent: { expectedStateRef: index.expectedStateRef },
+        recoveryIntent: { expectedCohortRef: index.expectedCohortRef },
       });
       return reconstructExploratoryV3Archive({
         authorizePlaintextRelease: async () => true,
@@ -1228,7 +1232,7 @@ test('stage 11 rejects an unpreflighted digest instance before secret work', asy
     consume: (capsules) => {
       const stage10 = aggregateExploratoryV3RecoveryCapsules({
         capsules,
-        recoveryIntent: { expectedStateRef: index.expectedStateRef },
+        recoveryIntent: { expectedCohortRef: index.expectedCohortRef },
       });
       return reconstructExploratoryV3Archive({
         authorizePlaintextRelease: async () => true,
@@ -1282,7 +1286,7 @@ test('stage 11 executes only the provider-role snapshot bound by preflight', asy
       stage11Started = true;
       const stage10 = aggregateExploratoryV3RecoveryCapsules({
         capsules,
-        recoveryIntent: { expectedStateRef: index.expectedStateRef },
+        recoveryIntent: { expectedCohortRef: index.expectedCohortRef },
       });
       return reconstructExploratoryV3Archive({
         authorizePlaintextRelease: async () => true,
@@ -1327,7 +1331,7 @@ test('source-native sealed carriers recover through encrypted QVFR handoffs and 
       opened = capsules;
       const stage10 = aggregateExploratoryV3RecoveryCapsules({
         capsules,
-        recoveryIntent: { expectedStateRef: index.expectedStateRef },
+        recoveryIntent: { expectedCohortRef: index.expectedCohortRef },
       });
       return reconstructExploratoryV3ArchiveWithTransactionalSpool({
         authorizePlaintextRelease: async () => true,
@@ -1614,7 +1618,7 @@ test('in-memory recovery rejects source-backed capsules before secret work and c
   });
   const stage10 = aggregateExploratoryV3RecoveryCapsules({
     capsules: [opened.verifiedCapsule],
-    recoveryIntent: { expectedStateRef: index.expectedStateRef },
+    recoveryIntent: { expectedCohortRef: index.expectedCohortRef },
   });
   let authorizationCalls = 0;
   await assert.rejects(reconstructExploratoryV3Archive({
@@ -1747,4 +1751,56 @@ test('source-native QVCS validates wire-maximum geometry without reading record 
   assert.equal(reads, recordCount + 1);
   assert.equal(maximumRead, header.byteLength);
   assert.equal(structure.plaintextReleaseEnabled, false);
+});
+
+test('real sealed replacement distribution requires explicit portable cohort adoption', async () => {
+  const root = 'docs/schema/corpus/v3/m2/recovery-intent';
+  const fixture = await buildV3M2RecoveryFixture();
+  const original = importExploratoryV3RecoveryIntent(Uint8Array.from(
+    await readFile(`${root}/original-pin.json`),
+  ));
+  const adopted = importExploratoryV3RecoveryIntent(Uint8Array.from(
+    await readFile(`${root}/replacement-pin.json`),
+  ));
+  const inner = await Promise.all([0, 1].map(async (n) => Uint8Array.from(
+    await readFile(`${root}/replacement-capsule-${n}.qvic`),
+  )));
+  const created = await createExploratoryV3PersonalArchivePackage({
+    authorizeCreation: async () => true, carrierKind: 'qvcs', digestProvider,
+    innerCapsuleBytes: inner, operations,
+    sealedRecipients: inner.map(() => ({ recipientPublicKey,
+      recipientPublicKeyRef: candidate.claimedPublicKeyRef })),
+  });
+  const bound = stage11OperationsBoundToRecoveryProvider(fixture);
+  let secretAuthorizations = 0;
+  let releases = 0;
+  for (const recoveryIntent of [original, adopted]) {
+    const operation = withExploratoryV3QvcsRecoveryBatch({
+      authorizeSecretWork: async () => true,
+      candidates: [candidate], carriers: created.carriers, digestProvider, operations,
+      recoveryProviderPlan: recoveryProviderPlan(bound),
+      consume: (capsules) => {
+        const stage10 = aggregateExploratoryV3RecoveryCapsules({ capsules, recoveryIntent });
+        const diagnostic = JSON.stringify(publicExploratoryV3RecoveryAdmissionResult(stage10));
+        assert.ok(!diagnostic.includes(adopted.expectedCohortRef.digestValue));
+        assert.ok(!diagnostic.includes(fixture.expectedStateRef.digestValue));
+        return reconstructExploratoryV3Archive({
+          authorizePlaintextRelease: async () => true,
+          authorizeSecretWork: async () => { secretAuthorizations += 1; return true; },
+          consume: (_bytes, context) => {
+            releases += 1;
+            assert.deepEqual(context.qvrp.entries, [fixture.expectedEntry]);
+          },
+          digestProvider, ...bound, stage10,
+        });
+      },
+    });
+    if (recoveryIntent === original) {
+      await assert.rejects(operation, m2Error(V3_M2_ERROR_CODES.UNANCHORED));
+      assert.equal(secretAuthorizations, 0);
+      assert.equal(releases, 0);
+    } else await operation;
+  }
+  assert.equal(secretAuthorizations, 1);
+  assert.equal(releases, 1);
 });

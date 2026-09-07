@@ -245,7 +245,7 @@ const sealedRecoveryIndex = {
   candidate,
   corpus: 'quantum-vault-v3-m2-sealed-recovery/v1',
   expectedEntryHex: recoveryIndex.expectedEntryHex,
-  expectedStateRef: recoveryIndex.expectedStateRef,
+  expectedCohortRef: recoveryIndex.expectedCohortRef,
   networkResolutionCount: 0,
   status: 'exploratory-disabled',
   vectors: [{

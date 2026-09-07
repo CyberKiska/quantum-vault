@@ -44,7 +44,7 @@ function secretProviderCalls(counter) {
 function stage10(capsules) {
   return aggregateExploratoryV3RecoveryCapsules({
     capsules,
-    recoveryIntent: { expectedStateRef: fixture.expectedStateRef },
+    recoveryIntent: { expectedCohortRef: fixture.expectedCohortRef },
   });
 }
 
@@ -99,7 +99,7 @@ test('stage 11 binds the sole internal manifest to both payload and state commit
       digestProvider: changed.digestProvider, payloadOperations: changed.payloadOperations,
       slotOperations: changed.slotOperations,
       stage10: aggregateExploratoryV3RecoveryCapsules({
-        capsules, recoveryIntent: { expectedStateRef: changed.expectedStateRef },
+        capsules, recoveryIntent: { expectedCohortRef: changed.expectedCohortRef },
       }),
       testOnlyShamirWorkCounter: shamir,
     }), m2Error(V3_M2_ERROR_CODES.FIXITY_FAILED));
@@ -150,7 +150,7 @@ test('stage 11 rejects share loss independently after fragment coverage succeeds
   });
   const anchored = aggregateExploratoryV3RecoveryCapsules({
     capsules,
-    recoveryIntent: { expectedStateRef: shareThree.expectedStateRef },
+    recoveryIntent: { expectedCohortRef: shareThree.expectedCohortRef },
   });
   let releaseCalls = 0;
   await assert.rejects(reconstructExploratoryV3Archive({
@@ -267,7 +267,7 @@ test('stage 11 slot, payload, and QVRP tamper vectors release zero plaintext', a
     });
     const anchored = aggregateExploratoryV3RecoveryCapsules({
       capsules,
-      recoveryIntent: { expectedStateRef: tampered.expectedStateRef },
+      recoveryIntent: { expectedCohortRef: tampered.expectedCohortRef },
     });
     let authorizeCalls = 0;
     let consumeCalls = 0;
@@ -313,7 +313,7 @@ test('stage 11 consumes the immutable recovery corpus with exact work and releas
     });
     const anchored = aggregateExploratoryV3RecoveryCapsules({
       capsules,
-      recoveryIntent: { expectedStateRef: vector.expectedStateRef },
+      recoveryIntent: { expectedCohortRef: vector.expectedCohortRef },
     });
     let callbackCount = 0;
     const before = secretProviderCalls(fixture.workCounter);

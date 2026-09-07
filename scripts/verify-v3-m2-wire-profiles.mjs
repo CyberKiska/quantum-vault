@@ -9,7 +9,7 @@ import { buildV3M2SealedCarrierContextKats } from './generate-v3-m2-sealed-conte
 import { readJsonStrict } from './lib/strict-json.mjs';
 
 const PROFILE_SHA3_512 =
-  '240d024cf312163dc50aef96f7756c27ff8f785f6d8b63a17ee872086c310af915371073d28799843976af6e305201070e1421c35d485daf5f0a7658eb1637ac';
+  'a8302058e1f84cdae613ed21f094d7bb60918b0f3754760f67e47ebced967331bec45245062d21da1ba35f4b5a27c6107b4b971665206223ad7a82b8cab23acf';
 const QVCL_RECORD_READERS_SHA3_512 =
   '019864645c71f97088b72dc60eaf17949e9bb3909dfa81d2a3e60cc39a064eefffbf27d6e6cb781c31b6166b7f411bc0048d8840f91dc4358f03b7e0415371b9';
 const QVCL_TRAVERSAL_SHA3_512 =
@@ -19,15 +19,16 @@ const QVFR_STANDALONE_VALIDATION_SHA3_512 = 'ec24db961327159be4662b02a2c3a91497e
 const QVIC_STAGE9_FAILURE_PRECEDENCE_SHA3_512 = 'f4bec02fb7b8f3814050466d334b87582e16d8be9fb0707d6833493366f867d88ace504d1c81fc243c017b07323f54f6e5c72765bbb0b3c48998526cad3f4b0e';
 const QVIC_STAGE9_JOIN_ORDER_SHA3_512 =
   'd6c2dc4f931f07fd5b544684780f6eca03cd5ae88f18ff36c43cb4156d9c78f1db48a3393ce1553cfd589618c2c18d8a36cca9e36c277f37a04cc2b5d0771546';
-const RECOVERY_EXECUTION_SHA3_512 = 'c0b716150b64bbf9b2a6e489c6855782b8aa2c26bc811030436e37bf2b1c3cdfcd2e94d4c6aed78d917a5c0728883c73df09918e833fa37b705a6755343bd861';
+const RECOVERY_EXECUTION_SHA3_512 = 'fbc85b3b10e1493ed467040a5d0a471fa0c888b035746847eac1644f9a19c7acbaff35e897503968b1fe69c6ad930409cfc9f6edfb8b093fc1f138ff87dc3112';
 const QVCS_KEY_TRIAL_SHA3_512 =
   '7e61afcc8f60f5bc42b23b219d5d77ff86b54ba04c554aefeb5f6f8621aed1721ec801a27e79f00b15dc790f9ce6bde1cc8bc0d7a1f90c644b9e3bed256a4eeb';
 const QVCS_STREAMING_SHA3_512 =
   '97a2250020879f1823c23d2f4a579c13a48f85746377d216608795cfbc9ab2055d6791190737ffd090b390a9cdfa50d41e380940f979523f473a8b8378064183';
 const RESULT_TAXONOMY_SHA3_512 =
-  'c55c4309e0c69a81c1261e99c2eee01cde41a3d9d6d12727afcf6387be45dfdef092105bb14f4ead37384f7893f7a9d396d3b6caebf8769895f7a7c404ddb2ae';
+  'a320d2b0f82d2ed75ba5ce57d3b907465c23828fc107227bd50b6779a50a532650b23efb6d45dab2c8ddad975c803421c163cc466433b404339550ae719a36f9';
 const FAILURE_ORDER_SHA3_512 =
-  'd2e12713ec2d62501a7102521b4089fdda13cb49ee88ce73568428dcd3207944519745236102d64c32ad06683f3d72126a2219d780ec941ce872dacb8ca78307';
+  '77c6669dc1e7c632da48bec79ea79434ff77e4a7720a414d08f2f0e5d29a8fbe11347bcf54a33e86e1ff96435c225b3c48b332d85f867ac92eb4d98068dec220';
+const RECOVERY_INTENT_SCHEMA_SHA3_512 = '007e30c9b2d5b1f7a91bbfe3d9f64344a1fd34adb73fe099ac7ad414a13f833803a0853ba1ffa242b10c93199e2a97bfcc7feb5705465341c57d3fd6279f3910';
 const MIB = 1_048_576;
 const MAX_PAYLOAD_FRAME = 17_181_311_000;
 const QVCL_RECORD_READER_ORDER = Object.freeze([
@@ -945,7 +946,11 @@ function verifyRecoveryExecution(profile, localSpoolKats, providerRegistry) {
   const origin = recovery.originAnchorPolicy;
   assert(origin.evaluationStage === 10
     && origin.personalLocalInput.includes('non-artifact deployment-local input')
-    && origin.personalLocalInput.includes('exactly one expectedStateRef')
+    && origin.personalLocalInput.includes('exactly one expectedCohortRef')
+    && origin.portableInput.maximumBytes === 4096
+    && origin.portableInput.encoding === 'RFC8785-canonical-UTF8-JSON'
+    && origin.portableInput.forbidden.includes('expectedStateRef')
+    && origin.localResult.anchoredStateRef === 'derived-from-identity-checked-cohort-stateRef'
     && origin.missingOrMismatchResult === 'unanchored'
     && origin.effect.includes('not counted for reconstruction')
     && origin.effect.includes('cannot enter stage 11')
@@ -1251,6 +1256,7 @@ export function verifyV3M2WireProfiles({
   providerRegistry,
   profile,
   representationSchema,
+  recoveryIntentSchema,
   reviewPhase,
   sealedContextKats,
 }) {
@@ -1259,6 +1265,8 @@ export function verifyV3M2WireProfiles({
     && mathematicsKats.status === 'proposed-disabled-reference-vectors-not-independent-evidence',
   'M2 mathematics corpus must remain proposed-disabled reference-only evidence');
   assert(reviewPhase.phase === 'm1-exploratory', 'M2 profile verification must not promote the review phase');
+  assert(recoveryIntentSchema && canonicalSha3_512(recoveryIntentSchema)
+    === RECOVERY_INTENT_SCHEMA_SHA3_512, 'M2 RecoveryIntent schema contract mismatch');
   verifyRepresentation(profile, representationSchema);
   verifyShamir(profile, mathematicsKats);
   verifyErasure(profile, mathematicsKats);
@@ -1316,6 +1324,7 @@ export async function runV3M2WireProfileCheck({ rootDir } = {}) {
     providerRegistry: await read('docs/schema/v3/registry/provider-operations.json'),
     profile: await read('docs/schema/v3/m2/wire-profiles.json'),
     representationSchema: await read('docs/schema/v3/preimage-sources/representation-manifest-source.schema.json'),
+    recoveryIntentSchema: await read('docs/schema/v3/m2/recovery-intent.schema.json'),
     reviewPhase: await read('docs/schema/v3/registry/review-phase.json'),
     sealedContextKats: await read('docs/schema/corpus/v3/m2/sealed-carrier-contexts.kat.json'),
   });

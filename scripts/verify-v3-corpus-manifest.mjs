@@ -37,6 +37,13 @@ const M2_PROVIDER_PREFLIGHT_KAT_PATH = 'docs/schema/corpus/v3/m2/provider-prefli
 const M2_SEALED_CONTEXT_KAT_PATH = 'docs/schema/corpus/v3/m2/sealed-carrier-contexts.kat.json';
 const M2_BINARY_CORPORA = Object.freeze([
   {
+    count: 22,
+    format: 'quantum-vault-v3-m2-recovery-intent/v1',
+    member: 'm2RecoveryIntentCorpus',
+    path: 'docs/schema/corpus/v3/m2/recovery-intent/index.json',
+    status: 'exploratory-disabled',
+  },
+  {
     count: 4,
     format: 'quantum-vault-v3-qenc-record-kat/v1',
     member: 'm2QencRecordCorpus',

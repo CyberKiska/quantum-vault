@@ -440,6 +440,7 @@ function cryptoOperations(workCounter) {
 }
 
 export async function buildV3M2RecoveryFixture({
+  distributionNonce = '66'.repeat(32),
   entryText = 'authenticated recovery output\n',
   largeEntry = false,
   largeParityTamper = false,
@@ -633,7 +634,6 @@ export async function buildV3M2RecoveryFixture({
       recoveryCount: 2,
       source: payloadFrameBytes,
     });
-  const distributionNonce = '66'.repeat(32);
   const leaves = shares.map((share, index) => ({
     capsuleIndex: index,
     distributionNonce,
@@ -736,6 +736,7 @@ export async function buildV3M2RecoveryFixture({
     capsules: Object.freeze(capsules),
     digestProvider,
     expectedEntry: Uint8Array.from(entry),
+    expectedCohortRef: cohort.reference,
     expectedStateRef: state.reference,
     payloadFrameByteLength: payloadFrameBytes.byteLength,
     payloadOperations,

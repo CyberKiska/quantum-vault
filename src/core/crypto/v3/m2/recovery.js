@@ -1,10 +1,6 @@
+import { snapshotExploratoryV3RecoveryIntent } from './recovery-intent.js';
 import { fromHex } from '../../bytes.js';
-import {
-  V3_DIGEST_ERROR_CODES,
-  V3DigestProfileError,
-  compareV3TypedReferences,
-  validateV3TypedReference,
-} from '../digest-profile.js';
+import { compareV3TypedReferences } from '../digest-profile.js';
 import {
   V3_DISCLOSURE_PROFILE_IDS,
   evaluateV3DisclosureFloor,
@@ -83,25 +79,6 @@ function exactKeys(value, expected) {
   }
 }
 
-function stateReference(recoveryIntent) {
-  try {
-    exactKeys(recoveryIntent, ['expectedStateRef']);
-  } catch {
-    failV3M2(V3_M2_ERROR_CODES.UNANCHORED);
-  }
-  try {
-    const reference = validateV3TypedReference(recoveryIntent.expectedStateRef);
-    if (reference.objectType !== 'archive-state') failV3M2(V3_M2_ERROR_CODES.UNANCHORED);
-    return reference;
-  } catch (error) {
-    if (error instanceof V3DigestProfileError
-      && error.code === V3_DIGEST_ERROR_CODES.INVALID_REFERENCE) {
-      failV3M2(V3_M2_ERROR_CODES.UNANCHORED);
-    }
-    throw error;
-  }
-}
-
 function stateRecord(verified) {
   const records = verified.closure?.records;
   if (!Array.isArray(records)) failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
@@ -133,15 +110,18 @@ export function aggregateExploratoryV3RecoveryCapsules({
   const snapshot = Array.from(capsules);
   if (snapshot.some((capsule) => !isExploratoryV3VerifiedQvic(capsule)
     || capsule.stage9Eligible !== true)) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  const expectedStateRef = stateReference(recoveryIntent);
+  const { expectedCohortRef } = snapshotExploratoryV3RecoveryIntent(recoveryIntent);
   const anchored = [];
   for (const capsule of snapshot) {
     checkV3M2Cancellation(signal);
     const state = stateRecord(capsule);
-    if (!compareV3TypedReferences(expectedStateRef, state.reference)) {
+    // Stage 9 has checked the cohort identity and its state join. The local pin
+    // authenticates the distribution, including replacements that reuse the state.
+    if (!compareV3TypedReferences(expectedCohortRef, capsule.capsule.descriptor.cohortRef)) {
       failV3M2(V3_M2_ERROR_CODES.UNANCHORED);
     }
-    anchored.push({ capsule, profileId: profileFor(capsule), state });
+    const cohort = recordFor(capsule, expectedCohortRef);
+    anchored.push({ capsule, cohort, profileId: profileFor(capsule), state });
   }
   const eligible = [];
   let disclosureRejectedCount = 0;
@@ -161,7 +141,10 @@ export function aggregateExploratoryV3RecoveryCapsules({
     disclosureRejectedCount,
     get eligibleCapsules() { return Object.freeze(Array.from(eligible)); },
     eligibleCapsuleCount: eligible.length,
-    expectedStateRef: Object.freeze({ ...expectedStateRef }),
+    anchoredCohortRef: expectedCohortRef,
+    anchoredStateRef: Object.freeze({ ...anchored[0].cohort.value.stateRef }),
+    stateOrigin: 'bound-transitively-through-pinned-cohort',
+    distributionOrigin: 'bound-to-independent-creation-record',
     stage10Eligible: true,
   });
   let providerPreflightReceipt;
@@ -173,6 +156,29 @@ export function aggregateExploratoryV3RecoveryCapsules({
   STAGE10_PROVIDER_PREFLIGHT_RECEIPTS.set(result, providerPreflightReceipt);
   STAGE10_RESULTS.add(result);
   return result;
+}
+
+// The stage-10 result is authorized local state. Public diagnostics use this
+// allowlist, never object spreading: even sealed success must hide its references.
+export function publicExploratoryV3RecoveryAdmissionResult(stage10) {
+  if (!STAGE10_RESULTS.has(stage10)) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  return disabledV3M2Result({
+    anchored: true,
+    distributionOrigin: stage10.distributionOrigin,
+    stage10Eligible: true,
+    stateOrigin: stage10.stateOrigin,
+  });
+}
+
+export function publicExploratoryV3RecoveryAdmissionError(error, { carrierKind }) {
+  if (!(error instanceof V3M2Error) || !['qvct', 'qvcs'].includes(carrierKind)) {
+    return new V3M2Error(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const code = carrierKind === 'qvcs' && ![
+    V3_M2_ERROR_CODES.CANCELLED, V3_M2_ERROR_CODES.POLICY_INELIGIBLE,
+    V3_M2_ERROR_CODES.RESOURCE_LIMIT, V3_M2_ERROR_CODES.UNANCHORED,
+  ].includes(error.code) ? V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT : error.code;
+  return new V3M2Error(code);
 }
 
 function sameReference(left, right) {
@@ -466,7 +472,10 @@ async function requireStage11SecretWorkAuthorization({
   let authorized = false;
   try {
     authorized = await authorizeSecretWork(Object.freeze({
-      anchoredStateRef: stage10.expectedStateRef,
+      anchoredCohortRef: stage10.anchoredCohortRef,
+      anchoredStateRef: stage10.anchoredStateRef,
+      stateOrigin: stage10.stateOrigin,
+      distributionOrigin: stage10.distributionOrigin,
       eligibleCapsuleCount,
       fragmentRecoveryCount: context.fragmentRecoveryCount,
       shareThreshold: context.shareThreshold,
@@ -534,7 +543,10 @@ async function recoverAuthenticatedQvpl({
               authorizePlaintextRelease: async (releaseContext) => (
                 authorizePlaintextRelease(Object.freeze({
                   ...releaseContext,
-                  anchoredStateRef: stage10.expectedStateRef,
+                  anchoredCohortRef: stage10.anchoredCohortRef,
+                  anchoredStateRef: stage10.anchoredStateRef,
+                  stateOrigin: stage10.stateOrigin,
+                  distributionOrigin: stage10.distributionOrigin,
                   disclosureFloorEvaluated: true,
                 }))
               ),
@@ -938,7 +950,10 @@ async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal
                     releaseAuthorized = await authorizePlaintextRelease(Object.freeze({
                       aggregateEntryBytes:
                         releaseContext.representation.metrics.aggregateEntryBytes,
-                      anchoredStateRef: stage10.expectedStateRef,
+                      anchoredCohortRef: stage10.anchoredCohortRef,
+                      anchoredStateRef: stage10.anchoredStateRef,
+                      stateOrigin: stage10.stateOrigin,
+                      distributionOrigin: stage10.distributionOrigin,
                       disclosureFloorEvaluated: true,
                       entryCount: releaseContext.representation.metrics.entryCount,
                       payloadAuthenticated: true,
@@ -1001,7 +1016,10 @@ async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal
                       authorizePublication: (releaseContext) => (
                         authorizePlaintextRelease(Object.freeze({
                           ...releaseContext,
-                          anchoredStateRef: stage10.expectedStateRef,
+                          anchoredCohortRef: stage10.anchoredCohortRef,
+                          anchoredStateRef: stage10.anchoredStateRef,
+                          stateOrigin: stage10.stateOrigin,
+                          distributionOrigin: stage10.distributionOrigin,
                           disclosureFloorEvaluated: true,
                           payloadAuthenticated: true,
                           stage11Complete: true,
