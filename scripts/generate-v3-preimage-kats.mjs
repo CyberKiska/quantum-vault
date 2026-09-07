@@ -207,12 +207,11 @@ function recoveryClosureSource() {
     { reference: ref('custody-cohort', 'c1'), role: 'cohort' },
     { reference: ref('envelope', 'c2'), role: 'envelope' },
     { reference: ref('recovery-route', 'c3'), role: 'recovery-route' },
-    { reference: ref('representation-manifest', 'c4'), role: 'representation-manifest' },
     { reference: ref('archive-state', 'c5'), role: 'state' },
   ];
   return {
     archiveId: '11'.repeat(32),
-    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1',
+    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v2',
     dependencies: sortReferences(roots.map((root) => structuredClone(root.reference))),
     requiredRoots: roots,
     schema: 'quantum-vault-recovery-closure/v3',
@@ -266,7 +265,7 @@ function signatureInputSource() {
   };
 }
 
-function sourceCases(compositionKat, mathematicsKat) {
+function sourceCases(compositionKat, mathematicsKat, selected) {
   const payloadFrame = Buffer.from(compositionKat.expected.payloadFrameHex, 'hex');
   const envelopeFrame = Buffer.from(compositionKat.expected.envelopeFrameHex, 'hex');
   const shareBytes = Buffer.concat([
@@ -287,7 +286,8 @@ function sourceCases(compositionKat, mathematicsKat) {
       source: { envelopeFrameProfileId: 'QV-ENVELOPE-FRAME-v1' },
     }],
     ['fragmentCommitment', {
-      artifactBytes: Buffer.from(mathematicsKat.erasure.qvfr.fragments[0].frameHex, 'hex'),
+      artifactBytes: selected.has('fragmentCommitment')
+        ? Buffer.from(mathematicsKat.erasure.qvfr.fragments[0].frameHex, 'hex') : null,
       source: {
         encodedLength: 4132,
         fragmentIndex: 0,
@@ -447,20 +447,40 @@ async function bindCoreRegistry(rootDir, contract, records) {
   await writeFile(registryPath, `${JSON.stringify(registry, null, 2)}\n`);
 }
 
-export async function generateV3PreimageKats({ rootDir = process.cwd() } = {}) {
+export async function generateV3PreimageKats({
+  rootDir = process.cwd(), preimageIds = EXPECTED_PREIMAGES,
+} = {}) {
+  const selected = new Set(preimageIds);
+  assert(selected.size > 0 && selected.size === preimageIds.length
+    && preimageIds.every((id) => EXPECTED_PREIMAGES.includes(id)), 'unknown or duplicate selected preimage');
   const resolvedRoot = resolve(rootDir);
   const contract = await loadV3PreimageSourceContract({ rootDir: resolvedRoot });
   const contractSummary = summarizeV3PreimageSourceContract(contract);
   const compositionKat = JSON.parse(await readFile(resolve(resolvedRoot, 'docs/schema/corpus/v3/crypto-suite/composition.kat.json'), 'utf8'));
   const mathematicsKat = JSON.parse(await readFile(resolve(resolvedRoot, 'docs/schema/corpus/v3/m2/mathematics.kat.json'), 'utf8'));
-  const cases = sourceCases(compositionKat, mathematicsKat);
+  const cases = sourceCases(compositionKat, mathematicsKat, selected);
   assert(JSON.stringify([...cases.keys()]) === JSON.stringify(EXPECTED_PREIMAGES), 'preimage KAT source set is not the exact extractable set');
   assert(JSON.stringify([...contract.entriesById.keys()]) === JSON.stringify(EXPECTED_PREIMAGES), 'source contract extractable set differs from the KAT source set');
 
   const outputDirectory = resolve(resolvedRoot, OUTPUT_DIRECTORY);
   await mkdir(outputDirectory, { recursive: true });
   const records = [];
+  const preserved = selected.size === EXPECTED_PREIMAGES.length ? []
+    : JSON.parse(await readFile(resolve(outputDirectory, 'index.json'), 'utf8')).vectors;
   for (const preimageId of EXPECTED_PREIMAGES) {
+    if (!selected.has(preimageId)) {
+      const record = preserved.find((entry) => entry.preimageId === preimageId);
+      assert(record && record.sourceContractEntrySha3_512 === sha3_512(
+        canonicalizeJsonToBytes(contract.entriesById.get(preimageId)),
+      ), `unselected preimage ${preimageId} source contract changed`);
+      for (const [path, digest] of [[record.sourcePath, record.sourceSha3_512],
+        [record.katPath, record.katSha3_512]]) {
+        assert(sha3_512(await readFile(resolve(resolvedRoot, path))) === digest,
+          `unselected preimage ${preimageId} evidence changed`);
+      }
+      records.push(record);
+      continue;
+    }
     const sourceCase = cases.get(preimageId);
     const sourceContractEntry = contract.entriesById.get(preimageId);
     const sourceContractEntrySha3_512 = sha3_512(canonicalizeJsonToBytes(sourceContractEntry));
@@ -529,7 +549,11 @@ export async function generateV3PreimageKats({ rootDir = process.cwd() } = {}) {
 }
 
 async function main() {
-  const records = await generateV3PreimageKats();
+  const args = process.argv.slice(2);
+  assert(args.every((arg) => arg.startsWith('--preimage=')), 'expected --preimage=<registered-id>');
+  const records = await generateV3PreimageKats(args.length === 0 ? {} : {
+    preimageIds: args.map((arg) => arg.slice('--preimage='.length)),
+  });
   for (const record of records) {
     console.log(`${record.preimageId} ${record.expectedDigestValue} ${record.katSha3_512}`);
   }

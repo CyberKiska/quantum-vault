@@ -440,8 +440,10 @@ function cryptoOperations(workCounter) {
 }
 
 export async function buildV3M2RecoveryFixture({
+  entryText = 'authenticated recovery output\n',
   largeEntry = false,
   largeParityTamper = false,
+  manifestCommitmentTamper,
   payloadTagTamper = false,
   qvrpByteLength,
   qvrpEntryTamper = false,
@@ -480,7 +482,7 @@ export async function buildV3M2RecoveryFixture({
     entry?.fill(0);
     entry = streamedEntry
       ? new Uint8Array(targetEntryLength).fill(0x5a)
-      : text.encode('authenticated recovery output\n');
+      : text.encode(entryText);
     manifest = {
       entries: [{
         digest: streamedEntry
@@ -528,12 +530,15 @@ export async function buildV3M2RecoveryFixture({
     bytes: representationBytes,
     digestProvider,
   });
+  const substitutedManifestRef = { ...representation.reference, digestValue: 'ab'.repeat(64) };
+  const payloadManifestRef = ['payload', 'both'].includes(manifestCommitmentTamper)
+    ? substitutedManifestRef : representation.reference;
   const payloadFrameBytes = streamedEntry
     ? buildLargePayloadFrame({
       archiveId,
       dek,
       plaintext: qvrpPlaintext,
-      representationRootRef: representation.reference,
+      representationRootRef: payloadManifestRef,
     })
     : (await encryptExploratoryV3Payload({
       archiveId,
@@ -542,7 +547,7 @@ export async function buildV3M2RecoveryFixture({
       operations: payloadOperations,
       payloadDomain: new Uint8Array(32).fill(0x44),
       plaintext: qvrpPlaintext,
-      representationRootRef: representation.reference,
+      representationRootRef: payloadManifestRef,
     })).frameBytes;
   if (payloadTagTamper) payloadFrameBytes[payloadFrameBytes.byteLength - 1] ^= 1;
   const payloadForPackage = streamedEntry
@@ -601,7 +606,8 @@ export async function buildV3M2RecoveryFixture({
     operatingProfileId: 'QV-OPERATING-PERSONAL-BACKUP-v1',
     payloadRef: payloadForPackage.reference,
     publicDescriptionRef: null,
-    representationManifestRef: representation.reference,
+    representationManifestRef: ['state', 'both'].includes(manifestCommitmentTamper)
+      ? substitutedManifestRef : representation.reference,
     representationProfileId: 'QV-PRIVATE-REPRESENTATION-v1',
     schema: 'quantum-vault-archive-state/v3',
     version: 3,
@@ -677,19 +683,17 @@ export async function buildV3M2RecoveryFixture({
     { bytes: cohortBytes, reference: cohort.reference },
     { bytes: envelopeFrameBytes, reference: envelope.reference },
     { bytes: routeBytes, reference: route.reference },
-    { bytes: representationBytes, reference: representation.reference },
   ].sort((left, right) => referenceKey(left.reference) < referenceKey(right.reference) ? -1 : 1);
   const inventory = records.map(({ reference }) => reference);
   const roots = [
     { reference: cohort.reference, role: 'cohort' },
     { reference: envelope.reference, role: 'envelope' },
     { reference: route.reference, role: 'recovery-route' },
-    { reference: representation.reference, role: 'representation-manifest' },
     { reference: state.reference, role: 'state' },
   ];
   const closureBytes = canonicalizeJsonToBytes({
     archiveId,
-    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1',
+    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v2',
     dependencies: inventory,
     requiredRoots: roots,
     schema: 'quantum-vault-recovery-closure/v3',

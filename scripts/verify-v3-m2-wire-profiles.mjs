@@ -9,25 +9,25 @@ import { buildV3M2SealedCarrierContextKats } from './generate-v3-m2-sealed-conte
 import { readJsonStrict } from './lib/strict-json.mjs';
 
 const PROFILE_SHA3_512 =
-  '0c21a32aa2a01f3afab58ae282454e3f75f31dd3a6620a47b41a547940730d2f57154f09175d8d58d945dda04476c289f576d41f37fcffb1eadd47f3c785c080';
+  '240d024cf312163dc50aef96f7756c27ff8f785f6d8b63a17ee872086c310af915371073d28799843976af6e305201070e1421c35d485daf5f0a7658eb1637ac';
 const QVCL_RECORD_READERS_SHA3_512 =
-  '979b7c6b3bd3b4bde43b12a10404322be16537699ff2d8b25e9ea9602554a5450ebd4fb5194ef6fe8faff873d1ed8d57818bcaa2791563047d8b3906e7688fc9';
+  '019864645c71f97088b72dc60eaf17949e9bb3909dfa81d2a3e60cc39a064eefffbf27d6e6cb781c31b6166b7f411bc0048d8840f91dc4358f03b7e0415371b9';
 const QVCL_TRAVERSAL_SHA3_512 =
-  'a7fa809155b9ae4b47560bbd41f039fc5e23f6bb2381c5345ef62d8fcb992ff817a91cc3f3c1a34da277cc15fc399f2051f0eb4995a72e0cd46bbe7954308b46';
+  'f0d2a517d5fefcc93dae4d16204259a0b00f2bb97d4f8deb9e702aaff4a64c2d140ea1eb4dc0d0eed8af7485cd3846e24165d62e2e7355e5f6ea5c6304d18d9e';
 const REPRESENTATION_PATH_PROFILE_SHA3_512 = 'b5d847a54c35c860e08007836234c7cefbc5d9927a9b31ef6fb4ca0799870a4b122d1e4fb8feafe11eaa9cfab0ec7cfb7338df8914db90e46157bbfbd409ab3d';
 const QVFR_STANDALONE_VALIDATION_SHA3_512 = 'ec24db961327159be4662b02a2c3a91497e106bac926630e641683b2de4daeb62bfab55e286a6b14e07fa078d2d17a127c8b7333231973c2c0ae576ebac08dce';
 const QVIC_STAGE9_FAILURE_PRECEDENCE_SHA3_512 = 'f4bec02fb7b8f3814050466d334b87582e16d8be9fb0707d6833493366f867d88ace504d1c81fc243c017b07323f54f6e5c72765bbb0b3c48998526cad3f4b0e';
 const QVIC_STAGE9_JOIN_ORDER_SHA3_512 =
-  'fb37491d9fe5089d64422a098b8e650f3eeec2a286f2f3e112f6d75e1fbd54cefc8cdd45b5194a97a5a28135b9257f2ddc961ce9ce65466626712907386c9428';
-const RECOVERY_EXECUTION_SHA3_512 = '8b9d835e5f409fa1dbd54e261b3febe2a05ad14b2190a4bd33294bd9e377be54b98bed252124caa677f2494a3f15c025ae62a7cce5c1e5895e73851e4aa820a6';
+  'd6c2dc4f931f07fd5b544684780f6eca03cd5ae88f18ff36c43cb4156d9c78f1db48a3393ce1553cfd589618c2c18d8a36cca9e36c277f37a04cc2b5d0771546';
+const RECOVERY_EXECUTION_SHA3_512 = 'c0b716150b64bbf9b2a6e489c6855782b8aa2c26bc811030436e37bf2b1c3cdfcd2e94d4c6aed78d917a5c0728883c73df09918e833fa37b705a6755343bd861';
 const QVCS_KEY_TRIAL_SHA3_512 =
   '7e61afcc8f60f5bc42b23b219d5d77ff86b54ba04c554aefeb5f6f8621aed1721ec801a27e79f00b15dc790f9ce6bde1cc8bc0d7a1f90c644b9e3bed256a4eeb';
 const QVCS_STREAMING_SHA3_512 =
   '97a2250020879f1823c23d2f4a579c13a48f85746377d216608795cfbc9ab2055d6791190737ffd090b390a9cdfa50d41e380940f979523f473a8b8378064183';
 const RESULT_TAXONOMY_SHA3_512 =
-  '5da1396c8e1487f4ca87a36f197989907e0b294095dcbebf76edd9948c731f932b7093ab752545b47d1cb9113a789a7213bcf8a53aac118fc229fb9a65f65e96';
+  'c55c4309e0c69a81c1261e99c2eee01cde41a3d9d6d12727afcf6387be45dfdef092105bb14f4ead37384f7893f7a9d396d3b6caebf8769895f7a7c404ddb2ae';
 const FAILURE_ORDER_SHA3_512 =
-  '902dc52c492651a8afa47b92b8f8d69d31229bbfb605b5e22ef4237af677366518d7cb46f1d08f1d24c15e98eff15936f1229be56801534bb871b619bb540333';
+  'd2e12713ec2d62501a7102521b4089fdda13cb49ee88ce73568428dcd3207944519745236102d64c32ad06683f3d72126a2219d780ec941ce872dacb8ca78307';
 const MIB = 1_048_576;
 const MAX_PAYLOAD_FRAME = 17_181_311_000;
 const QVCL_RECORD_READER_ORDER = Object.freeze([
@@ -38,7 +38,6 @@ const QVCL_RECORD_READER_ORDER = Object.freeze([
   'participant-set',
   'public-description',
   'recovery-route',
-  'representation-manifest',
 ]);
 const QVCL_TRAVERSAL_KEYS = Object.freeze([
   'closureProfileId',
@@ -150,7 +149,7 @@ const QVIC_STAGE9_SUBCHECK_RESULTS = Object.freeze([
   ['context-mismatch'],
   ['context-mismatch'],
   ['context-mismatch'],
-  ['context-mismatch', 'context-mismatch'],
+  ['context-mismatch'],
   ['context-mismatch', 'context-mismatch'],
   Array(6).fill('context-mismatch'),
   Array(4).fill('context-mismatch'),
@@ -170,7 +169,7 @@ const STAGE11_SUBCHECK_RESULTS = Object.freeze([
   ['slot-authentication-failed'],
   ['slot-authentication-failed'],
   ['payload-authentication-failed'],
-  ['payload-authentication-failed', 'resource-limit', 'format-invalid', 'fixity-failed', 'fixity-failed', 'fixity-failed', 'staging-failed'],
+  ['payload-authentication-failed', 'resource-limit', 'format-invalid', 'fixity-failed', 'fixity-failed', 'staging-failed'],
 ]);
 const STAGE11_NAMES = Object.freeze([
   'same-context-aggregation-and-deduplication',
@@ -420,7 +419,7 @@ function verifyShamir(profile, kats) {
     && shamir.dealer.honestDealerSelfCheck.includes('authenticate the complete canonical slot-set tag')
     && shamir.dealer.honestDealerSelfCheck.includes('authenticate every QVPL record')
     && shamir.dealer.honestDealerSelfCheck.includes('strictly parse the complete QVRP')
-    && shamir.dealer.honestDealerSelfCheck.includes('QVRP-to-QVCL manifest joins')
+    && shamir.dealer.honestDealerSelfCheck.includes('sole internal QVRP manifest commitment to payload-header and state joins')
     && shamir.dealer.honestDealerSelfCheck.includes('rolls back the complete creation transaction before any output commit')
     && shamir.dealer.selfCheckClaim.includes('not a malicious-dealer proof or VSS'),
   'QVSH honest-dealer end-to-end self-check contract mismatch');
@@ -719,7 +718,7 @@ function verifyClosureAndCapsule(profile, descriptorSchema, merkleLeafSchema, pr
   assert(canonicalSha3_512(capsule.stage9JoinOrder) === QVIC_STAGE9_JOIN_ORDER_SHA3_512,
   'QVIC stage-9 join order mismatch');
   assert(capsule.stage9JoinOrder[9].subchecks[0].rule.includes('QVPL does not yet exist')
-    && capsule.stage9JoinOrder[10].subchecks[1].rule.includes('QVRP is not authenticated or inspected')
+    && capsule.stage9JoinOrder[10].subchecks[0].rule.includes('QVRP is not authenticated or inspected')
     && capsule.stage9JoinOrder[11].subchecks[0].rule.includes('already rejected duplicate route slots')
     && capsule.stage9JoinOrder[13].subchecks[3].rule.includes('QVCT has no QVSP')
     && capsule.stage9JoinOrder[17].subchecks[0].rule.includes('state-rebind is reserved')
@@ -1014,8 +1013,8 @@ function verifyRecoveryExecution(profile, localSpoolKats, providerRegistry) {
     && stage11[8].subchecks[0].rule.includes('tee each authenticated plaintext byte simultaneously')
     && stage11[8].subchecks[0].rule.includes('raw QVPL SHA3-512 equality')
     && stage11[8].subchecks[4].rule.includes('payloadHeader.representationRootRef')
-    && stage11[8].subchecks[5].rule.includes('byte-identical to the exact QVCL representation-manifest record bytes')
-    && stage11[8].subchecks[6].failureResult === 'staging-failed'
+    && stage11[8].subchecks[4].rule.includes('independently bound state.representationManifestRef')
+    && stage11[8].subchecks[5].failureResult === 'staging-failed'
     && stage11[8].successEffect.includes('only stage 12 restore policy'),
   'M2 QVRP validation and staging schedule mismatch');
 

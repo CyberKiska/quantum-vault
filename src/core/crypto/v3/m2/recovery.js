@@ -495,7 +495,6 @@ async function recoverAuthenticatedQvpl({
   let envelopeFrame;
   let payload;
   let recoverySecret;
-  let representationBytes;
   try {
     try {
       payload = readExploratoryV3PayloadFrame({ bytes: qvplBytes, digestProvider, signal });
@@ -517,18 +516,12 @@ async function recoverAuthenticatedQvpl({
     const roots = rootsFor(first);
     const envelopeRef = roots.get('envelope');
     envelopeFrame = rawRecordFor(first, envelopeRef, signal)?.bytes;
-    representationBytes = rawRecordFor(
-      first,
-      context.representationManifestRef,
-      signal,
-    )?.bytes;
     const envelope = recordFor(first, envelopeRef)?.value;
     const matching = envelope?.manifest?.slots?.filter((slot) => (
       slot.slotKind === 'threshold-recovery'
         && sameReference(slot.recoveryRouteRef, context.recoveryRouteRef)
     ));
     if (!(envelopeFrame instanceof Uint8Array)
-      || !(representationBytes instanceof Uint8Array)
       || matching?.length !== 1) failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
     let qvrp;
     try {
@@ -558,16 +551,11 @@ async function recoverAuthenticatedQvpl({
               signal,
               validateRepresentation: (plaintext) => {
                 qvrp = readExploratoryV3Qvrp({ bytes: plaintext, digestProvider, signal });
-                let manifestBytes;
-                try {
-                  manifestBytes = qvrp.manifestBytes;
-                  if (!sameReference(qvrp.representationReference,
-                    context.representationManifestRef)
-                    || !bytesEqual(manifestBytes, representationBytes, signal)) {
-                    return Object.freeze({ valid: false });
-                  }
-                  return Object.freeze({ result: qvrp, valid: true });
-                } finally { manifestBytes?.fill(0); }
+                return Object.freeze({
+                  result: qvrp,
+                  valid: sameReference(qvrp.representationReference,
+                    context.representationManifestRef),
+                });
               },
             });
           } catch (error) { mapPayload(error); }
@@ -582,7 +570,6 @@ async function recoverAuthenticatedQvpl({
   } finally {
     envelopeFrame?.fill(0);
     recoverySecret?.fill(0);
-    representationBytes?.fill(0);
   }
 }
 
@@ -943,22 +930,10 @@ async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal
               failV3M2(V3_M2_ERROR_CODES.SLOT_AUTHENTICATION_FAILED);
             }
 
-            const acquireExpectedManifest = () => {
-              const bytes = rawRecordFor(
-                first,
-                context.representationManifestRef,
-                signal,
-              )?.bytes;
-              if (!(bytes instanceof Uint8Array)) {
-                failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
-              }
-              return bytes;
-            };
             try {
               if (smallPayload) {
                 let releaseAuthorized = false;
                 return await withExploratoryV3AuthenticatedPayloadSource({
-                  acquireExpectedManifest,
                   authorizePlaintextRelease: async (releaseContext) => {
                     releaseAuthorized = await authorizePlaintextRelease(Object.freeze({
                       aggregateEntryBytes:
@@ -1009,7 +984,7 @@ async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal
                   let qvrpSourceBinding;
                   let representationBytes;
                   try {
-                    representationBytes = acquireExpectedManifest();
+                    representationBytes = payloadContext.validatedManifestBytes;
                     qvrpSourceBinding =
                       payloadContext.validatedQvrpSpoolSourceBindingSha3_512;
                     const originalCommit = stage12PublicationOperations.commit;

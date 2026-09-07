@@ -153,18 +153,16 @@ async function fixtures() {
   const inventory = [
     reference('archive-state', 0x11), reference('custody-cohort', 0x22),
     reference('envelope', 0x33), reference('recovery-route', 0x44),
-    reference('representation-manifest', 0x55),
   ];
   const roots = [
     { reference: inventory[1], role: 'cohort' },
     { reference: inventory[2], role: 'envelope' },
     { reference: inventory[3], role: 'recovery-route' },
-    { reference: inventory[4], role: 'representation-manifest' },
     { reference: inventory[0], role: 'state' },
   ];
   const closure = canonicalizeJsonToBytes({
     archiveId: '66'.repeat(32),
-    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1',
+    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v2',
     dependencies: inventory,
     requiredRoots: roots,
     schema: 'quantum-vault-recovery-closure/v3',
@@ -291,7 +289,7 @@ async function graphSources() {
   };
 }
 
-function buildGraph({ digestProvider, sources, extra = false, missing = false }) {
+function buildGraph({ digestProvider, sources, extra = false, missing = false, injectedPrivateRecord }) {
   const routeBytes = canonicalizeJsonToBytes(sources.route);
   const route = readExploratoryV3RecoveryRoute({ bytes: routeBytes, digestProvider });
   const representationBytes = canonicalizeJsonToBytes(sources.representation);
@@ -333,8 +331,12 @@ function buildGraph({ digestProvider, sources, extra = false, missing = false })
     { bytes: cohortBytes, reference: cohort.reference },
     { bytes: envelopeBytes, reference: envelope.reference },
     { bytes: routeBytes, reference: route.reference },
-    { bytes: representationBytes, reference: representation.reference },
   ];
+  if (injectedPrivateRecord === 'representation-manifest') {
+    records.push({ bytes: representationBytes, reference: representation.reference });
+  } else if (injectedPrivateRecord === 'representation-entry') {
+    records.push({ bytes: Uint8Array.of(0), reference: sources.representation.entries[0].digest });
+  }
   if (extra) {
     const bytes = canonicalizeJsonToBytes({
       description: null,
@@ -353,12 +355,11 @@ function buildGraph({ digestProvider, sources, extra = false, missing = false })
     { reference: cohort.reference, role: 'cohort' },
     { reference: envelope.reference, role: 'envelope' },
     { reference: route.reference, role: 'recovery-route' },
-    { reference: representation.reference, role: 'representation-manifest' },
     { reference: state.reference, role: 'state' },
   ];
   const closure = canonicalizeJsonToBytes({
     archiveId: stateValue.archiveId,
-    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1',
+    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v2',
     dependencies: inventory,
     requiredRoots: roots,
     schema: 'quantum-vault-recovery-closure/v3',
@@ -398,12 +399,20 @@ async function graphFixtures() {
   if (replacement.byteLength !== length) throw new Error('substitution changed record geometry');
   substituted.set(replacement, offset);
   return [
-    ['five-root-dag.qvcl', positive.bytes, 'positive', null, 5],
-    ['identity-substitution.qvcl', substituted, 'negative', 'fixity-failed', 5],
+    ['four-root-dag.qvcl', positive.bytes, 'positive', null, 4],
+    // Preserve the dated five-root bytes solely as an obsolete-profile rejection vector.
+    ['five-root-dag.qvcl', new Uint8Array(await readFile(`${GRAPH_OUTPUT}/five-root-dag.qvcl`)),
+      'negative', 'format-invalid', 0],
+    ...['representation-manifest', 'representation-entry'].map((injectedPrivateRecord) => [
+      `injected-${injectedPrivateRecord}.qvcl`,
+      buildGraph({ digestProvider, sources, injectedPrivateRecord }).bytes,
+      'negative', 'format-invalid', 0,
+    ]),
+    ['identity-substitution.qvcl', substituted, 'negative', 'fixity-failed', 4],
     ['unreachable-inventory.qvcl', buildGraph({ digestProvider, sources, extra: true }).bytes,
-      'negative', 'fixity-failed', 6],
-    ['missing-registered-record.qvcl', buildGraph({ digestProvider, sources, missing: true }).bytes,
       'negative', 'fixity-failed', 5],
+    ['missing-registered-record.qvcl', buildGraph({ digestProvider, sources, missing: true }).bytes,
+      'negative', 'fixity-failed', 4],
   ];
 }
 
@@ -493,19 +502,17 @@ async function joinedCapsuleFixture() {
     { bytes: cohortBytes, reference: cohort.reference },
     { bytes: envelopeBytes, reference: envelope.reference },
     { bytes: routeBytes, reference: route.reference },
-    { bytes: representationBytes, reference: representation.reference },
   ].sort((left, right) => referenceKey(left.reference) < referenceKey(right.reference) ? -1 : 1);
   const inventory = records.map(({ reference: value }) => value);
   const roots = [
     { reference: cohort.reference, role: 'cohort' },
     { reference: envelope.reference, role: 'envelope' },
     { reference: route.reference, role: 'recovery-route' },
-    { reference: representation.reference, role: 'representation-manifest' },
     { reference: state.reference, role: 'state' },
   ];
   const closure = canonicalizeJsonToBytes({
     archiveId: stateValue.archiveId,
-    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1',
+    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v2',
     dependencies: inventory,
     requiredRoots: roots,
     schema: 'quantum-vault-recovery-closure/v3',
@@ -545,11 +552,11 @@ async function joinedCapsuleFixture() {
   const wrongShare = structuredClone(descriptorValue);
   wrongShare.merkleLeaf.shareDigest.digestValue = 'ef'.repeat(64);
   return [
-    ['personal-three-leaf.qvic', positive, 'positive', null, 31],
+    ['personal-three-leaf.qvic', positive, 'positive', null, 30],
     ['cohort-join.qvic', encodeQvic(canonicalizeJsonToBytes(wrongCohort),
       shares[0].bytes, qvcl, fragmentBytes), 'negative', 'context-mismatch', 5],
     ['share-commitment.qvic', encodeQvic(canonicalizeJsonToBytes(wrongShare),
-      shares[0].bytes, qvcl, fragmentBytes), 'negative', 'fixity-failed', 29],
+      shares[0].bytes, qvcl, fragmentBytes), 'negative', 'fixity-failed', 28],
   ];
 }
 

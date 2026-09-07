@@ -804,3 +804,26 @@ test('all nine formerly residual preimages reject structural substitution or cha
   const substitutedRequest = extract('signatureRequestMatchingDigest', request);
   assert.notEqual(substitutedRequest.digestValue, originalRequest.digestValue);
 });
+
+
+test('closure source extraction rejects private inventory and the obsolete profile', async () => {
+  const { source } = JSON.parse(await readFile(
+    'docs/schema/corpus/v3/preimages/closureCommitment.source.json', 'utf8',
+  ));
+  const extract = (value) => extractV3PreimageSource({
+    contract, preimageId: 'closureCommitment', sourceBytes: jsonBytes(value),
+  });
+  assert.equal(source.requiredRoots.length, 4);
+  assert.doesNotThrow(() => extract(source));
+  for (const objectType of ['representation-manifest', 'representation-entry']) {
+    const injected = structuredClone(source);
+    injected.dependencies.push({
+      digestAlgorithm: 'QV-DIGEST-SHA3-512-v1', digestValue: 'ab'.repeat(64), objectType,
+    });
+    injected.dependencies.sort((a, b) => a.objectType < b.objectType ? -1 : 1);
+    assert.throws(() => extract(injected), /cannot inventory.*private representation objects/);
+  }
+  assert.throws(() => extract({ ...source,
+    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1',
+  }));
+});

@@ -809,7 +809,6 @@ export async function withExploratoryV3AuthenticatedPayload({
 }
 
 export async function withExploratoryV3AuthenticatedPayloadSource({
-  acquireExpectedManifest,
   authorizePlaintextRelease,
   consume,
   dek,
@@ -823,8 +822,7 @@ export async function withExploratoryV3AuthenticatedPayloadSource({
 }) {
   checkCancelled(signal);
   requireBytes(dek, 32);
-  if (typeof acquireExpectedManifest !== 'function'
-    || typeof authorizePlaintextRelease !== 'function'
+  if (typeof authorizePlaintextRelease !== 'function'
     || typeof consume !== 'function'
     || !isExploratoryV3PayloadFrameSource(parsedPayload)
     || parsedPayload.header.plaintextLength > V3_PAYLOAD_IN_MEMORY_DEVELOPMENT_MAXIMUM_BYTES
@@ -946,7 +944,6 @@ export async function withExploratoryV3AuthenticatedPayloadSource({
     sink = createExploratoryV3QvrpValidationSink({
       digestProvider,
       metadataOnly: {
-        acquireExpectedManifest,
         expectedRepresentationReference,
         onControlBuffered: releaseBufferedQvrpControl,
         onControlRebuilt: holdRebuiltQvrpControl,
@@ -1166,6 +1163,7 @@ export async function withExploratoryV3TwoPassAuthenticatedPayloadSpool({
       qvrpValidated: true,
       representationReference: qvrp.representationReference,
       sourceIdentityRevalidated: true,
+      get validatedManifestBytes() { return qvrp.manifestBytes; },
       get validatedQvrpSpoolSourceBindingSha3_512() {
         return Uint8Array.from(consumeSourceBinding);
       },

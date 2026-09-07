@@ -18,7 +18,7 @@ import {
 export const V3_RECOVERY_CLOSURE_SCHEMA = 'quantum-vault-recovery-closure/v3';
 export const V3_RECOVERY_CLOSURE_VERSION = 3;
 export const V3_RECOVERY_CLOSURE_PROFILE =
-  'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1';
+  'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v2';
 export const V3_RECOVERY_CLOSURE_MAXIMUM_DEPENDENCIES = 4_096;
 
 const REQUIRED_FIELDS = Object.freeze([
@@ -34,7 +34,6 @@ const REQUIRED_ROOT_TYPES = Object.freeze({
   cohort: 'custody-cohort',
   envelope: 'envelope',
   'recovery-route': 'recovery-route',
-  'representation-manifest': 'representation-manifest',
   state: 'archive-state',
 });
 const REQUIRED_ROOT_ROLES = Object.freeze(Object.keys(REQUIRED_ROOT_TYPES).sort());
@@ -66,7 +65,8 @@ function validateDependencies(dependencies) {
   let previous = null;
   for (const dependency of dependencies) {
     const normalized = requireV3TypedReference(dependency, dependency?.objectType);
-    if (normalized.objectType === 'recovery-closure') {
+    if (['archive-package-snapshot', 'recovery-closure',
+      'representation-manifest', 'representation-entry'].includes(normalized.objectType)) {
       failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.RELATIONSHIP_INVALID);
     }
     const key = referenceKey(normalized);

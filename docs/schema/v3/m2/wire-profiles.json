@@ -177,7 +177,7 @@
       "polynomialPerSecretByte": "p_b(z)=s_b XOR sum(d=1..threshold-1, a_b_d * z^d)",
       "coefficientSampling": "every a_b_d is independently uniform over all 256 field elements including zero",
       "coefficientReuseAcrossBytesOrCohorts": "forbidden",
-      "honestDealerSelfCheck": "before output commit, recompute every QVSH directly from the retained recovery secret and coefficient matrix, reconstruct from the lowest threshold coordinates, constant-time compare all 32 recovered bytes with the retained secret, and evaluate and compare the reconstructed interpolant at every remaining coordinate; reconstruct the exact padded QVPL source from the lowest recoveryCount produced QVFR bodies, require its virtual tail to be zero, compare its first originalLength bytes with the retained exact QVPL frame, re-encode that reconstructed source and compare every produced QVFR in increasing fragmentIndex; then open the unique threshold slot, authenticate the complete canonical slot-set tag, authenticate every QVPL record, strictly parse the complete QVRP, recompute every representation-entry identity and the representation-manifest identity, and require the exact payload archive representation envelope state closure and QVRP-to-QVCL manifest joins; any mismatch aborts and rolls back the complete creation transaction before any output commit",
+      "honestDealerSelfCheck": "before output commit, recompute every QVSH directly from the retained recovery secret and coefficient matrix, reconstruct from the lowest threshold coordinates, constant-time compare all 32 recovered bytes with the retained secret, and evaluate and compare the reconstructed interpolant at every remaining coordinate; reconstruct the exact padded QVPL source from the lowest recoveryCount produced QVFR bodies, require its virtual tail to be zero, compare its first originalLength bytes with the retained exact QVPL frame, re-encode that reconstructed source and compare every produced QVFR in increasing fragmentIndex; then open the unique threshold slot, authenticate the complete canonical slot-set tag, authenticate every QVPL record, strictly parse the complete QVRP, recompute every representation-entry identity and the representation-manifest identity, and require the exact payload archive representation envelope state closure and sole internal QVRP manifest commitment to payload-header and state joins; any mismatch aborts and rolls back the complete creation transaction before any output commit",
       "selfCheckClaim": "detects implementation and transaction faults in an honest local dealer only; it is not a malicious-dealer proof or VSS"
     },
     "wire": {
@@ -331,7 +331,7 @@
       "for each snapshot.inventory reference in order: UINT64_BE(objectLength) || exactObjectBytes[objectLength]"
     ],
     "packageRules": {
-      "closureProfileId": "QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1",
+      "closureProfileId": "QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v2",
       "closureControlObject": {
         "encoding": "strict-utf8-rfc8785-exact-bytes",
         "schemaPath": "docs/schema/v3/preimage-sources/recovery-closure-source.schema.json",
@@ -420,22 +420,15 @@
           "identityPurposeId": "recovery-route-id/v1",
           "preimageId": "recoveryRouteId",
           "referencePaths": []
-        },
-        {
-          "objectType": "representation-manifest",
-          "encoding": "strict-utf8-rfc8785-exact-bytes",
-          "schemaPath": "docs/schema/v3/preimage-sources/representation-manifest-source.schema.json",
-          "semanticValidator": { "registryPath": "docs/schema/v3/preimage-sources/registry.json", "preimageId": "representationManifestRef", "semanticValidatorId": "representation-manifest-v1", "entrySha3_512": "c6cd4db8411470461c19726232a2942587d29ca90011595998b31e82bf8e14f96f9ea7fde271efd21af76666ac3a1545e221ecc36edf122929f4ed59200c65c5" },
-          "identityPurposeId": "representation-manifest-commitment/v1",
-          "preimageId": "representationManifestRef",
-          "referencePaths": ["/entries/*/digest"]
         }
       ],
       "referenceExtraction": "after exact registered semantic validation, visit only each reader's listed JSON-pointer-like paths: a literal member selects exactly that closed-schema member, ? skips only exact null, and * visits array indices from zero upward; envelope /manifest/slots/* uses its record-specific referenceTraversal and interleaves each ML-KEM slot acceptance reference before recipient reference; encountering a typed-reference-shaped object at an unlisted path, an unlisted record objectType, a missing required selected member, or a path/reference-type mismatch is context-mismatch before graph traversal; extracted references are deduplicated only by exact typedReferenceSortKey after their first ordered occurrence and a repeated edge has no second traversal effect",
       "closureIncludedInInventory": false,
       "forbiddenDependencyObjectTypes": [
         "archive-package-snapshot",
-        "recovery-closure"
+        "recovery-closure",
+        "representation-entry",
+        "representation-manifest"
       ],
       "allowedNonPackageTerminals": [
         {
@@ -443,15 +436,15 @@
           "location": "type-and-location eligibility only at stage 9; exact material is reconstructed authenticated and identity-checked at stage 11"
         },
         {
-          "objectType": "representation-entry",
-          "location": "type-and-location eligibility only at stage 9; exact material is authenticated and identity-checked in the QVRP stream at stage 11"
+          "objectType": "representation-manifest",
+          "location": "only archive-state /representationManifestRef; authenticate the state identity and exact typed SHA3-512 reference now, resolve no manifest bytes or entry references; at stage 11 compare the sole internal QVRP manifest commitment with this state reference and the authenticated payload header"
         },
         {
           "objectType": "public-key",
           "location": "typed-reference-only recovery terminal that never requires packaged or stage-11 bytes; key bytes are not needed to open the threshold slot, and absence establishes no key existence identity ownership authority or approval claim"
         }
       ],
-      "transitiveRule": "orient every inventory edge from the referencing record to its referenced dependency; require each of the five closure.requiredRoots to be an inventory vertex and seed breadth-first traversal only from those roots in rootRoleOrdering; for each visited record enqueue referenced inventory vertices in typedReferenceOrdering, validate nonpackage terminals only for registered object type and declared location eligibility without requiring bytes or treating them as inventory vertices, and visit each inventory identity once; after traversal require visitedInventory exactly equals snapshot.inventory exactly equals closure.dependencies, so any unvisited inventory record is fixity-failed; run Kahn topological sorting over the same complete inventory edge set with the zero-indegree queue in typedReferenceOrdering and require every inventory vertex to be emitted, otherwise context-mismatch cycle; multiple incoming references to one identity are permitted; no subset search or network lookup is permitted",
+      "transitiveRule": "orient every inventory edge from the referencing record to its referenced dependency; require each of the four closure.requiredRoots to be an inventory vertex and seed breadth-first traversal only from those roots in rootRoleOrdering; for each visited record enqueue referenced inventory vertices in typedReferenceOrdering, validate nonpackage terminals only for registered object type and declared location eligibility without requiring bytes or treating them as inventory vertices, and visit each inventory identity once; after traversal require visitedInventory exactly equals snapshot.inventory exactly equals closure.dependencies, so any unvisited inventory record is fixity-failed; run Kahn topological sorting over the same complete inventory edge set with the zero-indegree queue in typedReferenceOrdering and require every inventory vertex to be emitted, otherwise context-mismatch cycle; multiple incoming references to one identity are permitted; no subset search or network lookup is permitted",
       "networkMutableLatestAndLocalTrustPins": "forbidden"
     },
     "limits": {
@@ -531,7 +524,7 @@
       {
         "order": 3,
         "subchecks": [
-          { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require closure.requiredRoots roles to be exactly cohort envelope recovery-route representation-manifest state in rootRoleOrdering" },
+          { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require closure.requiredRoots roles to be exactly cohort envelope recovery-route state in rootRoleOrdering" },
           { "suborder": 2, "kind": "authenticated-reference-equality", "failureResult": "context-mismatch", "rule": "require snapshot.criticalRoots to be byte-identical to closure.requiredRoots" }
         ]
       },
@@ -564,7 +557,7 @@
       {
         "order": 8,
         "subchecks": [
-          { "suborder": 1, "kind": "authenticated-reference-equality", "failureResult": "context-mismatch", "rule": "require requiredRoots[representation-manifest].reference = state.representationManifestRef = the already identity-authenticated QVCL representation-manifest record reference" }
+          { "suborder": 1, "kind": "authenticated-reference-equality", "failureResult": "context-mismatch", "rule": "require the identity-authenticated state representationManifestRef to be the exact typed representation-manifest terminal extracted only from archive-state /representationManifestRef; no manifest or representation-entry is an inventory record or required root" }
         ]
       },
       {
@@ -582,8 +575,7 @@
       {
         "order": 11,
         "subchecks": [
-          { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require state.representationProfileId = QV-PRIVATE-REPRESENTATION-v1" },
-          { "suborder": 2, "kind": "authenticated-reference-equality", "failureResult": "context-mismatch", "rule": "require state.representationManifestRef = requiredRoots[representation-manifest].reference = the already identity-authenticated QVCL representation-manifest record reference; QVRP is not authenticated or inspected at stage 9" }
+          { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require state.representationProfileId = QV-PRIVATE-REPRESENTATION-v1; QVRP is not authenticated or inspected at stage 9" }
         ]
       },
       {
@@ -801,7 +793,7 @@
           { "suborder": 4, "failureResult": "context-mismatch", "rule": "require the exact parsed QVPL frame byte length through exact EOF to equal the identical authenticated QVFR originalLength fixed at stage11 order 1" },
           { "suborder": 5, "failureResult": "fixity-failed", "rule": "recompute payload-id/v1 from the exact complete QVPL frame and require equality with both state.payloadRef and envelope.manifest.payloadRef" },
           { "suborder": 6, "failureResult": "context-mismatch", "rule": "require payloadHeader.archiveId = closure.archiveId = state.archiveId = envelope.manifest.archiveId" },
-          { "suborder": 7, "failureResult": "context-mismatch", "rule": "require payloadHeader.representationRootRef = state.representationManifestRef = the already identity-authenticated QVCL representation-manifest record reference" }
+          { "suborder": 7, "failureResult": "context-mismatch", "rule": "require payloadHeader.representationRootRef = the identity-authenticated state.representationManifestRef deferred terminal" }
         ],
         "successEffect": "payload framing identity archive and representation context are fixed before recovery-secret reconstruction or payload decryption; retain only the same encrypted QVPL spool and validated nonsecret framing metadata"
       },
@@ -858,9 +850,8 @@
           { "suborder": 2, "failureResult": "resource-limit", "rule": "preflight QVRP total control entry count per-entry and aggregate bounds with checked arithmetic before allocation narrowing path materialization or consumer work" },
           { "suborder": 3, "failureResult": "format-invalid", "rule": "strictly parse exact QVRP header canonical closed manifest path and media rules entry framing lengths order and exact EOF including exact and ASCII-fold ancestor-descendant rejection" },
           { "suborder": 4, "failureResult": "fixity-failed", "rule": "recompute every representation-entry-id/v1 from each exact streamed entry byte string and require equality with the corresponding canonical manifest entry reference" },
-          { "suborder": 5, "failureResult": "fixity-failed", "rule": "recompute representation-manifest-commitment/v1 from the exact canonical QVRP manifest and require equality with payloadHeader.representationRootRef state.representationManifestRef and the QVCL representation-manifest record reference" },
-          { "suborder": 6, "failureResult": "fixity-failed", "rule": "require the exact canonical QVRP manifest bytes to be byte-identical to the exact QVCL representation-manifest record bytes even when typed references compare equal" },
-          { "suborder": 7, "failureResult": "staging-failed", "rule": "for QVRP above 8388608 bytes require the simultaneous tee to have produced exactly ceil(qvrpLength/1048576) authenticated spool records and mark that spool eligible only after subchecks 1 through 6 and source SHA3-512 equality succeed; any spool error discards it rolls back and invokes no external consumer" }
+          { "suborder": 5, "failureResult": "fixity-failed", "rule": "recompute representation-manifest-commitment/v1 from the exact canonical QVRP manifest and require equality with both the authenticated payloadHeader.representationRootRef and the independently bound state.representationManifestRef; the sole manifest and its fresh secret salt exist only inside QVRP" },
+          { "suborder": 6, "failureResult": "staging-failed", "rule": "for QVRP above 8388608 bytes require the simultaneous tee to have produced exactly ceil(qvrpLength/1048576) authenticated spool records and mark that spool eligible only after subchecks 1 through 6 and source SHA3-512 equality succeed; any spool error discards it rolls back and invokes no external consumer" }
         ],
         "successEffect": "at most 8388608 validated QVRP bytes remain in non-release memory; larger validated QVRP exists only in the authenticated ciphertext spool; only stage 12 restore policy may decrypt directly into and commit exclusive no-follow final files"
       }
@@ -1150,7 +1141,7 @@
       { "family": "QVPL", "condition": "stage11 order 4 checked bound structural suite identity or authenticated header-context failure", "result": "resource-limit then format-invalid then unsupported-suite then fixity-failed then context-mismatch in exact suborder" },
       { "family": "threshold-slot-and-slot-set", "condition": "post-preflight KMAC or AES-KW exception invalid output integrity failure or slot-set tag mismatch", "result": "slot-authentication-failed with no fallback retry or accepted DEK" },
       { "family": "QVPL-payload-records", "condition": "post-preflight payload KMAC or AES-GCM exception invalid output or tag mismatch", "result": "payload-authentication-failed with fail-fast record counts no fallback and no plaintext release" },
-      { "family": "QVRP-authenticated-plaintext", "condition": "resource format entry-identity manifest-identity or exact-QVCL-manifest-byte failure in stage11 order 9", "result": "resource-limit then format-invalid then fixity-failed in exact suborder" },
+      { "family": "QVRP-authenticated-plaintext", "condition": "resource format entry-identity manifest-identity or payload-header/state commitment failure in stage11 order 9", "result": "resource-limit then format-invalid then fixity-failed in exact suborder" },
       { "family": "local-rollback-staging", "condition": "post-preflight local CSPRNG AES-GCM filesystem I/O tag source-binding or cleanup failure while creating reading validating or deleting an ephemeralRollbackSpool", "result": "staging-failed internally and publicly for QVCT with no fallback or release; QVCS publicly coarsens this internal class to locked-or-corrupt; explicit cancellation and checked resource limits retain their global classes" },
       { "family": "QVCT", "condition": "otherwise valid transparent capsule is below the state-bound disclosure floor", "result": "policy-ineligible and capsule is not counted" },
       { "family": "QVCT-QVCS-origin", "condition": "no independent local RecoveryIntent expectedStateRef pin or adopted deployment-local governance root matches the authenticated state", "result": "origin lane unanchored; inspect or quarantine only and do not enter stage 11 or release plaintext" },
@@ -1173,7 +1164,7 @@
     { "stage": 8, "name": "sealed-plaintext", "rule": "for QVCS validate prelude equality true inner length exact padding class streamed zero padding and QVSP binding grammar; QVCT has no QVSP and skips this stage without synthetic bytes" },
     { "stage": 9, "name": "capsule-closure-membership", "rule": "for each capsule execute innerCapsule.stage9FailurePrecedence then every stage9JoinOrder subcheck in exact order; stage 9 uses only authenticated per-capsule records references semantic fields QVSH QVFR commitments and Merkle proof and never reconstructs QVPL authenticates payload records or parses QVRP" },
     { "stage": 10, "name": "origin-and-disclosure-policy", "rule": "first apply recoveryExecution.originAnchorPolicy to the authenticated state and return unanchored without counting any capsule on absence or mismatch; only after origin is anchored apply the state-bound disclosure floor before counting the capsule or allowing reconstruction" },
-    { "stage": 11, "name": "reconstruction", "rule": "execute recoveryExecution.stage11Order exactly from 1 through 9 including fragment-before-share coverage lowest-k QVFR reconstruction QVPL preflight/identity/context before Shamir lowest-t QVSH reconstruction unique threshold-slot open complete slot-set authentication all-record payload authentication and exact QVRP/QVCL manifest closure" },
+    { "stage": 11, "name": "reconstruction", "rule": "execute recoveryExecution.stage11Order exactly from 1 through 9 including fragment-before-share coverage lowest-k QVFR reconstruction QVPL preflight/identity/context before Shamir lowest-t QVSH reconstruction unique threshold-slot open complete slot-set authentication all-record payload authentication and sole internal QVRP manifest commitment to payload-header/state joins" },
     { "stage": 12, "name": "release", "rule": "after every prior result succeeds apply restore policy; for bounded memory write validated bytes only through an explicit exclusive no-follow atomic no-overwrite consumer, and for a QVRP spool decrypt exactly ceil(qvrpLength/1048576) authenticated local records directly into that still-uncommitted transaction while reparsing framing; after exact EOF and every output validates close and delete the source spool and wipe its key before atomically committing final output; any validation or required cleanup failure leaves output uncommitted, wipes, rolls back, and deletes or quarantines the encrypted spool" }
   ],
   "crossLanguageEvidence": {
@@ -1193,13 +1184,13 @@
       "QVFR-all-extra-increasing-order-complete-body-compare-work-formula-and-practical-runtime-cap",
       "QVCL-single-root-set-and-maximum-bounded-transitive-package",
       "QVCL-every-closed-record-reader-reference-path-diamond-DAG-and-ordered-topological-traversal",
-      "QVCL-five-root-seeded-record-to-dependency-BFS-complete-visited-set-Kahn-edge-set-and-per-slot-interleaved-reference-order",
+      "QVCL-four-root-seeded-record-to-dependency-BFS-complete-visited-set-Kahn-edge-set-and-per-slot-interleaved-reference-order",
       "QVCL-exact-1048588-byte-QVEN-record-accepted-and-1048589-rejected",
       "QVCL-every-record-reader-preimage-source-registry-entry-semantic-validator-and-SHA3-512-pin",
       "QVIC-transparent-exact-bytes-and-opened-sealed-inner-byte-equality",
       "QVIC-every-stage9-precondition-order-subcheck-failure-result-and-personal-participant-QVCT-QVCS-branch",
       "recovery-stage11-all-nine-orders-fragment-before-share-coverage-QVPL-before-Shamir-and-exact-provider-call-counters",
-      "recovery-QVPL-archive-representation-and-payload-reference-joins-plus-QVRP-QVCL-exact-manifest-byte-equality",
+      "recovery-QVPL-archive-representation-and-payload-reference-joins-plus-sole-internal-QVRP-manifest-commitment-to-payload-header-and-state",
       "recovery-local-anchor-before-disclosure-counting-and-unanchored-inspect-only-result",
       "recovery-ephemeral-QVFR-reconstructed-QVPL-and-QVRP-spool-record-context-purpose-specific-limits-order3-order4-order8-order9-call-count-cleanup-and-no-raw-plaintext-temp",
       "recovery-local-spool-QVHF-AAD-AES-256-GCM-encrypt-decrypt-exact-cross-language-KAT-with-public-nonsecret-test-constants",
@@ -1219,6 +1210,8 @@
       "QVSH-zero-duplicate-coordinate-wrong-profile-length-mixed-cohort-and-early-middle-late-inconsistent-extra-share-with-identical-full-work-counters",
       "QVFR-wrong-0x11b-field-transposed-matrix-index-equals-n-index255-with-n-below255-k0-k1-k-equals-n-n0-n1-n2-blockCount-minus1-plus1-nonzero-tail-mixed-payload-and-early-middle-late-inconsistent-extra-fragment-with-identical-full-work-counters",
       "QVCL-missing-extra-unvisited-duplicate-cyclic-network-mutable-location-swapped-and-unresolved-inventory-reference",
+      "QVCL-obsolete-five-root-profile-including-authenticated-QVCS-and-injected-representation-manifest-or-entry-inventory-rejection",
+      "QVCL-missing-null-wrong-type-profile-encoding-or-path-deferred-manifest-terminal-and-QVPL-state-internal-manifest-commitment-substitution",
       "QVCL-unlisted-reader-unlisted-reference-path-wrong-record-encoding-semantic-validator-entry-digest-and-reader-identity-purpose-substitution",
       "QVCL-QVEN-record-exact-1048588-boundary-and-1048589-resource-limit",
       "QVIC-every-stage9-precondition-and-order-suborder-result-substitution-plus-simultaneous-identity-and-context-failure-precedence",
@@ -1236,6 +1229,8 @@
       "one-under-each-resource-bound-and-one-over-each-resource-bound"
     ],
     "creatorQualificationAndRuntimeFaultInjection": [
+      "open one real QVCT and one ML-KEM/AES-GCM QVCS below threshold for equal-size low-entropy guesses; inspect serialized bytes, exact root/inventory sets, extraction trace and every exposed result channel for private manifest fields and entry digests without payload work",
+      "exercise complete-edge cycle rejection with an explicitly synthetic colliding identity provider; this tests the graph guard and is not a cryptographically valid cyclic archive or shared primitive vector",
       "instrument the representation creator random source and prove exact 32-octet requests, short or failed output rejection, no production deterministic-injection surface, and same-transaction duplicate-salt collision rejection; standalone artifact readers never infer CSPRNG provenance or reject an otherwise valid manifest merely because another artifact has the same salt",
       "pin an expected ordered-edge trace for envelope payload-first then per-slot acceptance-before-recipient-or-route extraction, root-seeded breadth-first traversal, and Kahn queue order; a wrong implementation trace is a conformance failure over the same positive bytes, not an alternate malformed artifact byte string",
       "inject stage-5 preflight and every post-preflight threshold payload local-spool and sealed provider exception and require the exact no-fallback internal and public classes",

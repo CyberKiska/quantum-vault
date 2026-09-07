@@ -832,7 +832,7 @@ async function verifyParsedQvic({
     closure.qvcl.snapshot.reference,
   ), V3_M2_ERROR_CODES.FIXITY_FAILED);
   checked(3, 1, JSON.stringify([...roots.keys()]) === JSON.stringify([
-    'cohort', 'envelope', 'recovery-route', 'representation-manifest', 'state',
+    'cohort', 'envelope', 'recovery-route', 'state',
   ]));
   checked(3, 2, JSON.stringify(closure.qvcl.closure.value.requiredRoots)
     === JSON.stringify(closure.qvcl.snapshot.value.criticalRoots));
@@ -841,7 +841,6 @@ async function verifyParsedQvic({
   const stateRecord = recordFor(closure, roots.get('state'));
   const routeRecord = recordFor(closure, roots.get('recovery-route'));
   const envelopeRecord = recordFor(closure, roots.get('envelope'));
-  const representationRecord = recordFor(closure, roots.get('representation-manifest'));
   checked(4, 1, sameReference(roots.get('cohort'), descriptor.cohortRef)
     && cohortRecord?.reference.objectType === 'custody-cohort');
   const cohort = cohortRecord.value;
@@ -858,10 +857,12 @@ async function verifyParsedQvic({
   checked(7, 1, sameReference(roots.get('envelope'), state.envelopeRef)
     && envelopeRecord?.reference.objectType === 'envelope');
   checked(7, 2, state.cryptoSuiteId === envelope.manifest.cryptoSuiteId);
-  checked(8, 1, sameReference(
-    roots.get('representation-manifest'),
-    state.representationManifestRef,
-  ) && representationRecord?.reference.objectType === 'representation-manifest');
+  checked(8, 1, closure.extractionTrace.some((edge) => (
+    sameReference(edge.source, stateRecord.reference)
+      && edge.path === '/representationManifestRef'
+      && sameReference(edge.target, state.representationManifestRef)
+      && edge.target.objectType === 'representation-manifest'
+  )));
   checked(9, 1, [
     closure.qvcl.closure.value.archiveId,
     state.archiveId,
@@ -871,8 +872,6 @@ async function verifyParsedQvic({
   ].every((archiveId) => archiveId === state.archiveId));
   checked(10, 1, sameReference(state.payloadRef, envelope.manifest.payloadRef));
   checked(11, 1, state.representationProfileId === 'QV-PRIVATE-REPRESENTATION-v1');
-  checked(11, 2, sameReference(state.representationManifestRef,
-    roots.get('representation-manifest')));
 
   const matchingSlots = envelope.manifest.slots.filter((slot) => (
     slot.slotKind === 'threshold-recovery'

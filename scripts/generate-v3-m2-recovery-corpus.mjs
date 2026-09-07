@@ -24,6 +24,24 @@ const positive = await writeFamily('positive', {});
 const slotTag = await writeFamily('slot-tag-tamper', { slotTagTamper: true });
 const payloadTag = await writeFamily('payload-tag-tamper', { payloadTagTamper: true });
 const qvrpEntry = await writeFamily('qvrp-entry-tamper', { qvrpEntryTamper: true });
+const commitmentCases = [];
+for (const manifestCommitmentTamper of ['payload', 'state', 'both']) {
+  const { files, fixture } = await writeFamily(`manifest-${manifestCommitmentTamper}`, {
+    manifestCommitmentTamper,
+  });
+  commitmentCases.push({
+    capsules: files,
+    expectedPlaintextCallbackCount: 0,
+    expectedProviderWorkCount: manifestCommitmentTamper === 'both' ? 8 : 0,
+    expectedWorkCount: manifestCommitmentTamper === 'both' ? 24_592 : 24_576,
+    expectedStateRef: fixture.expectedStateRef,
+    firstFailingStage: 11,
+    firstFailingSuborder: manifestCommitmentTamper === 'both' ? 9 : 4,
+    id: `manifest-${manifestCommitmentTamper}-commitment-substitution`,
+    outcome: 'negative',
+    publicErrorClass: 'fixity-failed',
+  });
+}
 const index = {
   allocationCeilingBytes: 1_048_576,
   corpus: 'quantum-vault-v3-m2-recovery-pipeline/v1',
@@ -34,6 +52,7 @@ const index = {
   shareThreshold: 2,
   status: 'exploratory-disabled',
   vectors: [
+    ...commitmentCases,
     {
       capsules: positive.files,
       expectedPlaintextCallbackCount: 1,

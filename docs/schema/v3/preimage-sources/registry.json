@@ -61,9 +61,9 @@
         "kind": "fixed-schema",
         "maximumJsonBytes": 1048576,
         "schemaBundlePath": "docs/schema/v3/preimage-sources/recovery-closure-source.schema.json",
-        "schemaSha3_512": "9e4394530781dfc0368b301dddbd3d0a929bee9dde2d3325a0e234c5d426fc26322555d411c818f228d57ead445cf0ec594bcb42eb982e9e308e6784c31b3257"
+        "schemaSha3_512": "4d22b8d0a78a55fb24716deb69df7c203bff0bfba1ca752a5b610f23d88637fcaadaeecd45ceaad497186ac9923562e52acd78d97019bd4c7971c3754aee84de"
       },
-      "semanticValidator": "recovery-closure-v1",
+      "semanticValidator": "recovery-closure-v2",
       "fields": [
         { "id": 1, "type": "CANONICAL_JCS", "source": { "kind": "canonical-source-object" } }
       ]

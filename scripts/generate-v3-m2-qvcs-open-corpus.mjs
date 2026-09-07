@@ -165,6 +165,9 @@ const definitions = [
   ['positive.qvcs', positive, 'positive', null, null],
   ['key-check-tamper.qvcs', keyCheckTamper, 'negative', 6, 'locked-or-corrupt'],
   ['record-tag-tamper.qvcs', recordTagTamper, 'negative', 7, 'locked-or-corrupt'],
+  ['obsolete-closure-profile.qvcs', new Uint8Array(await readFile(
+    `${OUTPUT}/obsolete-closure-profile.qvcs`,
+  )), 'negative', 9, 'locked-or-corrupt'],
 ];
 await mkdir(OUTPUT, { recursive: true });
 const vectors = [];

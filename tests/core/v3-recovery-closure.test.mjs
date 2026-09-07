@@ -67,8 +67,8 @@ test('RecoveryClosure reader matches the source-derived SHA3-512 identity KAT', 
     digestValue: kat.expectedDigestValue,
     objectType: 'recovery-closure',
   });
-  assert.equal(result.dependencyCount, 5);
-  assert.equal(result.requiredRootCount, 5);
+  assert.equal(result.dependencyCount, 4);
+  assert.equal(result.requiredRootCount, 4);
 });
 
 test('RecoveryClosure validates only the structural descriptor and makes no restore claim', () => {
@@ -115,7 +115,7 @@ test('RecoveryClosure requires sorted unique non-descendant dependencies', () =>
   );
 });
 
-test('RecoveryClosure requires the exact five sorted role/type roots in dependencies', () => {
+test('RecoveryClosure requires the exact four sorted role/type roots in dependencies', () => {
   const reordered = cloneClosure();
   reordered.requiredRoots.reverse();
   assert.throws(
@@ -148,7 +148,7 @@ test('RecoveryClosure requires the exact five sorted role/type roots in dependen
 test('RecoveryClosure enforces exact schema, profile, archive identifier, and closed members', () => {
   for (const mutate of [
     (value) => { value.schema = 'quantum-vault-recovery-closure/v4'; },
-    (value) => { value.closureProfileId = 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v2'; },
+    (value) => { value.closureProfileId = 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1'; },
     (value) => { value.archiveId = 'A'.repeat(64); },
     (value) => { value.untrustedStatus = 'approved'; },
     (value) => { value.requiredRoots[0].label = 'cohort'; },

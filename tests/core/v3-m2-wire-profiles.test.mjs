@@ -58,7 +58,7 @@ test('M2 wire profile verifier rejects gate, field, field-polynomial, and resour
     [(value) => { value.profile.innerCapsule.stage9FailurePrecedence[1].failureResult = 'context-mismatch'; }, /stage-9 failure precedence mismatch/],
     [(value) => { value.profile.recoveryExecution.stage11Order[1].subchecks.reverse(); }, /stage-11 subcheck order/],
     [(value) => { value.profile.recoveryExecution.stage11Order[1].simultaneousFailureRule = 'before any provider call'; }, /fragment-before-share coverage order mismatch/],
-    [(value) => { value.profile.recoveryExecution.stage11Order[8].subchecks[6].failureResult = 'payload-authentication-failed'; }, /stage-11 subcheck order/],
+    [(value) => { value.profile.recoveryExecution.stage11Order[8].subchecks[5].failureResult = 'payload-authentication-failed'; }, /stage-11 subcheck order/],
     [(value) => { value.profile.recoveryExecution.providerPreflight.randomizedProbeRule = 'compare fresh randomized outputs with a fixed expected value'; }, /provider-preflight contract mismatch/],
     [(value) => { value.profile.recoveryExecution.ephemeralRollbackSpool.aadContext.fields[1].exactBytes = 63; }, /local-spool QVHF context descriptor mismatch/],
     [(value) => { value.profile.recoveryExecution.ephemeralRollbackSpool.filesystem = 'use a temporary file'; }, /authenticated rollback-spool contract mismatch/],

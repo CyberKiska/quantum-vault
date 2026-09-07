@@ -78,7 +78,9 @@ before(async () => {
   };
 });
 
-function buildGraph({ extraPublicDescription = false, missingPublicDescription = false } = {}) {
+function buildGraph({
+  extraPublicDescription = false, injectedPrivateRecord, missingPublicDescription = false,
+} = {}) {
   const routeValue = structuredClone(sources.route);
   const routeBytes = canonicalizeJsonToBytes(routeValue);
   const route = readExploratoryV3RecoveryRoute({ bytes: routeBytes, digestProvider });
@@ -121,8 +123,12 @@ function buildGraph({ extraPublicDescription = false, missingPublicDescription =
     { bytes: cohortBytes, reference: cohort.reference },
     { bytes: envelopeBytes, reference: envelope.reference },
     { bytes: routeBytes, reference: route.reference },
-    { bytes: representationBytes, reference: representation.reference },
   ];
+  if (injectedPrivateRecord === 'representation-manifest') {
+    records.push({ bytes: representationBytes, reference: representation.reference });
+  } else if (injectedPrivateRecord === 'representation-entry') {
+    records.push({ bytes: Uint8Array.of(0), reference: sources.representation.entries[0].digest });
+  }
   if (extraPublicDescription) {
     const bytes = canonicalizeJsonToBytes({
       description: null,
@@ -141,12 +147,11 @@ function buildGraph({ extraPublicDescription = false, missingPublicDescription =
     { reference: cohort.reference, role: 'cohort' },
     { reference: envelope.reference, role: 'envelope' },
     { reference: route.reference, role: 'recovery-route' },
-    { reference: representation.reference, role: 'representation-manifest' },
     { reference: state.reference, role: 'state' },
   ];
   const closureBytes = canonicalizeJsonToBytes({
     archiveId: stateValue.archiveId,
-    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1',
+    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v2',
     dependencies: inventory,
     requiredRoots: roots,
     schema: 'quantum-vault-recovery-closure/v3',
@@ -164,7 +169,7 @@ function buildGraph({ extraPublicDescription = false, missingPublicDescription =
   return { bytes: carrier(closureBytes, snapshotBytes, records), records };
 }
 
-test('QVCL authenticates every inventory identity and closes the five-root offline DAG', () => {
+test('QVCL authenticates every inventory identity and closes the four-root offline DAG', () => {
   const fixture = buildGraph();
   const verified = verifyExploratoryV3Qvcl({
     bytes: fixture.bytes,
@@ -173,20 +178,58 @@ test('QVCL authenticates every inventory identity and closes the five-root offli
   assert.equal(verified.inventoryRecordsSemanticallyValidated, true);
   assert.equal(verified.inventoryIdentityEvaluated, true);
   assert.equal(verified.graphClosureEvaluated, true);
-  assert.equal(verified.recordCount, 5);
-  assert.equal(verified.breadthFirstTrace.length, 5);
-  assert.equal(verified.topologicalTrace.length, 5);
+  assert.equal(verified.recordCount, 4);
+  assert.equal(verified.breadthFirstTrace.length, 4);
+  assert.equal(verified.topologicalTrace.length, 4);
   assert.deepEqual(
     verified.extractionTrace.map(({ path }) => path),
     [
       '/envelopeRef', '/payloadRef', '/representationManifestRef',
       '/recoveryRouteRef', '/stateRef',
       '/manifest/payloadRef', '/manifest/slots/0/recoveryRouteRef',
-      '/entries/0/digest', '/entries/1/digest',
     ],
   );
   assert.equal(verified.operationallyEnabled, false);
   assert.equal(verified.plaintextReleaseEnabled, false);
+});
+
+test('QVCL rejects private manifest and entry inventory records before parsing their contents', () => {
+  for (const injectedPrivateRecord of ['representation-manifest', 'representation-entry']) {
+    const fixture = buildGraph({ injectedPrivateRecord });
+    assert.throws(() => verifyExploratoryV3Qvcl({ bytes: fixture.bytes, digestProvider }),
+      m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+  }
+});
+
+test('QVCL requires the manifest terminal only at the closed state reference path', () => {
+  const fixture = buildGraph();
+  const view = new DataView(fixture.bytes.buffer);
+  const closureEnd = 28 + view.getUint32(8, false);
+  const snapshotEnd = closureEnd + view.getUint32(12, false);
+  const closureBytes = fixture.bytes.slice(28, closureEnd);
+  const snapshotBytes = fixture.bytes.slice(closureEnd, snapshotEnd);
+  for (const mutate of [
+    (state) => { delete state.representationManifestRef; },
+    (state) => { state.representationManifestRef = null; },
+    (state) => { state.representationManifestRef.objectType = 'representation-entry'; },
+    (state) => { state.representationManifestRef.digestAlgorithm = 'SHA3-512'; },
+    (state) => { state.representationManifestRef.digestValue = 'AB'.repeat(64); },
+    (state) => { state.publicDescriptionRef = state.representationManifestRef; },
+    (state) => {
+      state.otherManifestRef = state.representationManifestRef;
+      delete state.representationManifestRef;
+    },
+  ]) {
+    const records = fixture.records.map((record) => {
+      if (record.reference.objectType !== 'archive-state') return record;
+      const state = JSON.parse(new TextDecoder().decode(record.bytes));
+      mutate(state);
+      return { ...record, bytes: canonicalizeJsonToBytes(state) };
+    });
+    assert.throws(() => verifyExploratoryV3Qvcl({
+      bytes: carrier(closureBytes, snapshotBytes, records), digestProvider,
+    }), m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+  }
 });
 
 test('QVCL phase precedence rejects valid-byte identity substitution before graph joins', () => {
@@ -210,7 +253,7 @@ test('QVCL phase precedence rejects valid-byte identity substitution before grap
   const vector = {
     allocationCeilingBytes: 8 * 1024 * 1024,
     expectedSecretProviderCallCount: 0,
-    expectedWorkCount: 5,
+    expectedWorkCount: 4,
     firstFailingStage: 9,
     plaintextCallbackCount: 0,
     publicErrorClass: 'fixity-failed',
@@ -228,7 +271,7 @@ test('QVCL phase precedence rejects valid-byte identity substitution before grap
 test('QVCL rejects both unreachable inventory baggage and unresolved registered records', () => {
   const vectors = [
     { fixture: buildGraph({ extraPublicDescription: true }), expectedWorkCount: 6 },
-    { fixture: buildGraph({ missingPublicDescription: true }), expectedWorkCount: 5 },
+    { fixture: buildGraph({ missingPublicDescription: true }), expectedWorkCount: 4 },
   ];
   for (const { fixture, expectedWorkCount } of vectors) {
     const metadata = {
@@ -280,7 +323,8 @@ test('JavaScript consumes the immutable QVCL graph corpus with pinned work metad
     assert.equal(createHash('sha3-512').update(bytes).digest('hex'), vector.sha3_512);
     assert.equal(vector.expectedSecretProviderCallCount, 0);
     assert.equal(vector.plaintextCallbackCount, 0);
-    assert.ok(vector.expectedWorkCount >= 5);
+    assert.ok(vector.publicErrorClass === 'format-invalid'
+      ? vector.expectedWorkCount === 0 : vector.expectedWorkCount >= 4);
     const run = () => verifyExploratoryV3Qvcl({ bytes, digestProvider });
     if (vector.outcome === 'positive') {
       const verified = run();
@@ -291,4 +335,61 @@ test('JavaScript consumes the immutable QVCL graph corpus with pinned work metad
       assert.throws(run, m2Error(vector.publicErrorClass));
     }
   }
+});
+
+
+test('QVCL complete-edge cycle defense survives removal of the manifest branch', async () => {
+  // A content-address cycle cannot be authored with honest digests. Force a
+  // collision only in this parser/graph fault-injection test, never in a corpus
+  // vector or a cryptographic-validity claim.
+  const collisionProvider = Object.freeze({
+    ...digestProvider,
+    oneShot: () => new Uint8Array(64).fill(0x42),
+  });
+  const ref = (objectType) => ({
+    digestAlgorithm: 'QV-DIGEST-SHA3-512-v1', digestValue: '42'.repeat(64), objectType,
+  });
+  const [ceremony, participants] = await Promise.all(['ceremonyResultId', 'participantSetId']
+    .map(async (id) => JSON.parse(await readFile(`${SOURCE_ROOT}/${id}.source.json`, 'utf8')).source));
+  const values = new Map(buildGraph().records.map(({ bytes, reference }) => [
+    reference.objectType, JSON.parse(new TextDecoder().decode(
+      reference.objectType === 'envelope' ? bytes.subarray(12) : bytes,
+    )),
+  ]));
+  values.set('custody-ceremony-result', ceremony);
+  values.set('participant-set', participants);
+  values.get('custody-cohort').ceremonyResultRef = ref('custody-ceremony-result');
+  values.get('custody-cohort').participantSetRef = ref('participant-set');
+  function bindInventory(value) {
+    if (!value || typeof value !== 'object') return;
+    if (values.has(value.objectType)) value.digestValue = '42'.repeat(64);
+    else Object.values(value).forEach(bindInventory);
+  }
+  for (const value of values.values()) bindInventory(value);
+  const roots = ['cohort', 'envelope', 'recovery-route', 'state'].map((role) => ({
+    reference: ref({ cohort: 'custody-cohort', state: 'archive-state' }[role] ?? role), role,
+  }));
+  const inventory = [...values.keys()].sort().map(ref);
+  const closure = canonicalizeJsonToBytes({
+    archiveId: sources.state.archiveId, closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v2',
+    dependencies: inventory, requiredRoots: roots, schema: 'quantum-vault-recovery-closure/v3', version: 3,
+  });
+  const snapshot = canonicalizeJsonToBytes({
+    criticalRoots: roots, inventory, predecessorSnapshotRef: null,
+    schema: 'quantum-vault-archive-package-snapshot-manifest/v3',
+    snapshotProfileId: 'QV-PACKAGE-SNAPSHOT-PRE-ACCEPTANCE-v1', snapshotStage: 'pre-acceptance', version: 3,
+  });
+  const run = () => verifyExploratoryV3Qvcl({
+    bytes: carrier(closure, snapshot, inventory.map(({ objectType }) => {
+      const bytes = canonicalizeJsonToBytes(values.get(objectType));
+      return { bytes: objectType === 'envelope'
+        ? encodeExploratoryV3EnvelopeFrame({ envelopeBytes: bytes }) : bytes };
+    })),
+    digestProvider: collisionProvider,
+  });
+  assert.equal(run().topologicalTrace.length, 6);
+  ceremony.ceremonyKind = 'state-rebind';
+  ceremony.predecessorCohortRef = ref('custody-cohort');
+  ceremony.predecessorShareEpoch = 0;
+  assert.throws(run, m2Error(V3_M2_ERROR_CODES.CONTEXT_MISMATCH));
 });

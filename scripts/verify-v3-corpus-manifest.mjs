@@ -44,7 +44,7 @@ const M2_BINARY_CORPORA = Object.freeze([
     status: 'proposed-disabled-reference-vectors-not-independent-evidence',
   },
   {
-    count: 4,
+    count: 7,
     format: 'quantum-vault-v3-m2-qvcl-graph/v1',
     member: 'm2QvclGraphCorpus',
     path: 'docs/schema/corpus/v3/m2/qvcl-graph/index.json',
@@ -58,7 +58,7 @@ const M2_BINARY_CORPORA = Object.freeze([
     status: 'exploratory-disabled',
   },
   {
-    count: 3,
+    count: 4,
     format: 'quantum-vault-v3-m2-qvcs-open/v1',
     member: 'm2QvcsOpenCorpus',
     path: 'docs/schema/corpus/v3/m2/qvcs-open/index.json',
@@ -74,13 +74,13 @@ const M2_BINARY_CORPORA = Object.freeze([
     vectorCount: 1,
   },
   {
-    count: 12,
+    count: 21,
     format: 'quantum-vault-v3-m2-recovery-pipeline/v1',
     member: 'm2RecoveryPipelineCorpus',
     nestedCapsules: true,
     path: 'docs/schema/corpus/v3/m2/recovery-pipeline/index.json',
     status: 'exploratory-disabled',
-    vectorCount: 6,
+    vectorCount: 9,
   },
   {
     count: 17,

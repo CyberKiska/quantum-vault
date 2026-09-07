@@ -457,20 +457,6 @@ function parseValidationSinkManifest(state) {
     ? Uint8Array.from(decoded.canonicalBytes) : decoded.canonicalBytes;
   state.manifestBytes.fill(0);
   state.manifestBytes = undefined;
-  if (state.metadataOnly?.acquireExpectedManifest !== undefined) {
-    let expectedManifestBytes;
-    try {
-      expectedManifestBytes = state.metadataOnly.acquireExpectedManifest();
-      requireUnsharedBytes(expectedManifestBytes);
-      if (expectedManifestBytes.byteLength < 1
-        || expectedManifestBytes.byteLength > V3_QVRP_MANIFEST_MAXIMUM_BYTES
-        || !timingSafeEqual(state.canonicalManifest, expectedManifestBytes)) {
-        failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
-      }
-    } finally {
-      try { expectedManifestBytes?.fill(0); } catch { /* detached expected manifest */ }
-    }
-  }
   state.entryLengthPrefix = new Uint8Array(8);
   state.phase = 'entry-prefix';
 }
@@ -602,18 +588,15 @@ export function createExploratoryV3QvrpValidationSink({
   }
   if (metadataOnly !== undefined) {
     exactKeys(metadataOnly, [
-      'acquireExpectedManifest',
       'expectedRepresentationReference',
       'onControlBuffered',
       'onControlRebuilt',
     ]);
-    if (typeof metadataOnly.acquireExpectedManifest !== 'function'
-      || typeof metadataOnly.onControlBuffered !== 'function'
+    if (typeof metadataOnly.onControlBuffered !== 'function'
       || typeof metadataOnly.onControlRebuilt !== 'function') {
       failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
     }
     normalizedMetadataOnly = Object.freeze({
-      acquireExpectedManifest: metadataOnly.acquireExpectedManifest,
       expectedRepresentationReference: reference(
         metadataOnly.expectedRepresentationReference,
         'representation-manifest',
@@ -630,7 +613,6 @@ export function createExploratoryV3QvrpValidationSink({
       failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
     }
     normalizedMetadataOnly = Object.freeze({
-      acquireExpectedManifest: undefined,
       expectedRepresentationReference: reference(
         replayExpectedValidation.expectedRepresentationReference,
         'representation-manifest',

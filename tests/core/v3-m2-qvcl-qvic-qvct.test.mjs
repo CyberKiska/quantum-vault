@@ -188,18 +188,16 @@ async function buildFixture() {
     reference('custody-cohort', 0x22),
     reference('envelope', 0x33),
     reference('recovery-route', 0x44),
-    reference('representation-manifest', 0x55),
   ];
   const roots = [
     { reference: inventory[1], role: 'cohort' },
     { reference: inventory[2], role: 'envelope' },
     { reference: inventory[3], role: 'recovery-route' },
-    { reference: inventory[4], role: 'representation-manifest' },
     { reference: inventory[0], role: 'state' },
   ];
   const closureBytes = canonicalizeJsonToBytes({
     archiveId: '66'.repeat(32),
-    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1',
+    closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v2',
     dependencies: inventory,
     requiredRoots: roots,
     schema: 'quantum-vault-recovery-closure/v3',
@@ -280,8 +278,8 @@ function m2Error(code) {
 
 test('QVCL validates exact bounded carrier structure without claiming graph closure', () => {
   const parsed = readExploratoryV3Qvcl({ bytes: fixture.qvcl, digestProvider });
-  assert.equal(parsed.recordCount, 5);
-  assert.equal(parsed.records.length, 5);
+  assert.equal(parsed.recordCount, 4);
+  assert.equal(parsed.records.length, 4);
   assert.equal(parsed.standaloneFramingValidated, true);
   assert.equal(parsed.inventoryRecordsSemanticallyValidated, false);
   assert.equal(parsed.inventoryIdentityEvaluated, false);
@@ -297,7 +295,7 @@ test('QVIC parses canonical descriptor and exact QVSH/QVCL/QVFR body order', asy
   assert.equal(parsed.descriptor.capsuleIndex, 0);
   assert.equal(parsed.share.coordinate, 1);
   assert.equal(parsed.fragment.fragmentIndex, 0);
-  assert.equal(parsed.closureCarrier.recordCount, 5);
+  assert.equal(parsed.closureCarrier.recordCount, 4);
   assert.deepEqual(parsed.merkleProof, Uint8Array.of(0));
   assert.equal(parsed.standaloneFramingValidated, true);
   assert.equal(parsed.orderedJoinsEvaluated, false);

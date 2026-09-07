@@ -51,7 +51,14 @@ import {
 import {
   defineExploratoryV3TransactionalSpoolOperations,
 } from '../../src/core/crypto/v3/m2/transactional-spool.js';
-import { isExploratoryV3VerifiedQvic } from '../../src/core/crypto/v3/m2/qvic.js';
+import {
+  disposeExploratoryV3VerifiedQvic,
+  isExploratoryV3VerifiedQvic,
+} from '../../src/core/crypto/v3/m2/qvic.js';
+import {
+  openExploratoryV3QvctSource,
+  writeExploratoryV3Qvct,
+} from '../../src/core/crypto/v3/m2/qvct.js';
 import {
   V3_QVCS_RECOVERY_PROVIDER_PREFLIGHT_CALL_COUNTS,
   V3_QVCS_RECOVERY_PROVIDER_PREFLIGHT_TRACE,
@@ -370,6 +377,100 @@ test('QVCS opens only after fixed candidate checks and complete record authentic
     seedExpandCalls: 1,
   });
   assert.equal(opened.plaintextReleaseEnabled, false);
+});
+
+test('one readable transparent or real sealed 3-of-4 capsule has no private inventory or dictionary oracle', async () => {
+  const guesses = ['authenticated recovery output\n', 'unrelated alternative content\n'];
+  assert.equal(te.encode(guesses[0]).length, te.encode(guesses[1]).length);
+  const entryDigests = guesses.map((guess) => digestExploratoryV3HashFrame({
+    digestProvider,
+    purpose: V3_DIGEST_PURPOSES.representationEntryId,
+    fields: [
+      { id: 1, type: 'ASCII_ID', value: 'QV-REPRESENTATION-ENTRY-BYTES-v1' },
+      { id: 2, type: 'UINT64', value: te.encode(guess).length },
+      { id: 3, type: 'OCTETS', value: te.encode(guess) },
+    ],
+  }));
+  const sentinels = [
+    ...guesses, 'restored/output.txt', 'text/plain', 'a5'.repeat(32),
+    ...entryDigests.map((bytes) => Buffer.from(bytes).toString('hex')),
+  ];
+  const binarySentinels = [
+    ...sentinels.map((value) => Buffer.from(value)),
+    Buffer.alloc(32, 0xa5), ...entryDigests.map((bytes) => Buffer.from(bytes)),
+  ];
+  // The observer receives one carrier and, for QVCS, its opening key only.
+  function inspectObserverResult(observation, verified, bytes) {
+    const closure = verified.closure;
+    assert.deepEqual(closure.qvcl.closure.value.requiredRoots.map(({ role }) => role),
+      ['cohort', 'envelope', 'recovery-route', 'state']);
+    assert.deepEqual(closure.records.map(({ reference }) => reference.objectType),
+      ['archive-state', 'custody-cohort', 'envelope', 'recovery-route']);
+    assert.deepEqual(closure.qvcl.snapshot.value.inventory,
+      closure.qvcl.closure.value.dependencies);
+    const terminals = closure.extractionTrace.filter(({ target }) => (
+      target.objectType === 'representation-manifest'
+    ));
+    assert.equal(terminals.length, 1);
+    assert.equal(terminals[0].source.objectType, 'archive-state');
+    assert.equal(terminals[0].path, '/representationManifestRef');
+    assert.equal(closure.records.find(({ reference }) => (
+      reference.objectType === 'custody-cohort'
+    )).value.shareThreshold, 3);
+    const seen = new Set();
+    function visit(value) {
+      if (!value || typeof value !== 'object' || seen.has(value)) return;
+      seen.add(value);
+      if (value instanceof Uint8Array) {
+        for (const sentinel of binarySentinels) {
+          assert.equal(Buffer.from(value).includes(sentinel), false);
+        }
+        return;
+      }
+      assert.notEqual(value.objectType, 'representation-entry');
+      for (const [key, child] of Object.entries(value)) {
+        assert.ok(!['entries', 'logicalName', 'mediaType', 'salt'].includes(key));
+        if (typeof child === 'string') {
+          for (const sentinel of sentinels) assert.equal(child.includes(sentinel), false);
+        } else visit(child);
+      }
+    }
+    visit(observation);
+    visit(bytes);
+  }
+  for (const entryText of guesses) {
+    const fixture = await buildV3M2RecoveryFixture({ entryText, shareCount: 4, shareThreshold: 3 });
+    const before = { ...fixture.workCounter };
+    const transparent = await writeExploratoryV3Qvct({
+      digestProvider, innerCapsuleBytes: fixture.capsules[0],
+    });
+    const publicResult = await openExploratoryV3QvctSource({
+      source: createExploratoryV3MemoryByteSource(transparent.bytes), digestProvider,
+    });
+    const sealed = await createExploratoryV3Qvcs({
+      authorizeCreation: async () => true,
+      creationTransaction: createExploratoryV3QvcsCreationTransaction(),
+      digestProvider, innerCapsuleBytes: fixture.capsules[0], operations,
+      participantBindingKind: 0, participantId: new Uint8Array(32),
+      participantSetReferenceDigest: new Uint8Array(64), recipientPublicKey,
+      recipientPublicKeyRef: candidate.claimedPublicKeyRef,
+    });
+    const counts = {};
+    const opened = await openExploratoryV3Qvcs({
+      authorizeSecretWork: async () => true, bytes: sealed.bytes,
+      candidates: [candidate], digestProvider, operations, testOnlyWorkCounter: counts,
+    });
+    try {
+      inspectObserverResult(publicResult, publicResult.verifiedCapsule, transparent.bytes);
+      inspectObserverResult(opened, opened.verifiedCapsule, sealed.bytes);
+      assert.equal(counts.carrierDecapsulationCalls, 1);
+      assert.equal(opened.authenticated, true);
+      assert.deepEqual(fixture.workCounter, before, 'no payload reconstruction or decryption');
+    } finally {
+      disposeExploratoryV3VerifiedQvic({ verifiedCapsule: publicResult.verifiedCapsule });
+      disposeExploratoryV3VerifiedQvic({ verifiedCapsule: opened.verifiedCapsule });
+    }
+  }
 });
 
 test('the in-memory recovery batch preflights and normalizes once before all carrier trials',

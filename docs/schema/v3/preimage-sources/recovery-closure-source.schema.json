@@ -7,7 +7,7 @@
   "required": ["archiveId", "closureProfileId", "dependencies", "requiredRoots", "schema", "version"],
   "properties": {
     "archiveId": { "$ref": "../common-types.schema.json#/$defs/hex32" },
-    "closureProfileId": { "const": "QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v1" },
+    "closureProfileId": { "const": "QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v2" },
     "dependencies": {
       "type": "array",
       "minItems": 1,
@@ -16,8 +16,8 @@
     },
     "requiredRoots": {
       "type": "array",
-      "minItems": 5,
-      "maxItems": 16,
+      "minItems": 4,
+      "maxItems": 4,
       "items": { "$ref": "#/$defs/root" }
     },
     "schema": { "const": "quantum-vault-recovery-closure/v3" },
@@ -30,7 +30,7 @@
       "required": ["reference", "role"],
       "properties": {
         "reference": { "$ref": "../common-types.schema.json#/$defs/typedReference" },
-        "role": { "enum": ["cohort", "envelope", "recovery-route", "representation-manifest", "state"] }
+        "role": { "enum": ["cohort", "envelope", "recovery-route", "state"] }
       }
     }
   }

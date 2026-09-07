@@ -18,7 +18,7 @@ const OBJECT_TYPE_REGISTRY_PATH = 'docs/schema/v3/registry/object-types.json';
 const CONTROL_REGISTRY_MAX_BYTES = 1024 * 1024;
 const SOURCE_SCHEMA_MAX_BYTES = 16 * 1024 * 1024;
 const GROUNDWORK_ARTIFACT_COPY_MAX_BYTES = 16 * 1024 * 1024;
-const SOURCE_REGISTRY_TRANSITION_SHA3_512 = '3501f558b06591ce280e69a89455b00e926daebe211c9272d740bee58355347625e78425646958f2c73c0ed4c71bfd2d5751e338176b84f28b22cc668eb53421';
+const SOURCE_REGISTRY_TRANSITION_SHA3_512 = '991592b4a6e5f47c1ed0be2e4782fbb023cf2253bb5506010845801d25ed37981998aa80eb3ca0e1ff570b2151489db64c7b194a76caa6817b1cf96fb8fc4dc6';
 const SOURCE_PATH = /^docs\/schema\/v3\/[A-Za-z0-9._/-]+\.schema\.json$/;
 const CONTROL_PATH = /^docs\/schema\/v3\/[A-Za-z0-9._/-]+\.json$/;
 const SHA3_512_HEX = /^[0-9a-f]{128}$/;
@@ -277,7 +277,7 @@ function validateEntry(entry, index) {
     'participant-set-v1',
     'payload-fragment-v1',
     'payload-frame-v1',
-    'recovery-closure-v1',
+    'recovery-closure-v2',
     'recovery-share-v1',
     'representation-entry-v1',
     'representation-manifest-v1',
@@ -573,16 +573,17 @@ function validateRecoveryClosure(source) {
     ['cohort', 'custody-cohort'],
     ['envelope', 'envelope'],
     ['recovery-route', 'recovery-route'],
-    ['representation-manifest', 'representation-manifest'],
     ['state', 'archive-state'],
   ]);
-  assert(source.requiredRoots.length === expectedTypes.size, 'RecoveryClosure must contain the exact five required roots');
+  assert(source.requiredRoots.length === expectedTypes.size, 'RecoveryClosure must contain the exact four required roots');
   const dependencyKeys = new Set(source.dependencies.map(typedReferenceKey));
   for (const root of source.requiredRoots) {
     assert(expectedTypes.get(root.role) === root.reference.objectType, `RecoveryClosure root ${root.role} has the wrong object type`);
     assert(dependencyKeys.has(typedReferenceKey(root.reference)), `RecoveryClosure root ${root.role} is absent from dependencies`);
   }
-  assert(source.dependencies.every((reference) => reference.objectType !== 'recovery-closure'), 'RecoveryClosure cannot depend on a recovery closure');
+  assert(source.dependencies.every((reference) => ![
+    'archive-package-snapshot', 'recovery-closure', 'representation-manifest', 'representation-entry',
+  ].includes(reference.objectType)), 'RecoveryClosure cannot inventory control descendants or private representation objects');
 }
 
 function validatePackageSnapshot(source) {
@@ -732,7 +733,7 @@ const SEMANTIC_VALIDATORS = Object.freeze({
   'participant-set-v1': validateParticipantSet,
   'payload-fragment-v1': validateFragment,
   'payload-frame-v1': validatePayloadFrame,
-  'recovery-closure-v1': validateRecoveryClosure,
+  'recovery-closure-v2': validateRecoveryClosure,
   'recovery-share-v1': validateShare,
   'representation-entry-v1': validateRepresentationEntry,
   'representation-manifest-v1': validateRepresentationManifest,

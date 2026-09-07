@@ -32,7 +32,6 @@ import {
   failV3M2,
   requireUnsharedBytes,
 } from './common.js';
-import { readExploratoryV3RepresentationManifest } from './qvrp.js';
 
 export const V3_QVCL_HEADER_BYTES = 28;
 export const V3_QVCL_RECORD_MAXIMUM_COUNT = 4_094;
@@ -52,7 +51,6 @@ const FORBIDDEN_DEPENDENCY_TYPES = new Set([
 const TERMINAL_TYPES = new Set([
   'immutable-payload',
   'public-key',
-  'representation-entry',
 ]);
 const REGISTERED_RECORD_TYPES = new Set([
   'archive-state',
@@ -62,7 +60,6 @@ const REGISTERED_RECORD_TYPES = new Set([
   'participant-set',
   'public-description',
   'recovery-route',
-  'representation-manifest',
 ]);
 const QVCL_RECORDS = new WeakMap();
 const QVCL_RETAINED_BYTES = new WeakMap();
@@ -409,8 +406,6 @@ function recordEdges(objectType, value) {
     value.participants.forEach((participant, index) => {
       add(`/participants/${index}/authenticationKeyRef`, participant.authenticationKeyRef);
     });
-  } else if (objectType === 'representation-manifest') {
-    value.entries.forEach((entry, index) => add(`/entries/${index}/digest`, entry.digest));
   }
   const allowedPaths = new Set(selected.map(({ path }) => path));
   const actualPaths = collectTypedReferencePaths(value);
@@ -448,8 +443,6 @@ function parseInventoryRecord({ bytes, digestProvider, reference, signal }) {
       parsed = readExploratoryV3PublicDescription({ bytes, digestProvider });
     } else if (reference.objectType === 'recovery-route') {
       parsed = readExploratoryV3RecoveryRoute({ bytes, digestProvider });
-    } else if (reference.objectType === 'representation-manifest') {
-      parsed = readExploratoryV3RepresentationManifest({ bytes, digestProvider, signal });
     } else {
       return null;
     }
@@ -460,8 +453,6 @@ function parseInventoryRecord({ bytes, digestProvider, reference, signal }) {
   if (reference.objectType === 'envelope') {
     const { document: envelopeDocument } = parsed;
     value = envelopeDocument.value;
-  } else if (reference.objectType === 'representation-manifest') {
-    value = parsed.manifest;
   } else {
     value = parsed.value;
   }
@@ -489,6 +480,12 @@ function graphResult({ qvcl, records, signal }) {
       }
       if (inventory.has(target)) {
         inventoryEdges.push(edge.reference);
+      } else if (edge.reference.objectType === 'representation-manifest') {
+        // Only the identity-checked state's commitment is deferred until QVRP validation.
+        if (record.expected.objectType !== 'archive-state'
+          || edge.path !== '/representationManifestRef') {
+          failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
+        }
       } else if (TERMINAL_TYPES.has(edge.reference.objectType)) {
         // Exact type/location eligibility was established by the registered reader path.
       } else if (REGISTERED_RECORD_TYPES.has(edge.reference.objectType)) {

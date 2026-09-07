@@ -79,6 +79,41 @@ test('stage 11 completes all nine orders and releases only authenticated QVRP by
   assert.equal(shamirWork.extraEvaluations, 1);
 });
 
+test('stage 11 binds the sole internal manifest to both payload and state commitments', async () => {
+  for (const manifestCommitmentTamper of ['payload', 'state', 'both']) {
+    const changed = await buildV3M2RecoveryFixture({ manifestCommitmentTamper });
+    const capsules = await Promise.all(changed.capsules.map((bytes) => verifyExploratoryV3Qvic({
+      bytes, digestProvider: changed.digestProvider,
+    })));
+    await bindV3M2TestRecoveryProvider({
+      digestProvider: changed.digestProvider, payloadOperations: changed.payloadOperations,
+      slotOperations: changed.slotOperations, verifiedCapsules: capsules,
+    });
+    const before = { ...changed.workCounter };
+    let releaseCalls = 0;
+    const shamir = {};
+    await assert.rejects(reconstructExploratoryV3Archive({
+      authorizePlaintextRelease: async () => { releaseCalls += 1; return true; },
+      authorizeSecretWork: async () => true,
+      consume: () => assert.fail('substituted commitment cannot release plaintext'),
+      digestProvider: changed.digestProvider, payloadOperations: changed.payloadOperations,
+      slotOperations: changed.slotOperations,
+      stage10: aggregateExploratoryV3RecoveryCapsules({
+        capsules, recoveryIntent: { expectedStateRef: changed.expectedStateRef },
+      }),
+      testOnlyShamirWorkCounter: shamir,
+    }), m2Error(V3_M2_ERROR_CODES.FIXITY_FAILED));
+    assert.equal(releaseCalls, 0);
+    if (manifestCommitmentTamper !== 'both') {
+      assert.deepEqual(changed.workCounter, before, 'header/state mismatch precedes secret work');
+      assert.deepEqual(shamir, {});
+    } else {
+      assert.ok(changed.workCounter.gcmDecryptCalls > before.gcmDecryptCalls,
+        'internally substituted commitment is checked after authenticated payload decryption');
+    }
+  }
+});
+
 test('stage 11 recovers from every threshold subset and never searches alternate subsets', async () => {
   for (const subset of [[0, 1], [0, 2], [1, 2]]) {
     const result = await recover(subset.map((index) => verified[index]));
