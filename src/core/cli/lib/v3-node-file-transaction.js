@@ -1,0 +1,276 @@
+import fs from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { checkV3M2Cancellation as check } from '../../crypto/v3/m2/common.js';
+import { defineExploratoryV3Stage12QvrpPublicationOperations } from '../../crypto/v3/m2/transactional-spool.js';
+
+const require = createRequire(import.meta.url);
+const same = (a, b) => a.dev === b.dev && a.ino === b.ino;
+const PREFIX = '.qv-v3-transaction-';
+const MAXIMUM = 17 * 1024 * 1024;
+export const V3_FILE_TRANSACTION_PROFILE = Object.freeze({ status: 'exploratory-disabled',
+  productionEligible: false, conformingBytesEnabled: false, releaseEligible: false,
+  publicationUnit: 'one-file', commitPoint: 'descriptor-relative-linkat-no-replace',
+  platform: 'darwin-arm64-local-apfs', macosBuild: '24G830', powerLossDurability: 'not-established',
+  exclusion: 'compromised-process-or-private-namespace-contents; root; hostile-storage' });
+
+export function loadExploratoryV3PosixAdapter(nativePath) {
+  if (process.platform !== 'darwin' || process.arch !== 'arm64' || process.version !== 'v24.20.0'
+    || process.versions.openssl !== '3.5.7' || !path.isAbsolute(nativePath)) throw new Error('unsupported file adapter tuple');
+  return require(nativePath);
+}
+function parent(adapter, outputPath) {
+  if (!path.isAbsolute(outputPath) || path.normalize(outputPath) !== outputPath
+    || path.basename(outputPath).startsWith(PREFIX)) throw new Error('invalid output path');
+  const fd = adapter.openDirectory(path.dirname(outputPath));
+  try {
+    const identity = fs.fstatSync(fd);
+    if (identity.uid !== process.getuid() || (identity.mode & 0o777) !== 0o700) {
+      throw new Error('output parent must be an owned mode-0700 directory');
+    }
+    return { fd, identity };
+  } catch (error) { fs.closeSync(fd); throw error; }
+}
+function namedIdentity(adapter, directory, name) {
+  const fd = adapter.openAt(directory, name, 1);
+  try { return fs.fstatSync(fd); } finally { fs.closeSync(fd); }
+}
+
+// A private namespace is trusted against content modification. Ancestor renames
+// and symlink replacement cannot redirect *at operations away from held handles.
+export function createExploratoryV3FileTransaction({ adapter, outputPath, expectedByteLength,
+  signal, expectedParentIdentity, testOnlyFault = () => {} }) {
+  check(signal);
+  if (!Number.isSafeInteger(expectedByteLength) || expectedByteLength < 0 || expectedByteLength > MAXIMUM) {
+    throw new Error('file publication bound exceeded');
+  }
+  const directory = parent(adapter, outputPath);
+  if (expectedParentIdentity && !same(directory.identity, expectedParentIdentity)) {
+    fs.closeSync(directory.fd); throw new Error('planned output parent changed');
+  }
+  const namespace = `${PREFIX}${randomUUID()}`;
+  const outcome = { outputPath, namespace, visibility: 'not-committed', durability: 'not-requested',
+    cleanup: 'pending', pathConfirmed: false, parentIdentity: { dev: directory.identity.dev, ino: directory.identity.ino } };
+  let namespaceFd, fileFd, fileIdentity, offset = 0, terminal = false, closed = false;
+  const writtenHash = createHash('sha3-512');
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    for (const fd of [fileFd, namespaceFd, directory.fd]) {
+      if (fd !== undefined) { try { fs.closeSync(fd); } catch { outcome.cleanup = 'incomplete'; } }
+    }
+  };
+  const identity = () => {
+    if (!same(fs.fstatSync(fileFd), fileIdentity)
+      || !same(namedIdentity(adapter, namespaceFd, 'output'), fileIdentity)) throw new Error('staged file changed');
+  };
+  const cleanup = () => {
+    testOnlyFault('cleanup');
+    identity();
+    adapter.unlinkAt(namespaceFd, 'output', 0);
+    testOnlyFault('stage-unlinked');
+    fs.fsyncSync(namespaceFd);
+    adapter.unlinkAt(directory.fd, namespace, 1);
+    fs.fsyncSync(directory.fd);
+    outcome.cleanup = 'complete';
+  };
+  const rollback = () => {
+    if (terminal) return outcome.visibility === 'committed' || outcome.cleanup === 'complete';
+    terminal = true;
+    try { cleanup(); return true; } catch { outcome.cleanup = 'incomplete'; return false; }
+    finally { close(); }
+  };
+  try {
+    adapter.mkdirAt(directory.fd, namespace);
+    namespaceFd = adapter.openAt(directory.fd, namespace, 2);
+    fileFd = adapter.openAt(namespaceFd, 'output', 0);
+    fileIdentity = fs.fstatSync(fileFd);
+    if (fileIdentity.nlink !== 1 || (fileIdentity.mode & 0o777) !== 0o600) throw new Error('invalid stage');
+    adapter.lock(fileFd);
+    fs.fsyncSync(namespaceFd);
+    fs.fsyncSync(directory.fd);
+    testOnlyFault('created');
+    check(signal);
+  } catch (error) {
+    if (fileFd !== undefined) rollback();
+    else {
+      try { adapter.unlinkAt(directory.fd, namespace, 1); outcome.cleanup = 'complete'; }
+      catch { outcome.cleanup = 'incomplete'; }
+      close();
+    }
+    error.publication = Object.freeze({ ...outcome });
+    throw error;
+  }
+  return Object.freeze({
+    outcome: () => Object.freeze({ ...outcome }),
+    write: ({ bytes, signal: s = signal }) => {
+      if (terminal || !(bytes instanceof Uint8Array) || bytes.length > expectedByteLength - offset) return false;
+      check(s);
+      identity();
+      let cursor = 0;
+      while (cursor < bytes.length) {
+        testOnlyFault('write');
+        check(s);
+        const count = fs.writeSync(fileFd, bytes, cursor, bytes.length - cursor, offset);
+        if (count < 1 || count > bytes.length - cursor) throw new Error('invalid short write');
+        writtenHash.update(bytes.subarray(cursor, cursor + count));
+        cursor += count; offset += count;
+        check(s);
+      }
+      return true;
+    },
+    commit: ({ signal: s = signal } = {}) => {
+      if (terminal) return outcome.visibility === 'committed';
+      try {
+        check(s);
+        if (offset !== expectedByteLength || fs.fstatSync(fileFd).size !== expectedByteLength) return false;
+        identity();
+        if (fs.fstatSync(fileFd).nlink !== 1) throw new Error('unexpected stage link');
+        const expected = writtenHash.digest('hex');
+        const readHash = createHash('sha3-512'), buffer = new Uint8Array(65536);
+        try {
+          let position = 0;
+          while (position < expectedByteLength) {
+            testOnlyFault('readback'); check(s);
+            const count = fs.readSync(fileFd, buffer, 0, Math.min(buffer.length, expectedByteLength - position), position);
+            if (!count) throw new Error('stage truncated');
+            readHash.update(buffer.subarray(0, count)); position += count;
+          }
+          if (readHash.digest('hex') !== expected || fs.fstatSync(fileFd).size !== expectedByteLength) {
+            throw new Error('staged output readback mismatch');
+          }
+        } finally { buffer.fill(0); }
+        identity();
+        testOnlyFault('before-file-sync');
+        fs.fsyncSync(fileFd);
+        testOnlyFault('before-link');
+        check(s);
+        // Recheck the name before commitment; the held descriptor is authoritative
+        // even if an ancestor moves in the remaining window.
+        const current = parent(adapter, outputPath);
+        try { if (!same(current.identity, directory.identity)) throw new Error('output parent moved'); }
+        finally { fs.closeSync(current.fd); }
+        adapter.linkAt(namespaceFd, 'output', directory.fd, path.basename(outputPath));
+        outcome.visibility = 'committed';
+        outcome.durability = 'unconfirmed';
+        terminal = true;
+      } catch { return false; }
+      // Never throw or report rollback after successful linkat, including cancellation.
+      try {
+        testOnlyFault('visible');
+        const current = parent(adapter, outputPath);
+        try { outcome.pathConfirmed = same(current.identity, directory.identity)
+          && same(namedIdentity(adapter, current.fd, path.basename(outputPath)), fileIdentity); }
+        finally { fs.closeSync(current.fd); }
+        testOnlyFault('directory-sync');
+        fs.fsyncSync(directory.fd);
+        outcome.durability = 'fsync-confirmed';
+        cleanup();
+      } catch { outcome.cleanup = 'incomplete'; }
+      finally { close(); }
+      return true;
+    },
+    rollback,
+  });
+}
+
+export function publishExploratoryV3File({ bytes: input, ...options }) {
+  if (!(input instanceof Uint8Array) || input.length > MAXIMUM
+    || input.buffer instanceof SharedArrayBuffer) throw new Error('invalid publication bytes');
+  const bytes = Uint8Array.from(input);
+  try {
+    const transaction = createExploratoryV3FileTransaction({ ...options, expectedByteLength: bytes.length });
+    try {
+      if (!transaction.write({ bytes, signal: options.signal }) || !transaction.commit({ signal: options.signal })) {
+        transaction.rollback();
+      }
+    } catch { transaction.rollback(); }
+    return transaction.outcome();
+  } finally { bytes.fill(0); }
+}
+
+export function createExploratoryV3SingleEntryPublication({ adapter, outputPath, testOnlyFault }) {
+  let transaction, initialFailure;
+  const operations = defineExploratoryV3Stage12QvrpPublicationOperations({
+    begin: ({ entryCount, aggregateEntryBytes, signal }) => {
+      if (entryCount !== 1) throw new Error('only single-entry restoration is qualified');
+      try {
+        transaction = createExploratoryV3FileTransaction({ adapter, outputPath,
+          expectedByteLength: Number(aggregateEntryBytes), signal, testOnlyFault });
+      } catch (error) { initialFailure = error.publication; throw error; }
+      return transaction;
+    },
+    beginEntry: () => ({}),
+    writeEntry: ({ bytes, signal }) => transaction.write({ bytes, signal }),
+    finishEntry: () => true,
+    finish: () => true,
+    commit: ({ signal }) => transaction.commit({ signal }),
+    rollback: () => transaction.rollback(),
+  });
+  return { operations, outcome: () => transaction?.outcome() ?? initialFailure ?? { outputPath, visibility: 'not-committed',
+    durability: 'not-requested', cleanup: 'not-needed', pathConfirmed: false } };
+}
+
+// Explicit orphan inspection never resumes publication. Active transactions hold
+// an advisory lock. A surviving public hard link is retained even after cleanup.
+export function inspectExploratoryV3FileOrphan({ adapter, directoryPath, namespace }) {
+  if (!/^\.qv-v3-transaction-[0-9a-f-]{36}$/.test(namespace)) throw new Error('invalid transaction namespace');
+  const directory = parent(adapter, path.join(directoryPath, 'inspection-only'));
+  let ns, staged;
+  try {
+    ns = adapter.openAt(directory.fd, namespace, 2);
+    const nsStat = fs.fstatSync(ns);
+    if (nsStat.uid !== process.getuid() || (nsStat.mode & 0o777) !== 0o700) throw new Error('invalid orphan namespace');
+    try { staged = adapter.openAt(ns, 'output', 1); } catch (error) {
+      if (error.errno !== 2) throw error;
+      adapter.unlinkAt(directory.fd, namespace, 1);
+      fs.fsyncSync(directory.fd);
+      return { visibility: 'unknown-inspect-destination', durability: 'unknown-after-crash', cleanup: 'complete', namespace };
+    }
+    adapter.lock(staged);
+    const identity = fs.fstatSync(staged);
+    if (identity.uid !== process.getuid() || (identity.mode & 0o777) !== 0o600) throw new Error('invalid orphan file');
+    const visibility = identity.nlink === 1 ? 'not-committed' : 'committed-or-linked-elsewhere';
+    adapter.unlinkAt(ns, 'output', 0);
+    fs.fsyncSync(ns);
+    adapter.unlinkAt(directory.fd, namespace, 1);
+    fs.fsyncSync(directory.fd);
+    return { visibility, durability: 'unknown-after-crash', cleanup: 'complete', namespace };
+  } finally {
+    for (const fd of [staged, ns, directory.fd]) if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+export function readExploratoryV3File({ adapter, filePath, maximum }) {
+  if (!path.isAbsolute(filePath) || path.normalize(filePath) !== filePath) throw new Error('explicit normalized input path required');
+  const dir = adapter.openDirectory(path.dirname(filePath));
+  let fd;
+  try {
+    fd = adapter.openAt(dir, path.basename(filePath), 1);
+    const before = fs.fstatSync(fd);
+    if (!Number.isSafeInteger(before.size) || before.size > maximum) throw new Error('input exceeds bound');
+    const bytes = new Uint8Array(before.size);
+    try {
+      let offset = 0;
+      while (offset < bytes.length) {
+        const count = fs.readSync(fd, bytes, offset, bytes.length - offset, offset);
+        if (count < 1) throw new Error('input truncated');
+        offset += count;
+      }
+      const eof = new Uint8Array(1);
+      const after = fs.fstatSync(fd);
+      if (fs.readSync(fd, eof, 0, 1, offset) !== 0 || !same(before, after)
+        || before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) {
+        throw new Error('input changed during snapshot');
+      }
+      return bytes;
+    } catch (error) { bytes.fill(0); throw error; }
+  } finally { if (fd !== undefined) fs.closeSync(fd); fs.closeSync(dir); }
+}
+
+export function captureExploratoryV3OutputDirectory({ adapter, directoryPath }) {
+  const opened = parent(adapter, path.join(directoryPath, 'qualification-only'));
+  try { return Object.freeze({ dev: opened.identity.dev, ino: opened.identity.ino }); }
+  finally { fs.closeSync(opened.fd); }
+}

@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { afterEach, test } from 'node:test';
+import { loadExploratoryV3PosixAdapter, createExploratoryV3FileTransaction,
+  publishExploratoryV3File, inspectExploratoryV3FileOrphan } from '../../src/core/cli/lib/v3-node-file-transaction.js';
+if (process.env.QV_M3_QUALIFY !== '1') {
+  test('M3 platform qualification is explicitly invoked', { skip: 'set QV_M3_QUALIFY=1 with the exact offline toolchain' }, () => {});
+} else {
+const native = process.env.QV_M3_NATIVE ?? '/private/tmp/qv-v3-posix.node';
+const adapter = loadExploratoryV3PosixAdapter(native);
+const roots = [];
+const bytes = new TextEncoder().encode('public synthetic publication\n');
+const root = () => { const r = fs.mkdtempSync('/private/tmp/qv-m3-file-'); roots.push(r); return r; };
+afterEach(() => { for (const r of roots.splice(0)) fs.rmSync(r, { recursive: true, force: true }); });
+const fail = () => { throw Object.assign(new Error('injected disk failure'), { code: 'ENOSPC' }); };
+
+test('real no-replace file, exclusive collision, symlink target and symlink ancestor', () => {
+  const directory = root(), outputPath = path.join(directory, 'out');
+  const result = publishExploratoryV3File({ adapter, outputPath, bytes });
+  assert.equal(result.visibility, 'committed'); assert.equal(result.durability, 'fsync-confirmed');
+  assert.equal(result.cleanup, 'complete'); assert.equal(result.pathConfirmed, true);
+  assert.deepEqual(fs.readFileSync(outputPath), Buffer.from(bytes));
+  assert.equal(publishExploratoryV3File({ adapter, outputPath, bytes: new Uint8Array([9]) }).visibility, 'not-committed');
+  assert.deepEqual(fs.readdirSync(directory), ['out']);
+  fs.symlinkSync(outputPath, path.join(directory, 'alias'));
+  assert.equal(publishExploratoryV3File({ adapter, outputPath: path.join(directory, 'alias'), bytes }).visibility, 'not-committed');
+  fs.mkdirSync(path.join(directory, 'parent'), { mode: 0o700 });
+  fs.symlinkSync(path.join(directory, 'parent'), path.join(directory, 'parent-alias'));
+  assert.throws(() => publishExploratoryV3File({ adapter, outputPath: path.join(directory, 'parent-alias', 'out'), bytes }));
+});
+
+test('disk errors, zero/short writes, cancellation and required rollback cleanup', () => {
+  for (const event of ['write', 'readback', 'before-file-sync', 'before-link']) {
+    const directory = root(), outputPath = path.join(directory, 'out');
+    const result = publishExploratoryV3File({ adapter, outputPath, bytes,
+      testOnlyFault: (at) => { if (at === event) fail(); } });
+    assert.equal(result.visibility, 'not-committed'); assert.equal(result.cleanup, 'complete');
+    assert.deepEqual(fs.readdirSync(directory), []);
+  }
+  const directory = root(), outputPath = path.join(directory, 'out');
+  const original = fs.writeSync;
+  try {
+    fs.writeSync = (fd, b, off, len, pos) => original(fd, b, off, Math.min(2, len), pos);
+    assert.equal(publishExploratoryV3File({ adapter, outputPath, bytes }).visibility, 'committed');
+    fs.writeSync = (fd, b, off, len, pos) => original(fd, Buffer.alloc(len, 0xff), 0, len, pos);
+    assert.equal(publishExploratoryV3File({ adapter, outputPath: path.join(directory, 'corrupt'), bytes }).visibility, 'not-committed');
+    fs.writeSync = () => 0;
+    assert.equal(publishExploratoryV3File({ adapter, outputPath: path.join(directory, 'zero'), bytes }).visibility, 'not-committed');
+  } finally { fs.writeSync = original; }
+  const controller = new AbortController();
+  const cancelled = publishExploratoryV3File({ adapter, outputPath: path.join(directory, 'cancel'), bytes,
+    signal: controller.signal, testOnlyFault: (at) => { if (at === 'write') controller.abort(); } });
+  assert.equal(cancelled.visibility, 'not-committed');
+  const incomplete = publishExploratoryV3File({ adapter, outputPath: path.join(directory, 'failed'), bytes,
+    testOnlyFault: (at) => { if (['write', 'cleanup'].includes(at)) fail(); } });
+  assert.equal(incomplete.visibility, 'not-committed'); assert.equal(incomplete.cleanup, 'incomplete');
+  assert.equal(inspectExploratoryV3FileOrphan({ adapter, directoryPath: directory,
+    namespace: incomplete.namespace }).visibility, 'not-committed');
+});
+
+test('visibility survives directory-sync/cleanup failure and cancellation; retry never replaces', () => {
+  for (const event of ['directory-sync', 'cleanup', 'visible']) {
+    const directory = root(), outputPath = path.join(directory, 'out');
+    const controller = new AbortController();
+    const result = publishExploratoryV3File({ adapter, outputPath, bytes, signal: controller.signal,
+      testOnlyFault: (at) => { if (at === event) { controller.abort(); fail(); } } });
+    assert.equal(result.visibility, 'committed'); assert.equal(result.cleanup, 'incomplete');
+    assert.equal(result.durability, event === 'cleanup' ? 'fsync-confirmed' : 'unconfirmed');
+    assert.deepEqual(fs.readFileSync(outputPath), Buffer.from(bytes));
+    assert.equal(publishExploratoryV3File({ adapter, outputPath, bytes }).visibility, 'not-committed');
+    assert.equal(inspectExploratoryV3FileOrphan({ adapter, directoryPath: directory,
+      namespace: result.namespace }).visibility, 'committed-or-linked-elsewhere');
+    assert.deepEqual(fs.readdirSync(directory), ['out']);
+  }
+});
+
+test('descriptor-relative link cannot be redirected by parent replacement in the final window', () => {
+  const directory = root(), original = path.join(directory, 'parent'), moved = path.join(directory, 'moved');
+  fs.mkdirSync(original, { mode: 0o700 });
+  const replacement = { ...adapter, linkAt(...args) {
+    fs.renameSync(original, moved); fs.mkdirSync(original, { mode: 0o700 });
+    return adapter.linkAt(...args);
+  } };
+  const result = publishExploratoryV3File({ adapter: replacement, outputPath: path.join(original, 'out'), bytes });
+  assert.equal(result.visibility, 'committed'); assert.equal(result.pathConfirmed, false);
+  assert.deepEqual(fs.readdirSync(original), []);
+  assert.deepEqual(fs.readFileSync(path.join(moved, 'out')), Buffer.from(bytes));
+});
+
+test('actual SIGKILL before and after link leaves inspectable staging; final output is retained', () => {
+  for (const at of ['before-link', 'visible', 'stage-unlinked']) {
+    const directory = root(), outputPath = path.join(directory, 'out');
+    const module = new URL('../../src/core/cli/lib/v3-node-file-transaction.js', import.meta.url).href;
+    const code = `import {loadExploratoryV3PosixAdapter,publishExploratoryV3File} from ${JSON.stringify(module)};
+      publishExploratoryV3File({adapter:loadExploratoryV3PosixAdapter(${JSON.stringify(native)}),
+      outputPath:${JSON.stringify(outputPath)},bytes:new Uint8Array([1,2,3]),
+      testOnlyFault:(event)=>{if(event===${JSON.stringify(at)})process.kill(process.pid,'SIGKILL')}});`;
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', code]);
+    assert.equal(child.signal, 'SIGKILL');
+    const namespace = fs.readdirSync(directory).find((n) => n.startsWith('.qv-v3-transaction-'));
+    const result = inspectExploratoryV3FileOrphan({ adapter, directoryPath: directory, namespace });
+    assert.equal(result.visibility, at === 'stage-unlinked' ? 'unknown-inspect-destination' : at === 'visible' ? 'committed-or-linked-elsewhere' : 'not-committed');
+    assert.equal(fs.existsSync(outputPath), at !== 'before-link');
+  }
+});
+
+test('live stages cannot be orphan-cleaned; pre-aborted work makes no output', () => {
+  const directory = root(), outputPath = path.join(directory, 'out');
+  const tx = createExploratoryV3FileTransaction({ adapter, outputPath, expectedByteLength: 1 });
+  assert.throws(() => inspectExploratoryV3FileOrphan({ adapter, directoryPath: directory, namespace: tx.outcome().namespace }));
+  assert.equal(tx.rollback(), true);
+  assert.throws(() => publishExploratoryV3File({ adapter, outputPath, bytes, signal: AbortSignal.abort() }));
+  assert.deepEqual(fs.readdirSync(directory), []);
+});
+
+test('file publisher executes its exact 17 MiB artifact bound and rejects one byte beyond it', () => {
+  const directory = root(), outputPath = path.join(directory, 'maximum');
+  const data = new Uint8Array(17 * 1024 * 1024).fill(0x35);
+  const expected = createHash('sha3-512').update(data).digest('hex');
+  const result = publishExploratoryV3File({ adapter, outputPath, bytes: data });
+  assert.equal(result.visibility, 'committed'); assert.equal(result.cleanup, 'complete');
+  assert.equal(fs.statSync(outputPath).size, data.length);
+  assert.equal(createHash('sha3-512').update(fs.readFileSync(outputPath)).digest('hex'), expected);
+  assert.throws(() => createExploratoryV3FileTransaction({ adapter,
+    outputPath: path.join(directory, 'over-limit'), expectedByteLength: data.length + 1 }));
+  assert.deepEqual(fs.readdirSync(directory), ['maximum']);
+});
+
+}

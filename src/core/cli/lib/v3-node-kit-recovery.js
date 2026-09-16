@@ -1,0 +1,78 @@
+import { createHash } from 'node:crypto';
+import { withExploratoryV3QvcsRecoveryBatch } from '../../crypto/v3/m2/qvcs.js';
+import { aggregateExploratoryV3RecoveryCapsules, reconstructExploratoryV3ArchiveToTransactionalPublication } from '../../crypto/v3/m2/recovery.js';
+import { createExploratoryV3RecoveryProviderPlan } from '../../crypto/v3/m2/recovery-provider-preflight.js';
+import { defineExploratoryV3TransactionalSpoolOperations,
+  defineExploratoryV3Stage12QvrpPublicationOperations } from '../../crypto/v3/m2/transactional-spool.js';
+import { checkV3M2Cancellation as check } from '../../crypto/v3/m2/common.js';
+
+// The initial CLI has a small explicit cap, so encrypted rollback storage stays
+// in process memory; there is no persistent intermediate spool or spool key.
+export function createExploratoryV3KitMemorySpool(provider) {
+  const stores = new Set();
+  let total = 0;
+  return defineExploratoryV3TransactionalSpoolOperations({ ...provider.spoolCryptography,
+    createStore: () => { const store = { chunks: [], length: 0 }; stores.add(store); return store; },
+    writeStore: ({ bytes, signal, store }) => {
+      check(signal);
+      if (!stores.has(store) || total + bytes.length > 2 * 1024 * 1024) return false;
+      store.chunks.push(Uint8Array.from(bytes)); store.length += bytes.length; total += bytes.length; return true;
+    },
+    finishStore: ({ expectedByteLength, store }) => stores.has(store) && store.length === Number(expectedByteLength),
+    readStore: ({ length, offset, signal, store }) => {
+      check(signal);
+      if (!stores.has(store) || length > 1024 * 1024) throw new Error('invalid bounded spool read');
+      const start = Number(offset), out = new Uint8Array(Math.max(0, Math.min(length, store.length - start)));
+      let cursor = 0;
+      for (const chunk of store.chunks) {
+        const from = Math.max(0, start - cursor), to = Math.min(chunk.length, start + out.length - cursor);
+        if (to > from) out.set(chunk.subarray(from, to), cursor + from - start);
+        cursor += chunk.length;
+      }
+      return out;
+    },
+    removeStore: ({ store }) => {
+      if (!stores.delete(store)) return false;
+      for (const chunk of store.chunks) chunk.fill(0);
+      total -= store.length; store.chunks.length = 0; store.length = 0; return true;
+    },
+    quarantineStore: () => false,
+  });
+}
+
+export async function recoverExploratoryV3Kit({ provider, candidates, capsules, recoveryIntent,
+  publication, signal }) {
+  if (!Array.isArray(capsules) || capsules.length < 2 || capsules.length > 3
+    || capsules.some((b) => !(b instanceof Uint8Array) || b.length > 262_500)) {
+    throw new Error('initial kit capsule bounds exceeded');
+  }
+  const transactionalSpoolOperations = createExploratoryV3KitMemorySpool(provider);
+  const recoveryProviderPlan = createExploratoryV3RecoveryProviderPlan({ carrierKind: 'qvcs',
+    carrierOperations: provider.carrierOperations, payloadOperations: provider.payloadOperations,
+    slotOperations: provider.slotOperations, transactionalSpoolOperations });
+  return withExploratoryV3QvcsRecoveryBatch({ authorizeSecretWork: async () => true,
+    candidates, carriers: capsules, digestProvider: provider.digestProvider, operations: provider.carrierOperations,
+    recoveryProviderPlan, signal, consume: async (verified) => {
+      const stage10 = aggregateExploratoryV3RecoveryCapsules({ capsules: verified, recoveryIntent, signal });
+      return reconstructExploratoryV3ArchiveToTransactionalPublication({ ...provider, stage10,
+        authorizeSecretWork: async () => true, authorizePlaintextRelease: async () => true,
+        stage12PublicationOperations: publication, transactionalSpoolOperations, signal });
+    } });
+}
+
+export function createExploratoryV3SelfCheckPublication(expectedBytes) {
+  const expectedDigest = createHash('sha3-512').update(expectedBytes).digest('hex');
+  let hash, length = 0, complete = false;
+  return { get complete() { return complete; },
+    operations: defineExploratoryV3Stage12QvrpPublicationOperations({
+      begin: ({ entryCount, aggregateEntryBytes }) => {
+        if (entryCount !== 1 || Number(aggregateEntryBytes) !== expectedBytes.length) throw new Error('self-check length mismatch');
+        hash = createHash('sha3-512'); return {};
+      },
+      beginEntry: () => ({}),
+      writeEntry: ({ bytes }) => { hash.update(bytes); length += bytes.length; return true; },
+      finishEntry: () => true, finish: () => true,
+      commit: () => { complete = length === expectedBytes.length && hash.digest('hex') === expectedDigest; return complete; },
+      rollback: () => { complete = false; return true; },
+    }) };
+}

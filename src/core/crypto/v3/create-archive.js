@@ -1,0 +1,147 @@
+import { canonicalizeJsonToBytes as canonical } from '../manifest/jcs.js';
+import { concatBytes } from '../bytes.js';
+import { V3_DIGEST_PURPOSES, createExploratoryV3TypedReference, digestExploratoryV3HashFrame } from './digest-profile.js';
+import { readExploratoryV3ArchiveState } from './archive-objects/archive-state.js';
+import { readExploratoryV3CustodyCohort } from './archive-objects/custody-cohort.js';
+import { readExploratoryV3RecoveryRoute } from './archive-objects/recovery-route.js';
+import { buildExploratoryV3CohortMerkleTree } from './qcont/cohort-merkle.js';
+import { writeExploratoryV3Qvcl } from './m2/qvcl.js';
+import { writeExploratoryV3Qvic, disposeExploratoryV3VerifiedQvic } from './m2/qvic.js';
+import { createExploratoryV3Qvcs, createExploratoryV3QvcsCreationTransaction } from './m2/qvcs.js';
+import { writeExploratoryV3QvfrSet, disposeExploratoryV3Qvfr } from './m2/qvfr.js';
+import { writeExploratoryV3QvshSet, disposeExploratoryV3Qvsh } from './m2/qvsh.js';
+import { readExploratoryV3RepresentationManifest, writeExploratoryV3Qvrp } from './m2/qvrp.js';
+import { checkV3M2Cancellation as check, requireUnsharedBytes } from './m2/common.js';
+import { encryptExploratoryV3Payload } from './qenc/payload.js';
+import { readExploratoryV3EnvelopeFrame, readExploratoryV3PayloadFrame } from './qenc/framing.js';
+import { buildExploratoryV3Envelope } from './qenc/slots.js';
+
+export const V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES = 64 * 1024;
+const refKey = (r) => `${r.objectType}\0${r.digestAlgorithm}\0${r.digestValue}`;
+
+// ponytail: one private file, one explicitly acknowledged owner key, 2-of-3.
+// Broader geometry and product surfaces require their own measured qualification.
+export async function prepareExploratoryV3Archive({ sourceBytes, provider, recipientPublicKey,
+  recipientPublicKeyRef, signal }) {
+  requireUnsharedBytes(sourceBytes);
+  if (sourceBytes.length > V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES) throw new Error('creation entry cap exceeded');
+  const entry = Uint8Array.from(sourceBytes);
+  const { digestProvider, payloadOperations, slotOperations, carrierOperations } = provider;
+  const random = (bytes) => carrierOperations.randomBytes({ bytes, signal });
+  const hexRandom = async () => {
+    const bytes = await random(32);
+    try { return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(''); }
+    finally { bytes.fill(0); }
+  };
+  const transient = [entry];
+  const capsules = [];
+  let shares = [], fragments = [], complete = false;
+  try {
+    check(signal);
+    const archiveId = await hexRandom();
+    const distributionNonce = await hexRandom();
+    const recoverySecret = await random(32); transient.push(recoverySecret);
+    const dek = await random(32); transient.push(dek);
+    const payloadDomain = await random(32); transient.push(payloadDomain);
+    const digest = createExploratoryV3TypedReference({ purpose: V3_DIGEST_PURPOSES.representationEntryId,
+      digest: digestExploratoryV3HashFrame({ digestProvider, purpose: V3_DIGEST_PURPOSES.representationEntryId,
+        fields: [{ id: 1, type: 'ASCII_ID', value: 'QV-REPRESENTATION-ENTRY-BYTES-v1' },
+          { id: 2, type: 'UINT64', value: entry.length }, { id: 3, type: 'OCTETS', value: entry }], signal }) });
+    const manifest = { entries: [{ digest, length: entry.length, mediaType: 'application/octet-stream', logicalName: 'recovered.bin' }],
+      profile: 'QV-PRIVATE-REPRESENTATION-v1', salt: await hexRandom(),
+      schema: 'quantum-vault-private-representation-manifest/v3', version: 3 };
+    const qvrp = writeExploratoryV3Qvrp({ digestProvider, entries: [entry], manifest, signal });
+    const plaintext = qvrp.bytes; transient.push(plaintext);
+    const representation = readExploratoryV3RepresentationManifest({ bytes: qvrp.manifestBytes, digestProvider, signal });
+    const payload = await encryptExploratoryV3Payload({ archiveId, dek, digestProvider, operations: payloadOperations,
+      payloadDomain, plaintext, representationRootRef: representation.reference, signal });
+    const payloadFrameBytes = payload.frameBytes; transient.push(payloadFrameBytes);
+    const payloadFrame = readExploratoryV3PayloadFrame({ bytes: payloadFrameBytes, digestProvider, signal });
+    const routeBytes = canonical({ archiveId, recoverySecretProfileId: 'QV-RECOVERY-SECRET-32-v1',
+      routeNonce: await hexRandom(), schema: 'quantum-vault-recovery-route/v3',
+      thresholdSlotSuiteId: 'QV-SLOT-THRESHOLD-32-KMAC256-AES-256-KW-v1', version: 3 });
+    const route = readExploratoryV3RecoveryRoute({ bytes: routeBytes, digestProvider, signal });
+    const envelopeBuilt = await buildExploratoryV3Envelope({ archiveId, dek, digestProvider,
+      operations: slotOperations, payloadRef: payloadFrame.reference, signal,
+      slots: [{ recoveryRouteRef: route.reference, slotId: await hexRandom(), slotKind: 'threshold-recovery',
+        slotSecret: recoverySecret }] });
+    const envelopeBytes = envelopeBuilt.frameBytes;
+    const envelope = readExploratoryV3EnvelopeFrame({ bytes: envelopeBytes, digestProvider, signal });
+    const stateBytes = canonical({ archiveApprovalPolicyRef: null, archiveId,
+      archiveStateProfileId: 'QV-ARCHIVE-STATE-v1', canonicalizationProfileId: 'QV-JSON-RFC8785-v1',
+      cryptoSuiteId: 'QV-ARCHIVE-CRYPTO-SUITE-v3-candidate-1',
+      disclosurePolicyId: 'QV-DISCLOSURE-FLOOR-SUCCESSOR-ONLY-EXPLICIT-EXPORT-v1',
+      envelopeRef: envelope.reference, formatGeneration: 3, governanceRootRef: null,
+      minimumDisclosureProfileId: 'QV-DISCLOSURE-SEALED-METADATA-MINIMIZED-v1',
+      operatingProfileId: 'QV-OPERATING-PERSONAL-BACKUP-v1', payloadRef: payloadFrame.reference,
+      publicDescriptionRef: null, representationManifestRef: representation.reference,
+      representationProfileId: 'QV-PRIVATE-REPRESENTATION-v1', schema: 'quantum-vault-archive-state/v3', version: 3 });
+    const state = readExploratoryV3ArchiveState({ bytes: stateBytes, digestProvider, signal });
+    shares = await writeExploratoryV3QvshSet({ digestProvider, randomBytes: carrierOperations.randomBytes,
+      secret: recoverySecret, shareCount: 3, threshold: 2, signal });
+    fragments = await writeExploratoryV3QvfrSet({ digestProvider, fragmentCount: 3, recoveryCount: 2,
+      source: payloadFrameBytes, signal });
+    const leaves = shares.map((share, index) => ({ capsuleIndex: index, distributionNonce,
+      fragmentDigest: fragments[index].fragmentReference, fragmentIndex: index,
+      fragmentLength: fragments[index].totalBytes, holderKind: 'personal',
+      leafProfileId: 'QV-STATIC-BINARY-MERKLE-SHA3-512-v1', participantAuthenticationKeyRef: null,
+      participantId: null, participantSetRef: null, shareCoordinate: index + 1,
+      shareDigest: share.shareCommitment, shareLength: share.bytes.length, stateRef: state.reference }));
+    const merkle = buildExploratoryV3CohortMerkleTree({ canonicalLeafEntries: leaves.map(canonical), digestProvider, signal });
+    const cohortBytes = canonical({ archiveId, ceremonyResultRef: null, custodySchemeId: 'dealer-shamir',
+      distributionNonce, fragmentCount: 3, fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
+      fragmentRecoveryCount: 2, indexProfileId: 'QV-CONTIGUOUS-CAPSULE-INDEX-v1', outputCardinality: 3,
+      participantSetRef: null, recoveryRouteRef: route.reference, recoverySecretProfileId: 'QV-RECOVERY-SECRET-32-v1',
+      rootDescriptor: merkle.descriptor, schema: 'quantum-vault-custody-cohort/v3', shareCount: 3, shareEpoch: 0,
+      shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1', shareThreshold: 2, stateRef: state.reference, version: 3 });
+    const cohort = readExploratoryV3CustodyCohort({ bytes: cohortBytes, digestProvider, signal });
+    const records = [{ bytes: stateBytes, reference: state.reference }, { bytes: cohortBytes, reference: cohort.reference },
+      { bytes: envelopeBytes, reference: envelope.reference }, { bytes: routeBytes, reference: route.reference }];
+    // Reference order is bytewise ASCII, independent of locale.
+    records.sort((a, b) => refKey(a.reference) < refKey(b.reference) ? -1 : 1);
+    const inventory = records.map(({ reference }) => reference);
+    const roots = [{ reference: cohort.reference, role: 'cohort' }, { reference: envelope.reference, role: 'envelope' },
+      { reference: route.reference, role: 'recovery-route' }, { reference: state.reference, role: 'state' }];
+    const closure = writeExploratoryV3Qvcl({ digestProvider, signal, records: records.map(({ bytes }) => bytes),
+      closureBytes: canonical({ archiveId, closureProfileId: 'QV-PERSONAL-OFFLINE-RECOVERY-CLOSURE-v2',
+        dependencies: inventory, requiredRoots: roots, schema: 'quantum-vault-recovery-closure/v3', version: 3 }),
+      snapshotBytes: canonical({ criticalRoots: roots, inventory, predecessorSnapshotRef: null,
+        schema: 'quantum-vault-archive-package-snapshot-manifest/v3',
+        snapshotProfileId: 'QV-PACKAGE-SNAPSHOT-PRE-ACCEPTANCE-v1', snapshotStage: 'pre-acceptance', version: 3 }) });
+    const closureBytes = closure.bytes; transient.push(closureBytes);
+    const creationTransaction = createExploratoryV3QvcsCreationTransaction();
+    for (let index = 0; index < 3; index++) {
+      check(signal);
+      const fragmentBytes = concatBytes(fragments[index].frameChunks);
+      const shareBytes = shares[index].bytes;
+      let inner, innerBytes;
+      try {
+        inner = await writeExploratoryV3Qvic({ carrierKind: 'qvcs', closureCarrierBytes: closureBytes,
+          participantBinding: { participantBindingKind: 0, participantId: new Uint8Array(32), participantSetReferenceDigest: new Uint8Array(64) },
+          descriptorBytes: canonical({ capsuleIndex: index, closureRef: closure.verified.qvcl.closure.reference,
+            cohortRef: cohort.reference, fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
+            merkleLeaf: leaves[index], merkleProofHex: Array.from(merkle.proofs[index], (b) => b.toString(16).padStart(2, '0')).join(''),
+            packageSnapshotRef: closure.verified.qvcl.snapshot.reference, profileId: 'QV-INNER-CAPSULE-v1',
+            recoveryRouteRef: route.reference, schema: 'quantum-vault-inner-capsule-descriptor/v3',
+            shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1', version: 3 }),
+          digestProvider, fragmentBytes, shareBytes, signal });
+        innerBytes = inner.bytes;
+        const sealed = await createExploratoryV3Qvcs({ authorizeCreation: async () => true, creationTransaction,
+          digestProvider, innerCapsuleBytes: innerBytes, operations: carrierOperations,
+          participantBindingKind: 0, participantId: new Uint8Array(32), participantSetReferenceDigest: new Uint8Array(64),
+          recipientPublicKey, recipientPublicKeyRef, signal });
+        capsules.push(sealed.bytes);
+      } finally {
+        fragmentBytes.fill(0); shareBytes.fill(0); innerBytes?.fill(0);
+        if (inner) disposeExploratoryV3VerifiedQvic({ verifiedCapsule: inner.verified });
+      }
+    }
+    complete = true;
+    return Object.freeze({ capsules: Object.freeze(capsules), expectedCohortRef: cohort.reference });
+  } finally {
+    for (const bytes of transient) bytes.fill(0);
+    for (const share of shares) disposeExploratoryV3Qvsh({ share });
+    for (const fragment of fragments) disposeExploratoryV3Qvfr({ fragment });
+    if (!complete) for (const bytes of capsules) bytes.fill(0);
+  }
+}
