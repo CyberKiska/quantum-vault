@@ -160,6 +160,27 @@ function normalizeExpandedMlKemKey(cryptoModule, material) {
   }
 }
 
+// Provider-local conversion only; artifact imports still use the closed seed wrapper.
+export function expandNodeNativeV3MlKemSeed({ cryptoModule, seed }) {
+  if (process.version !== 'v24.20.0' || process.versions.openssl !== '3.5.7'
+    || !(seed instanceof Uint8Array) || seed.byteLength !== 64) {
+    throw new Error('unsupported ML-KEM seed expansion tuple');
+  }
+  const seedWrapper = concatBytes(ML_KEM_SEED_PREFIX, seed);
+  let spki;
+  try {
+    const privateKey = cryptoModule.createPrivateKey({ key: seedWrapper, format: 'der', type: 'pkcs8' });
+    spki = new Uint8Array(cryptoModule.createPublicKey(privateKey).export({ format: 'der', type: 'spki' }));
+    if (spki.byteLength !== 1590
+      || !equalPublicTestBytes(spki.subarray(0, ML_KEM_SPKI_PREFIX.length), ML_KEM_SPKI_PREFIX)) {
+      throw new Error('provider public key representation mismatch');
+    }
+    const rawPublicKey = spki.slice(ML_KEM_SPKI_PREFIX.length);
+    return { publicKey: rawPublicKey, privateKey: normalizeExpandedMlKemKey(cryptoModule,
+      { privateKey, rawPublicKey, seed }) };
+  } finally { wipeProviderTestBytes(seedWrapper, spki); }
+}
+
 function mlKemPublicTest({ cryptoModule, id, operationId, runtimeVersion }) {
   return async ({ signal }) => {
     const guarded = nodeRuntimeGuard(runtimeVersion, id, operationId);

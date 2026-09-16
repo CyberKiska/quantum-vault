@@ -199,6 +199,12 @@ function publicKeyReference(publicKey, digestProvider, signal) {
   return createExploratoryV3TypedReference({ digest, purpose: V3_DIGEST_PURPOSES.publicKeyRef });
 }
 
+export function deriveExploratoryV3RecipientPublicKeyReference({ publicKey, digestProvider, signal }) {
+  checkV3M2Cancellation(signal);
+  validatePublicKey(publicKey);
+  return publicKeyReference(publicKey, digestProvider, signal);
+}
+
 function validatePublicKey(publicKey) {
   requireUnsharedBytes(publicKey, 1_568);
   for (let offset = 0; offset < 1_536; offset += 3) {
@@ -523,6 +529,16 @@ function disposeRecoveryBatch(batch) {
   for (const candidate of retained.snapshots) candidate.privateKeyDer.fill(0);
   for (const candidate of retained.normalized) candidate.privateKey.fill(0);
   return true;
+}
+
+// The external key adapter reuses the exact carrier admission checks. The
+// callback borrows owned seed wrappers; they are wiped on every exit.
+export async function withExploratoryV3ValidatedRecipientCandidates({ consume, ...options }) {
+  if (typeof consume !== 'function') throw new TypeError('key consumer required');
+  const batch = await createRecoveryBatch(options);
+  try {
+    return await consume(Object.freeze([...RECOVERY_BATCHES.get(batch).snapshots]));
+  } finally { disposeRecoveryBatch(batch); }
 }
 
 function recoveryBatchContext(batch, digestProvider, candidateOperations) {
