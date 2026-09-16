@@ -116,6 +116,35 @@ test('live stages cannot be orphan-cleaned; pre-aborted work makes no output', (
   assert.deepEqual(fs.readdirSync(directory), []);
 });
 
+test('extended and inherited ACL grants fail closed before writing or committing', () => {
+  const grant = (target) => {
+    const result = spawnSync('/bin/chmod', ['+a',
+      'everyone allow read,write,execute,delete,add_file,add_subdirectory,file_inherit,directory_inherit', target]);
+    assert.equal(result.status, 0, result.stderr.toString());
+  };
+  const directory = root(); grant(directory);
+  assert.equal(fs.statSync(directory).mode & 0o777, 0o700);
+  let writes = 0;
+  assert.throws(() => publishExploratoryV3File({ adapter, outputPath: path.join(directory, 'out'), bytes,
+    testOnlyFault: (at) => { if (at === 'write') writes++; } }));
+  assert.equal(writes, 0); assert.deepEqual(fs.readdirSync(directory), []);
+  // Also reject permissions introduced after the parent preflight. Rollback can
+  // still remove owned staging; it never relaxes the caller's ACL policy.
+  for (const at of ['created', 'before-link']) for (const target of ['namespace', 'file']) {
+    const dir = root(); writes = 0;
+    const result = publishExploratoryV3File({ adapter, outputPath: path.join(dir, 'out'), bytes,
+      testOnlyFault: (event) => {
+        if (event === 'write') writes++;
+        if (event !== at) return;
+        const stage = path.join(dir, fs.readdirSync(dir)[0]);
+        grant(target === 'file' ? path.join(stage, 'output') : stage);
+      } });
+    if (at === 'created') assert.equal(writes, 0);
+    assert.equal(result.visibility, 'not-committed'); assert.equal(result.cleanup, 'complete');
+    assert.deepEqual(fs.readdirSync(dir), []);
+  }
+});
+
 test('file publisher executes its exact 17 MiB artifact bound and rejects one byte beyond it', () => {
   const directory = root(), outputPath = path.join(directory, 'maximum');
   const data = new Uint8Array(17 * 1024 * 1024).fill(0x35);

@@ -25,10 +25,8 @@ function parent(adapter, outputPath) {
     || path.basename(outputPath).startsWith(PREFIX)) throw new Error('invalid output path');
   const fd = adapter.openDirectory(path.dirname(outputPath));
   try {
+    adapter.assertPrivate(fd, 0o700);
     const identity = fs.fstatSync(fd);
-    if (identity.uid !== process.getuid() || (identity.mode & 0o777) !== 0o700) {
-      throw new Error('output parent must be an owned mode-0700 directory');
-    }
     return { fd, identity };
   } catch (error) { fs.closeSync(fd); throw error; }
 }
@@ -65,6 +63,11 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
     if (!same(fs.fstatSync(fileFd), fileIdentity)
       || !same(namedIdentity(adapter, namespaceFd, 'output'), fileIdentity)) throw new Error('staged file changed');
   };
+  const privateStage = () => {
+    adapter.assertPrivate(directory.fd, 0o700);
+    adapter.assertPrivate(namespaceFd, 0o700);
+    adapter.assertPrivate(fileFd, 0o600);
+  };
   const cleanup = () => {
     testOnlyFault('cleanup');
     identity();
@@ -84,8 +87,10 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
   try {
     adapter.mkdirAt(directory.fd, namespace);
     namespaceFd = adapter.openAt(directory.fd, namespace, 2);
+    adapter.assertPrivate(namespaceFd, 0o700);
     fileFd = adapter.openAt(namespaceFd, 'output', 0);
     fileIdentity = fs.fstatSync(fileFd);
+    privateStage();
     if (fileIdentity.nlink !== 1 || (fileIdentity.mode & 0o777) !== 0o600) throw new Error('invalid stage');
     adapter.lock(fileFd);
     fs.fsyncSync(namespaceFd);
@@ -107,11 +112,13 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
     write: ({ bytes, signal: s = signal }) => {
       if (terminal || !(bytes instanceof Uint8Array) || bytes.length > expectedByteLength - offset) return false;
       check(s);
+      privateStage();
       identity();
       let cursor = 0;
       while (cursor < bytes.length) {
         testOnlyFault('write');
         check(s);
+        privateStage();
         const count = fs.writeSync(fileFd, bytes, cursor, bytes.length - cursor, offset);
         if (count < 1 || count > bytes.length - cursor) throw new Error('invalid short write');
         writtenHash.update(bytes.subarray(cursor, cursor + count));
@@ -146,6 +153,7 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
         fs.fsyncSync(fileFd);
         testOnlyFault('before-link');
         check(s);
+        privateStage();
         // Recheck the name before commitment; the held descriptor is authoritative
         // even if an ancestor moves in the remaining window.
         const current = parent(adapter, outputPath);
@@ -220,8 +228,7 @@ export function inspectExploratoryV3FileOrphan({ adapter, directoryPath, namespa
   let ns, staged;
   try {
     ns = adapter.openAt(directory.fd, namespace, 2);
-    const nsStat = fs.fstatSync(ns);
-    if (nsStat.uid !== process.getuid() || (nsStat.mode & 0o777) !== 0o700) throw new Error('invalid orphan namespace');
+    adapter.assertPrivate(ns, 0o700);
     try { staged = adapter.openAt(ns, 'output', 1); } catch (error) {
       if (error.errno !== 2) throw error;
       adapter.unlinkAt(directory.fd, namespace, 1);
@@ -229,8 +236,8 @@ export function inspectExploratoryV3FileOrphan({ adapter, directoryPath, namespa
       return { visibility: 'unknown-inspect-destination', durability: 'unknown-after-crash', cleanup: 'complete', namespace };
     }
     adapter.lock(staged);
+    adapter.assertPrivate(staged, 0o600);
     const identity = fs.fstatSync(staged);
-    if (identity.uid !== process.getuid() || (identity.mode & 0o777) !== 0o600) throw new Error('invalid orphan file');
     const visibility = identity.nlink === 1 ? 'not-committed' : 'committed-or-linked-elsewhere';
     adapter.unlinkAt(ns, 'output', 0);
     fs.fsyncSync(ns);

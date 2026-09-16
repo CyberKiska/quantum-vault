@@ -1,6 +1,7 @@
 // Narrow filesystem capability for the disabled single-file lane. No crypto.
 #include <node_api.h>
 #include <sys/stat.h>
+#include <sys/acl.h>
 #include <sys/file.h>
 #include <sys/mount.h>
 #include <sys/sysctl.h>
@@ -115,6 +116,39 @@ static napi_value lock(napi_env e, napi_callback_info info) {
   if (flock(fd, LOCK_EX | LOCK_NB)) return fail(e);
   return ok(e);
 }
+static napi_value assert_private(napi_env e, napi_callback_info info) {
+  size_t n = 2; napi_value a[2]; napi_get_cb_info(e, info, &n, a, NULL, NULL);
+  if (n != 2) { errno = EINVAL; return fail(e); }
+  int fd = integer(e, a[0]), mode = integer(e, a[1]);
+  if (fd < 0 || mode < 0) return NULL;
+  // Query absence only after a successful fd-based security-stat operation;
+  // acl_get_fd_np alone conflates an absent ACL with retrieval errors.
+  struct stat s; int present = 0; acl_t acl = NULL;
+  filesec_t security = filesec_init();
+  if (!security) return fail(e);
+  int error = fstatx_np(fd, &s, security);
+  if (!error) error = filesec_query_property(security, FILESEC_ACL, &present);
+  if (!error && present) error = filesec_get_property(security, FILESEC_ACL, &acl);
+  int saved = errno;
+  filesec_free(security);
+  if (error) { errno = saved; return fail(e); }
+  if ((mode != 0600 && mode != 0700) || s.st_uid != getuid()
+    || (s.st_mode & 07777) != mode
+    || (mode == 0600 ? !S_ISREG(s.st_mode) : !S_ISDIR(s.st_mode))) {
+    if (acl) acl_free(acl);
+    errno = EACCES; return fail(e);
+  }
+  // macOS inherited ACL grants can bypass 0700/0600. Reject every extended
+  // entry instead of attempting to interpret or silently remove user policy.
+  if (!present) return ok(e);
+  if (!acl) { errno = EACCES; return fail(e); }
+  acl_entry_t entry;
+  int result = acl_get_entry(acl, ACL_FIRST_ENTRY, &entry); saved = errno;
+  if (acl_free(acl)) return fail(e);
+  // Darwin returns -1/EINVAL for an empty, successfully retrieved ACL.
+  if (result != -1 || saved != EINVAL) { errno = EACCES; return fail(e); }
+  return ok(e);
+}
 static napi_value init(napi_env e, napi_value exports) {
 #ifdef __APPLE__
   char build[32]; size_t build_length = sizeof(build);
@@ -123,7 +157,7 @@ static napi_value init(napi_env e, napi_value exports) {
   }
   struct { const char *name; napi_callback fn; } f[] = {
     {"openDirectory", open_directory}, {"openAt", open_at}, {"mkdirAt", mkdir_at},
-    {"linkAt", link_at}, {"unlinkAt", unlink_at}, {"lock", lock}
+    {"linkAt", link_at}, {"unlinkAt", unlink_at}, {"lock", lock}, {"assertPrivate", assert_private}
   };
   for (size_t i = 0; i < sizeof(f)/sizeof(f[0]); i++) {
     napi_value v; napi_create_function(e, f[i].name, NAPI_AUTO_LENGTH, f[i].fn, NULL, &v);

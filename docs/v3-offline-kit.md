@@ -77,7 +77,10 @@ in a file. A calling password manager or local supervisor can open this pipe.
 The configuration is canonical RFC 8785 JSON (no whitespace, duplicate or unknown
 fields), at most 16,384 bytes. Every path is absolute, normalized, and has no
 symlink component. All inputs and output parents must be on local APFS. Output parents must already exist, owned by the process
-user, with mode 0700. Output files must not exist.
+user, with mode 0700 and no extended ACL entries. Staging directories and files
+are checked through held descriptors for ownership, mode and an empty extended
+ACL before sensitive writes. Inherited ACL grants are rejected; the adapter does
+not rewrite directory permissions. Output files must not exist.
 
 Creation configuration fields:
 
