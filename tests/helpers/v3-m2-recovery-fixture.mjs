@@ -15,7 +15,11 @@ import { readExploratoryV3CustodyCohort } from '../../src/core/crypto/v3/archive
 import { readExploratoryV3RecoveryRoute } from '../../src/core/crypto/v3/archive-objects/recovery-route.js';
 import { buildExploratoryV3CohortMerkleTree } from '../../src/core/crypto/v3/qcont/cohort-merkle.js';
 import { readExploratoryV3Qvcl } from '../../src/core/crypto/v3/m2/qvcl.js';
-import { defineExploratoryV3QvcsOperations } from '../../src/core/crypto/v3/m2/qvcs.js';
+import {
+  createExploratoryV3Qvcs,
+  createExploratoryV3QvcsCreationTransaction,
+  defineExploratoryV3QvcsOperations,
+} from '../../src/core/crypto/v3/m2/qvcs.js';
 import { defineExploratoryV3QvctRecoveryOperations } from '../../src/core/crypto/v3/m2/qvct.js';
 import {
   bindExploratoryV3RecoveryProviderPreflightReceipt,
@@ -42,6 +46,7 @@ import {
 import {
   buildBrowserV3ExploratoryPlan,
 } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
+import { assertV3M2QualifiedFixtureRuntime } from '../../scripts/lib/v3-m2-qualified-runtime.mjs';
 import {
   V3_PAYLOAD_RECORD_MAXIMUM_BYTES,
   defineExploratoryV3PayloadOperations,
@@ -63,6 +68,16 @@ import {
 } from '../../src/core/crypto/v3/qenc/slots.js';
 
 const text = new TextEncoder();
+const ML_KEM_SEED_PRIVATE_KEY_PREFIX = Uint8Array.from(Buffer.from(
+  '3054020100300b060960864801650304040304428040', 'hex',
+));
+export const V3_M2_PUBLIC_TEST_MATERIAL_CLASSIFICATION =
+  'public-deterministic-nonsecret-vector';
+const V3_M2_ADVERTISED_REPRESENTATION_MAXIMUM_BYTES = 8 * 1024 * 1024;
+
+function checkFixtureCancellation(signal) {
+  if (signal?.aborted === true) throw new Error('M2 fixture generation cancelled');
+}
 
 export async function bindV3M2TestRecoveryProvider({
   digestProvider,
@@ -212,9 +227,10 @@ function entryReference(bytes, digestProvider) {
   });
 }
 
-async function largeEntryReference(bytes, digestProvider) {
+async function largeEntryReference(bytes, digestProvider, signal) {
   async function* chunks() {
     for (let offset = 0; offset < bytes.byteLength; offset += 1024 * 1024) {
+      checkFixtureCancellation(signal);
       yield bytes.subarray(offset, Math.min(bytes.byteLength, offset + (1024 * 1024)));
     }
   }
@@ -232,6 +248,7 @@ async function largeEntryReference(bytes, digestProvider) {
         }),
       ]),
       purpose: V3_DIGEST_PURPOSES.representationEntryId,
+      signal,
     }),
     purpose: V3_DIGEST_PURPOSES.representationEntryId,
   });
@@ -244,7 +261,13 @@ function recordNonce(prefix, index) {
   return nonce;
 }
 
-function buildLargePayloadFrame({ archiveId, dek, plaintext, representationRootRef }) {
+function copyKmacOutput(key, input, options) {
+  const providerOutput = kmac256(key, input, options);
+  try { return Uint8Array.from(providerOutput); } finally { providerOutput.fill(0); }
+}
+
+function buildLargePayloadFrame({ archiveId, dek, plaintext, representationRootRef, signal }) {
+  checkFixtureCancellation(signal);
   const chunkCount = Math.ceil(plaintext.byteLength / V3_PAYLOAD_RECORD_MAXIMUM_BYTES);
   const header = {
     archiveId,
@@ -266,23 +289,24 @@ function buildLargePayloadFrame({ archiveId, dek, plaintext, representationRootR
     Uint8Array.from(Buffer.from(header.payloadDomain, 'hex')),
     header,
   ]);
-  const encryptionKey = Uint8Array.from(kmac256(dek, keyContext, {
+  const encryptionKey = copyKmacOutput(dek, keyContext, {
     dkLen: 32,
     personalization: text.encode('QV-v3 payload encryption key'),
-  }));
-  const ivKey = Uint8Array.from(kmac256(dek, keyContext, {
+  });
+  const ivKey = copyKmacOutput(dek, keyContext, {
     dkLen: 32,
     personalization: text.encode('QV-v3 payload IV key'),
-  }));
-  const noncePrefix = Uint8Array.from(kmac256(
+  });
+  const noncePrefix = copyKmacOutput(
     ivKey,
     Uint8Array.from(Buffer.from(header.payloadDomain, 'hex')),
     { dkLen: 8, personalization: text.encode('QV-v3 payload nonce prefix') },
-  ));
+  );
   const headerBytes = canonicalizeJsonToBytes(header);
   const records = [];
   try {
     for (let index = 0; index < chunkCount; index += 1) {
+      checkFixtureCancellation(signal);
       const start = index * V3_PAYLOAD_RECORD_MAXIMUM_BYTES;
       const part = plaintext.subarray(
         start,
@@ -330,7 +354,7 @@ function buildLargePayloadFrame({ archiveId, dek, plaintext, representationRootR
   }
 }
 
-async function buildLargeSystematicFragments(source, digestProvider, tamperParity) {
+async function buildLargeSystematicFragments(source, digestProvider, tamperParity, signal) {
   const recoveryCount = 2;
   const fragmentCount = 3;
   const blockCount = Math.ceil(source.byteLength / (recoveryCount * V3_QVFR_SYMBOL_BYTES));
@@ -345,6 +369,7 @@ async function buildLargeSystematicFragments(source, digestProvider, tamperParit
     (_, value) => rfc5510Multiply(value, 3),
   );
   for (let fragmentIndex = 0; fragmentIndex < fragmentCount; fragmentIndex += 1) {
+    checkFixtureCancellation(signal);
     const frame = new Uint8Array(36 + bodyBytes);
     const view = new DataView(frame.buffer);
     frame.set(text.encode('QVFR'));
@@ -359,6 +384,7 @@ async function buildLargeSystematicFragments(source, digestProvider, tamperParit
     view.setBigUint64(28, BigInt(blockCount), false);
     if (fragmentIndex < recoveryCount) {
       for (let block = 0; block < blockCount; block += 1) {
+        checkFixtureCancellation(signal);
         const sourceOffset = (block * recoveryCount * V3_QVFR_SYMBOL_BYTES)
           + (fragmentIndex * V3_QVFR_SYMBOL_BYTES);
         frame.set(source.subarray(
@@ -368,6 +394,7 @@ async function buildLargeSystematicFragments(source, digestProvider, tamperParit
       }
     } else {
       for (let block = 0; block < blockCount; block += 1) {
+        checkFixtureCancellation(signal);
         const sourceBlock = block * recoveryCount * V3_QVFR_SYMBOL_BYTES;
         const targetBlock = 36 + (block * V3_QVFR_SYMBOL_BYTES);
         for (let offset = 0; offset < V3_QVFR_SYMBOL_BYTES; offset += 1) {
@@ -392,9 +419,12 @@ async function importAesKey(key, algorithm, usage) {
 function cryptoOperations(workCounter) {
   const kmac = ({ customization, input, key, outputBytes }) => {
     workCounter.kmacCalls += 1;
-    return Uint8Array.from(
-      kmac256(key, input, { dkLen: outputBytes, personalization: text.encode(customization) }),
+    const providerOutput = kmac256(
+      key,
+      input,
+      { dkLen: outputBytes, personalization: text.encode(customization) },
     );
+    try { return Uint8Array.from(providerOutput); } finally { providerOutput.fill(0); }
   };
   const payloadOperations = defineExploratoryV3PayloadOperations({
     decryptRecord: async ({ aad, ciphertext, key, nonce, tag }) => {
@@ -441,6 +471,7 @@ function cryptoOperations(workCounter) {
 
 export async function buildV3M2RecoveryFixture({
   distributionNonce = '66'.repeat(32),
+  entryByteLength,
   entryText = 'authenticated recovery output\n',
   largeEntry = false,
   largeParityTamper = false,
@@ -450,8 +481,10 @@ export async function buildV3M2RecoveryFixture({
   qvrpEntryTamper = false,
   shareCount = 3,
   shareThreshold = 2,
+  signal,
   slotTagTamper = false,
 } = {}) {
+  checkFixtureCancellation(signal);
   const resolved = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
   const digestProvider = createBrowserBundledExploratoryDigestProvider({ resolved });
   const workCounter = {
@@ -465,20 +498,25 @@ export async function buildV3M2RecoveryFixture({
   const archiveId = '11'.repeat(32);
   const recoverySecret = new Uint8Array(32).fill(0x72);
   const dek = new Uint8Array(32).fill(0xd3);
-  if (largeEntry && qvrpByteLength !== undefined) {
-    throw new TypeError('largeEntry and qvrpByteLength are mutually exclusive');
+  if ([largeEntry, entryByteLength !== undefined, qvrpByteLength !== undefined]
+    .filter(Boolean).length > 1) {
+    throw new TypeError('largeEntry, entryByteLength, and qvrpByteLength are mutually exclusive');
+  }
+  if (entryByteLength !== undefined
+    && (!Number.isSafeInteger(entryByteLength) || entryByteLength < 1)) {
+    throw new TypeError('entryByteLength must be a positive safe integer');
   }
   if (qvrpByteLength !== undefined
     && (!Number.isSafeInteger(qvrpByteLength) || qvrpByteLength < 1_024)) {
     throw new TypeError('qvrpByteLength must be a safe fixture size');
   }
-  const streamedEntry = largeEntry || qvrpByteLength !== undefined;
+  const streamedEntry = largeEntry || entryByteLength !== undefined || qvrpByteLength !== undefined;
   let entry;
   let manifest;
   let manifestBytes;
   let targetEntryLength = largeEntry
     ? 8 * 1024 * 1024
-    : (qvrpByteLength === undefined ? undefined : qvrpByteLength - 512);
+    : (entryByteLength ?? (qvrpByteLength === undefined ? undefined : qvrpByteLength - 512));
   do {
     entry?.fill(0);
     entry = streamedEntry
@@ -487,7 +525,7 @@ export async function buildV3M2RecoveryFixture({
     manifest = {
       entries: [{
         digest: streamedEntry
-          ? await largeEntryReference(entry, digestProvider)
+          ? await largeEntryReference(entry, digestProvider, signal)
           : entryReference(entry, digestProvider),
         length: entry.byteLength,
         logicalName: 'restored/output.txt',
@@ -524,6 +562,9 @@ export async function buildV3M2RecoveryFixture({
   if (qvrpByteLength !== undefined && qvrp.bytes.byteLength !== qvrpByteLength) {
     throw new Error('failed to construct exact-length QVRP fixture');
   }
+  if (entryByteLength !== undefined && entry.byteLength !== entryByteLength) {
+    throw new Error('failed to construct exact-length representation entry fixture');
+  }
   const qvrpPlaintext = qvrp.bytes;
   if (qvrpEntryTamper) qvrpPlaintext[qvrpPlaintext.byteLength - 1] ^= 1;
   const representationBytes = qvrp.manifestBytes;
@@ -540,6 +581,7 @@ export async function buildV3M2RecoveryFixture({
       dek,
       plaintext: qvrpPlaintext,
       representationRootRef: payloadManifestRef,
+      signal,
     })
     : (await encryptExploratoryV3Payload({
       archiveId,
@@ -627,6 +669,7 @@ export async function buildV3M2RecoveryFixture({
       payloadFrameBytes,
       digestProvider,
       largeParityTamper,
+      signal,
     )
     : await writeExploratoryV3QvfrSet({
       digestProvider,
@@ -711,6 +754,7 @@ export async function buildV3M2RecoveryFixture({
   const qvcl = encodeQvcl(closureBytes, snapshotBytes, records.map(({ bytes }) => bytes));
   const parsedClosure = readExploratoryV3Qvcl({ bytes: qvcl, digestProvider });
   const capsules = leaves.map((leaf, index) => {
+    checkFixtureCancellation(signal);
     const descriptor = canonicalizeJsonToBytes({
       capsuleIndex: index,
       closureRef: parsedClosure.closure.reference,
@@ -744,4 +788,177 @@ export async function buildV3M2RecoveryFixture({
     slotOperations,
     workCounter,
   });
+}
+
+function mlKemPublicKeyReference(publicKey, digestProvider) {
+  const digest = digestExploratoryV3HashFrame({
+    digestProvider,
+    fields: Object.freeze([
+      Object.freeze({ id: 1, type: 'ASCII_ID', value: 'QV-KEY-OBJECT-GENERATION-1' }),
+      Object.freeze({ id: 2, type: 'ASCII_ID', value: 'ML-KEM-1024-FIPS203-v1' }),
+      Object.freeze({ id: 3, type: 'ASCII_ID', value: 'ML-KEM-1024-RAW-EK-v1' }),
+      Object.freeze({ id: 4, type: 'OCTETS', value: publicKey }),
+    ]),
+    purpose: V3_DIGEST_PURPOSES.publicKeyRef,
+  });
+  return createExploratoryV3TypedReference({
+    digest,
+    purpose: V3_DIGEST_PURPOSES.publicKeyRef,
+  });
+}
+
+function mlKemSeedPrivateKey(seed) {
+  const output = new Uint8Array(ML_KEM_SEED_PRIVATE_KEY_PREFIX.byteLength + seed.byteLength);
+  output.set(ML_KEM_SEED_PRIVATE_KEY_PREFIX);
+  output.set(seed, ML_KEM_SEED_PRIVATE_KEY_PREFIX.byteLength);
+  return output;
+}
+
+export async function buildV3M2MaximumSealedRecoveryCorpusFixture({
+  qvrpByteLength = V3_M2_ADVERTISED_REPRESENTATION_MAXIMUM_BYTES,
+  signal,
+} = {}) {
+  checkFixtureCancellation(signal);
+  assertV3M2QualifiedFixtureRuntime({
+    node: process.version,
+    openssl: process.versions.openssl,
+  });
+  if (!Number.isSafeInteger(qvrpByteLength)
+    || qvrpByteLength < 1_024
+    || qvrpByteLength > V3_M2_ADVERTISED_REPRESENTATION_MAXIMUM_BYTES) {
+    throw new TypeError('qvrpByteLength exceeds the advertised bounded fixture range');
+  }
+  const fixture = await buildV3M2RecoveryFixture({
+    qvrpByteLength,
+    signal,
+  });
+  if (fixture.qvrpByteLength !== qvrpByteLength
+    || fixture.expectedEntry.byteLength >= qvrpByteLength) {
+    throw new Error('maximum fixture did not preserve encoded-representation sizing semantics');
+  }
+  const seed = Uint8Array.from({ length: 64 }, (_, index) => index + 1);
+  const keys = ml_kem1024.keygen(seed);
+  const recipientPublicKey = Uint8Array.from(keys.publicKey);
+  keys.secretKey.fill(0);
+  const claimedPublicKeyRef = mlKemPublicKeyReference(
+    recipientPublicKey,
+    fixture.digestProvider,
+  );
+  const preflightSeed = new Uint8Array(64).fill(0x55);
+  const preflightKeys = ml_kem1024.keygen(preflightSeed);
+  const preflightPair = ml_kem1024.encapsulate(
+    preflightKeys.publicKey,
+    new Uint8Array(32).fill(0x66),
+  );
+  const workCounter = {
+    gcmDecryptCalls: 0,
+    gcmEncryptCalls: 0,
+    kmacCalls: 0,
+    unwrapCalls: 0,
+    wrapCalls: 0,
+  };
+  const { payloadOperations, slotOperations } = cryptoOperations(workCounter);
+  let encapsulationCounter = 0;
+  let randomCounter = 0;
+  const operations = defineExploratoryV3QvcsOperations({
+    decapsulate: ({ ciphertext, privateKey }) => {
+      const providerOutput = ml_kem1024.decapsulate(ciphertext, privateKey);
+      try { return Uint8Array.from(providerOutput); } finally { providerOutput.fill(0); }
+    },
+    decryptRecord: payloadOperations.decryptRecord,
+    encryptRecord: payloadOperations.encryptRecord,
+    encapsulate: ({ publicKey }) => {
+      const randomness = new Uint8Array(32).fill((++encapsulationCounter) & 0xff);
+      const pair = ml_kem1024.encapsulate(publicKey, randomness);
+      try {
+        return {
+          ciphertext: Uint8Array.from(pair.cipherText),
+          sharedSecret: Uint8Array.from(pair.sharedSecret),
+        };
+      } finally {
+        randomness.fill(0);
+        pair.cipherText.fill(0);
+        pair.sharedSecret.fill(0);
+      }
+    },
+    kmac256: payloadOperations.kmac256,
+    preflight: () => ({
+      ciphertext: Uint8Array.from(preflightPair.cipherText),
+      privateKey: Uint8Array.from(preflightKeys.secretKey),
+      publicKey: Uint8Array.from(preflightKeys.publicKey),
+      sharedSecret: Uint8Array.from(preflightPair.sharedSecret),
+    }),
+    randomBytes: ({ bytes }) => new Uint8Array(bytes).fill((++randomCounter) & 0xff),
+    seedExpand: ({ seed: inputSeed }) => {
+      const pair = ml_kem1024.keygen(inputSeed);
+      try {
+        return {
+          privateKey: Uint8Array.from(pair.secretKey),
+          publicKey: Uint8Array.from(pair.publicKey),
+        };
+      } finally {
+        pair.secretKey.fill(0);
+        pair.publicKey.fill(0);
+      }
+    },
+    sha3_256: ({ bytes }) => Uint8Array.from(sha3_256(bytes)),
+    unwrapDek: slotOperations.unwrapDek,
+  });
+  const capsules = [];
+  let privateKeyDer;
+  try {
+    for (const innerCapsuleBytes of fixture.capsules) {
+      checkFixtureCancellation(signal);
+      const sealed = await createExploratoryV3Qvcs({
+        authorizeCreation: async () => true,
+        creationTransaction: createExploratoryV3QvcsCreationTransaction(),
+        digestProvider: fixture.digestProvider,
+        innerCapsuleBytes,
+        operations,
+        participantBindingKind: 0,
+        participantId: new Uint8Array(32),
+        participantSetReferenceDigest: new Uint8Array(64),
+        recipientPublicKey,
+        recipientPublicKeyRef: claimedPublicKeyRef,
+      });
+      capsules.push(sealed.bytes);
+    }
+    privateKeyDer = mlKemSeedPrivateKey(seed);
+    return Object.freeze({
+      candidate: Object.freeze({
+        claimedPublicKeyRef,
+        kemSuiteId: 'ML-KEM-1024-FIPS203-v1',
+        keyObjectGeneration: 'QV-KEY-OBJECT-GENERATION-1',
+        privateKeyDer,
+        privateKeyEncodingId: 'ML-KEM-1024-RFC9935-SEED-ONEASYMMETRICKEY-v1',
+      }),
+      capsules: Object.freeze(capsules),
+      dispose() {
+        privateKeyDer.fill(0);
+        recipientPublicKey.fill(0);
+        for (const bytes of capsules) bytes.fill(0);
+        fixture.expectedEntry.fill(0);
+        for (const bytes of fixture.capsules) bytes.fill(0);
+      },
+      expectedEntry: fixture.expectedEntry,
+      expectedCohortRef: fixture.expectedCohortRef,
+      digestProvider: fixture.digestProvider,
+      qvrpByteLength: fixture.qvrpByteLength,
+      testMaterialClassification: V3_M2_PUBLIC_TEST_MATERIAL_CLASSIFICATION,
+    });
+  } catch (error) {
+    privateKeyDer?.fill(0);
+    recipientPublicKey.fill(0);
+    for (const bytes of capsules) bytes.fill(0);
+    fixture.expectedEntry.fill(0);
+    for (const bytes of fixture.capsules) bytes.fill(0);
+    throw error;
+  } finally {
+    seed.fill(0);
+    preflightSeed.fill(0);
+    preflightKeys.secretKey.fill(0);
+    preflightKeys.publicKey.fill(0);
+    preflightPair.cipherText.fill(0);
+    preflightPair.sharedSecret.fill(0);
+  }
 }

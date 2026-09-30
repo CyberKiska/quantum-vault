@@ -1,16 +1,21 @@
-import { spawn } from 'node:child_process';
-import { lstat, readdir, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { lstat, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { V3_M2_IMPLEMENTATION_PROFILE } from '../src/core/crypto/v3/m2/implementation-profile.js';
 import { readJsonStrict } from './lib/strict-json.mjs';
+import { assertV3M2QualifiedFixtureRuntime } from './lib/v3-m2-qualified-runtime.mjs';
+import { runBoundedProcess } from './verify-v3-m2-rust-maximum.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const COMPLETED_EVIDENCE_STATUS = 'machine-verified-exploratory-disabled';
+const REQUIRED_EVIDENCE_STATUS = 'required-before-m2-completion';
 const REQUIRED_NODE = Object.freeze({ major: 24, minor: 20, patch: 0 });
 const REQUIRED_OPENSSL = Object.freeze({ major: 3, minor: 5, patch: 0 });
+const M2_GATE_STEP_TIMEOUT_MS = 30 * 60 * 1_000;
 
 const STATIC_VERIFIER_COMMANDS = Object.freeze([
   ['scripts/verify-v3-corpus-manifest.mjs'],
@@ -57,6 +62,7 @@ export function verifyV3M2CompletionState({ implementationProfile, runtime, seal
     'Node.js is below the frozen M2 implementation minimum 24.20.0');
   assert(atLeast(parseVersion(runtime.openssl, 'OpenSSL'), REQUIRED_OPENSSL),
     'OpenSSL is below the frozen M2 implementation minimum 3.5.0');
+  assertV3M2QualifiedFixtureRuntime(runtime);
 
   assert(wire?.format === 'quantum-vault-v3-m2-wire-profile-registry/v1'
     && wire.status === 'proposed-disabled'
@@ -66,8 +72,11 @@ export function verifyV3M2CompletionState({ implementationProfile, runtime, seal
     && wire.providerOperationsEnabled === false
     && wire.plaintextReleaseEnabled === false,
   'M2 wire registry enabled a production, provider, or plaintext-release switch');
-  assert(wire.crossLanguageEvidence?.status === COMPLETED_EVIDENCE_STATUS,
-    'M2 cross-language evidence is not machine-verified');
+  // Registry requirements are inputs, never execution receipts. Even a carried
+  // machine-verified label cannot skip this invocation's complete live run.
+  assert([REQUIRED_EVIDENCE_STATUS, COMPLETED_EVIDENCE_STATUS]
+    .includes(wire.crossLanguageEvidence?.status),
+  'M2 cross-language evidence requirement is invalid');
 
   assert(sealed?.format === 'quantum-vault-v3-m2-sealed-carrier-registry/v1'
     && sealed.status === 'proposed-disabled',
@@ -77,7 +86,7 @@ export function verifyV3M2CompletionState({ implementationProfile, runtime, seal
     && sealed.providerPlanEnabled === false
     && sealed.plaintextReleaseEnabled === false,
   'M2 sealed-carrier registry enabled a production, provider, plan, or release switch');
-  assert(sealed.crossLanguageEvidence?.status === COMPLETED_EVIDENCE_STATUS
+  assert(sealed.crossLanguageEvidence?.status === wire.crossLanguageEvidence.status
     && sealed.crossLanguageEvidence.purposeSubstitutionMustFail === true,
   'M2 sealed-carrier evidence or purpose-substitution rule is incomplete');
 
@@ -123,7 +132,7 @@ export function verifyV3M2CompletionState({ implementationProfile, runtime, seal
   return Object.freeze({
     advertisedMaximumRepresentationBytes:
       implementationProfile.implementation.advertisedMaximumRepresentationBytes,
-    evidenceStatus: COMPLETED_EVIDENCE_STATUS,
+    evidenceStatus: REQUIRED_EVIDENCE_STATUS,
     facadeId: implementationProfile.facadeId,
     status: implementationProfile.status,
     technicalGateId: implementationProfile.technicalGateId,
@@ -181,20 +190,82 @@ function companionRoot() {
   return resolve(candidate);
 }
 
-function runCommand({ args, command, cwd, env = {} }) {
-  return new Promise((resolveRun, reject) => {
-    const child = spawn(command, args, {
-      cwd,
-      env: { ...process.env, ...env },
-      shell: false,
-      stdio: 'inherit',
-    });
-    child.once('error', reject);
-    child.once('exit', (code, signal) => {
-      if (code === 0 && signal === null) resolveRun();
-      else reject(new Error(`${command} ${args.join(' ')} failed (${signal ?? code})`));
-    });
+async function runCommand({ args, command, cwd, env = {}, signal }, cargoTarget) {
+  const environment = { ...process.env, ...env };
+  // Never share Cargo artifacts between companion checkouts. The maximum
+  // wrapper independently creates its own fresh target and rejects overrides.
+  delete environment.CARGO_TARGET_DIR;
+  if (command === 'cargo') {
+    environment.CARGO_TARGET_DIR = cargoTarget;
+    environment.CARGO_NET_OFFLINE = 'true';
+  }
+  return runBoundedProcess({
+    args,
+    command,
+    cwd,
+    env: environment,
+    mirrorOutput: true,
+    signal,
+    timeoutMs: M2_GATE_STEP_TIMEOUT_MS,
   });
+}
+
+const digest = (bytes) => createHash('sha3-512').update(bytes).digest('hex');
+
+export async function snapshotV3M2Source(repositoryRoot, signal) {
+  const repository = await realpath(repositoryRoot);
+  assert(repository === resolve(repositoryRoot), 'M2 source root contains a symbolic link');
+  const git = async (args) => (await runBoundedProcess({
+    command: 'git', args, cwd: repository, env: process.env, signal,
+    timeoutMs: 30_000,
+  })).stdout;
+  const paths = (await git(['ls-files', '-co', '--exclude-standard', '-z']))
+    .split('\0').filter(Boolean);
+  const files = [];
+  for (const path of [...new Set(paths)].sort()) {
+    assert(!path.split('/').includes('..') && !isAbsolute(path), 'M2 source path escapes root');
+    const absolute = resolve(repository, path);
+    let info;
+    try { info = await lstat(absolute); } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      files.push({ path, missing: true });
+      continue;
+    }
+    assert(info.isFile() && !info.isSymbolicLink() && await realpath(absolute) === absolute,
+      `M2 source is not a regular non-symbolic file: ${path}`);
+    files.push({ path, byteLength: info.size, sha3_512: digest(await readFile(absolute)) });
+  }
+  assert(files.length > 0, 'M2 source inventory is empty');
+  return Object.freeze({
+    root: repository,
+    revision: (await git(['rev-parse', 'HEAD'])).trim(),
+    dirtyFiles: await git(['status', '--short']),
+    files,
+    manifestSha3_512: digest(JSON.stringify(files)),
+  });
+}
+
+export function assertV3M2SourceUnchanged(before, after) {
+  assert(JSON.stringify(before) === JSON.stringify(after),
+    'M2 sources changed during execution; completion evidence is invalid');
+}
+
+export async function executeV3M2CompletionPlan(plan, { signal, cargoTarget }) {
+  assert(plan.length > 0 && new Set(plan.map(({ id }) => id)).size === plan.length,
+    'M2 completion command inventory is empty or duplicated');
+  const completed = [];
+  for (const step of plan) {
+    assert(!signal?.aborted, 'M2 completion cancelled');
+    process.stdout.write(`M2 gate: ${step.id}\n`);
+    const result = await runCommand({ ...step, signal }, cargoTarget);
+    completed.push({
+      id: step.id, command: step.command, args: step.args, cwd: step.cwd,
+      environment: step.env ?? {}, exitCode: 0,
+      stdoutSha3_512: digest(result.stdout), stderrSha3_512: digest(result.stderr),
+    });
+  }
+  assert(!signal?.aborted, 'M2 completion cancelled');
+  return completed;
 }
 
 export async function buildV3M2CompletionPlan() {
@@ -248,6 +319,12 @@ export async function buildV3M2CompletionPlan() {
       env: Object.freeze({ QV_ORACLE_ROOT: root }),
       id: 'rust:byte-for-byte-corpus-parity',
     }),
+    Object.freeze({
+      args: Object.freeze(['scripts/verify-v3-m2-rust-maximum.mjs']),
+      command: process.execPath,
+      cwd: root,
+      id: 'rust:advertised-maximum-measurement',
+    }),
   ]);
 }
 
@@ -271,25 +348,51 @@ async function main() {
   const plan = await buildV3M2CompletionPlan();
   if (arguments_[0] === '--plan') {
     process.stdout.write(`${JSON.stringify({
+      ...summary,
       commands: plan.map(({ args, command, cwd, id }) => ({ args, command, cwd, id })),
       completionClaim: false,
       status: 'plan-only-exploratory-disabled',
-      ...summary,
     }, null, 2)}\n`);
     return;
   }
-  for (const step of plan) {
-    process.stdout.write(`M2 gate: ${step.id}\n`);
-    await runCommand(step);
+  const cancellation = new AbortController();
+  const cancel = () => cancellation.abort();
+  process.once('SIGINT', cancel);
+  process.once('SIGTERM', cancel);
+  let temporaryRoot;
+  try {
+    const roots = [root, companionRoot()];
+    const snapshot = () => Promise.all(roots.map((path) =>
+      snapshotV3M2Source(path, cancellation.signal)));
+    const sources = await snapshot();
+    temporaryRoot = await mkdtemp(resolve(tmpdir(), 'qv-m2-completion-'));
+    const completed = await executeV3M2CompletionPlan(plan, {
+      signal: cancellation.signal, cargoTarget: resolve(temporaryRoot, 'target'),
+    });
+    assertV3M2SourceUnchanged(sources, await snapshot());
+    verifyV3M2CompletionState(await loadState());
+    assert(!cancellation.signal.aborted, 'M2 completion cancelled');
+    // Cleanup is part of this gate too: emit no completion if it fails.
+    await rm(temporaryRoot, { recursive: true, force: true });
+    temporaryRoot = undefined;
+    process.stdout.write(`${JSON.stringify({
+      ...summary,
+      format: 'quantum-vault-v3-m2-completion-execution/v1',
+      commandsPassed: completed.length,
+      completed,
+      sources,
+      runtime: { node: process.version, openssl: process.versions.openssl },
+      conformingBytesEnabled: false,
+      productionEligible: false,
+      providerOperationsEnabled: false,
+      evidenceStatus: COMPLETED_EVIDENCE_STATUS,
+      status: 'technical-m2-complete-exploratory-disabled',
+    })}\n`);
+  } finally {
+    if (temporaryRoot) await rm(temporaryRoot, { recursive: true, force: true });
+    process.removeListener('SIGINT', cancel);
+    process.removeListener('SIGTERM', cancel);
   }
-  process.stdout.write(`${JSON.stringify({
-    commandsPassed: plan.length,
-    conformingBytesEnabled: false,
-    productionEligible: false,
-    providerOperationsEnabled: false,
-    status: 'technical-m2-complete-exploratory-disabled',
-    ...summary,
-  })}\n`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

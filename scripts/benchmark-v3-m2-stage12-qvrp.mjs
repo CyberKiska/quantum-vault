@@ -32,6 +32,10 @@ import {
 import {
   createBrowserBundledExploratoryDigestProvider,
 } from '../src/core/crypto/v3/providers/browser-bundled.js';
+import { bindV3M2TestRecoveryProvider, buildV3M2RecoveryFixture } from '../tests/helpers/v3-m2-recovery-fixture.mjs';
+import { verifyExploratoryV3Qvic, disposeExploratoryV3VerifiedQvic } from '../src/core/crypto/v3/m2/qvic.js';
+import { aggregateExploratoryV3RecoveryCapsules, reconstructExploratoryV3ArchiveToTransactionalPublication } from '../src/core/crypto/v3/m2/recovery.js';
+import { assertV3M2QualifiedFixtureRuntime } from './lib/v3-m2-qualified-runtime.mjs';
 import { buildBrowserV3ExploratoryPlan } from '../src/core/crypto/v3/providers/browser-v3-plan.js';
 
 const DEFAULT_ENTRY_BYTES = 16 * 1_048_576;
@@ -368,6 +372,9 @@ async function main() {
     bytes: entryBytes,
     qualifyAdvertisedMaximum,
   } = parseEntryBytes(process.argv.slice(2));
+  if (qualifyAdvertisedMaximum) {
+    assertV3M2QualifiedFixtureRuntime({ node: process.version, openssl: process.versions.openssl });
+  }
   const runtimePlan = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: webcrypto });
   const digestProvider = createBrowserBundledExploratoryDigestProvider({ resolved: runtimePlan });
   const before = memory();
@@ -398,6 +405,74 @@ async function main() {
     sourceCleanupBeforeCommit: false,
   };
   try {
+    if (qualifyAdvertisedMaximum) {
+      // At the exact encoded cap the real recovery facade selects bounded memory.
+      // The spool-only publisher deliberately rejects that size; do not relax it.
+      const fixture = await buildV3M2RecoveryFixture({ qvrpByteLength: entryBytes });
+      const capsules = [];
+      try {
+        for (const bytes of fixture.capsules) {
+          capsules.push(await verifyExploratoryV3Qvic({ bytes, digestProvider: fixture.digestProvider }));
+        }
+        const expectedRawSha3_512 = createHash('sha3-512').update(fixture.expectedEntry).digest('hex');
+        const spoolOps = spoolOperations({ counters, keyInputs, sample, stores });
+        const publication = publicationOperations({ expectedRawSha3_512, keyInputs, sample, stores, verification });
+        await bindV3M2TestRecoveryProvider({
+          digestProvider: fixture.digestProvider,
+          payloadOperations: fixture.payloadOperations,
+          slotOperations: fixture.slotOperations,
+          transactionalSpoolOperations: spoolOps,
+          verifiedCapsules: capsules,
+        });
+        const work = { payload: {}, rs: {}, shamir: {} };
+        const started = performance.now();
+        const result = await reconstructExploratoryV3ArchiveToTransactionalPublication({
+          authorizePlaintextRelease: () => true,
+          authorizeSecretWork: () => true,
+          digestProvider: fixture.digestProvider,
+          payloadOperations: fixture.payloadOperations,
+          slotOperations: fixture.slotOperations,
+          stage10: aggregateExploratoryV3RecoveryCapsules({
+            capsules, recoveryIntent: { expectedCohortRef: fixture.expectedCohortRef },
+          }),
+          stage12PublicationOperations: publication.operations,
+          testOnlyPayloadWorkCounter: work.payload,
+          testOnlyRsWorkCounter: work.rs,
+          testOnlyShamirWorkCounter: work.shamir,
+          transactionalSpoolOperations: spoolOps,
+        });
+        const accounting = work.payload.privateBufferAccounting;
+        if (!result.committed || !result.cleanupCompletedBeforeCommit
+          || fixture.qvrpByteLength !== V3_QVRP_LOCAL_MAXIMUM_BYTES
+          || publication.published?.entryBytes !== fixture.expectedEntry.byteLength
+          || publication.published?.rawSha3_512 !== expectedRawSha3_512
+          || accounting?.liveBytes !== 0 || accounting.peakLiveBytes > 9 * 1_048_576
+          || !verification.commitMadeVisible || !verification.sourceCleanupBeforeCommit
+          || !verification.keyInputsWipedBeforeCommit) {
+          throw new Error('maximum recovery did not preserve its release or resource invariants');
+        }
+        process.stdout.write(`${JSON.stringify({
+          format: 'quantum-vault-v3-m2-stage12-qvrp-observation/v1',
+          status: 'technical-advertised-maximum-measurement-exploratory-disabled',
+          runtime: { node: process.version, openssl: process.versions.openssl, platform: process.platform, architecture: process.arch },
+          fixture: { entryBytes: fixture.expectedEntry.byteLength, qvrpBytes: fixture.qvrpByteLength },
+          recoveryMilliseconds: performance.now() - started,
+          counters, work,
+          memory: { before, after: memory(), peakObservedRssBytes: peakRssBytes, peakObservedArrayBuffersBytes: peakArrayBuffersBytes },
+          verification: { ...verification, advertisedMaximumPhysicallyExercised: true, rawEntrySha3_512: expectedRawSha3_512 },
+          claimLimits: [
+            'Complete encoded QVRP is exactly 8 MiB; all three synthetic capsules are reconstructed and authenticated through the real recovery facade.',
+            'The private staged destination is a digest-only benchmark capability; destination durability and filesystem atomicity are not measured.',
+            'Fixture providers remain exploratory; process memory samples and best-effort wiping are not hard RSS or physical-erasure proofs.',
+          ],
+        }, (_, value) => typeof value === 'bigint' ? value.toString() : value, 2)}\n`);
+      } finally {
+        for (const verifiedCapsule of capsules) disposeExploratoryV3VerifiedQvic({ verifiedCapsule });
+        fixture.expectedEntry.fill(0);
+        for (const bytes of fixture.capsules) bytes.fill(0);
+      }
+      return;
+    }
     const preparationStarted = performance.now();
     const fixture = await prepareFixture(entryBytes, digestProvider);
     const preparationMilliseconds = performance.now() - preparationStarted;
@@ -491,7 +566,7 @@ async function main() {
       },
       claimLimits: [
         qualifyAdvertisedMaximum
-          ? 'This run physically exercises the frozen 8 MiB aggregate-entry implementation maximum; it does not qualify larger wire geometry.'
+          ? 'This run physically exercises the frozen 8 MiB encoded-QVRP implementation maximum; it does not qualify larger wire geometry.'
           : 'This is an observational temporary-file ciphertext-spool measurement, not an advertised-maximum qualification run.',
         'The private staged destination is a digest-only benchmark capability; destination durability and filesystem atomicity are not measured.',
         'The runtime is not qualified merely because it matches the recorded Node/OpenSSL tuple.',
