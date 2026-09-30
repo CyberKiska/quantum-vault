@@ -4,7 +4,8 @@ import { aggregateExploratoryV3RecoveryCapsules, reconstructExploratoryV3Archive
 import { createExploratoryV3RecoveryProviderPlan } from '../../crypto/v3/m2/recovery-provider-preflight.js';
 import { defineExploratoryV3TransactionalSpoolOperations,
   defineExploratoryV3Stage12QvrpPublicationOperations } from '../../crypto/v3/m2/transactional-spool.js';
-import { checkV3M2Cancellation as check } from '../../crypto/v3/m2/common.js';
+import { checkV3M2Cancellation as check, failV3M2, V3_M2_ERROR_CODES } from '../../crypto/v3/m2/common.js';
+import { classifyExploratoryV3Artifact } from '../../crypto/v3/artifact-classification.js';
 
 // The initial CLI has a small explicit cap, so encrypted rollback storage stays
 // in process memory; there is no persistent intermediate spool or spool key.
@@ -41,23 +42,65 @@ export function createExploratoryV3KitMemorySpool(provider) {
 }
 
 export async function recoverExploratoryV3Kit({ provider, candidates, capsules, recoveryIntent,
-  publication, signal }) {
+  publication, signal, excludeUnopened = false, report = {} }) {
   if (!Array.isArray(capsules) || capsules.length < 2 || capsules.length > 3
     || capsules.some((b) => !(b instanceof Uint8Array) || b.length > 262_500)) {
     throw new Error('initial kit capsule bounds exceeded');
+  }
+  const open = (carriers, consume, recoveryProviderPlan) => withExploratoryV3QvcsRecoveryBatch({
+    authorizeSecretWork: async () => true, candidates, carriers, digestProvider: provider.digestProvider,
+    operations: provider.carrierOperations, recoveryProviderPlan, signal, consume });
+  let usable = capsules;
+  if (excludeUnopened) {
+    // Recovery only; creation keeps the all-or-nothing self-check. An input that
+    // is not authenticated material (bad framing, a byte-identical copy, or a
+    // carrier no supplied key opens) contributes nothing and is reported by the
+    // caller's own position. Authenticated inputs are never searched or dropped:
+    // the strict batch below still fails closed on any inconsistency among them.
+    // ponytail: each input is opened once alone and once in the batch; fold the
+    // probe into the core batch if this lane grows beyond three capsules.
+    usable = [];
+    report.inputs = [];
+    const seen = new Set();
+    for (const bytes of capsules) {
+      check(signal);
+      const { kind, reason } = classifyExploratoryV3Artifact({ bytes, signal });
+      const digest = createHash('sha3-512').update(bytes).digest('hex');
+      let status = kind === 'sealed-capsule' ? 'opened' : reason ?? kind;
+      if (status === 'opened' && seen.has(digest)) status = 'duplicate';
+      if (status === 'opened') {
+        try { await open([bytes], async () => true); } catch (error) {
+          if (error?.code !== V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT) throw error;
+          status = 'locked-or-corrupt';
+        }
+      }
+      if (status === 'opened') { seen.add(digest); usable.push(bytes); }
+      report.inputs.push(status);
+    }
+    if (usable.length === 0) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
   }
   const transactionalSpoolOperations = createExploratoryV3KitMemorySpool(provider);
   const recoveryProviderPlan = createExploratoryV3RecoveryProviderPlan({ carrierKind: 'qvcs',
     carrierOperations: provider.carrierOperations, payloadOperations: provider.payloadOperations,
     slotOperations: provider.slotOperations, transactionalSpoolOperations });
-  return withExploratoryV3QvcsRecoveryBatch({ authorizeSecretWork: async () => true,
-    candidates, carriers: capsules, digestProvider: provider.digestProvider, operations: provider.carrierOperations,
-    recoveryProviderPlan, signal, consume: async (verified) => {
-      const stage10 = aggregateExploratoryV3RecoveryCapsules({ capsules: verified, recoveryIntent, signal });
-      return reconstructExploratoryV3ArchiveToTransactionalPublication({ ...provider, stage10,
-        authorizeSecretWork: async () => true, authorizePlaintextRelease: async () => true,
-        stage12PublicationOperations: publication, transactionalSpoolOperations, signal });
-    } });
+  return open(usable, async (verified) => {
+    const stage10 = aggregateExploratoryV3RecoveryCapsules({ capsules: verified, recoveryIntent, signal });
+    return reconstructExploratoryV3ArchiveToTransactionalPublication({ ...provider, stage10,
+      authorizeSecretWork: async () => true, authorizePlaintextRelease: async () => true,
+      stage12PublicationOperations: publication, transactionalSpoolOperations, signal });
+  }, recoveryProviderPlan);
+}
+
+// Recovery drill: the core authenticates every lane and digest-checks every
+// entry before commit. This sink keeps nothing, so no plaintext is written.
+export function createExploratoryV3DiscardPublication() {
+  let complete = false;
+  return { get complete() { return complete; },
+    operations: defineExploratoryV3Stage12QvrpPublicationOperations({
+      begin: () => ({}), beginEntry: () => ({}), writeEntry: () => true, finishEntry: () => true,
+      finish: () => true, commit: () => { complete = true; return true; },
+      rollback: () => { complete = false; return true; },
+    }) };
 }
 
 export function createExploratoryV3SelfCheckPublication(expectedBytes) {
