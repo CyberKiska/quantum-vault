@@ -27,7 +27,7 @@ import {
 const GROUNDWORK_BASELINE_DIRECTORY = 'docs/schema/v3/registry/groundwork-baselines';
 const ALLOWED_REPOSITORY_ROOT_ENTRIES = new Set([
   '.DS_Store', '.git', '.gitattributes', '.github', '.gitignore', '.nvmrc', '.vscode',
-  'CONTRIBUTING.md', 'LICENSE', 'README.md', 'bin', 'dist', 'docs', 'examples', 'index.html',
+  'AGENTS.md', 'CONTRIBUTING.md', 'LICENSE', 'README.md', 'bin', 'dist', 'docs', 'examples', 'index.html',
   'node_modules', 'package-lock.json', 'package.json', 'playwright-report', 'playwright.config.mjs',
   'public', 'scripts', 'src', 'style.css', 'test-results', 'tests',
   'rust', 'rust-toolchain.toml',
@@ -154,12 +154,16 @@ export async function detectV3M1ImplementationRoots(rootDir) {
   return detected;
 }
 
-async function assertClosedRepositoryRoot(rootDir) {
+export async function assertClosedRepositoryRoot(rootDir) {
   const rootEntries = await readdir(rootDir);
   const unexpected = rootEntries
     .filter((entry) => !ALLOWED_REPOSITORY_ROOT_ENTRIES.has(entry))
     .sort(compareText);
   assert(unexpected.length === 0, `unregistered repository root entries may hide implementation: ${unexpected.join(', ')}`);
+  if (rootEntries.includes('AGENTS.md')) {
+    const instructions = await lstat(resolve(rootDir, 'AGENTS.md'));
+    assert(instructions.isFile() && !instructions.isSymbolicLink(), 'AGENTS.md must be a regular repository instruction file');
+  }
 }
 
 export async function runV3ReviewStateCheck({ rootDir } = {}) {

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  assertClosedRepositoryRoot,
   detectV3M1ImplementationRoots,
   evaluateV3ReviewPhase,
   g0ReviewValidationModeForDispositionStatus,
@@ -23,6 +24,26 @@ import {
 } from '../../scripts/lib/v3-phase.mjs';
 
 const EMPTY_SHA3_512 = 'a69f73cca23a9ac5c8b567dc185a756e97c982164fe25859e0d1dcc1475c80a615b2123af1f5f94c11e3e9402c3ac558f500199d95b6d3e301758586281dcd26';
+
+test('root instructions permit only a regular AGENTS.md and retain the closed namespace', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'qv-v3-agent-instructions-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await assertClosedRepositoryRoot(root);
+  const instructions = join(root, 'AGENTS.md');
+  await writeFile(instructions, '# Repository instructions\n');
+  await assertClosedRepositoryRoot(root);
+
+  await rm(instructions);
+  await mkdir(instructions);
+  await assert.rejects(() => assertClosedRepositoryRoot(root), /AGENTS.md must be a regular/);
+  await rm(instructions, { recursive: true });
+  await writeFile(join(root, 'README.md'), '# Readme\n');
+  await symlink('README.md', instructions);
+  await assert.rejects(() => assertClosedRepositoryRoot(root), /AGENTS.md must be a regular/);
+  await rm(instructions);
+  await writeFile(join(root, 'AGENTS.js'), 'export {};\n');
+  await assert.rejects(() => assertClosedRepositoryRoot(root), /unregistered repository root entries/);
+});
 
 function source({ commit = '1'.repeat(40), tree = '2'.repeat(40) } = {}) {
   return {
