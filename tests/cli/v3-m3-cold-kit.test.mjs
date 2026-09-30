@@ -24,7 +24,8 @@ const coldPolicy = `(version 1)(allow default)(deny network*)
       (deny file-read* (subpath "/Users") (subpath "/opt")
         (subpath ${JSON.stringify(original)}))`;
 
-const passphrase = new TextEncoder().encode('public-synthetic-test-password-2026');
+// Public synthetic value in the required generated-secret format; never a real secret.
+const passphrase = new TextEncoder().encode('0123456789abcdef'.repeat(4));
 const source = new Uint8Array(65536).fill(0x7b);
 const expectedDigest = createHash('sha3-512').update(source).digest('hex');
 let provider, backupPlan, adapter, preservedReader, backup, recipientRef;
@@ -37,8 +38,8 @@ const dirs = (name) => {
 const options = (d) => ({ sourceBytes: source, provider, backupPlan, adapter, recipientBackup: backup,
   recipientRef, passphrase, ...d, acknowledgeIndependentRetention: true, preservedReader });
 const writeConfig = (name, value) => { const p = path.join(root, name); fs.writeFileSync(p, canonical(value)); return p; };
-async function cli(command, config, { cold = false } = {}) {
-  const args = [path.join(reader, 'reader.mjs'), command, config];
+async function cli(command, config, { cold = false, secret = passphrase, entry = path.join(reader, 'reader.mjs') } = {}) {
+  const args = [entry, command, config];
   let exe = path.join(reader, 'node'), argv = args;
   if (cold) {
     // Deny network and all reads of original installation/repository data. The
@@ -49,7 +50,7 @@ async function cli(command, config, { cold = false } = {}) {
     stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
   child.stdout.on('data', (b) => { stdout += b; }); child.stderr.on('data', (b) => { stderr += b; });
-  child.stdio[3].on('error', () => {}); child.stdio[3].end(Buffer.concat([passphrase, Buffer.from('\n')]));
+  child.stdio[3].on('error', () => {}); child.stdio[3].end(Buffer.concat([secret, Buffer.from('\n')]));
   const [code, terminationSignal] = await new Promise((resolve, reject) => { child.on('error', reject); child.on('close', (...status) => resolve(status)); });
   return { code, terminationSignal, stderr, result: stdout.trim() ? JSON.parse(stdout.trim()) : null };
 }
@@ -105,6 +106,7 @@ test('CLI creates seven read-back outputs; fresh offline process recovers after 
   const recovered = await cli('recover', writeConfig('recover.json', restoreConfig), { cold: true });
   assert.equal(recovered.code, 0, JSON.stringify(recovered));
   assert.equal(recovered.result.publication.visibility, 'committed');
+  assert.deepEqual(recovered.result.inputs, ['opened', 'opened']);
   assert.equal(createHash('sha3-512').update(fs.readFileSync(restoreConfig.output)).digest('hex'), expectedDigest);
   assert.equal(fs.existsSync(original), false);
   assert.deepEqual(fs.readdirSync(freshHome), []);
@@ -114,22 +116,163 @@ test('CLI creates seven read-back outputs; fresh offline process recovers after 
 });
 
 test('cold key/pin loss, wrong reference, corrupt/noncanonical/duplicate/oversized pin, insufficient capsules fail closed', async () => {
-  const variants = [];
-  variants.push({ keyBackup: path.join(root, 'lost-key') }, { intent: path.join(root, 'lost-pin') },
-    { capsules: restoreConfig.capsules.slice(0, 1) });
+  // Each refusal names only a non-secret fact: the operator's own configuration
+  // or the explicit input by role. Key- and content-dependent causes stay coarse.
+  const unusable = (input) => ({ error: 'input-unusable', input });
+  const variants = [[{ keyBackup: path.join(root, 'lost-key') }, unusable('keyBackup')],
+    [{ intent: path.join(root, 'lost-pin') }, unusable('intent')],
+    [{ capsules: restoreConfig.capsules.slice(0, 1) }, { error: 'invalid-configuration' }],
+    [{ capsules: [restoreConfig.capsules[0], path.join(root, 'lost-capsule')] }, unusable('capsules')]];
   const wrongRef = path.join(root, 'wrong-key-reference.json');
   fs.writeFileSync(wrongRef, canonical({ ...recipientRef, digestValue: 'ab'.repeat(64) }));
-  variants.push({ keyRef: wrongRef });
+  variants.push([{ keyRef: wrongRef }, { error: 'locked-or-incomplete' }]);
+  const badRef = path.join(root, 'malformed-key-reference.json');
+  fs.writeFileSync(badRef, canonical({ ...recipientRef, objectType: 'custody-cohort' }));
+  variants.push([{ keyRef: badRef }, unusable('keyRef')]);
+  const badKey = path.join(root, 'foreign-key.p8');
+  fs.writeFileSync(badKey, Buffer.alloc(199, 0x30));
+  variants.push([{ keyBackup: badKey }, unusable('keyBackup')]);
   const pin = fs.readFileSync(good.pinPaths[0]);
   for (const [name, bytes] of [['truncated', pin.subarray(0, 20)], ['noncanonical', Buffer.concat([pin, Buffer.from('\n')])],
     ['oversized', Buffer.alloc(4097)], ['duplicate', Buffer.from('{"expectedCohortRef":null,"expectedCohortRef":null}')]]) {
-    const p = path.join(root, `${name}.json`); fs.writeFileSync(p, bytes); variants.push({ intent: p });
+    const p = path.join(root, `${name}.json`); fs.writeFileSync(p, bytes); variants.push([{ intent: p }, unusable('intent')]);
   }
-  for (const [index, variant] of variants.entries()) {
+  for (const [index, [variant, expected]] of variants.entries()) {
     const output = path.join(good.r, 'restore', `negative-${index}`);
     const result = await cli('recover', writeConfig(`negative-${index}.json`, { ...restoreConfig, ...variant, output }), { cold: true });
     assert.equal(result.code, 1, JSON.stringify(result)); assert.equal(fs.existsSync(output), false);
+    const { error, input } = result.result;
+    assert.deepEqual(input === undefined ? { error } : { error, input }, expected, JSON.stringify(result));
+    assert.equal(result.result.publication.visibility, 'not-committed');
   }
+  // A secret in the wrong format is refused before key work; a well-formed wrong
+  // secret is indistinguishable from any other locked input.
+  for (const [secret, error] of [[new TextEncoder().encode('correct horse battery staple'), 'secret-input-invalid'],
+    [new TextEncoder().encode('F'.repeat(64)), 'secret-input-invalid'],
+    [new TextEncoder().encode('f'.repeat(64)), 'locked-or-incomplete']]) {
+    const output = path.join(good.r, 'restore', `secret-${error}-${secret.length}-${secret[0]}`);
+    const result = await cli('recover', writeConfig('secret.json', { ...restoreConfig, output }), { cold: true, secret });
+    assert.equal(result.code, 1); assert.equal(result.result.error, error); assert.equal(fs.existsSync(output), false);
+  }
+  const unknown = await cli('restore', writeConfig('unknown-command.json', restoreConfig), { cold: true });
+  assert.equal(unknown.code, 1); assert.equal(unknown.result.error, 'invalid-configuration');
+});
+
+test('a damaged spare capsule is excluded by position; drill and inspection reveal no inner identifier', async () => {
+  const capsules = goodResult.outputs.filter((o) => o.kind === 'capsule').map((o) => o.outputPath);
+  const damaged = path.join(good.r, 'damaged.qvcs'), truncated = path.join(good.r, 'truncated.qvcs');
+  const bytes = fs.readFileSync(capsules[2]);
+  fs.writeFileSync(truncated, bytes.subarray(0, bytes.length - 1));
+  bytes[bytes.length >> 1] ^= 1; fs.writeFileSync(damaged, bytes);
+  const output = path.join(good.r, 'restore', 'with-damaged-spare');
+  const recovered = await cli('recover', writeConfig('damaged-spare.json',
+    { ...restoreConfig, capsules: [capsules[0], damaged, capsules[1]], output }), { cold: true });
+  assert.equal(recovered.code, 0, JSON.stringify(recovered));
+  assert.deepEqual(recovered.result.inputs, ['opened', 'locked-or-corrupt', 'opened']);
+  assert.equal(createHash('sha3-512').update(fs.readFileSync(output)).digest('hex'), expectedDigest);
+  // Exclusion never lowers the threshold: one intact capsule is still refused.
+  const below = await cli('recover', writeConfig('below-threshold.json', { ...restoreConfig,
+    capsules: [capsules[0], damaged, truncated], output: path.join(good.r, 'restore', 'below-threshold') }), { cold: true });
+  assert.equal(below.code, 1);
+  assert.deepEqual(below.result.inputs, ['opened', 'locked-or-corrupt', 'format-invalid']);
+  assert.equal(below.result.error, 'locked-or-incomplete');
+  assert.equal(fs.existsSync(path.join(good.r, 'restore', 'below-threshold')), false);
+
+  const { output: unused, ...drillConfig } = restoreConfig;
+  const before = fs.readdirSync(path.join(good.r, 'restore')).sort();
+  const drill = await cli('verify', writeConfig('drill.json',
+    { ...drillConfig, capsules: [capsules[0], capsules[1], damaged] }), { cold: true });
+  assert.equal(drill.code, 0, JSON.stringify(drill));
+  assert.deepEqual(drill.result, { status: 'exploratory-disabled', conformingBytesEnabled: false,
+    productionEligible: false, recoverable: true, inputs: ['opened', 'opened', 'locked-or-corrupt'] });
+  assert.deepEqual(fs.readdirSync(path.join(good.r, 'restore')).sort(), before, 'a drill writes no plaintext');
+  const failedDrill = await cli('verify', writeConfig('failed-drill.json',
+    { ...drillConfig, capsules: [capsules[0], truncated] }), { cold: true });
+  assert.equal(failedDrill.code, 1); assert.equal(failedDrill.result.recoverable, false);
+  assert.deepEqual(failedDrill.result.inputs, ['opened', 'format-invalid']);
+
+  const inspected = await cli('inspect', writeConfig('inspect.json', { artifacts: [capsules[0], capsules[1],
+    good.pinPaths[0], truncated, path.join(root, 'absent')] }), { cold: true });
+  assert.equal(inspected.code, 0, JSON.stringify(inspected));
+  const sealed = { byteLength: 67228, carrier: 'qvcs', formatGeneration: 3, innerMetadata: 'hidden-until-opened',
+    kind: 'sealed-capsule', paddedSizeClassId: 1, recipientKeyPrivacy: 'not-established', recordCount: 1,
+    suiteId: 'QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1' };
+  assert.deepEqual(inspected.result.artifacts, [sealed, sealed, { kind: 'unsupported' },
+    { carrier: 'qvcs', kind: 'invalid', reason: 'format-invalid' }, { kind: 'unreadable' }]);
+  const pin = JSON.parse(fs.readFileSync(good.pinPaths[0], 'utf8')).expectedCohortRef.digestValue;
+  for (const shown of [inspected, drill, recovered, below].map((r) => JSON.stringify(r.result))) {
+    assert.doesNotMatch(shown, /[0-9a-f]{32}/, 'no digest-sized identifier is printed');
+    for (const hidden of [pin, recipientRef.digestValue, ...capsules.map((p) => path.basename(p, '.qvcs'))]) {
+      assert.equal(shown.includes(hidden), false);
+    }
+  }
+});
+
+test('an unsupported environment is named by component before configuration, inputs or secret', async () => {
+  const stub = (name, populate) => {
+    const dir = path.join(root, name); fs.mkdirSync(dir, { mode: 0o700 });
+    fs.copyFileSync(path.join(reader, 'reader.mjs'), path.join(dir, 'reader.mjs'));
+    populate(dir);
+    return path.join(dir, 'reader.mjs');
+  };
+  const withoutAdapter = stub('reader-without-adapter', (dir) =>
+    fs.writeFileSync(path.join(dir, 'v3-posix.node'), 'not a native module'));
+  const otherTool = stub('reader-with-other-tool', (dir) => {
+    fs.copyFileSync(path.join(reader, 'v3-posix.node'), path.join(dir, 'v3-posix.node'));
+    fs.writeFileSync(path.join(dir, 'openssl'),
+      '#!/bin/sh\necho "OpenSSL 9.9.9 1 Jan 2099 (Library: OpenSSL 9.9.9 1 Jan 2099)"\n', { mode: 0o755 });
+  });
+  for (const [entry, component] of [[withoutAdapter, 'file-adapter'], [otherTool, 'external-key-tool']]) {
+    for (const command of ['probe', 'recover', 'inspect']) {
+      const refused = await cli(command, path.join(root, 'absent-config.json'), { entry });
+      assert.equal(refused.code, 1, JSON.stringify(refused));
+      assert.deepEqual([refused.result.error, refused.result.component], ['unsupported-environment', component]);
+    }
+  }
+});
+
+test('provisioned key: generated, protected and read back, then used to create and cold-recover', async () => {
+  const d = dirs('provisioned');
+  const keyHome = path.join(d.r, 'owner-key'); fs.mkdirSync(keyHome, { mode: 0o700 });
+  const keyPath = path.join(keyHome, 'key.p8'), refPath = `${keyPath}.public-ref.json`;
+  const provision = writeConfig('provision.json', { keyBackupOutput: keyPath });
+  const provisioned = await cli('provision-key', provision);
+  assert.equal(provisioned.code, 0, JSON.stringify(provisioned));
+  assert.equal(provisioned.result.keyProvisioned, true);
+  assert.deepEqual(provisioned.result.outputs.map((o) => [o.kind, o.visibility, o.durability, o.cleanup]),
+    [['protected-key', 'committed', 'fsync-confirmed', 'complete'],
+      ['public-key-reference', 'committed', 'fsync-confirmed', 'complete']]);
+  const written = fs.readFileSync(keyPath);
+  assert.equal(written.length, 199);
+  assert.notDeepEqual(JSON.parse(fs.readFileSync(refPath, 'utf8')), recipientRef, 'not the synthetic fixture key');
+  // An existing key is never replaced, and a malformed secret provisions nothing.
+  const again = await cli('provision-key', provision);
+  assert.equal(again.code, 1); assert.equal(again.result.keyProvisioned, false);
+  assert.equal(again.result.outputs[0].visibility, 'not-committed');
+  assert.deepEqual(fs.readFileSync(keyPath), written);
+  const weak = await cli('provision-key', writeConfig('provision-weak.json',
+    { keyBackupOutput: path.join(keyHome, 'weak.p8') }), { secret: new TextEncoder().encode('correct horse battery staple') });
+  assert.equal(weak.code, 1); assert.equal(weak.result.error, 'secret-input-invalid');
+  assert.equal(fs.existsSync(path.join(keyHome, 'weak.p8')), false);
+
+  fs.writeFileSync(path.join(d.r, 'source.bin'), source);
+  const created = await cli('create', writeConfig('create-provisioned.json', { acknowledgeIndependentRetention: true,
+    capsuleDirectory: d.capsuleDirectory, keyBackup: keyPath, keyBackupOutput: d.keyBackupPath, keyRef: refPath,
+    pinOutputs: d.pinPaths, source: path.join(d.r, 'source.bin') }));
+  assert.equal(created.code, 0, JSON.stringify(created));
+  assert.equal(created.result.kitComplete, true);
+  const capsules = created.result.outputs.filter((o) => o.kind === 'capsule').map((o) => o.outputPath);
+  fs.rmSync(path.join(d.r, 'source.bin')); fs.rmSync(keyHome, { recursive: true });
+  const output = path.join(d.r, 'restore', 'recovered.bin');
+  const recovered = await cli('recover', writeConfig('recover-provisioned.json', { capsules: capsules.slice(1),
+    intent: d.pinPaths[0], keyBackup: d.keyBackupPath, keyRef: `${d.keyBackupPath}.public-ref.json`, output }), { cold: true });
+  assert.equal(recovered.code, 0, JSON.stringify(recovered));
+  assert.equal(createHash('sha3-512').update(fs.readFileSync(output)).digest('hex'), expectedDigest);
+  // The synthetic fixture key cannot open a kit sealed to the provisioned key.
+  const foreign = await cli('verify', writeConfig('verify-foreign-key.json', { capsules: capsules.slice(0, 2),
+    intent: d.pinPaths[0], keyBackup: good.keyBackupPath, keyRef: `${good.keyBackupPath}.public-ref.json` }), { cold: true });
+  assert.equal(foreign.code, 1);
+  assert.deepEqual([foreign.result.error, foreign.result.inputs], ['locked-or-incomplete', ['locked-or-corrupt', 'locked-or-corrupt']]);
 });
 
 test('partial pin export and cancellation preserve visible capsules and mark kit incomplete', async () => {
@@ -162,6 +305,8 @@ test('replacement gets fresh files and pin; old kit remains usable and is never 
   const output = path.join(replacement.r, 'restore', 'wrong-pin');
   const failed = await cli('recover', writeConfig('wrong-distribution.json', { ...restoreConfig, capsules, output }), { cold: true });
   assert.equal(failed.code, 1); assert.equal(fs.existsSync(output), false);
+  // Every capsule opened; only the independently retained pin refuses them.
+  assert.deepEqual([failed.result.error, failed.result.inputs], ['unanchored', ['opened', 'opened', 'opened']]);
   const recovered = await cli('recover', writeConfig('old-kit-again.json', { ...restoreConfig,
     output: path.join(good.r, 'restore', 'old-still-works') }), { cold: true });
   assert.equal(recovered.code, 0, JSON.stringify(recovered));

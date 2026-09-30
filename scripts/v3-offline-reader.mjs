@@ -3,86 +3,179 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-node-recovery-provider.js';
-import { loadExploratoryV3PosixAdapter, readExploratoryV3File, createExploratoryV3SingleEntryPublication } from '../src/core/cli/lib/v3-node-file-transaction.js';
+import { loadExploratoryV3PosixAdapter, readExploratoryV3File, createExploratoryV3SingleEntryPublication,
+  publishExploratoryV3File } from '../src/core/cli/lib/v3-node-file-transaction.js';
 import { createExploratoryV3ArchiveKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
-import { recoverExploratoryV3Kit } from '../src/core/cli/lib/v3-node-kit-recovery.js';
+import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit } from '../src/core/cli/lib/v3-node-kit-recovery.js';
 import { checkExploratoryV3PreservedReader } from '../src/core/cli/lib/v3-offline-reader.js';
-import { selectExploratoryV3OpenSslBackupPlan, withExploratoryV3ExternalRecipientKey } from '../src/core/cli/lib/v3-openssl-pkcs8.js';
-import { importExploratoryV3RecoveryIntent } from '../src/core/crypto/v3/m2/recovery-intent.js';
+import { assertExploratoryV3BackupSecret, provisionExploratoryV3ExternalRecipientKey,
+  selectExploratoryV3OpenSslBackupPlan, withExploratoryV3ExternalRecipientKey } from '../src/core/cli/lib/v3-openssl-pkcs8.js';
+import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
+import { classifyExploratoryV3Artifact } from '../src/core/crypto/v3/artifact-classification.js';
+import { validateV3TypedReference } from '../src/core/crypto/v3/digest-profile.js';
 import { decodeV3CanonicalJson } from '../src/core/crypto/v3/format/canonical-json.js';
+import { V3_M2_ERROR_CODES } from '../src/core/crypto/v3/m2/common.js';
+import { V3_QVCS_LOCAL_MAXIMUM_BYTES } from '../src/core/crypto/v3/m2/qvcs.js';
+import { importExploratoryV3RecoveryIntent } from '../src/core/crypto/v3/m2/recovery-intent.js';
+import { validateExploratoryV3ExternalBackup } from '../src/core/crypto/v3/recipient-keys/external-backup.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const controller = new AbortController();
 process.on('SIGINT', () => controller.abort());
 process.on('SIGTERM', () => controller.abort());
 const signal = controller.signal;
-let passphrase, publication;
-const readPassword = async () => {
-  const stream = fs.createReadStream(null, { fd: 3, autoClose: true, highWaterMark: 1026, signal });
+const DISABLED = { status: 'exploratory-disabled', conformingBytesEnabled: false, productionEligible: false };
+const FIELDS = {
+  create: ['acknowledgeIndependentRetention', 'capsuleDirectory', 'keyBackup', 'keyBackupOutput', 'keyRef', 'pinOutputs', 'source'],
+  inspect: ['artifacts'],
+  'provision-key': ['keyBackupOutput'],
+  recover: ['capsules', 'intent', 'keyBackup', 'keyRef', 'output'],
+  verify: ['capsules', 'intent', 'keyBackup', 'keyRef'],
+};
+// Named failures state only facts about this machine, the operator's own
+// configuration and the explicit inputs by role or position. Whatever depends on
+// a key, a capsule's content or authentication stays one coarse class.
+const stage = async (error, detail, work) => {
+  try { return await work(); } catch { throw Object.assign(new Error(error), { reader: { error, ...detail } }); }
+};
+const readSecret = async () => {
+  const stream = fs.createReadStream(null, { fd: 3, autoClose: true, highWaterMark: 66, signal });
   const chunks = [];
   let count = 0;
-  const timer = setTimeout(() => stream.destroy(new Error('password input timeout')), 30_000);
+  const timer = setTimeout(() => stream.destroy(new Error('secret input timeout')), 30_000);
   try {
     for await (const chunk of stream) {
       chunks.push(chunk); count += chunk.length;
-      if (count > 1025) throw new Error('password input bound exceeded');
+      if (count > 65) throw new Error('secret input bound exceeded');
     }
     const bytes = Buffer.concat(chunks);
     try {
-      if (count < 17 || bytes[count - 1] !== 10) throw new Error('newline-terminated password required on fd 3');
-      return Uint8Array.from(bytes.subarray(0, count - 1));
+      if (count !== 65 || bytes[64] !== 10) throw new Error('64 hexadecimal characters and LF required on fd 3');
+      const secret = Uint8Array.from(bytes.subarray(0, 64));
+      try { assertExploratoryV3BackupSecret(secret); } catch (error) { secret.fill(0); throw error; }
+      return secret;
     } finally { bytes.fill(0); }
   } finally { clearTimeout(timer); stream.destroy(); for (const bytes of chunks) bytes.fill(0); }
 };
+const complete = (o) => o.visibility === 'committed' && o.pathConfirmed
+  && o.durability === 'fsync-confirmed' && o.cleanup === 'complete';
+let passphrase, publication, capsuleStatus;
 try {
-  const provider = await createExploratoryV3NodeRecoveryProvider({ signal });
-  const adapter = loadExploratoryV3PosixAdapter(path.join(root, 'v3-posix.node'));
-  const backupPlan = await selectExploratoryV3OpenSslBackupPlan({ executable: path.join(root, 'openssl'), signal });
+  const provider = await stage('unsupported-environment', { component: 'runtime' },
+    () => createExploratoryV3NodeRecoveryProvider({ signal }));
+  const adapter = await stage('unsupported-environment', { component: 'file-adapter' },
+    () => loadExploratoryV3PosixAdapter(path.join(root, 'v3-posix.node')));
+  const backupPlan = await stage('unsupported-environment', { component: 'external-key-tool' },
+    () => selectExploratoryV3OpenSslBackupPlan({ executable: path.join(root, 'openssl'), signal }));
   const command = process.argv[2];
   if (command === 'probe' && process.argv.length === 3) {
     console.log('qv-exploratory-offline-reader-ready');
   } else {
-    if (!['create', 'recover'].includes(command) || process.argv.length !== 4) throw new Error('explicit command and config required');
-    const { value: config } = decodeV3CanonicalJson(readExploratoryV3File({ adapter,
-      filePath: process.argv[3], maximum: 16384 }), { maximumBytes: 16384 });
-    const fields = command === 'create'
-      ? ['acknowledgeIndependentRetention', 'capsuleDirectory', 'keyBackup', 'keyBackupOutput', 'keyRef', 'pinOutputs', 'source']
-      : ['capsules', 'intent', 'keyBackup', 'keyRef', 'output'];
-    if (Object.keys(config).sort().join() !== fields.sort().join()) throw new Error('unknown or missing config field');
-    // Pin is selected and snapshotted before opening any carrier or key.
-    const intent = command === 'recover' ? importExploratoryV3RecoveryIntent(readExploratoryV3File({ adapter,
-      filePath: config.intent, maximum: 4096 }), { signal }) : undefined;
-    const backup = readExploratoryV3File({ adapter, filePath: config.keyBackup, maximum: 199 });
-    const { value: keyRef } = decodeV3CanonicalJson(readExploratoryV3File({ adapter, filePath: config.keyRef, maximum: 4096 }), { maximumBytes: 4096 });
-    passphrase = await readPassword();
-    let result;
-    if (command === 'create') {
-      const source = readExploratoryV3File({ adapter, filePath: config.source, maximum: 65536 });
-      try {
-        result = await createExploratoryV3ArchiveKit({ sourceBytes: source, recipientBackup: backup,
-          recipientRef: keyRef, passphrase, provider, backupPlan, adapter, signal,
-          capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs, keyBackupPath: config.keyBackupOutput,
-          acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
-          preservedReader: await checkExploratoryV3PreservedReader(root) });
-      } finally { source.fill(0); }
+    const config = await stage('invalid-configuration', {}, () => {
+      if (!Object.hasOwn(FIELDS, command) || process.argv.length !== 4) throw new Error();
+      const { value } = decodeV3CanonicalJson(readExploratoryV3File({ adapter,
+        filePath: process.argv[3], maximum: 16384 }), { maximumBytes: 16384 });
+      const bounds = { inspect: [1, 16], recover: [2, 3], verify: [2, 3] }[command];
+      const list = value.artifacts ?? value.capsules;
+      if (Object.keys(value).sort().join() !== FIELDS[command].join() || (bounds
+        && (!Array.isArray(list) || list.length < bounds[0] || list.length > bounds[1]))) throw new Error();
+      return value;
+    });
+    const input = (name, maximum, parse = (bytes) => bytes) => stage('input-unusable', { input: name },
+      () => parse(readExploratoryV3File({ adapter, filePath: config[name], maximum })));
+    const reference = (bytes) => {
+      const value = validateV3TypedReference(decodeV3CanonicalJson(bytes, { maximumBytes: 4096 }).value);
+      if (value.objectType !== 'public-key') throw new Error();
+      return value;
+    };
+    const publish = (kind, outputPath, bytes) => {
+      try { return { kind, ...publishExploratoryV3File({ adapter, outputPath, bytes, signal }) }; } catch (error) {
+        return { kind, ...(error.publication ?? { outputPath, visibility: 'not-committed',
+          durability: 'not-requested', cleanup: 'not-needed', pathConfirmed: false }) };
+      }
+    };
+    let result, ok = true;
+    if (command === 'inspect') {
+      // Outer grammar only, by the operator's own positions: no key, no opening.
+      result = { ...DISABLED, artifacts: config.artifacts.map((filePath) => {
+        try {
+          const { conformingBytesEnabled, operationallyEnabled, plaintextReleaseEnabled, productionEligible,
+            releaseEligible, status, ...facts } = classifyExploratoryV3Artifact({ signal,
+            bytes: readExploratoryV3File({ adapter, filePath, maximum: V3_QVCS_LOCAL_MAXIMUM_BYTES }) });
+          return facts;
+        } catch { return { kind: 'unreadable' }; }
+      }) };
+    } else if (command === 'provision-key') {
+      passphrase = await stage('secret-input-invalid', {}, readSecret);
+      const { backup, publicKeyRef } = await provisionExploratoryV3ExternalRecipientKey({ plan: backupPlan,
+        passphrase, provider, signal });
+      const referencePath = `${config.keyBackupOutput}.public-ref.json`;
+      const outputs = [publish('protected-key', config.keyBackupOutput, backup)];
+      backup.fill(0);
+      if (complete(outputs[0])) {
+        outputs.push(publish('public-key-reference', referencePath, canonicalizeJsonToBytes(publicKeyRef)));
+      }
+      // Provisioned only when the bytes actually written reopen under the secret.
+      // Visible files stay reported as committed even when this readback fails.
+      ok = false;
+      if (outputs.length === 2 && complete(outputs[1])) {
+        try {
+          ok = await withExploratoryV3ExternalRecipientKey({ plan: backupPlan, provider, passphrase, signal,
+            backup: readExploratoryV3File({ adapter, filePath: config.keyBackupOutput, maximum: 199 }),
+            claimedPublicKeyRef: reference(readExploratoryV3File({ adapter, filePath: referencePath, maximum: 4096 })),
+            consume: () => true }) === true;
+        } catch { ok = false; }
+      }
+      result = { ...DISABLED, keyProvisioned: ok, outputs };
     } else {
-      if (!Array.isArray(config.capsules) || config.capsules.length < 2 || config.capsules.length > 3) throw new Error('capsule count bound');
-      const capsules = config.capsules.map((filePath) => readExploratoryV3File({ adapter, filePath, maximum: 262500 }));
-      publication = createExploratoryV3SingleEntryPublication({ adapter, outputPath: config.output });
-      try {
-        await withExploratoryV3ExternalRecipientKey({ plan: backupPlan, provider, backup, passphrase,
-          claimedPublicKeyRef: keyRef, signal, consume: (candidates) => recoverExploratoryV3Kit({
-            provider, candidates, capsules, recoveryIntent: intent, publication: publication.operations, signal }) });
-        result = { status: 'exploratory-disabled', conformingBytesEnabled: false, productionEligible: false,
-          publication: publication.outcome(), kitComplete: null };
-      } finally { for (const bytes of capsules) bytes.fill(0); }
+      // The pin is selected and snapshotted before any carrier or key is opened.
+      const intent = command === 'create' ? undefined
+        : await input('intent', 4096, (bytes) => importExploratoryV3RecoveryIntent(bytes, { signal }));
+      const backup = await input('keyBackup', 199, (bytes) => { validateExploratoryV3ExternalBackup(bytes); return bytes; });
+      const keyRef = await input('keyRef', 4096, reference);
+      if (command === 'create') {
+        const source = await input('source', 65536);
+        passphrase = await stage('secret-input-invalid', {}, readSecret);
+        try {
+          result = await createExploratoryV3ArchiveKit({ sourceBytes: source, recipientBackup: backup,
+            recipientRef: keyRef, passphrase, provider, backupPlan, adapter, signal,
+            capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs, keyBackupPath: config.keyBackupOutput,
+            acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
+            preservedReader: await checkExploratoryV3PreservedReader(root) });
+        } finally { source.fill(0); }
+        ok = result.kitComplete === true;
+      } else {
+        const files = config.capsules.map((filePath) => {
+          try { return readExploratoryV3File({ adapter, filePath, maximum: 262500 }); } catch { return null; }
+        });
+        const capsules = files.filter((bytes) => bytes !== null), report = {};
+        capsuleStatus = () => { let next = 0; return files.map((bytes) => bytes === null ? 'unreadable'
+          : report.inputs?.[next++] ?? 'not-evaluated'); };
+        await stage('input-unusable', { input: 'capsules' }, () => { if (capsules.length < 2) throw new Error(); });
+        publication = command === 'recover'
+          ? createExploratoryV3SingleEntryPublication({ adapter, outputPath: config.output })
+          : createExploratoryV3DiscardPublication();
+        passphrase = await stage('secret-input-invalid', {}, readSecret);
+        try {
+          await withExploratoryV3ExternalRecipientKey({ plan: backupPlan, provider, backup, passphrase,
+            claimedPublicKeyRef: keyRef, signal, consume: (candidates) => recoverExploratoryV3Kit({
+              provider, candidates, capsules, recoveryIntent: intent, publication: publication.operations,
+              excludeUnopened: true, report, signal }) });
+        } finally { for (const bytes of capsules) bytes.fill(0); }
+        result = command === 'recover'
+          ? { ...DISABLED, publication: publication.outcome(), inputs: capsuleStatus(), kitComplete: null }
+          : { ...DISABLED, recoverable: publication.complete, inputs: capsuleStatus() };
+        ok = command === 'recover' ? result.publication.visibility === 'committed' : result.recoverable;
+      }
     }
     console.log(JSON.stringify(result));
-    if (command === 'create' ? !result.kitComplete : result.publication.visibility !== 'committed') process.exitCode = 1;
+    if (!ok) process.exitCode = 1;
   }
-} catch {
-  // Hidden per-key, capsule, filename and authentication failures are not diagnostics.
-  console.log(JSON.stringify({ status: 'exploratory-disabled', error: signal.aborted ? 'cancelled' : 'locked-or-incomplete',
-    kitComplete: false, publication: publication?.outcome() ?? { visibility: 'not-committed' } }));
+} catch (error) {
+  // Hidden per-key, capsule-content, filename and authentication failures are not diagnostics.
+  console.log(JSON.stringify({ status: 'exploratory-disabled', ...(signal.aborted ? { error: 'cancelled' }
+    : error?.reader ?? { error: error?.code === V3_M2_ERROR_CODES.UNANCHORED ? 'unanchored' : 'locked-or-incomplete' }),
+  inputs: capsuleStatus?.(), kitComplete: false, recoverable: false,
+  publication: publication?.outcome?.() ?? { visibility: 'not-committed' } }));
   process.exitCode = 1;
 } finally { passphrase?.fill(0); }

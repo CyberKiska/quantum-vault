@@ -4,7 +4,21 @@ This experimental lane uses synthetic local data. It does not enable production,
 conforming bytes, released providers, or the main `qv` command. Initial creation
 supports one file of at most 65,536 bytes, sealed to one explicitly supplied owner
 ML-KEM-1024 key, with two shares and two fragments required out of three capsules.
-One key for all capsules concentrates both availability and confidentiality risk.
+
+## What recovery depends on
+
+Two of the three capsules are enough. Everything else below is needed exactly
+once and is **not** protected by that threshold, so losing any one of them loses
+the archive:
+
+- one copy of the canonical `RecoveryIntent` (the cohort pin); two are exported;
+- the external encrypted PKCS#8 key backup, its backup secret, and the public key
+  reference file written beside it;
+- the complete offline reader directory on a supported machine.
+
+One key for all capsules concentrates risk. Fewer than two capsules reveal nothing
+with or without the key, but the key is a single point of loss, and anyone who
+obtains the key backup, its secret and any two capsules can read the archive.
 
 ## Retain before declaring a kit complete
 
@@ -13,11 +27,9 @@ Keep the following independently of the original machine and its catalog:
 - At least two intact capsules from this distribution; retaining all three adds redundancy.
 - Two separately held copies of the exported canonical `RecoveryIntent`. Losing
   every copy blocks this anchored route even when enough capsules survive.
-- The external encrypted PKCS#8 key backup, its independently retained passphrase,
-  and the exact public key reference supplied at provisioning. Keep these away
-  from the capsules. The password must be 16–1024 printable non-space ASCII bytes;
-  this is an input bound, not a password-strength estimate. Prefer independently
-  generated high-entropy passphrases. QV neither generates nor stores them.
+- The external encrypted PKCS#8 key backup, the public key reference supplied at
+  provisioning, and the independently retained backup secret. Keep these away
+  from the capsules, and keep the secret away from the key backup.
 - The complete offline reader directory and these instructions, with its identity
   recorded through the owner's independent software-retention process.
 
@@ -27,6 +39,21 @@ Readback and acknowledgement establish local observations; they do not prove
 separate media, durable custody, recipient delivery, anonymity, or future survival.
 Preserve the old kit until the replacement passes readback and cold recovery.
 Select the new pin explicitly. Adoption does not revoke an old valid kit.
+
+## Backup secret
+
+The key backup is protected by a generated 256-bit secret, not by a password.
+It is exactly 64 lowercase hexadecimal characters: the output of
+`/absolute/reader/openssl rand -hex 32`. Anything else, including a human-chosen
+passphrase of any length, is refused before key work. PBKDF2 is not memory-hard,
+so a guessable password would make the backup far weaker than the ML-KEM-1024 and
+AES-256 protection of the capsules it opens. The format can be checked; the
+randomness cannot, so generate the value and never invent it. QV neither
+generates nor stores it. Record it on independent offline media.
+
+Supply the secret plus one LF on anonymous **fd 3**. Never put it on the command
+line, in an environment variable or in a file. A calling password manager or
+local supervisor can open this pipe.
 
 ## External protected-key path
 
@@ -39,17 +66,27 @@ packaging is not an AEAD integrity claim: import must also pass the exact key
 wrapper, public-reference and randomized pairwise checks; capsule authentication
 and the independent cohort pin remain mandatory.
 
-The seed-only 86-byte RFC 5958/9935 DER object is **unprotected**. Provision it
-externally and pass it only transiently to `exportExploratoryV3ExternalRecipientKey`
-for an explicit protected export. It is never a disk interchange file or kit
-member in this workflow. The adapter round-trips through OpenSSL before releasing
-ciphertext, then the kit reimports the bytes actually written. Password and seed
-travel over anonymous pipes, never argv, environment variables or temporary files.
-There is no key directory scan, provider fallback, network lookup or rescue mode.
+`reader.mjs provision-key /absolute/config.json` creates a new opening key. The
+64-byte FIPS 203 seed comes from the runtime's random-bytes operation and is
+expanded and checked in memory. Only the protected export and the public key
+reference are written, each as a new file, and the key counts as provisioned only
+after the written bytes reopen under the secret. Provisioning is always an
+explicit step and never a side effect of archive creation. Configuration:
+
+- `keyBackupOutput`: new protected key path in a private directory. The reference
+  is written beside it as `<keyBackupOutput>.public-ref.json`.
+
+The seed-only 86-byte RFC 5958/9935 DER object is **unprotected**. It exists only
+in process memory and on the anonymous pipes to the external tool. It is never a
+disk interchange file or kit member in this workflow. The adapter round-trips
+through OpenSSL before releasing ciphertext, then the kit reimports the bytes
+actually written. There is no key directory scan, provider fallback, network
+lookup or rescue mode.
 
 Sources: [RFC 5958, August 2010](https://www.rfc-editor.org/rfc/rfc5958.txt),
 [RFC 8018, January 2017](https://www.rfc-editor.org/rfc/rfc8018.html),
 [RFC 9935, March 2026](https://www.rfc-editor.org/rfc/rfc9935.html),
+[FIPS 203, August 2024](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.203.pdf),
 [OpenSSL 3.6 pkcs8](https://docs.openssl.org/3.6/man1/openssl-pkcs8/),
 [OpenSSL 3.6 ML-KEM configuration](https://docs.openssl.org/3.6/man7/EVP_PKEY-ML-KEM/).
 These standards and tests do not prove composition security or FIPS module validation.
@@ -67,26 +104,37 @@ trust root or an approval signature. A failed build leaves an incomplete directo
 `/absolute/reader/node /absolute/reader/reader.mjs probe` checks the exact runtime,
 provider plan, external tool version and native adapter load. Creation also checks
 every reader file against its retained checksum inventory and runs a fresh probe.
-Only local APFS on macOS 15.7.9 build 24G830, arm64, has filesystem execution evidence; the native adapter rejects other OS builds. browser operations
-and other operating systems/filesystems are unsupported by this lane.
+Only local APFS on macOS 15.7.9 build 24G830, arm64, has filesystem execution
+evidence; the native adapter rejects other OS builds, and every command including
+recovery then stops with `unsupported-environment`. Browser operations and other
+operating systems/filesystems are unsupported by this lane. A retained reader is
+therefore not yet a long-term recovery guarantee: keep the source revision that
+built it as well.
 
-Commands are `reader.mjs create /absolute/config.json` and
-`reader.mjs recover /absolute/config.json`. Supply the externally retained
-passphrase plus one LF on anonymous **fd 3**. Never put it on the command line or
-in a file. A calling password manager or local supervisor can open this pipe.
-The configuration is canonical RFC 8785 JSON (no whitespace, duplicate or unknown
-fields), at most 16,384 bytes. Every path is absolute, normalized, and has no
-symlink component. All inputs and output parents must be on local APFS. Output parents must already exist, owned by the process
+Every command takes one configuration file of canonical RFC 8785 JSON (no
+whitespace, duplicate or unknown fields), at most 16,384 bytes. Every path is
+absolute, normalized, and has no symlink component. All inputs and output parents
+must be on local APFS. Output parents must already exist, owned by the process
 user, with mode 0700 and no extended ACL entries. Staging directories and files
 are checked through held descriptors for ownership, mode and an empty extended
 ACL before sensitive writes. Inherited ACL grants are rejected; the adapter does
 not rewrite directory permissions. Output files must not exist.
 
-Creation configuration fields:
+| Command | Needs the secret | Writes |
+| --- | --- | --- |
+| `probe` | no | nothing |
+| `inspect` | no | nothing |
+| `provision-key` | yes | protected key and its public reference |
+| `create` | yes | three capsules, protected key, reference, two pins |
+| `verify` | yes | nothing |
+| `recover` | yes | one recovered file |
+
+`create` fields:
 
 - `source`: original input file, at most 65,536 bytes.
 - `keyBackup`: explicitly selected external encrypted key backup.
-- `keyRef`: a file containing the canonical independently retained typed `public-key` reference. A read-back copy is exported beside the protected key as `<keyBackupOutput>.public-ref.json`.
+- `keyRef`: the file containing the canonical typed `public-key` reference for that key.
+  A read-back copy is exported beside the protected key as `<keyBackupOutput>.public-ref.json`.
 - `capsuleDirectory`: private output directory for three independent UUID files.
 - `keyBackupOutput`: new external protected-key export path in a separate directory.
 - `pinOutputs`: two new independent pin paths, each in a separate directory.
@@ -94,17 +142,55 @@ Creation configuration fields:
   redundant pin and offline-reader retention. This acknowledges a plan, not proof
   of physical custody. The same-owner-key concentration applies to this lane.
 
-Recovery configuration fields:
+`recover` fields:
 
 - `capsules`: two or three explicit capsule paths; no directory discovery.
 - `intent`: one independently retained pin path, never selected from a capsule.
 - `keyBackup` and `keyRef`: paths to the retained encrypted key and public-reference file.
 - `output`: one explicit new destination; authenticated entry names never select it.
 
-Recovery needs only those inputs, the passphrase, complete reader and supported
-OS. A fresh process with an empty home and no original source/catalog must produce
-the expected output digest. Missing/wrong key, missing/wrong pin, insufficient
-capsules, corruption or cancellation fails closed; no alternate route is tried.
+`verify` takes the `recover` fields without `output`. It performs the complete
+authenticated recovery into a sink that keeps nothing and reports only whether the
+kit is recoverable. Use it as a periodic drill; it writes no plaintext.
+
+`inspect` takes `artifacts`, one to sixteen explicit paths. It reads the clear
+outer framing only and opens nothing. A sealed capsule reports its format
+generation, suite, padded size class, record count and byte length; nothing inside
+it is shown, and capsules of one distribution are indistinguishable. Other files
+report `unsupported`, `invalid` with a framing reason, or `unreadable`.
+
+## Results and refusals
+
+Recovery needs only the inputs above, the secret, the complete reader and a
+supported OS. A fresh process with an empty home and no original source/catalog
+must produce the expected output digest. No alternate route is ever tried.
+
+`recover` and `verify` report each supplied capsule by its position in `capsules`:
+
+| Status | Meaning |
+| --- | --- |
+| `opened` | the supplied key opened and authenticated it |
+| `locked-or-corrupt` | it did not open; a wrong key and damage are deliberately not distinguished |
+| `format-invalid`, `unsupported`, `resource-limit` | its outer framing is not a usable sealed capsule |
+| `duplicate` | byte-identical to an earlier input and counted once |
+| `unreadable` | the file could not be read |
+
+A capsule that does not open contributes nothing and no longer blocks recovery
+when two others open. This never lowers the threshold. Capsules that do open are
+never searched or dropped: any inconsistency among them still refuses the whole
+attempt.
+
+A refusal names its cause only when the cause is not secret:
+
+| `error` | Cause |
+| --- | --- |
+| `unsupported-environment` | `component` is `runtime`, `file-adapter` (OS build or platform) or `external-key-tool` |
+| `invalid-configuration` | unknown command, malformed configuration or wrong field set |
+| `input-unusable` | `input` names the missing or malformed explicit input by role |
+| `secret-input-invalid` | fd 3 did not supply 64 lowercase hexadecimal characters and one LF |
+| `unanchored` | every counted capsule opened, but the selected pin does not match them |
+| `locked-or-incomplete` | everything that depends on a key or on capsule content |
+| `cancelled` | the process was interrupted |
 
 ## Publication and crash handling
 

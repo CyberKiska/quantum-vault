@@ -242,6 +242,16 @@ function parseSeed(privateKeyDer) {
   return privateKeyDer.slice(PRIVATE_DER_PREFIX.byteLength);
 }
 
+// The sole portable private interchange: transient and unprotected, so callers
+// hold it in memory only and release nothing but a protected export of it.
+export function encodeExploratoryV3RecipientSeedKey(seed) {
+  requireUnsharedBytes(seed, 64);
+  const privateKeyDer = new Uint8Array(86);
+  privateKeyDer.set(PRIVATE_DER_PREFIX);
+  privateKeyDer.set(seed, PRIVATE_DER_PREFIX.byteLength);
+  return privateKeyDer;
+}
+
 function referenceOrder(left, right) {
   const leftKey = `${left.objectType}\0${left.digestAlgorithm}\0${left.digestValue}`;
   const rightKey = `${right.objectType}\0${right.digestAlgorithm}\0${right.digestValue}`;

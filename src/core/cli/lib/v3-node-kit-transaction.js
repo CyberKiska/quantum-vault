@@ -6,7 +6,8 @@ import path from 'node:path';
 import { prepareExploratoryV3Archive, V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES } from '../../crypto/v3/create-archive.js';
 import { exportExploratoryV3RecoveryIntent, importExploratoryV3RecoveryIntent } from '../../crypto/v3/m2/recovery-intent.js';
 import { compareV3TypedReferences, validateV3TypedReference } from '../../crypto/v3/digest-profile.js';
-import { exportExploratoryV3ExternalRecipientKey, withExploratoryV3ExternalRecipientKey } from './v3-openssl-pkcs8.js';
+import { assertExploratoryV3BackupSecret, exportExploratoryV3ExternalRecipientKey,
+  withExploratoryV3ExternalRecipientKey } from './v3-openssl-pkcs8.js';
 import { checkV3M2Cancellation as check, requireUnsharedBytes } from '../../crypto/v3/m2/common.js';
 import { recoverExploratoryV3Kit, createExploratoryV3SelfCheckPublication } from './v3-node-kit-recovery.js';
 import { publishExploratoryV3File, readExploratoryV3File, captureExploratoryV3OutputDirectory } from './v3-node-file-transaction.js';
@@ -31,8 +32,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, bac
   }
   const keyRef = validateV3TypedReference(recipientRef);
   requireUnsharedBytes(recipientBackup, 199);
-  requireUnsharedBytes(passphrase);
-  if (passphrase.length < 16 || passphrase.length > 1024) throw new Error('password input bound exceeded');
+  assertExploratoryV3BackupSecret(passphrase);
   const source = Uint8Array.from(sourceBytes), backup = Uint8Array.from(recipientBackup), password = Uint8Array.from(passphrase);
   const deliveryCheck = createExploratoryV3SelfCheckPublication(source);
   const outputs = [];

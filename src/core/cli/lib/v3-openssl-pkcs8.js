@@ -4,7 +4,8 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { withExploratoryV3ValidatedRecipientCandidates } from '../../crypto/v3/m2/qvcs.js';
+import { deriveExploratoryV3RecipientPublicKeyReference, encodeExploratoryV3RecipientSeedKey,
+  withExploratoryV3ValidatedRecipientCandidates } from '../../crypto/v3/m2/qvcs.js';
 import { validateV3TypedReference } from '../../crypto/v3/digest-profile.js';
 import { checkV3M2Cancellation as check, requireUnsharedBytes } from '../../crypto/v3/m2/common.js';
 
@@ -83,11 +84,17 @@ async function assertPlan(plan) {
     }
   }
 }
-function password(input) {
-  requireUnsharedBytes(input);
-  if (input.length < 16 || input.length > 1024 || input.some((b) => b < 33 || b > 126)) {
-    throw new Error('external backup passphrase must contain 16–1024 printable non-space ASCII bytes');
+// A generated 256-bit secret, not a human password: PBKDF2 is not memory-hard, so
+// the backup must not be weaker than the ML-KEM-1024/AES-256 sealing it protects.
+// This is the exact output of `openssl rand -hex 32`; entropy cannot be checked here.
+export function assertExploratoryV3BackupSecret(input) {
+  requireUnsharedBytes(input, 64);
+  if (input.some((b) => !((b >= 48 && b <= 57) || (b >= 97 && b <= 102)))) {
+    throw new Error('external backup secret must be 64 lowercase hexadecimal characters');
   }
+}
+function password(input) {
+  assertExploratoryV3BackupSecret(input);
   return Uint8Array.from(input);
 }
 function candidate(privateKeyDer, claimedPublicKeyRef) {
@@ -133,4 +140,24 @@ export async function exportExploratoryV3ExternalRecipientKey({ plan, recipient,
       },
     });
   } finally { pass.fill(0); }
+}
+
+// Explicit provisioning, never a side effect of archive creation. The seed d||z
+// comes from the provider's random-bytes operation and is expanded internally.
+// Only the protected export (re-imported by the exporter before it returns) and
+// the public reference leave this function.
+export async function provisionExploratoryV3ExternalRecipientKey({ plan, passphrase, provider, signal }) {
+  if (!PLANS.has(plan)) throw new Error('external plan required before key input');
+  assertExploratoryV3BackupSecret(passphrase);
+  let seed, keys, privateKeyDer;
+  try {
+    seed = await provider.carrierOperations.randomBytes({ bytes: 64, signal });
+    privateKeyDer = encodeExploratoryV3RecipientSeedKey(seed);
+    keys = await provider.carrierOperations.seedExpand({ seed, signal });
+    const publicKeyRef = deriveExploratoryV3RecipientPublicKeyReference({ publicKey: keys.publicKey,
+      digestProvider: provider.digestProvider, signal });
+    const backup = await exportExploratoryV3ExternalRecipientKey({ plan, passphrase, provider, signal,
+      recipient: candidate(privateKeyDer, publicKeyRef) });
+    return { backup, publicKeyRef };
+  } finally { seed?.fill(0); privateKeyDer?.fill(0); keys?.privateKey.fill(0); keys?.publicKey.fill(0); }
 }
