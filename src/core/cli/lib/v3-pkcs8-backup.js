@@ -12,6 +12,7 @@ import { validateV3TypedReference } from '../../crypto/v3/digest-profile.js';
 import { checkV3M2Cancellation as check, requireUnsharedBytes } from '../../crypto/v3/m2/common.js';
 
 import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../../crypto/v3/recipient-keys/external-backup.js';
+import { encodeExploratoryV3RecipientPublicKeySpki } from '../../crypto/v3/recipient-keys/public-key-wrapper.js';
 
 // Selects seed-only ML-KEM output, for the export child process only. Node's
 // seed expansion relies on the default `both` export, so this never applies to
@@ -165,23 +166,35 @@ export function encryptExploratoryV3SeedKeyForBackup({ privateKeyDer, secret }) 
   } finally { wrapper.fill(0); passphrase.fill(0); encrypted?.fill(0); }
 }
 
-export async function withExploratoryV3ExternalRecipientKey({ plan, backup, passphrase,
-  claimedPublicKeyRef, provider, consume, signal }) {
+// One or more custodians' keys opened together, each under its own secret. Any key that does not open fails
+// the whole call: a custodian is told to retry without that key rather than having it silently dropped.
+export const V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT = 3;
+export async function withExploratoryV3ExternalRecipientKeys({ plan, keys, provider, consume, signal }) {
   if (!PLANS.has(plan)) throw new Error('external plan required before key input');
-  validateExploratoryV3ExternalBackup(backup);
-  const reference = validateV3TypedReference(claimedPublicKeyRef);
-  const pass = password(passphrase);
-  const encrypted = Uint8Array.from(backup);
-  let der;
+  if (!Array.isArray(keys) || keys.length < 1 || keys.length > V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT) {
+    throw new Error('one to three recipient keys required');
+  }
+  const prepared = [];
   try {
-    check(signal);
-    der = seedWrapperFromBackup(encrypted, pass);
+    for (const { backup, passphrase, claimedPublicKeyRef } of keys) {
+      validateExploratoryV3ExternalBackup(backup);
+      const reference = validateV3TypedReference(claimedPublicKeyRef);
+      prepared.push({ reference, pass: password(passphrase), encrypted: Uint8Array.from(backup), der: undefined });
+    }
+    for (const item of prepared) {
+      check(signal);
+      item.der = seedWrapperFromBackup(item.encrypted, item.pass);
+    }
     check(signal);
     return await withExploratoryV3ValidatedRecipientCandidates({
-      candidates: [candidate(der, reference)], digestProvider: provider.digestProvider,
-      operations: provider.carrierOperations, signal, consume,
+      candidates: prepared.map(({ der, reference }) => candidate(der, reference)),
+      digestProvider: provider.digestProvider, operations: provider.carrierOperations, signal, consume,
     });
-  } finally { pass.fill(0); encrypted.fill(0); der?.fill(0); }
+  } finally { for (const item of prepared) { item.pass.fill(0); item.encrypted.fill(0); item.der?.fill(0); } }
+}
+
+export function withExploratoryV3ExternalRecipientKey({ plan, backup, passphrase, claimedPublicKeyRef, provider, consume, signal }) {
+  return withExploratoryV3ExternalRecipientKeys({ plan, keys: [{ backup, passphrase, claimedPublicKeyRef }], provider, consume, signal });
 }
 
 // A throwaway key for a creation-time check that must not need a custodian's key. It is never exported,
@@ -237,6 +250,6 @@ export async function provisionExploratoryV3ExternalRecipientKey({ plan, passphr
       digestProvider: provider.digestProvider, signal });
     const backup = await exportExploratoryV3ExternalRecipientKey({ plan, passphrase, provider, signal,
       recipient: candidate(privateKeyDer, publicKeyRef) });
-    return { backup, publicKeyRef };
+    return { backup, publicKeyRef, publicKeySpki: encodeExploratoryV3RecipientPublicKeySpki(keys.publicKey) };
   } finally { seed?.fill(0); privateKeyDer?.fill(0); keys?.privateKey.fill(0); keys?.publicKey.fill(0); }
 }

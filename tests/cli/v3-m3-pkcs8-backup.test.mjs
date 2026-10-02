@@ -9,7 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { createExploratoryV3NodeRecoveryProvider } from '../../src/core/cli/lib/v3-node-recovery-provider.js';
 import { V3_PKCS8_SEED_ONLY_OPENSSL_CONFIG, encryptExploratoryV3SeedKeyForBackup,
   exportExploratoryV3ExternalRecipientKey, provisionExploratoryV3ExternalRecipientKey,
-  selectExploratoryV3Pkcs8BackupPlan, withExploratoryV3ExternalRecipientKey } from '../../src/core/cli/lib/v3-pkcs8-backup.js';
+  selectExploratoryV3Pkcs8BackupPlan, withExploratoryV3ExternalRecipientKey,
+  withExploratoryV3ExternalRecipientKeys } from '../../src/core/cli/lib/v3-pkcs8-backup.js';
+import { deriveExploratoryV3RecipientPublicKeyReference } from '../../src/core/crypto/v3/m2/qvcs.js';
+import { decodeExploratoryV3RecipientPublicKeySpki } from '../../src/core/crypto/v3/recipient-keys/public-key-wrapper.js';
 import { V3_EXTERNAL_BACKUP_BYTES } from '../../src/core/crypto/v3/recipient-keys/external-backup.js';
 import { buildV3M3RecipientFixture } from '../helpers/v3-m3-recipient-fixture.mjs';
 import { V3_M3_BACKUP_VECTOR } from '../helpers/v3-m3-backup-vector.mjs';
@@ -248,12 +251,37 @@ test('backup secret must be a generated 256-bit value; human passwords never sta
   await assert.rejects(readFile(marker), { code: 'ENOENT' });
 });
 
-test('provisioning generates a fresh key and releases only its protected export and public reference', async () => {
+test('several custodians\' keys open together, each under its own secret, and any failure fails the whole call', async () => {
+  const other = new TextEncoder().encode('0123456789abcdef'.repeat(4).split('').reverse().join(''));
+  const a = await provisionExploratoryV3ExternalRecipientKey({ plan, provider, passphrase });
+  const b = await provisionExploratoryV3ExternalRecipientKey({ plan, provider, passphrase: other });
+  const entry = (key, secret) => ({ backup: key.backup, passphrase: secret, claimedPublicKeyRef: key.publicKeyRef });
+  let seen;
+  assert.equal(await withExploratoryV3ExternalRecipientKeys({ plan, provider, keys: [entry(a, passphrase), entry(b, other)],
+    consume: (candidates) => { seen = candidates.map((c) => c.claimedPublicKeyRef.digestValue).sort(); return true; } }), true);
+  assert.deepEqual(seen, [a.publicKeyRef.digestValue, b.publicKeyRef.digestValue].sort());
+  // Secrets are matched to keys by position; swapping them, or one wrong secret, opens nothing.
+  for (const keys of [[entry(a, other), entry(b, passphrase)], [entry(a, passphrase), entry(b, wrong)],
+    [entry(a, passphrase), { ...entry(b, other), claimedPublicKeyRef: a.publicKeyRef }]]) {
+    await assert.rejects(withExploratoryV3ExternalRecipientKeys({ plan, provider, keys, consume: () => true }));
+  }
+  // The same key twice is refused, and so are none and more than three.
+  await assert.rejects(withExploratoryV3ExternalRecipientKeys({ plan, provider, keys: [entry(a, passphrase), entry(a, passphrase)],
+    consume: () => true }));
+  for (const keys of [[], [entry(a, passphrase), entry(b, other), entry(a, passphrase), entry(b, other)], undefined]) {
+    await assert.rejects(withExploratoryV3ExternalRecipientKeys({ plan, provider, keys, consume: () => true }), /one to three/u);
+  }
+});
+
+test('provisioning generates a fresh key and releases only its protected export, public reference and public key', async () => {
   const first = await provisionExploratoryV3ExternalRecipientKey({ plan, provider, passphrase });
   const second = await provisionExploratoryV3ExternalRecipientKey({ plan, provider, passphrase });
-  assert.deepEqual(Object.keys(first).sort(), ['backup', 'publicKeyRef']);
+  assert.deepEqual(Object.keys(first).sort(), ['backup', 'publicKeyRef', 'publicKeySpki']);
   assert.equal(first.backup.length, V3_EXTERNAL_BACKUP_BYTES);
   assert.equal(first.publicKeyRef.objectType, 'public-key');
+  // The public key is what a creator seals to; it must be the key the reference names, and only that.
+  assert.deepEqual(deriveExploratoryV3RecipientPublicKeyReference({ digestProvider: provider.digestProvider,
+    publicKey: decodeExploratoryV3RecipientPublicKeySpki(first.publicKeySpki) }), first.publicKeyRef);
   assert.notEqual(first.publicKeyRef.digestValue, second.publicKeyRef.digestValue);
   let seed;
   assert.equal(await withExploratoryV3ExternalRecipientKey({ plan, provider, backup: first.backup, passphrase,

@@ -2,8 +2,9 @@
 
 This experimental lane uses synthetic local data. It does not enable production,
 conforming bytes, released providers, or the main `qv` command. Initial creation
-supports one file of at most 65,536 bytes, sealed to one explicitly supplied owner
-ML-KEM-1024 key, with two shares and two fragments required out of three capsules.
+supports one file of at most 65,536 bytes, with two shares and two fragments required
+out of three capsules, sealed either to one explicitly supplied owner ML-KEM-1024 key
+or to one distinct custodian key per capsule (see [Custody modes](#custody-modes)).
 
 ## What recovery depends on
 
@@ -16,9 +17,11 @@ the archive:
   reference file written beside it;
 - the complete offline reader directory on a supported machine.
 
-One key for all capsules concentrates risk. Fewer than two capsules reveal nothing
-with or without the key, but the key is a single point of loss, and anyone who
-obtains the key backup, its secret and any two capsules can read the archive.
+In owner-key mode one key for all capsules concentrates risk. Fewer than two capsules
+reveal nothing with or without the key, but the key is a single point of loss, and anyone
+who obtains the key backup, its secret and any two capsules can read the archive. In
+custodian-key mode each custodian is responsible for their own key, secret and reference,
+and losing one key costs one capsule.
 
 ## Retain before declaring a kit complete
 
@@ -61,6 +64,30 @@ Supply the secret plus one LF on anonymous **fd 3**. Never put it on the command
 line, in an environment variable or in a file. A calling password manager or
 local supervisor can open this pipe.
 
+## Custody modes
+
+Capsules are always covered by the two-of-three threshold; the pin, the reader and each
+opening key with its secret and reference are not. The mode is chosen explicitly:
+
+| Mode | Command | Opening keys | If a key is lost or compromised |
+| --- | --- | --- | --- |
+| Owner key | `create` | one key opens every capsule | Lost: every capsule is lost. Compromised: every capsule becomes readable at once |
+| Custodian keys | `create-custodian` | exactly one distinct key per capsule | Lost: one capsule. Compromised: one capsule; fewer than two capsules still reveal nothing |
+
+In custodian mode each custodian runs `provision-key` on their own machine and keeps the
+protected key, its secret and its reference. They hand the creator only the **public**
+key, `<keyBackupOutput>.public-key.der`, a standard SubjectPublicKeyInfo of the
+ML-KEM-1024 key (RFC 9935, 1,590 bytes; `openssl pkey -pubout -outform DER` writes the
+same bytes). The creator holds no opening key and no secret. A repeated key is refused
+before anything is written, because it would let one custodian open two capsules.
+
+Two custodians recover together by supplying both keys and both secrets in one
+invocation (see `recover`). One custodian cannot recover, with or without the pin and
+the other capsules. Each custodian can confirm that their key opens their capsule with
+`verify`, on that one capsule: the capsule reports `opened`, and `recoverable` is
+`false` because one capsule is below the threshold. A key that fails to open its capsule
+is `locked-or-corrupt`; a wrong key and damage are deliberately not distinguished.
+
 ## Protected-key path
 
 The backup is produced and read by the reader's own Node 24.20.0 / OpenSSL 3.5.7;
@@ -88,13 +115,15 @@ which prints the 86-byte seed-only private key.
 
 `reader.mjs provision-key /absolute/config.json` creates a new opening key. The
 64-byte FIPS 203 seed comes from the runtime's random-bytes operation and is
-expanded and checked in memory. Only the protected export and the public key
-reference are written, each as a new file, and the key counts as provisioned only
+expanded and checked in memory. Only the protected export, the public key
+reference and the public key are written, each as a new file, and the key counts as provisioned only
 after the written bytes reopen under the secret. Provisioning is always an
 explicit step and never a side effect of archive creation. Configuration:
 
 - `keyBackupOutput`: new protected key path in a private directory. The reference
-  is written beside it as `<keyBackupOutput>.public-ref.json`.
+  is written beside it as `<keyBackupOutput>.public-ref.json` and the public key as
+  `<keyBackupOutput>.public-key.der`. The key counts as provisioned only when the
+  written public key is the one the reference names.
 
 The seed-only 86-byte RFC 5958/9935 DER object is **unprotected**. It exists only
 in process memory and on the anonymous pipes to the export child. It is never a
@@ -128,7 +157,7 @@ A platform tuple is **qualified** (named in the single list in
 `src/core/cli/lib/v3-platform-tuples.js`), **unqualified** (macOS on arm64, another
 OS build) or **unsupported**. Only local APFS on macOS build 24G830, arm64, has
 filesystem execution evidence, so it is the one qualified tuple. `probe`,
-`provision-key` and `create` run only there and otherwise stop with
+`provision-key`, `create` and `create-custodian` run only there and otherwise stop with
 `unsupported-environment`, component `os-build`, naming the observed build.
 `recover`, `verify` and `inspect` also run on an unqualified macOS arm64 build, but
 only when that invocation's configuration contains
@@ -160,10 +189,11 @@ not rewrite directory permissions. Output files must not exist.
 | --- | --- | --- |
 | `probe` | no | nothing |
 | `inspect` | no | nothing |
-| `provision-key` | yes | protected key and its public reference |
+| `provision-key` | yes | protected key, its public reference and its public key |
 | `create` | yes | three capsules, protected key, reference, two pins |
-| `verify` | yes | nothing |
-| `recover` | yes | one recovered file |
+| `create-custodian` | no | three capsules, two pins |
+| `verify` | yes, one per key | nothing |
+| `recover` | yes, one per key | one recovered file |
 
 `create` fields:
 
@@ -178,20 +208,39 @@ not rewrite directory permissions. Output files must not exist.
   redundant pin and offline-reader retention. This acknowledges a plan, not proof
   of physical custody. The same-owner-key concentration applies to this lane.
 
+`create-custodian` fields:
+
+- `source`: original input file, at most 65,536 bytes.
+- `publicKeys`: exactly three paths to custodian public keys (`*.public-key.der`). Capsule
+  *i* is sealed to key *i*; each result output names, by key-reference digest, which key
+  its capsule belongs to. Keys must be canonical, and no key may repeat.
+- `capsuleDirectory`, `pinOutputs`, `acknowledgeIndependentRetention`: as for `create`.
+
+The creator cannot open what it delivers, so it checks differently: before anything is
+written it seals the same inner capsules to a throwaway key that is never stored or
+delivered and recovers from every pair and from all three; then it reads each written
+capsule back and requires a sealed capsule byte-identical to what it produced. The
+result reports `custodyMode: custodian-keys`, `reconstructionCheck` and `readback`;
+only a kit that passes all of it is complete.
+
 `recover` fields:
 
 - `capsules`: two to six explicit capsule paths (up to twice the three in a kit, so an
   old copy and its resealed replacement can be supplied together); no directory discovery.
 - `intent`: one independently retained pin path, never selected from a capsule.
-- `keyBackup` and `keyRef`: paths to the retained encrypted key and public-reference file.
+- `keyBackup` and `keyRef`: paths to the retained encrypted key and public-reference file,
+  or, for custodian keys, two parallel lists of up to three paths (one entry per custodian
+  present). Supply one secret per key on fd 3, each as 64 hexadecimal characters and one
+  LF, in the order of the keys. A key that does not open fails the whole attempt, so retry
+  without it; the same key twice is refused.
 - `output`: one explicit new destination; authenticated entry names never select it.
 - `acknowledgeUnqualifiedEnvironment` (optional boolean, also accepted by `verify`
   and `inspect`): `true` to run on an unqualified build for this invocation only.
   Leave it out on a qualified machine, and do not copy it into examples or scripts.
 
-`verify` takes the `recover` fields without `output`. It performs the complete
-authenticated recovery into a sink that keeps nothing and reports only whether the
-kit is recoverable. Use it as a periodic drill; it writes no plaintext.
+`verify` takes the `recover` fields without `output`, and accepts one to six capsules. It
+performs the complete authenticated recovery into a sink that keeps nothing and reports
+only whether the kit is recoverable. Use it as a periodic drill; it writes no plaintext.
 
 `inspect` takes `artifacts`, one to sixteen explicit paths. It reads the clear
 outer framing only and opens nothing. A sealed capsule reports its format

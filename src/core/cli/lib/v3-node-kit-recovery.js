@@ -53,7 +53,8 @@ const innerCapsuleIdentity = ({ capsule }) => [capsule.descriptor.cohortRef.dige
 
 export async function recoverExploratoryV3Kit({ provider, candidates, capsules, recoveryIntent,
   publication, signal, excludeUnopened = false, report = {} }) {
-  if (!Array.isArray(capsules) || capsules.length < 2
+  // The recovery lane takes one input too: a custodian confirms that their own key opens their own capsule.
+  if (!Array.isArray(capsules) || capsules.length < (excludeUnopened ? 1 : 2)
     || capsules.length > (excludeUnopened ? V3_KIT_RECOVERY_MAXIMUM_INPUTS : KIT_COHORT_CAPSULES)
     || capsules.some((b) => !(b instanceof Uint8Array) || b.length > 262_500)) {
     throw new Error('initial kit capsule bounds exceeded');

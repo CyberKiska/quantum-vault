@@ -247,7 +247,8 @@ test('an unqualified OS build never creates, provisions or probes, and recovers 
     acknowledgeIndependentRetention: true, capsuleDirectory: good.capsuleDirectory, keyBackup: good.keyBackupPath,
     keyBackupOutput: path.join(root, 'never.p8'), keyRef: `${good.keyBackupPath}.public-ref.json`,
     pinOutputs: good.pinPaths, source: path.join(root, 'never-source.bin') });
-  for (const [command, config] of [['probe', absent], ['provision-key', absent], ['create', absent], ['create', acknowledgedCreate]]) {
+  for (const [command, config] of [['probe', absent], ['provision-key', absent], ['create', absent], ['create', acknowledgedCreate],
+    ['create-custodian', absent]]) {
     const refused = await cli(command, config, { entry });
     assert.equal(refused.code, 1, `${command}: ${JSON.stringify(refused)}`);
     assert.deepEqual(shape(refused), refusal, command);
@@ -350,7 +351,9 @@ test('provisioned key: generated, protected and read back, then used to create a
   assert.equal(provisioned.result.keyProvisioned, true);
   assert.deepEqual(provisioned.result.outputs.map((o) => [o.kind, o.visibility, o.durability, o.cleanup]),
     [['protected-key', 'committed', 'fsync-confirmed', 'complete'],
-      ['public-key-reference', 'committed', 'fsync-confirmed', 'complete']]);
+      ['public-key-reference', 'committed', 'fsync-confirmed', 'complete'],
+      ['public-key', 'committed', 'fsync-confirmed', 'complete']]);
+  assert.equal(fs.readFileSync(`${keyPath}.public-key.der`).length, 1590);
   const written = fs.readFileSync(keyPath);
   assert.equal(written.length, V3_EXTERNAL_BACKUP_BYTES);
   assert.notDeepEqual(JSON.parse(fs.readFileSync(refPath, 'utf8')), recipientRef, 'not the synthetic fixture key');
