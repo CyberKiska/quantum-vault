@@ -100,7 +100,7 @@ try {
       if (!Object.hasOwn(FIELDS, command) || process.argv.length !== 4) throw new Error();
       const { value } = decodeV3CanonicalJson(readExploratoryV3File({ adapter,
         filePath: process.argv[3], maximum: 16384 }), { maximumBytes: 16384 });
-      const bounds = { inspect: [1, 16], recover: [2, 3], verify: [2, 3] }[command];
+      const bounds = { inspect: [1, 16], recover: [2, 6], verify: [2, 6] }[command];
       const list = value.artifacts ?? value.capsules;
       // Recovery commands may carry the per-invocation acknowledgement; it is never defaulted.
       const acknowledgement = bounds && Object.hasOwn(value, 'acknowledgeUnqualifiedEnvironment');

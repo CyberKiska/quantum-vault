@@ -180,7 +180,8 @@ not rewrite directory permissions. Output files must not exist.
 
 `recover` fields:
 
-- `capsules`: two or three explicit capsule paths; no directory discovery.
+- `capsules`: two to six explicit capsule paths (up to twice the three in a kit, so an
+  old copy and its resealed replacement can be supplied together); no directory discovery.
 - `intent`: one independently retained pin path, never selected from a capsule.
 - `keyBackup` and `keyRef`: paths to the retained encrypted key and public-reference file.
 - `output`: one explicit new destination; authenticated entry names never select it.
@@ -211,13 +212,16 @@ must produce the expected output digest. No alternate route is ever tried.
 | `opened` | the supplied key opened and authenticated it |
 | `locked-or-corrupt` | it did not open; a wrong key and damage are deliberately not distinguished |
 | `format-invalid`, `unsupported`, `resource-limit` | its outer framing is not a usable sealed capsule |
-| `duplicate` | byte-identical to an earlier input and counted once |
+| `duplicate` | an earlier input already supplied this capsule (byte-identical, or the same authenticated capsule sealed again); counted once |
 | `unreadable` | the file could not be read |
 
 A capsule that does not open contributes nothing and no longer blocks recovery
 when two others open. This never lowers the threshold. Capsules that do open are
 never searched or dropped: any inconsistency among them still refuses the whole
-attempt.
+attempt, and a different capsule is never treated as a copy because it claims the
+same position. Identity for counting is the opened, authenticated capsule, never the
+carrier bytes: two copies of one capsule count once, and only an earlier input that
+opened can make a later one a duplicate.
 
 A refusal names its cause only when the cause is not secret:
 

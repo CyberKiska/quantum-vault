@@ -41,9 +41,20 @@ export function createExploratoryV3KitMemorySpool(provider) {
   });
 }
 
+// The lane's cohort has three capsules (create-archive.js). Recovery accepts twice that, so original and
+// resealed copies can be presented together; creation checks exactly the delivered three.
+const KIT_COHORT_CAPSULES = 3;
+export const V3_KIT_RECOVERY_MAXIMUM_INPUTS = 2 * KIT_COHORT_CAPSULES;
+
+// Counting identity of an opened carrier: the authenticated inner capsule, never the carrier bytes. Cohort, index
+// and the share and fragment commitments are all bound to the pinned cohort's Merkle leaf by the opening.
+const innerCapsuleIdentity = ({ capsule }) => [capsule.descriptor.cohortRef.digestValue, capsule.descriptor.capsuleIndex,
+  capsule.share.shareCommitment.digestValue, capsule.fragment.fragmentReference.digestValue].join(':');
+
 export async function recoverExploratoryV3Kit({ provider, candidates, capsules, recoveryIntent,
   publication, signal, excludeUnopened = false, report = {} }) {
-  if (!Array.isArray(capsules) || capsules.length < 2 || capsules.length > 3
+  if (!Array.isArray(capsules) || capsules.length < 2
+    || capsules.length > (excludeUnopened ? V3_KIT_RECOVERY_MAXIMUM_INPUTS : KIT_COHORT_CAPSULES)
     || capsules.some((b) => !(b instanceof Uint8Array) || b.length > 262_500)) {
     throw new Error('initial kit capsule bounds exceeded');
   }
@@ -55,26 +66,31 @@ export async function recoverExploratoryV3Kit({ provider, candidates, capsules, 
     // Recovery only; creation keeps the all-or-nothing self-check. An input that
     // is not authenticated material (bad framing, a byte-identical copy, or a
     // carrier no supplied key opens) contributes nothing and is reported by the
-    // caller's own position. Authenticated inputs are never searched or dropped:
-    // the strict batch below still fails closed on any inconsistency among them.
+    // caller's own position. A byte-identical carrier is skipped before opening;
+    // otherwise a carrier whose authenticated inner capsule equals an earlier one
+    // is a duplicate, however it was sealed. Different inner capsules are never
+    // merged or dropped: the strict batch below still fails closed on any
+    // inconsistency among them, including two that claim one coordinate.
     // ponytail: each input is opened once alone and once in the batch; fold the
     // probe into the core batch if this lane grows beyond three capsules.
     usable = [];
     report.inputs = [];
-    const seen = new Set();
+    const seen = new Set(), seenInner = new Set();
     for (const bytes of capsules) {
       check(signal);
       const { kind, reason } = classifyExploratoryV3Artifact({ bytes, signal });
       const digest = createHash('sha3-512').update(bytes).digest('hex');
       let status = kind === 'sealed-capsule' ? 'opened' : reason ?? kind;
       if (status === 'opened' && seen.has(digest)) status = 'duplicate';
+      let identity;
       if (status === 'opened') {
-        try { await open([bytes], async () => true); } catch (error) {
+        try { identity = await open([bytes], async ([verified]) => innerCapsuleIdentity(verified)); } catch (error) {
           if (error?.code !== V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT) throw error;
           status = 'locked-or-corrupt';
         }
       }
-      if (status === 'opened') { seen.add(digest); usable.push(bytes); }
+      if (status === 'opened' && seenInner.has(identity)) status = 'duplicate';
+      if (status === 'opened') { seen.add(digest); seenInner.add(identity); usable.push(bytes); }
       report.inputs.push(status);
     }
     if (usable.length === 0) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);

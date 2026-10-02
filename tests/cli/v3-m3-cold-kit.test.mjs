@@ -128,6 +128,7 @@ test('cold key/pin loss, wrong reference, corrupt/noncanonical/duplicate/oversiz
   const variants = [[{ keyBackup: path.join(root, 'lost-key') }, unusable('keyBackup')],
     [{ intent: path.join(root, 'lost-pin') }, unusable('intent')],
     [{ capsules: restoreConfig.capsules.slice(0, 1) }, { error: 'invalid-configuration' }],
+    [{ capsules: Array(7).fill(restoreConfig.capsules[0]) }, { error: 'invalid-configuration' }],
     [{ capsules: [restoreConfig.capsules[0], path.join(root, 'lost-capsule')] }, unusable('capsules')]];
   const wrongRef = path.join(root, 'wrong-key-reference.json');
   fs.writeFileSync(wrongRef, canonical({ ...recipientRef, digestValue: 'ab'.repeat(64) }));
@@ -176,6 +177,16 @@ test('a damaged spare capsule is excluded by position; drill and inspection reve
   assert.equal(recovered.code, 0, JSON.stringify(recovered));
   assert.deepEqual(recovered.result.inputs, ['opened', 'locked-or-corrupt', 'opened']);
   assert.equal(createHash('sha3-512').update(fs.readFileSync(output)).digest('hex'), expectedDigest);
+  // A copy of a capsule is counted once: four inputs, up to twice the kit's three, are accepted.
+  const copy = path.join(good.r, 'copy-of-first.qvcs'); fs.copyFileSync(capsules[0], copy);
+  const copied = await cli('recover', writeConfig('with-copy.json', { ...restoreConfig,
+    capsules: [capsules[0], copy, capsules[1], capsules[2]], output: path.join(good.r, 'restore', 'with-copy') }), { cold: true });
+  assert.equal(copied.code, 0, JSON.stringify(copied));
+  assert.deepEqual(copied.result.inputs, ['opened', 'duplicate', 'opened', 'opened']);
+  const onlyCopies = await cli('recover', writeConfig('only-copies.json', { ...restoreConfig,
+    capsules: [capsules[0], copy], output: path.join(good.r, 'restore', 'only-copies') }), { cold: true });
+  assert.equal(onlyCopies.code, 1); assert.deepEqual(onlyCopies.result.inputs, ['opened', 'duplicate']);
+  assert.equal(fs.existsSync(path.join(good.r, 'restore', 'only-copies')), false);
   // Exclusion never lowers the threshold: one intact capsule is still refused.
   const below = await cli('recover', writeConfig('below-threshold.json', { ...restoreConfig,
     capsules: [capsules[0], damaged, truncated], output: path.join(good.r, 'restore', 'below-threshold') }), { cold: true });

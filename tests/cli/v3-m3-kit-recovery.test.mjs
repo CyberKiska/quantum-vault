@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { createExploratoryV3NodeRecoveryProvider } from '../../src/core/cli/lib/v3-node-recovery-provider.js';
 import { createExploratoryV3DiscardPublication, createExploratoryV3SelfCheckPublication,
   recoverExploratoryV3Kit } from '../../src/core/cli/lib/v3-node-kit-recovery.js';
-import { withExploratoryV3ValidatedRecipientCandidates } from '../../src/core/crypto/v3/m2/qvcs.js';
+import { createExploratoryV3Qvcs, createExploratoryV3QvcsCreationTransaction,
+  withExploratoryV3ValidatedRecipientCandidates } from '../../src/core/crypto/v3/m2/qvcs.js';
 
 // Public committed sealed-recovery vectors and their synthetic key: no platform
 // adapter, external tool or qualification reader is involved in these cases.
@@ -20,6 +21,18 @@ const { privateKeyDerHex, ...identity } = index.candidate;
 const recoveryIntent = { expectedCohortRef: index.expectedCohortRef };
 const provider = await createExploratoryV3NodeRecoveryProvider();
 const flip = (bytes, at) => { const copy = Uint8Array.from(bytes); copy[at] ^= 1; return copy; };
+
+// Inner capsules of the same cohort as the sealed vectors, resealed under the vectors' key: a second
+// carrier of one authenticated capsule, as a rotation or a retained old copy produces.
+const pipeline = 'docs/schema/corpus/v3/m2/recovery-pipeline';
+const readInner = async (name) => Uint8Array.from(await readFile(`${pipeline}/${name}.qvic`));
+const seed = Uint8Array.from(Buffer.from(privateKeyDerHex, 'hex')).slice(-64);
+const recipient = await provider.carrierOperations.seedExpand({ seed });
+const reseal = async (innerCapsuleBytes) => (await createExploratoryV3Qvcs({ authorizeCreation: async () => true,
+  creationTransaction: createExploratoryV3QvcsCreationTransaction(), digestProvider: provider.digestProvider,
+  innerCapsuleBytes: Uint8Array.from(innerCapsuleBytes), operations: provider.carrierOperations,
+  participantBindingKind: 0, participantId: new Uint8Array(32), participantSetReferenceDigest: new Uint8Array(64),
+  recipientPublicKey: recipient.publicKey, recipientPublicKeyRef: identity.claimedPublicKeyRef })).bytes;
 
 async function attempt(inputs, { excludeUnopened = true, intent = recoveryIntent } = {}) {
   const publication = createExploratoryV3SelfCheckPublication(expected), report = {};
@@ -65,6 +78,47 @@ test('exclusion never lowers the threshold or replaces authentication', async ()
   const wrongPin = { expectedCohortRef: { ...index.expectedCohortRef, digestValue: 'ab'.repeat(64) } };
   assert.deepEqual(await attempt([a, b, c], { intent: wrongPin }),
     { recovered: false, inputs: ['opened', 'opened', 'opened'], error: 'unanchored' });
+});
+
+test('a resealed copy of a capsule is one input: reported duplicate, never counted twice', async () => {
+  const [a, b, c] = capsules, [innerA, innerB] = [await readInner('positive-capsule-0'), await readInner('positive-capsule-1')];
+  const a2 = await reseal(innerA), b2 = await reseal(innerB);
+  assert.notDeepEqual(a2, a);
+  const recovered = { recovered: true, error: null };
+  assert.deepEqual(await attempt([a, a2, b]), { ...recovered, inputs: ['opened', 'duplicate', 'opened'] });
+  assert.deepEqual(await attempt([a2, a, b]), { ...recovered, inputs: ['opened', 'duplicate', 'opened'] });
+  assert.deepEqual(await attempt([a, a2, c]), { ...recovered, inputs: ['opened', 'duplicate', 'opened'] });
+  // Two carriers of one capsule never reach the threshold of two.
+  assert.deepEqual(await attempt([a, a2]), { recovered: false, inputs: ['opened', 'duplicate'], error: 'locked-or-corrupt' });
+  assert.deepEqual(await attempt([a, a2, a]), { recovered: false, inputs: ['opened', 'duplicate', 'duplicate'], error: 'locked-or-corrupt' });
+  // Rotation of two capsules: old and new carriers of both, plus the third.
+  assert.deepEqual(await attempt([a, a2, b, b2, c]), { ...recovered, inputs: ['opened', 'duplicate', 'opened', 'duplicate', 'opened'] });
+});
+
+test('a damaged resealed copy is reported damaged, not folded into the capsule it claims to repeat', async () => {
+  const [a, b] = capsules, a2 = await reseal(await readInner('positive-capsule-0'));
+  assert.deepEqual(await attempt([a, flip(a2, a2.length - 1), b]),
+    { recovered: true, inputs: ['opened', 'locked-or-corrupt', 'opened'], error: null });
+});
+
+test('recovery takes twice the cohort and refuses one input more; creation keeps exactly the delivered three', async () => {
+  const [a, b, c] = capsules, [innerA, innerB] = [await readInner('positive-capsule-0'), await readInner('positive-capsule-1')];
+  const six = [a, await reseal(innerA), await reseal(innerA), b, await reseal(innerB), c];
+  assert.deepEqual(await attempt(six), { recovered: true, error: null,
+    inputs: ['opened', 'duplicate', 'duplicate', 'opened', 'duplicate', 'opened'] });
+  assert.equal((await attempt([...six, await reseal(innerB)])).error, 'initial kit capsule bounds exceeded');
+  assert.equal((await attempt([a])).error, 'initial kit capsule bounds exceeded');
+  assert.equal((await attempt([a, b, c, a], { excludeUnopened: false })).error, 'initial kit capsule bounds exceeded');
+});
+
+test('a different capsule that claims the same position is never merged into it', async () => {
+  const [a, b] = capsules, [innerA] = [await readInner('positive-capsule-0')];
+  // Another cohort's capsule 0, sealed under the same key: it opens, differs from capsule 0 in everything
+  // authenticated, and fails the whole attempt at the pin instead of being dropped as a copy.
+  const foreign = await reseal(await readInner('manifest-state-capsule-0'));
+  assert.deepEqual(await attempt([a, b, foreign]), { recovered: false, error: 'unanchored', inputs: ['opened', 'opened', 'opened'] });
+  assert.deepEqual(await attempt([a, await reseal(innerA), foreign, b]),
+    { recovered: false, error: 'unanchored', inputs: ['opened', 'duplicate', 'opened', 'opened'] });
 });
 
 test('creation self-check path stays all-or-nothing and reports no per-input status', async () => {
