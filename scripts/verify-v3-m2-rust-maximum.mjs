@@ -121,6 +121,97 @@ export async function resolveV3M2RustCompanionRoot(
   return canonical;
 }
 
+const RUST_TOOLCHAIN_FILE = 'rust-toolchain.toml';
+const RUST_TOOLCHAIN_FILE_MAXIMUM_BYTES = 4_096;
+
+// Closed subset of rustup's toolchain file: an exact release, an optional
+// profile and an optional one-line component list. Anything else is refused.
+export function parseV3M2RustToolchainFile(text) {
+  assert(typeof text === 'string' && !text.includes('\0'),
+    `${RUST_TOOLCHAIN_FILE} must be text`);
+  const values = new Map();
+  let header = false;
+  for (const raw of text.split(/\r?\n/u)) {
+    const line = raw.replace(/\s*#.*$/u, '').trim();
+    if (line === '') continue;
+    if (line === '[toolchain]') {
+      assert(!header, `${RUST_TOOLCHAIN_FILE} repeats [toolchain]`);
+      header = true;
+      continue;
+    }
+    const entry = /^(channel|profile|components)\s*=\s*(.+)$/u.exec(line);
+    assert(header && entry && !values.has(entry[1]),
+      `${RUST_TOOLCHAIN_FILE} has an unsupported, repeated or misplaced line`);
+    values.set(entry[1], entry[2]);
+  }
+  const channel = /^"(\d+\.\d+\.\d+)"$/u.exec(values.get('channel') ?? '')?.[1];
+  assert(channel, `${RUST_TOOLCHAIN_FILE} must pin one exact release as channel = "X.Y.Z"`);
+  const profile = values.has('profile')
+    ? /^"(minimal|default|complete)"$/u.exec(values.get('profile'))?.[1]
+    : undefined;
+  assert(!values.has('profile') || profile, `${RUST_TOOLCHAIN_FILE} profile is not supported`);
+  let components = [];
+  if (values.has('components')) {
+    const list = /^\[(.*)\]$/u.exec(values.get('components'))?.[1];
+    assert(list !== undefined, `${RUST_TOOLCHAIN_FILE} components must be a one-line list`);
+    const items = list.trim() === '' ? [] : list.split(',').map((item) => item.trim());
+    if (items.at(-1) === '') items.pop();
+    components = items.map((item) => /^"([a-z][a-z0-9-]*)"$/u.exec(item)?.[1]);
+    assert(components.length <= 16 && components.every(Boolean)
+      && new Set(components).size === components.length,
+    `${RUST_TOOLCHAIN_FILE} components are invalid`);
+  }
+  return Object.freeze({ channel, components: Object.freeze(components), profile });
+}
+
+export async function readV3M2RustToolchainPin(companionRoot) {
+  const path = await canonicalRegularFile(
+    join(companionRoot, RUST_TOOLCHAIN_FILE), companionRoot, `Rust ${RUST_TOOLCHAIN_FILE}`,
+  );
+  const info = await lstat(path);
+  assert(info.size > 0 && info.size <= RUST_TOOLCHAIN_FILE_MAXIMUM_BYTES,
+    `${RUST_TOOLCHAIN_FILE} size is invalid`);
+  return parseV3M2RustToolchainFile(
+    new TextDecoder('utf-8', { fatal: true }).decode(await readFile(path)),
+  );
+}
+
+// Every Rust tool runs as `rustup run <pinned release>`: a bare `cargo` may
+// ignore the pin, and an ambient override or auto-install may substitute or
+// download another toolchain.
+export function v3M2RustToolchainInvocation(pin, tool, args) {
+  return Object.freeze({ args: Object.freeze(['run', pin.channel, tool, ...args]), command: 'rustup' });
+}
+
+export async function verifyV3M2RustToolchain({
+  companionRoot,
+  env = cargoEnvironment(),
+  pin,
+  run = runBoundedProcess,
+  signal,
+}) {
+  const probe = async (tool, args) => {
+    const invocation = v3M2RustToolchainInvocation(pin, tool, args);
+    let result;
+    try {
+      result = await run({
+        ...invocation, cwd: companionRoot, env, signal, timeoutMs: 30_000,
+      });
+    } catch (error) {
+      throw new Error(`Rust ${pin.channel} cannot run through rustup: ${error.message}`);
+    }
+    assert(result.stdout.length <= 16_384 && result.stdout.startsWith(`${tool} `),
+      `${tool} version output is invalid`);
+    const release = /^release: (\S+)$/mu.exec(result.stdout)?.[1];
+    assert(release === pin.channel,
+      `${tool} reports ${release ?? 'no release'} but ${RUST_TOOLCHAIN_FILE} pins ${pin.channel}`);
+    return result.stdout.trim();
+  };
+  const rustc = await probe('rustc', ['-vV']);
+  const cargo = await probe('cargo', ['--version', '--verbose']);
+  return Object.freeze({ cargo, channel: pin.channel, rustc });
+}
+
 function sha3_512(bytes, digestProvider) {
   const stream = digestProvider.createStream();
   for (let offset = 0; offset < bytes.byteLength; offset += 1024 * 1024) {
@@ -237,7 +328,7 @@ async function verifyCorpusUnchanged(root, written) {
   }
 }
 
-async function collectRustImplementationIdentity(companionRoot, executable, signal) {
+async function collectRustImplementationIdentity(companionRoot, executable, toolchain, signal) {
   const relativeFiles = ['Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml'];
   const sourceRoots = [
     'crates/qvault-core/src',
@@ -303,38 +394,16 @@ async function collectRustImplementationIdentity(companionRoot, executable, sign
   const executableInfo = await lstat(executable);
   assert(executableInfo.isFile() && Number.isSafeInteger(executableInfo.size),
     'Rust maximum-recovery executable identity is unavailable');
-  const environment = cargoEnvironment();
-  const [cargoVersion, rustcVersion] = await Promise.all([
-    runBoundedProcess({
-      args: ['--version', '--verbose'],
-      command: 'cargo',
-      cwd: companionRoot,
-      env: environment,
-      signal,
-      timeoutMs: 30_000,
-    }),
-    runBoundedProcess({
-      args: ['-vV'],
-      command: 'rustc',
-      cwd: companionRoot,
-      env: environment,
-      signal,
-      timeoutMs: 30_000,
-    }),
-  ]);
-  assert(cargoVersion.stdout.length > 0 && cargoVersion.stdout.length <= 16_384
-    && rustcVersion.stdout.length > 0 && rustcVersion.stdout.length <= 16_384,
-  'Rust toolchain identity output is invalid');
   return Object.freeze({
     cargoLockSha3_512: files.find(({ path }) => path === 'Cargo.lock').sha3_512,
-    cargoVersion: cargoVersion.stdout.trim(),
+    cargoVersion: toolchain.cargo,
     executableByteLength: executableInfo.size,
     executableSha3_512: await sha3_512File(executable, executableInfo.size),
     format: 'quantum-vault-v3-m2-rust-execution-identity/v1',
     implementationManifestSha3_512: createHash('sha3-512').update(manifestBytes).digest('hex'),
     implementationSourceBytes: aggregateBytes,
     implementationSourceFiles: files.length,
-    rustcVersion: rustcVersion.stdout.trim(),
+    rustcVersion: toolchain.rustc,
   });
 }
 
@@ -742,7 +811,6 @@ const ALLOWED_BUILD_ENVIRONMENT = Object.freeze([
   'PATH',
   'PATHEXT',
   'RUSTUP_HOME',
-  'RUSTUP_TOOLCHAIN',
   'SDKROOT',
   'SHELL',
   'SYSTEMROOT',
@@ -761,12 +829,14 @@ function cargoEnvironment({ corpusRoot, runRoot } = {}) {
     'RUSTC_WRAPPER',
     'RUSTC_WORKSPACE_WRAPPER',
     'RUSTFLAGS',
+    'RUSTUP_TOOLCHAIN',
   ]) {
     assert(!process.env[name], `${name} is forbidden during the M2 technical gate`);
   }
   const environment = {
     CARGO_NET_OFFLINE: 'true',
     CARGO_TERM_COLOR: 'never',
+    RUSTUP_AUTO_INSTALL: '0',
   };
   for (const name of ALLOWED_BUILD_ENVIRONMENT) {
     if (process.env[name] !== undefined) environment[name] = process.env[name];
@@ -776,14 +846,13 @@ function cargoEnvironment({ corpusRoot, runRoot } = {}) {
   return environment;
 }
 
-async function compileDedicatedRustMaximumTarget({ companionRoot, signal, targetRoot }) {
+async function compileDedicatedRustMaximumTarget({ companionRoot, pin, signal, targetRoot }) {
   const build = await runBoundedProcess({
-    args: [
+    ...v3M2RustToolchainInvocation(pin, 'cargo', [
       'test', '--locked', '--offline', '-p', 'qvault-core',
       '--test', RUST_TEST_TARGET, '--no-run', '--message-format=json',
       '--target-dir', targetRoot,
-    ],
-    command: 'cargo',
+    ]),
     cwd: companionRoot,
     env: cargoEnvironment(),
     signal,
@@ -828,6 +897,8 @@ export async function runV3M2RustMaximum({ signal } = {}) {
   });
   const nodeExecutionIdentity = await collectNodeRuntimeIdentity();
   const companionRoot = await resolveV3M2RustCompanionRoot();
+  const pin = await readV3M2RustToolchainPin(companionRoot);
+  const toolchain = await verifyV3M2RustToolchain({ companionRoot, pin, signal });
   const temporaryBase = await realpath(tmpdir());
   const temporaryRoot = await mkdtemp(join(temporaryBase, 'qv-v3-m2-rust-maximum-'));
   let fixture;
@@ -852,11 +923,12 @@ export async function runV3M2RustMaximum({ signal } = {}) {
     ]);
     const executable = await compileDedicatedRustMaximumTarget({
       companionRoot,
+      pin,
       signal,
       targetRoot,
     });
     const rustExecutionIdentity = await collectRustImplementationIdentity(
-      companionRoot, executable, signal,
+      companionRoot, executable, toolchain, signal,
     );
     fixture = await buildV3M2MaximumSealedRecoveryCorpusFixture({
       qvrpByteLength: ADVERTISED_REPRESENTATION_BYTES,
@@ -885,7 +957,8 @@ export async function runV3M2RustMaximum({ signal } = {}) {
     await verifyCorpusUnchanged(corpusRoot, written);
     await assertPathMissing(runRoot, 'private Rust maximum run directory after recovery');
     const finalRustExecutionIdentity = await collectRustImplementationIdentity(
-      companionRoot, executable, signal,
+      companionRoot, executable,
+      await verifyV3M2RustToolchain({ companionRoot, pin, signal }), signal,
     );
     assert(JSON.stringify(finalRustExecutionIdentity) === JSON.stringify(rustExecutionIdentity),
       'Rust implementation, toolchain, or executable changed during maximum recovery');

@@ -8,7 +8,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { V3_M2_IMPLEMENTATION_PROFILE } from '../src/core/crypto/v3/m2/implementation-profile.js';
 import { readJsonStrict } from './lib/strict-json.mjs';
 import { assertV3M2QualifiedFixtureRuntime } from './lib/v3-m2-qualified-runtime.mjs';
-import { runBoundedProcess } from './verify-v3-m2-rust-maximum.mjs';
+import {
+  readV3M2RustToolchainPin,
+  runBoundedProcess,
+  v3M2RustToolchainInvocation,
+  verifyV3M2RustToolchain,
+} from './verify-v3-m2-rust-maximum.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const COMPLETED_EVIDENCE_STATUS = 'machine-verified-exploratory-disabled';
@@ -195,9 +200,11 @@ async function runCommand({ args, command, cwd, env = {}, signal }, cargoTarget)
   // Never share Cargo artifacts between companion checkouts. The maximum
   // wrapper independently creates its own fresh target and rejects overrides.
   delete environment.CARGO_TARGET_DIR;
-  if (command === 'cargo') {
+  if (command === 'rustup') {
+    assert(!environment.RUSTUP_TOOLCHAIN, 'RUSTUP_TOOLCHAIN is forbidden during the M2 technical gate');
     environment.CARGO_TARGET_DIR = cargoTarget;
     environment.CARGO_NET_OFFLINE = 'true';
+    environment.RUSTUP_AUTO_INSTALL = '0';
   }
   return runBoundedProcess({
     args,
@@ -272,6 +279,13 @@ export async function buildV3M2CompletionPlan() {
   const rustRoot = companionRoot();
   await regularFile(resolve(rustRoot, 'Cargo.toml'), 'Rust companion Cargo.toml');
   await regularFile(resolve(rustRoot, 'Cargo.lock'), 'Rust companion Cargo.lock');
+  const pin = await readV3M2RustToolchainPin(rustRoot);
+  const rustStep = (id, args, env) => Object.freeze({
+    ...v3M2RustToolchainInvocation(pin, 'cargo', args),
+    cwd: rustRoot,
+    ...(env && { env }),
+    id,
+  });
   const javascriptTests = await discoverJavaScriptTests();
   return Object.freeze([
     ...STATIC_VERIFIER_COMMANDS.map((args) => Object.freeze({
@@ -293,32 +307,17 @@ export async function buildV3M2CompletionPlan() {
       cwd: root,
       id: 'js:advertised-maximum-measurement',
     }),
-    Object.freeze({
-      args: Object.freeze(['fmt', '--all', '--', '--check']),
-      command: 'cargo', cwd: rustRoot, id: 'rust:fmt',
-    }),
-    Object.freeze({
-      args: Object.freeze([
-        'clippy', '--workspace', '--all-targets', '--all-features', '--locked', '--offline',
-        '--', '-D', 'warnings',
-      ]),
-      command: 'cargo', cwd: rustRoot, id: 'rust:clippy',
-    }),
-    Object.freeze({
-      args: Object.freeze(['test', '--workspace', '--locked', '--offline']),
-      command: 'cargo', cwd: rustRoot, id: 'rust:workspace-tests',
-    }),
-    Object.freeze({
-      args: Object.freeze([
-        'test', '-p', 'qvault-core', '--test', 'corpus_oracle_parity',
-        'corpus_bytes_match_oracle_when_qv_oracle_root_set', '--locked', '--offline',
-        '--', '--ignored', '--exact',
-      ]),
-      command: 'cargo',
-      cwd: rustRoot,
-      env: Object.freeze({ QV_ORACLE_ROOT: root }),
-      id: 'rust:byte-for-byte-corpus-parity',
-    }),
+    rustStep('rust:fmt', ['fmt', '--all', '--', '--check']),
+    rustStep('rust:clippy', [
+      'clippy', '--workspace', '--all-targets', '--all-features', '--locked', '--offline',
+      '--', '-D', 'warnings',
+    ]),
+    rustStep('rust:workspace-tests', ['test', '--workspace', '--locked', '--offline']),
+    rustStep('rust:byte-for-byte-corpus-parity', [
+      'test', '-p', 'qvault-core', '--test', 'corpus_oracle_parity',
+      'corpus_bytes_match_oracle_when_qv_oracle_root_set', '--locked', '--offline',
+      '--', '--ignored', '--exact',
+    ], Object.freeze({ QV_ORACLE_ROOT: root })),
     Object.freeze({
       args: Object.freeze(['scripts/verify-v3-m2-rust-maximum.mjs']),
       command: process.execPath,
@@ -364,12 +363,20 @@ async function main() {
     const roots = [root, companionRoot()];
     const snapshot = () => Promise.all(roots.map((path) =>
       snapshotV3M2Source(path, cancellation.signal)));
+    // Refuse a toolchain other than the companion's pin before any step runs.
+    const pin = await readV3M2RustToolchainPin(roots[1]);
+    const rustToolchain = () => verifyV3M2RustToolchain({
+      companionRoot: roots[1], pin, signal: cancellation.signal,
+    });
+    const toolchain = await rustToolchain();
     const sources = await snapshot();
     temporaryRoot = await mkdtemp(resolve(tmpdir(), 'qv-m2-completion-'));
     const completed = await executeV3M2CompletionPlan(plan, {
       signal: cancellation.signal, cargoTarget: resolve(temporaryRoot, 'target'),
     });
     assertV3M2SourceUnchanged(sources, await snapshot());
+    assert(JSON.stringify(toolchain) === JSON.stringify(await rustToolchain()),
+      'Rust toolchain changed during execution; completion evidence is invalid');
     verifyV3M2CompletionState(await loadState());
     assert(!cancellation.signal.aborted, 'M2 completion cancelled');
     // Cleanup is part of this gate too: emit no completion if it fails.
@@ -381,6 +388,7 @@ async function main() {
       commandsPassed: completed.length,
       completed,
       sources,
+      rustToolchain: toolchain,
       runtime: { node: process.version, openssl: process.versions.openssl },
       conformingBytesEnabled: false,
       productionEligible: false,
