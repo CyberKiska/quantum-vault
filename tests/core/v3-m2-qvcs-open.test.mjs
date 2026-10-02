@@ -549,6 +549,140 @@ test('the in-memory recovery batch preflights and normalizes once before all car
     assert.equal(counter.gcmDecryptCalls, 2);
   });
 
+test('the recovery batch can exclude unopened carriers and copies while opening every carrier exactly once',
+  async () => {
+    const innerCapsuleBytes = Uint8Array.from(await readFile(
+      'docs/schema/corpus/v3/m2/qvic-joins/personal-three-leaf.qvic',
+    ));
+    const seal = async (publicKey) => (await createExploratoryV3Qvcs({
+      authorizeCreation: async () => true,
+      creationTransaction: createExploratoryV3QvcsCreationTransaction(),
+      digestProvider,
+      innerCapsuleBytes: Uint8Array.from(innerCapsuleBytes),
+      operations,
+      participantBindingKind: 0,
+      participantId: new Uint8Array(32),
+      participantSetReferenceDigest: new Uint8Array(64),
+      recipientPublicKey: publicKey,
+      recipientPublicKeyRef: reference(publicKey),
+    })).bytes;
+    const resealed = await seal(recipientPublicKey);
+    const foreign = await seal(Uint8Array.from(ml_kem1024.keygen(new Uint8Array(64).fill(9)).publicKey));
+    const damaged = Uint8Array.from(carrier);
+    damaged[damaged.length - 1] ^= 1;
+    assert.notDeepEqual(resealed, carrier);
+
+    // A locked carrier, a damaged one and a second carrier of the same inner capsule contribute nothing;
+    // each of the four carriers is trialled exactly once under one preflight and one normalization.
+    const counter = {};
+    const report = {};
+    let consumed;
+    await withExploratoryV3QvcsRecoveryBatch({
+      authorizeSecretWork: async () => true,
+      candidates: [candidate],
+      carriers: [carrier, damaged, resealed, foreign],
+      consume: async (capsules, info) => { consumed = { count: capsules.length, carrierCount: info.carrierCount }; },
+      digestProvider,
+      excludeUnopened: true,
+      operations,
+      report,
+      testOnlyWorkCounter: counter,
+    });
+    assert.deepEqual(report.carrierStatuses, ['opened', 'locked-or-corrupt', 'duplicate', 'locked-or-corrupt']);
+    assert.deepEqual(consumed, { count: 1, carrierCount: 1 });
+    assert.equal(counter.preflightCalls, 1);
+    assert.equal(counter.carrierDecapsulationCalls, 4);
+    assert.equal(counter.gcmDecryptCalls, 3);
+
+    // Without the option the batch is all-or-nothing, exactly as before.
+    let strictConsumers = 0;
+    await assert.rejects(withExploratoryV3QvcsRecoveryBatch({
+      authorizeSecretWork: async () => true,
+      candidates: [candidate],
+      carriers: [carrier, damaged],
+      consume: async () => { strictConsumers += 1; },
+      digestProvider,
+      operations,
+    }), m2Error(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT));
+    assert.equal(strictConsumers, 0);
+
+    // Nothing opened is still a refusal, and the statuses survive it.
+    const nothing = {};
+    await assert.rejects(withExploratoryV3QvcsRecoveryBatch({
+      authorizeSecretWork: async () => true,
+      candidates: [candidate],
+      carriers: [damaged, foreign],
+      consume: async () => { throw new Error('must not be reached'); },
+      digestProvider,
+      excludeUnopened: true,
+      operations,
+      report: nothing,
+    }), m2Error(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT));
+    assert.deepEqual(nothing.carrierStatuses, ['locked-or-corrupt', 'locked-or-corrupt']);
+
+    // With no key at all every carrier stays locked, and says so, with no provider work.
+    const keyless = {};
+    const keylessCounter = {};
+    await assert.rejects(withExploratoryV3QvcsRecoveryBatch({
+      authorizeSecretWork: async () => true,
+      candidates: [],
+      carriers: [carrier, resealed],
+      consume: async () => { throw new Error('must not be reached'); },
+      digestProvider,
+      excludeUnopened: true,
+      operations,
+      report: keyless,
+      testOnlyWorkCounter: keylessCounter,
+    }), m2Error(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT));
+    assert.deepEqual(keyless.carrierStatuses, ['locked-or-corrupt', 'locked-or-corrupt']);
+    assert.equal(keylessCounter.carrierDecapsulationCalls ?? 0, 0);
+
+    // Only a carrier that does not open is excluded: framing faults and cancellation still fail the batch.
+    const malformed = Uint8Array.from(carrier);
+    malformed[0] ^= 1;
+    await assert.rejects(withExploratoryV3QvcsRecoveryBatch({
+      authorizeSecretWork: async () => true,
+      candidates: [candidate],
+      carriers: [carrier, malformed],
+      consume: async () => { throw new Error('must not be reached'); },
+      digestProvider,
+      excludeUnopened: true,
+      operations,
+    }), m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+    // The provider fails inside the carrier's own record authentication (its last decryption; a dry run counts them,
+    // the earlier ones being the preflight's) while the batch is being cancelled: a cancellation, never a locked carrier.
+    let decryptions = 0;
+    let failAt = Infinity;
+    const cancellation = new AbortController();
+    const cancellingProvider = defineExploratoryV3QvcsOperations({
+      ...operations,
+      decryptRecord: async (input) => {
+        decryptions += 1;
+        if (decryptions === failAt) {
+          cancellation.abort();
+          throw new Error('provider failed during cancellation');
+        }
+        return operations.decryptRecord(input);
+      },
+    });
+    await withExploratoryV3QvcsRecoveryBatch({
+      authorizeSecretWork: async () => true, candidates: [candidate], carriers: [carrier], consume: async () => true,
+      digestProvider, excludeUnopened: true, operations: cancellingProvider,
+    });
+    failAt = decryptions;
+    decryptions = 0;
+    await assert.rejects(withExploratoryV3QvcsRecoveryBatch({
+      authorizeSecretWork: async () => true,
+      candidates: [candidate],
+      carriers: [carrier],
+      consume: async () => { throw new Error('must not be reached'); },
+      digestProvider,
+      excludeUnopened: true,
+      operations: cancellingProvider,
+      signal: cancellation.signal,
+    }), m2Error(V3_M2_ERROR_CODES.CANCELLED));
+  });
+
 test('the in-memory recovery batch finishes authorization and candidate checks before preflight',
   async () => {
     for (const vector of [

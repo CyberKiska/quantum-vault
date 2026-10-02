@@ -12,6 +12,7 @@ import {
   readExploratoryV3Qvic,
   readExploratoryV3QvicSource,
   disposeExploratoryV3VerifiedQvic,
+  exploratoryV3VerifiedQvicIdentity,
   isExploratoryV3VerifiedQvic,
   verifyExploratoryV3Qvic,
   verifyExploratoryV3QvicSource,
@@ -444,13 +445,19 @@ async function consumeVerifiedBatch({ consume, info, opened }) {
   } finally { disposeVerifiedBatch(opened); }
 }
 
+// `excludeUnopened` (recovery only): a carrier whose inner capsule fails verification, or repeats one already
+// verified, contributes nothing instead of failing the batch, and `report.carrierStatuses` names it by carrier
+// position: `opened`, `duplicate`, or the carrier's own public failure class (nothing here is secret). Every other
+// failure still fails the batch.
 export async function withExploratoryV3QvctRecoveryBatch({
   authorizeSecretWork,
   carriers,
   consume,
   digestProvider,
+  excludeUnopened = false,
   operations: candidateOperations,
   recoveryProviderPlan,
+  report,
   signal,
   testOnlyWorkCounter,
 }) {
@@ -479,15 +486,26 @@ export async function withExploratoryV3QvctRecoveryBatch({
       failV3M2(V3_M2_ERROR_CODES.PROVIDER_FAILURE);
     }
     const opened = [];
+    const statuses = [];
+    const seenIdentities = new Set();
+    if (report !== undefined) report.carrierStatuses = statuses;
     try {
-      for (const bytes of snapshot) {
+      for (const [position, bytes] of snapshot.entries()) {
         checkV3M2Cancellation(signal);
-        const verifiedCapsule = await verifyExploratoryV3Qvic({
-          bytes: bytes.subarray(V3_QVCT_HEADER_BYTES),
-          carrierKind: 'qvct',
-          digestProvider: stableDigestProvider,
-          signal,
-        });
+        let verifiedCapsule;
+        try {
+          verifiedCapsule = await verifyExploratoryV3Qvic({
+            bytes: bytes.subarray(V3_QVCT_HEADER_BYTES),
+            carrierKind: 'qvct',
+            digestProvider: stableDigestProvider,
+            signal,
+          });
+        } catch (error) {
+          if (!excludeUnopened || signal?.aborted || typeof error?.code !== 'string'
+            || error.code === V3_M2_ERROR_CODES.CANCELLED) throw error;
+          statuses[position] = error.code;
+          continue;
+        }
         opened.push(verifiedCapsule);
         try {
           bindExploratoryV3RecoveryProviderPreflightReceipt({
@@ -498,7 +516,19 @@ export async function withExploratoryV3QvctRecoveryBatch({
         } catch {
           failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
         }
+        if (excludeUnopened) {
+          const identity = exploratoryV3VerifiedQvicIdentity(verifiedCapsule);
+          if (seenIdentities.has(identity)) {
+            opened.pop();
+            disposeExploratoryV3VerifiedQvic({ verifiedCapsule });
+            statuses[position] = 'duplicate';
+            continue;
+          }
+          seenIdentities.add(identity);
+        }
+        statuses[position] = 'opened';
       }
+      if (excludeUnopened && opened.length === 0) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
     } catch (error) {
       disposeVerifiedBatch(opened);
       throw error;

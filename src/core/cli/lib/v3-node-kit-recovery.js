@@ -47,11 +47,6 @@ export function createExploratoryV3KitMemorySpool(provider) {
 const KIT_COHORT_CAPSULES = 3;
 export const V3_KIT_RECOVERY_MAXIMUM_INPUTS = 2 * KIT_COHORT_CAPSULES;
 
-// Counting identity of an opened carrier: the authenticated inner capsule, never the carrier bytes. Cohort, index
-// and the share and fragment commitments are all bound to the pinned cohort's Merkle leaf by the opening.
-const innerCapsuleIdentity = ({ capsule }) => [capsule.descriptor.cohortRef.digestValue, capsule.descriptor.capsuleIndex,
-  capsule.share.shareCommitment.digestValue, capsule.fragment.fragmentReference.digestValue].join(':');
-
 export async function recoverExploratoryV3Kit({ provider, candidates, capsules, recoveryIntent,
   publication, signal, excludeUnopened = false, report = {} }) {
   // The recovery lane takes one input too: a custodian confirms that their own key opens their own capsule.
@@ -69,57 +64,51 @@ export async function recoverExploratoryV3Kit({ provider, candidates, capsules, 
     decryptRecord: provider.payloadOperations.decryptRecord, encryptRecord: provider.payloadOperations.encryptRecord,
     kmac256: provider.payloadOperations.kmac256, randomBytes: provider.carrierOperations.randomBytes,
     unwrapDek: provider.slotOperations.unwrapDek }) : provider.carrierOperations;
-  const open = (carriers, consume, recoveryProviderPlan) => (transparent
-    ? withExploratoryV3QvctRecoveryBatch({ authorizeSecretWork: async () => true, carriers,
+  const open = (carriers, consume, recoveryProviderPlan, batchReport) => (transparent
+    ? withExploratoryV3QvctRecoveryBatch({ authorizeSecretWork: async () => true, carriers, excludeUnopened, report: batchReport,
       digestProvider: provider.digestProvider, operations: carrierOperations, recoveryProviderPlan, signal, consume })
-    : withExploratoryV3QvcsRecoveryBatch({ authorizeSecretWork: async () => true, candidates, carriers,
-      digestProvider: provider.digestProvider, operations: carrierOperations, recoveryProviderPlan, signal, consume }));
-  let usable = capsules;
+    : withExploratoryV3QvcsRecoveryBatch({ authorizeSecretWork: async () => true, candidates, carriers, excludeUnopened,
+      report: batchReport, digestProvider: provider.digestProvider, operations: carrierOperations, recoveryProviderPlan, signal, consume }));
+  // Recovery only; creation keeps the all-or-nothing self-check. An input that is not authenticated material (bad
+  // framing, a byte-identical copy, a carrier no supplied key opens, or a second carrier of an inner capsule already
+  // opened) contributes nothing and is reported by the caller's own position. A byte-identical carrier is skipped
+  // before opening; the rest are opened exactly once, in the core batch, which still fails closed on any
+  // inconsistency among authenticated inputs, including two that claim one coordinate.
+  let inputs = capsules;
+  let positions;
+  const statuses = [];
+  const batchReport = {};
   if (excludeUnopened) {
-    // Recovery only; creation keeps the all-or-nothing self-check. An input that
-    // is not authenticated material (bad framing, a byte-identical copy, or a
-    // carrier no supplied key opens) contributes nothing and is reported by the
-    // caller's own position. A byte-identical carrier is skipped before opening;
-    // otherwise a carrier whose authenticated inner capsule equals an earlier one
-    // is a duplicate, however it was sealed. Different inner capsules are never
-    // merged or dropped: the strict batch below still fails closed on any
-    // inconsistency among them, including two that claim one coordinate.
-    // ponytail: each input is opened once alone and once in the batch; fold the
-    // probe into the core batch if this lane grows beyond three capsules.
-    usable = [];
-    report.inputs = [];
-    const seen = new Set(), seenInner = new Set();
-    for (const bytes of capsules) {
+    inputs = [];
+    positions = [];
+    const seen = new Set();
+    for (const [position, bytes] of capsules.entries()) {
       check(signal);
       const { kind, reason } = classifyExploratoryV3Artifact({ bytes, signal });
-      const digest = createHash('sha3-512').update(bytes).digest('hex');
       let status = kind === (transparent ? 'transparent-capsule' : 'sealed-capsule') ? 'opened' : reason ?? kind;
+      const digest = createHash('sha3-512').update(bytes).digest('hex');
       if (status === 'opened' && seen.has(digest)) status = 'duplicate';
-      let identity;
-      if (status === 'opened') {
-        try { identity = await open([bytes], async ([verified]) => innerCapsuleIdentity(verified)); } catch (error) {
-          if (signal?.aborted) throw error;
-          // A sealed carrier that does not open is one coarse class; a transparent one names its public failure.
-          if (transparent ? !error?.code : error?.code !== V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT) throw error;
-          status = transparent ? error.code : 'locked-or-corrupt';
-        }
-      }
-      if (status === 'opened' && seenInner.has(identity)) status = 'duplicate';
-      if (status === 'opened') { seen.add(digest); seenInner.add(identity); usable.push(bytes); }
-      report.inputs.push(status);
+      if (status === 'opened') { seen.add(digest); inputs.push(bytes); positions.push(position); }
+      statuses[position] = status;
     }
-    if (usable.length === 0) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
+    report.inputs = statuses;
+    if (inputs.length === 0) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
   }
   const transactionalSpoolOperations = createExploratoryV3KitMemorySpool(provider);
   const recoveryProviderPlan = createExploratoryV3RecoveryProviderPlan({ carrierKind: transparent ? 'qvct' : 'qvcs',
     carrierOperations, payloadOperations: provider.payloadOperations,
     slotOperations: provider.slotOperations, transactionalSpoolOperations });
-  return open(usable, async (verified) => {
-    const stage10 = aggregateExploratoryV3RecoveryCapsules({ capsules: verified, recoveryIntent, signal });
-    return reconstructExploratoryV3ArchiveToTransactionalPublication({ ...provider, stage10,
-      authorizeSecretWork: async () => true, authorizePlaintextRelease: async () => true,
-      stage12PublicationOperations: publication, transactionalSpoolOperations, signal });
-  }, recoveryProviderPlan);
+  try {
+    return await open(inputs, async (verified) => {
+      const stage10 = aggregateExploratoryV3RecoveryCapsules({ capsules: verified, recoveryIntent, signal });
+      return reconstructExploratoryV3ArchiveToTransactionalPublication({ ...provider, stage10,
+        authorizeSecretWork: async () => true, authorizePlaintextRelease: async () => true,
+        stage12PublicationOperations: publication, transactionalSpoolOperations, signal });
+    }, recoveryProviderPlan, batchReport);
+  } finally {
+    // The batch reports by position among the inputs it was given; the caller sees every supplied position.
+    if (excludeUnopened) positions.forEach((position, index) => { statuses[position] = batchReport.carrierStatuses?.[index] ?? 'not-evaluated'; });
+  }
 }
 
 // Recovery drill: the core authenticates every lane and digest-checks every

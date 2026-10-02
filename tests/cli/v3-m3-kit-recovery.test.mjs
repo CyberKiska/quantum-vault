@@ -125,6 +125,32 @@ test('a different capsule that claims the same position is never merged into it'
     { recovered: false, error: 'unanchored', inputs: ['opened', 'duplicate', 'opened', 'opened'] });
 });
 
+test('the recovery lane opens each input once: the same work as the strict lane, plus one trial per extra carrier', async () => {
+  let decapsulations = 0;
+  const counting = { ...provider, carrierOperations: { ...provider.carrierOperations,
+    decapsulate: async (input) => { decapsulations += 1; return provider.carrierOperations.decapsulate(input); } } };
+  async function work(inputs, excludeUnopened) {
+    decapsulations = 0;
+    const sink = createExploratoryV3SelfCheckPublication(expected);
+    await withExploratoryV3ValidatedRecipientCandidates({
+      candidates: [{ ...identity, privateKeyDer: Uint8Array.from(Buffer.from(privateKeyDerHex, 'hex')) }],
+      digestProvider: counting.digestProvider, operations: counting.carrierOperations,
+      consume: (candidates) => recoverExploratoryV3Kit({ provider: counting, candidates, capsules: inputs, recoveryIntent,
+        publication: sink.operations, excludeUnopened, report: {} }) });
+    assert.equal(sink.complete, true);
+    return decapsulations;
+  }
+  const [a, b, c] = capsules;
+  const strict = await work([a, b, c], false);
+  assert.equal(await work([a, b, c], true), strict, 'three inputs cost what the strict lane costs');
+  const pair = await work([a, b], false);
+  assert.equal(await work([a, b], true), pair);
+  // A damaged spare and a second carrier of capsule 0 each cost one trial, not two.
+  const a2 = await reseal(await readInner('positive-capsule-0'));
+  assert.equal(await work([a, flip(c, 5000), b], true), pair + 1);
+  assert.equal(await work([a, a2, b], true), pair + 1);
+});
+
 test('creation self-check path stays all-or-nothing and reports no per-input status', async () => {
   const [a, b, c] = capsules;
   assert.deepEqual(await attempt([a, b, c], { excludeUnopened: false }),

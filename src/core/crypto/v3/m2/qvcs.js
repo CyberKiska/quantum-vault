@@ -25,6 +25,7 @@ import {
   disposeExploratoryV3QvicStreamedControl,
   disposeExploratoryV3QvicStreamedShare,
   disposeExploratoryV3VerifiedQvic,
+  exploratoryV3VerifiedQvicIdentity,
   isExploratoryV3VerifiedQvic,
   verifyExploratoryV3Qvic,
   verifyExploratoryV3QvicStreamedControl,
@@ -2121,14 +2122,20 @@ async function authorizeRecoveryBatch({ authorizeSecretWork, signal, structures 
   }
 }
 
+// `excludeUnopened` (recovery only) lets each carrier that no supplied key opens, and each carrier of an inner
+// capsule already opened, contribute nothing instead of failing the batch: every carrier is opened exactly once,
+// authenticated capsules are never searched or dropped, and `report.carrierStatuses` (filled as the batch runs,
+// by carrier position) names `opened`, `locked-or-corrupt` or `duplicate`. Every other failure still fails the batch.
 export async function withExploratoryV3QvcsRecoveryBatch({
   authorizeSecretWork,
   candidates,
   carriers,
   consume,
   digestProvider,
+  excludeUnopened = false,
   operations,
   recoveryProviderPlan,
+  report,
   signal,
   testOnlyWorkCounter,
 }) {
@@ -2146,6 +2153,13 @@ export async function withExploratoryV3QvcsRecoveryBatch({
       (bytes) => readExploratoryV3QvcsStructure({ bytes, signal }),
     );
     await authorizeRecoveryBatch({ authorizeSecretWork, signal, structures });
+    const statuses = [];
+    const seenIdentities = new Set();
+    if (report !== undefined) report.carrierStatuses = statuses;
+    // No supplied key is the plain case of every carrier staying locked, reported as such before the refusal.
+    if (excludeUnopened && Array.isArray(candidates) && candidates.length === 0) {
+      for (let position = 0; position < carrierSnapshot.length; position += 1) statuses[position] = 'locked-or-corrupt';
+    }
     batch = await createRecoveryBatch({
       candidates,
       digestProvider,
@@ -2154,16 +2168,23 @@ export async function withExploratoryV3QvcsRecoveryBatch({
       signal,
       workCounter: testOnlyWorkCounter,
     });
-    for (const bytes of carrierSnapshot) {
+    for (const [position, bytes] of carrierSnapshot.entries()) {
       checkV3M2Cancellation(signal);
-      const opening = await openExploratoryV3Qvcs({
-        _recoveryBatch: batch,
-        bytes,
-        digestProvider,
-        operations,
-        signal,
-        testOnlyWorkCounter,
-      });
+      let opening;
+      try {
+        opening = await openExploratoryV3Qvcs({
+          _recoveryBatch: batch,
+          bytes,
+          digestProvider,
+          operations,
+          signal,
+          testOnlyWorkCounter,
+        });
+      } catch (error) {
+        if (!excludeUnopened || signal?.aborted || error?.code !== V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT) throw error;
+        statuses[position] = 'locked-or-corrupt';
+        continue;
+      }
       openings.push(opening);
       try {
         bindExploratoryV3RecoveryProviderPreflightReceipt({
@@ -2175,7 +2196,19 @@ export async function withExploratoryV3QvcsRecoveryBatch({
       } catch {
         failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
       }
+      if (excludeUnopened) {
+        const identity = exploratoryV3VerifiedQvicIdentity(opening.verifiedCapsule);
+        if (seenIdentities.has(identity)) {
+          openings.pop();
+          disposeExploratoryV3VerifiedQvic({ verifiedCapsule: opening.verifiedCapsule });
+          statuses[position] = 'duplicate';
+          continue;
+        }
+        seenIdentities.add(identity);
+      }
+      statuses[position] = 'opened';
     }
+    if (excludeUnopened && openings.length === 0) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
     providerPreflightReceipt = recoveryBatchContext(batch, digestProvider, operations)
       .preflightReceipt;
     disposeRecoveryBatch(batch);

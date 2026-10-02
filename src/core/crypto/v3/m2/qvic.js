@@ -165,6 +165,16 @@ export async function writeExploratoryV3Qvic({
   }
 }
 
+// Counting identity of an authenticated inner capsule, never of its carrier: cohort, position and the share and
+// fragment commitments, all bound to the pinned cohort's Merkle leaf by verification. Two carriers of one
+// capsule, however sealed, have one identity; a different capsule never shares it.
+export function exploratoryV3VerifiedQvicIdentity(verifiedCapsule) {
+  if (!isExploratoryV3VerifiedQvic(verifiedCapsule)) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const { descriptor, fragment, share } = verifiedCapsule.capsule;
+  return [descriptor.cohortRef.digestValue, descriptor.capsuleIndex, share.shareCommitment.digestValue,
+    fragment.fragmentReference.digestValue].join(':');
+}
+
 export function isExploratoryV3VerifiedQvic(value) {
   return value !== null && typeof value === 'object' && VERIFIED_CAPSULES.has(value);
 }
