@@ -19,6 +19,8 @@ await build({ entryPoints: [path.join(root, 'scripts/v3-offline-reader.mjs')], b
 await fs.copyFile(process.execPath, path.join(output, 'node'));
 await fs.writeFile(path.join(output, 'qv-openssl.cnf'), V3_PKCS8_SEED_ONLY_OPENSSL_CONFIG, { flag: 'wx' });
 await fs.copyFile(path.join(root, 'docs/v3-offline-kit.md'), path.join(output, 'RECOVERY.md'));
+// The supported way to start the reader: a cleared environment before the runtime starts.
+await fs.writeFile(path.join(output, 'qv-reader'), "#!/bin/sh\n# Starts the offline reader with a cleared environment, so that no inherited NODE_OPTIONS,\n# NODE_PATH, OPENSSL_* or other variable reaches the bundled runtime. Arguments and fd 3\n# (the secret pipe) pass through exec unchanged.\nset -eu\ndir=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd -P)\nexec /usr/bin/env -i PATH=/usr/bin:/bin HOME=\"${HOME:-/}\" \"$dir/node\" \"$dir/reader.mjs\" \"$@\"\n", { flag: 'wx', mode: 0o700 });
 const files = {};
 for (const name of (await fs.readdir(output)).sort()) {
   files[name] = createHash('sha3-512').update(await fs.readFile(path.join(output, name))).digest('hex');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { before, after, test } from 'node:test';
 import { canonicalizeJsonToBytes as canonical } from '../../src/core/crypto/manifest/jcs.js';
 import { createExploratoryV3NodeRecoveryProvider } from '../../src/core/cli/lib/v3-node-recovery-provider.js';
@@ -495,9 +495,34 @@ test('source mutation after call uses the initial snapshot; fake reader evidence
 
 test('the reader carries its own runtime and one configuration, and no external key tool or library', () => {
   assert.deepEqual(fs.readdirSync(reader).sort(),
-    ['RECOVERY.md', 'node', 'qv-openssl.cnf', 'reader-manifest.json', 'reader.mjs', 'v3-posix.node']);
+    ['RECOVERY.md', 'node', 'qv-openssl.cnf', 'qv-reader', 'reader-manifest.json', 'reader.mjs', 'v3-posix.node']);
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(reader, 'reader-manifest.json'), 'utf8')).files),
-    ['RECOVERY.md', 'node', 'qv-openssl.cnf', 'reader.mjs', 'v3-posix.node']);
+    ['RECOVERY.md', 'node', 'qv-openssl.cnf', 'qv-reader', 'reader.mjs', 'v3-posix.node']);
+});
+
+test('the launcher clears an inherited NODE_OPTIONS that a direct run would execute', () => {
+  // A --require of a missing module makes Node exit before any reader code runs.
+  const env = { PATH: '/usr/bin:/bin', HOME: freshHome, NODE_OPTIONS: `--require=${path.join(reader, 'absent-preload.cjs')}` };
+  const direct = spawnSync(path.join(reader, 'node'), [path.join(reader, 'reader.mjs'), 'probe'], { env, encoding: 'utf8' });
+  assert.notEqual(direct.status, 0);
+  const launched = spawnSync(path.join(reader, 'qv-reader'), ['probe'], { env, encoding: 'utf8' });
+  assert.equal(launched.status, 0, launched.stderr);
+  assert.equal(launched.stdout.trim(), 'qv-exploratory-offline-reader-ready');
+});
+
+test('the launcher passes arguments and the fd 3 secret through to the reader', async () => {
+  const keyHome = path.join(root, 'launcher-key'); fs.mkdirSync(keyHome, { mode: 0o700 });
+  const config = writeConfig('launcher-provision.json', { keyBackupOutput: path.join(keyHome, 'key.p8') });
+  const child = spawn(path.join(reader, 'qv-reader'), ['provision-key', config], { cwd: root,
+    env: { PATH: '/usr/bin:/bin', HOME: freshHome, NODE_OPTIONS: '--require=/nonexistent/preload.cjs' },
+    stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
+  let stdout = '';
+  child.stdout.on('data', (b) => { stdout += b; });
+  child.stdio[3].on('error', () => {}); child.stdio[3].end(Buffer.concat([passphrase, Buffer.from('\n')]));
+  const code = await new Promise((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
+  assert.equal(code, 0, stdout);
+  assert.equal(JSON.parse(stdout.trim()).keyProvisioned, true);
+  assert.equal(fs.readFileSync(path.join(keyHome, 'key.p8')).length, V3_EXTERNAL_BACKUP_BYTES);
 });
 
 }

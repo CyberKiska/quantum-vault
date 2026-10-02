@@ -149,7 +149,7 @@ backup with the secret on fd 3, for example
 `openssl pkcs8 -inform DER -outform DER -passin fd:3 -provider default -propquery provider=default -provparam ml-kem.output_formats=seed-only < key.p8`,
 which prints the 86-byte seed-only private key.
 
-`reader.mjs provision-key /absolute/config.json` creates a new opening key. The
+`/absolute/reader/qv-reader provision-key /absolute/config.json` creates a new opening key. The
 64-byte FIPS 203 seed comes from the runtime's random-bytes operation and is
 expanded and checked in memory. Only the protected export, the public key
 reference and the public key are written, each as a new file, and the key counts as provisioned only
@@ -186,7 +186,13 @@ or package install occurs. Retain the entire
 result. The checksum inventory detects accidental changes; it is not a software
 trust root or an approval signature. A failed build leaves an incomplete directory.
 
-`/absolute/reader/node /absolute/reader/reader.mjs probe` checks the exact runtime,
+Start every command through the launcher, `/absolute/reader/qv-reader <command> <config>`.
+It clears the inherited environment before the bundled runtime starts, so a variable such as
+`NODE_OPTIONS` cannot run code ahead of the reader's own checks; arguments and fd 3 pass
+through unchanged. Running `node reader.mjs` directly is equivalent only in a clean
+environment.
+
+`/absolute/reader/qv-reader probe` checks the exact runtime,
 provider plan, OpenSSL configuration and native adapter load. Creation also checks
 every reader file against its retained checksum inventory and runs a fresh probe.
 A platform tuple is **qualified** (named in the single list in

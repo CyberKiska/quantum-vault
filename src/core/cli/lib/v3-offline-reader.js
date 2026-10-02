@@ -5,7 +5,7 @@ import path from 'node:path';
 import { loadExploratoryV3PosixAdapter, readExploratoryV3File } from './v3-node-file-transaction.js';
 import { decodeV3CanonicalJson } from '../../crypto/v3/format/canonical-json.js';
 const READERS = new WeakSet();
-const FILES = ['RECOVERY.md', 'node', 'qv-openssl.cnf', 'reader.mjs', 'v3-posix.node'];
+const FILES = ['RECOVERY.md', 'node', 'qv-openssl.cnf', 'qv-reader', 'reader.mjs', 'v3-posix.node'];
 export function assertExploratoryV3PreservedReader(reader) {
   if (!READERS.has(reader)) throw new Error('live offline-reader check required');
 }
