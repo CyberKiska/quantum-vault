@@ -76,7 +76,7 @@ test('three custodian keys: each capsule is sealed to its own key, the creator h
   assert.equal(result.openingKeyConcentration, 'one-distinct-key-per-capsule');
   assert.equal(result.creatorHoldsOpeningKey, false);
   assert.deepEqual(result.outputs.map((o) => o.kind), ['capsule', 'capsule', 'capsule', 'cohort-pin', 'cohort-pin']);
-  assert.ok(result.outputs.every((o) => o.visibility === 'committed' && o.durability === 'fsync-confirmed'));
+  assert.ok(result.outputs.every((o) => o.visibility === 'committed' && o.durability === 'full-sync-confirmed'));
   assert.deepEqual(result.outputs.slice(0, 3).map((o) => o.custodianKeyRef), custodians.map((c) => c.publicKeyRef.digestValue));
   assert.deepEqual(events, ['0-1', '0-2', '1-2']);
   assert.deepEqual(result.reconstructionCheck, { basis: 'throwaway-key-copies-of-the-same-inner-capsules', subsetSize: 2,

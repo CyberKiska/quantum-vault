@@ -53,7 +53,7 @@ test('transparent creation needs no key or secret, reports its disclosure, and e
   assert.deepEqual([result.custodyMode, result.disclosure, result.openingKeyConcentration, result.privateMetadata],
     ['transparent', 'complete-inner-capsule-public', 'none-no-key-exists', 'minimal-default']);
   assert.deepEqual(result.outputs.map((o) => o.kind), ['capsule', 'capsule', 'capsule', 'cohort-pin', 'cohort-pin']);
-  assert.ok(result.outputs.every((o) => o.visibility === 'committed' && o.durability === 'fsync-confirmed'));
+  assert.ok(result.outputs.every((o) => o.visibility === 'committed' && o.durability === 'full-sync-confirmed'));
   assert.ok(result.outputs.slice(0, 3).every((o) => o.outputPath.endsWith('.qvct')));
   assert.deepEqual(result.deliveryCheck, { subsetSize: 2, cap: 35, cover: 'exhaustive', planned: 3, fullSet: true,
     subsets: [[0, 1], [0, 2], [1, 2]].map((capsules) => ({ capsules, recovered: true })) });

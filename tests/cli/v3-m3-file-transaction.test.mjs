@@ -20,7 +20,7 @@ const fail = () => { throw Object.assign(new Error('injected disk failure'), { c
 test('real no-replace file, exclusive collision, symlink target and symlink ancestor', () => {
   const directory = root(), outputPath = path.join(directory, 'out');
   const result = publishExploratoryV3File({ adapter, outputPath, bytes });
-  assert.equal(result.visibility, 'committed'); assert.equal(result.durability, 'fsync-confirmed');
+  assert.equal(result.visibility, 'committed'); assert.equal(result.durability, 'full-sync-confirmed');
   assert.equal(result.cleanup, 'complete'); assert.equal(result.pathConfirmed, true);
   assert.deepEqual(fs.readFileSync(outputPath), Buffer.from(bytes));
   assert.equal(publishExploratoryV3File({ adapter, outputPath, bytes: new Uint8Array([9]) }).visibility, 'not-committed');
@@ -68,12 +68,60 @@ test('visibility survives directory-sync/cleanup failure and cancellation; retry
     const result = publishExploratoryV3File({ adapter, outputPath, bytes, signal: controller.signal,
       testOnlyFault: (at) => { if (at === event) { controller.abort(); fail(); } } });
     assert.equal(result.visibility, 'committed'); assert.equal(result.cleanup, 'incomplete');
-    assert.equal(result.durability, event === 'cleanup' ? 'fsync-confirmed' : 'unconfirmed');
+    assert.equal(result.durability, event === 'cleanup' ? 'full-sync-confirmed' : 'unconfirmed');
     assert.deepEqual(fs.readFileSync(outputPath), Buffer.from(bytes));
     assert.equal(publishExploratoryV3File({ adapter, outputPath, bytes }).visibility, 'not-committed');
     assert.equal(inspectExploratoryV3FileOrphan({ adapter, directoryPath: directory,
       namespace: result.namespace }).visibility, 'committed-or-linked-elsewhere');
     assert.deepEqual(fs.readdirSync(directory), ['out']);
+  }
+});
+
+test('every flush is an F_FULLFSYNC with no fallback, and a failed one fails closed', () => {
+  // The native call works on a file and a directory and rejects a bad descriptor with its errno.
+  const probe = root(), probeFd = fs.openSync(path.join(probe, 'probe'), 'w');
+  try { fs.writeSync(probeFd, 'x'); assert.equal(adapter.fullSync(probeFd), true); } finally { fs.closeSync(probeFd); }
+  const probeDirectory = adapter.openDirectory(probe);
+  try { assert.equal(adapter.fullSync(probeDirectory), true); } finally { fs.closeSync(probeDirectory); }
+  assert.throws(() => adapter.fullSync(99_999), (error) => error.errno === 9);
+  assert.throws(() => adapter.fullSync(-1), /nonnegative descriptor required/u);
+  assert.throws(() => adapter.fullSync(), (error) => error.errno === 22);
+
+  // One publication flushes the namespace, the directory, the staged file, the directory after the link, and
+  // the namespace and directory again in cleanup; none of it goes through a plain fsync.
+  const plainFsync = fs.fsyncSync;
+  const calls = [];
+  const counting = { ...adapter, fullSync: (fd) => { calls.push(fs.fstatSync(fd).isDirectory() ? 'directory' : 'file'); return adapter.fullSync(fd); } };
+  try {
+    fs.fsyncSync = () => { throw new Error('a plain fsync is not a full sync'); };
+    const directory = root(), outputPath = path.join(directory, 'out');
+    const result = publishExploratoryV3File({ adapter: counting, outputPath, bytes });
+    assert.deepEqual([result.visibility, result.durability, result.cleanup], ['committed', 'full-sync-confirmed', 'complete']);
+    assert.deepEqual(calls, ['directory', 'directory', 'file', 'directory', 'directory', 'directory']);
+  } finally { fs.fsyncSync = plainFsync; }
+
+  // A failure of the n-th full sync is never reported as durable: before the link nothing is committed; after
+  // the link the file stays committed and reports `unconfirmed` (or an incomplete cleanup) and is never replaced.
+  for (let failing = 1; failing <= calls.length; failing += 1) {
+    let seen = 0;
+    const failingAdapter = { ...adapter, fullSync: (fd) => {
+      seen += 1;
+      if (seen === failing) throw Object.assign(new Error('injected F_FULLFSYNC failure'), { errno: 5 });
+      return adapter.fullSync(fd);
+    } };
+    const directory = root(), outputPath = path.join(directory, 'out');
+    let result;
+    try { result = publishExploratoryV3File({ adapter: failingAdapter, outputPath, bytes }); } catch (error) { result = error.publication; }
+    if (failing <= 3) {
+      assert.equal(result?.visibility ?? 'not-committed', 'not-committed', `full sync ${failing}`);
+      assert.equal(fs.existsSync(outputPath), false);
+    } else {
+      assert.equal(result.visibility, 'committed', `full sync ${failing}`);
+      assert.equal(result.durability, failing === 4 ? 'unconfirmed' : 'full-sync-confirmed');
+      assert.equal(result.cleanup, 'incomplete');
+      assert.deepEqual(fs.readFileSync(outputPath), Buffer.from(bytes));
+      assert.equal(publishExploratoryV3File({ adapter, outputPath, bytes }).visibility, 'not-committed');
+    }
   }
 });
 
@@ -164,7 +212,7 @@ test('an unqualified OS build runs every check but reports only unqualified clai
   const directory = root(), outputPath = path.join(directory, 'out');
   const qualifiedResult = publishExploratoryV3File({ adapter, outputPath: path.join(directory, 'qualified'), bytes });
   assert.deepEqual([qualifiedResult.environment, qualifiedResult.durability, qualifiedResult.pathConfirmed],
-    ['qualified', 'fsync-confirmed', true]);
+    ['qualified', 'full-sync-confirmed', true]);
   const result = publishExploratoryV3File({ adapter: unqualified, outputPath, bytes });
   assert.deepEqual([result.environment, result.visibility, result.cleanup, result.durability, result.pathConfirmed],
     ['unqualified', 'committed', 'complete', 'unqualified-environment', 'unqualified-environment']);

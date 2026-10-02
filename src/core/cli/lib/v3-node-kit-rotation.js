@@ -40,7 +40,7 @@ export async function rotateExploratoryV3Capsule({ adapter, provider, backupPlan
     }
     // The transaction reports a refused publication (for example an existing output) as an outcome, not an error.
     if (publication.visibility !== 'committed' || publication.pathConfirmed !== true || publication.cleanup !== 'complete'
-      || publication.durability !== 'fsync-confirmed') {
+      || publication.durability !== 'full-sync-confirmed') {
       return Object.freeze({ rotated: false, publication, readback: Object.freeze(readback) });
     }
     // The delivered file is what counts: framed as a sealed capsule, byte-identical to the carrier produced, and

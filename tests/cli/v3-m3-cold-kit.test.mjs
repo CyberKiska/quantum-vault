@@ -112,7 +112,7 @@ test('CLI creates seven read-back outputs; fresh offline process recovers after 
   assert.equal(recovered.code, 0, JSON.stringify(recovered));
   assert.equal(recovered.result.publication.visibility, 'committed');
   assert.deepEqual([recovered.result.environment, recovered.result.publication.durability, recovered.result.publication.pathConfirmed],
-    ['qualified', 'fsync-confirmed', true]);
+    ['qualified', 'full-sync-confirmed', true]);
   assert.deepEqual(recovered.result.inputs, ['opened', 'opened']);
   assert.equal(createHash('sha3-512').update(fs.readFileSync(restoreConfig.output)).digest('hex'), expectedDigest);
   assert.equal(fs.existsSync(original), false);
@@ -351,9 +351,9 @@ test('provisioned key: generated, protected and read back, then used to create a
   assert.equal(provisioned.code, 0, JSON.stringify(provisioned));
   assert.equal(provisioned.result.keyProvisioned, true);
   assert.deepEqual(provisioned.result.outputs.map((o) => [o.kind, o.visibility, o.durability, o.cleanup]),
-    [['protected-key', 'committed', 'fsync-confirmed', 'complete'],
-      ['public-key-reference', 'committed', 'fsync-confirmed', 'complete'],
-      ['public-key', 'committed', 'fsync-confirmed', 'complete']]);
+    [['protected-key', 'committed', 'full-sync-confirmed', 'complete'],
+      ['public-key-reference', 'committed', 'full-sync-confirmed', 'complete'],
+      ['public-key', 'committed', 'full-sync-confirmed', 'complete']]);
   assert.equal(fs.readFileSync(`${keyPath}.public-key.der`).length, 1590);
   const written = fs.readFileSync(keyPath);
   assert.equal(written.length, V3_EXTERNAL_BACKUP_BYTES);

@@ -14,6 +14,7 @@ export const V3_FILE_TRANSACTION_PROFILE = Object.freeze({ status: 'exploratory-
   productionEligible: false, conformingBytesEnabled: false, releaseEligible: false,
   publicationUnit: 'one-file', commitPoint: 'descriptor-relative-linkat-no-replace',
   platform: 'darwin-arm64-local-apfs', macosBuild: V3_QUALIFIED_PLATFORM_TUPLES[0].osBuild, powerLossDurability: 'not-established',
+  flush: 'F_FULLFSYNC-no-fallback',
   exclusion: 'compromised-process-or-private-namespace-contents; root; hostile-storage' });
 
 export function loadExploratoryV3PosixAdapter(nativePath) {
@@ -77,9 +78,9 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
     identity();
     adapter.unlinkAt(namespaceFd, 'output', 0);
     testOnlyFault('stage-unlinked');
-    fs.fsyncSync(namespaceFd);
+    adapter.fullSync(namespaceFd);
     adapter.unlinkAt(directory.fd, namespace, 1);
-    fs.fsyncSync(directory.fd);
+    adapter.fullSync(directory.fd);
     outcome.cleanup = 'complete';
   };
   const rollback = () => {
@@ -97,8 +98,8 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
     privateStage();
     if (fileIdentity.nlink !== 1 || (fileIdentity.mode & 0o777) !== 0o600) throw new Error('invalid stage');
     adapter.lock(fileFd);
-    fs.fsyncSync(namespaceFd);
-    fs.fsyncSync(directory.fd);
+    adapter.fullSync(namespaceFd);
+    adapter.fullSync(directory.fd);
     testOnlyFault('created');
     check(signal);
   } catch (error) {
@@ -154,7 +155,7 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
         } finally { buffer.fill(0); }
         identity();
         testOnlyFault('before-file-sync');
-        fs.fsyncSync(fileFd);
+        adapter.fullSync(fileFd);
         testOnlyFault('before-link');
         check(s);
         privateStage();
@@ -177,8 +178,8 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
           && assured(true); }
         finally { fs.closeSync(current.fd); }
         testOnlyFault('directory-sync');
-        fs.fsyncSync(directory.fd);
-        outcome.durability = assured('fsync-confirmed');
+        adapter.fullSync(directory.fd);
+        outcome.durability = assured('full-sync-confirmed');
         cleanup();
       } catch { outcome.cleanup = 'incomplete'; }
       finally { close(); }
@@ -237,7 +238,7 @@ export function inspectExploratoryV3FileOrphan({ adapter, directoryPath, namespa
     try { staged = adapter.openAt(ns, 'output', 1); } catch (error) {
       if (error.errno !== 2) throw error;
       adapter.unlinkAt(directory.fd, namespace, 1);
-      fs.fsyncSync(directory.fd);
+      adapter.fullSync(directory.fd);
       return { visibility: 'unknown-inspect-destination', durability: 'unknown-after-crash', cleanup: 'complete', namespace };
     }
     adapter.lock(staged);
@@ -245,9 +246,9 @@ export function inspectExploratoryV3FileOrphan({ adapter, directoryPath, namespa
     const identity = fs.fstatSync(staged);
     const visibility = identity.nlink === 1 ? 'not-committed' : 'committed-or-linked-elsewhere';
     adapter.unlinkAt(ns, 'output', 0);
-    fs.fsyncSync(ns);
+    adapter.fullSync(ns);
     adapter.unlinkAt(directory.fd, namespace, 1);
-    fs.fsyncSync(directory.fd);
+    adapter.fullSync(directory.fd);
     return { visibility, durability: 'unknown-after-crash', cleanup: 'complete', namespace };
   } finally {
     for (const fd of [staged, ns, directory.fd]) if (fd !== undefined) fs.closeSync(fd);

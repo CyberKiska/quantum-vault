@@ -80,7 +80,7 @@ function createKitPublisher({ adapter, parents, outputs, signal, testOnlyFault }
     outputs.push(Object.freeze({ kind, ...details, ...outcome }));
     testOnlyFault(`after-${kind}`, outcome);
     if (outcome.visibility !== 'committed' || !outcome.pathConfirmed
-      || outcome.durability !== 'fsync-confirmed' || outcome.cleanup !== 'complete') throw new Error('output incomplete');
+      || outcome.durability !== 'full-sync-confirmed' || outcome.cleanup !== 'complete') throw new Error('output incomplete');
   };
 }
 

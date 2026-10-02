@@ -152,6 +152,16 @@ static napi_value assert_private(napi_env e, napi_callback_info info) {
   if (result != -1 || saved != EINVAL) { errno = EACCES; return fail(e); }
   return ok(e);
 }
+// Explicit full flush of one descriptor (a file or a directory): F_FULLFSYNC also asks the drive to flush its
+// cache, which fsync does not on macOS. It fails closed and never falls back to fsync.
+static napi_value full_sync(napi_env e, napi_callback_info info) {
+  size_t n = 1; napi_value a[1]; napi_get_cb_info(e, info, &n, a, NULL, NULL);
+  if (n != 1) { errno = EINVAL; return fail(e); }
+  int fd = integer(e, a[0]);
+  if (fd < 0) return NULL;
+  if (fcntl(fd, F_FULLFSYNC) == -1) return fail(e);
+  return ok(e);
+}
 // Policy lives in JavaScript: this reports the observed build and enforces nothing
 // about it. Only the platform itself is checked here.
 static napi_value init(napi_env e, napi_value exports) {
@@ -162,7 +172,8 @@ static napi_value init(napi_env e, napi_value exports) {
   }
   struct { const char *name; napi_callback fn; } f[] = {
     {"openDirectory", open_directory}, {"openAt", open_at}, {"mkdirAt", mkdir_at},
-    {"linkAt", link_at}, {"unlinkAt", unlink_at}, {"lock", lock}, {"assertPrivate", assert_private}
+    {"linkAt", link_at}, {"unlinkAt", unlink_at}, {"lock", lock}, {"assertPrivate", assert_private},
+    {"fullSync", full_sync}
   };
   for (size_t i = 0; i < sizeof(f)/sizeof(f[0]); i++) {
     napi_value v; napi_create_function(e, f[i].name, NAPI_AUTO_LENGTH, f[i].fn, NULL, &v);

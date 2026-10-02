@@ -83,7 +83,7 @@ const readSecrets = async (count) => {
 };
 const readSecret = async () => (await readSecrets(1))[0];
 const complete = (o) => o.visibility === 'committed' && o.pathConfirmed
-  && o.durability === 'fsync-confirmed' && o.cleanup === 'complete';
+  && o.durability === 'full-sync-confirmed' && o.cleanup === 'complete';
 let passphrase, passphrases = [], publication, capsuleStatus, environment;
 try {
   const command = process.argv[2];

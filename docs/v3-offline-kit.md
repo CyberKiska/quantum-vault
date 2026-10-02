@@ -208,7 +208,7 @@ Every result carries `environment`, `qualified` or `unqualified`. Cryptographic
 checks, input bounds, no-follow reads, owner and mode checks, no-replace
 publication and ACL rejection are identical in both states; only the claims
 differ. On an unqualified build a recovered file's `durability` and `pathConfirmed`
-read `unqualified-environment` instead of `fsync-confirmed` and `true`: the
+read `unqualified-environment` instead of `full-sync-confirmed` and `true`: the
 operations succeeded, but nothing about this build backs the claim. A failure is
 never relabelled as a success.
 
@@ -369,9 +369,11 @@ is recorded because an ancestor may be renamed after the final path check.
 
 A result separates `visibility`, `pathConfirmed`, `durability`, `cleanup` and
 `kitComplete`. After link success it stays committed, including cancellation,
-directory-sync failure or orphan-cleanup failure. `fsync-confirmed` means the OS
-accepted the required file/directory sync calls; power-loss durability is not
-established. Never retry by replacing a visible destination. A partial kit leaves
+directory-sync failure or orphan-cleanup failure. `full-sync-confirmed` means that
+`fcntl(F_FULLFSYNC)`, which also asks the drive to flush its cache, succeeded for the
+staged file and for the directories involved; there is no fallback to a weaker flush, and
+a failed full sync reports `unconfirmed`. Power-loss durability is still not
+established: no power-loss test was run and the drive's own behaviour is outside this claim. Never retry by replacing a visible destination. A partial kit leaves
 its visible files intact and is reported incomplete.
 
 After a crash, inspect the explicitly chosen output and private

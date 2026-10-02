@@ -171,7 +171,7 @@ test('a custodian rotates their capsule to a new key; old and new carriers both 
   assert.equal(rotated.result.rotated, true);
   assert.deepEqual(rotated.result.readback, { framing: true, byteIdentical: true, sourceUnchanged: true });
   assert.deepEqual([rotated.result.publication.visibility, rotated.result.publication.durability, rotated.result.publication.pathConfirmed],
-    ['committed', 'fsync-confirmed', true]);
+    ['committed', 'full-sync-confirmed', true]);
   assert.equal(rotated.result.newKeyRef.digestValue, custodians[3].refDigest);
   assert.equal(JSON.stringify(rotated.result).includes(custodians[0].refDigest), false, 'the old key is not named in the result');
   assert.deepEqual(fs.readFileSync(kit.capsules[0]), oldBytes, 'the old carrier is only read');
