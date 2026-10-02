@@ -39,19 +39,20 @@ export const V3_QVFR_TENTATIVE_OUTPUT_STATUS = 'exploratory-disabled';
 const MAGIC = new Uint8Array([0x51, 0x56, 0x46, 0x52]);
 const INTERNALS = new WeakMap();
 
-function multiply(left, right) {
+// Branch-free on both operands: masks replace the tests on secret bits. Constant-flow in the source, not a
+// constant-time claim: the JavaScript engine's code generation is not controlled here.
+export function multiplyExploratoryV3ReedSolomonField(left, right) {
   let a = left;
   let b = right;
   let result = 0;
   for (let index = 0; index < 8; index += 1) {
-    if (b & 1) result ^= a;
-    const high = a & 0x80;
-    a = (a << 1) & 0xff;
-    if (high) a ^= 0x1d;
+    result ^= a & -(b & 1);
+    a = ((a << 1) & 0xff) ^ (0x1d & -(a >>> 7));
     b >>>= 1;
   }
   return result;
 }
+const multiply = multiplyExploratoryV3ReedSolomonField;
 
 function power(value, exponent) {
   let result = 1;

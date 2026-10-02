@@ -17,19 +17,20 @@ export const V3_QVSH_PROFILE_ID = 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1';
 const MAGIC = new Uint8Array([0x51, 0x56, 0x53, 0x48]);
 const RETAINED_SHARES = new WeakMap();
 
-function multiply(left, right) {
+// Branch-free on both operands: masks replace the tests on secret bits. Constant-flow in the source, not a
+// constant-time claim: the JavaScript engine's code generation is not controlled here.
+export function multiplyExploratoryV3ShamirField(left, right) {
   let a = left;
   let b = right;
   let result = 0;
   for (let index = 0; index < 8; index += 1) {
-    if (b & 1) result ^= a;
-    const high = a & 0x80;
-    a = (a << 1) & 0xff;
-    if (high) a ^= 0x1b;
+    result ^= a & -(b & 1);
+    a = ((a << 1) & 0xff) ^ (0x1b & -(a >>> 7));
     b >>>= 1;
   }
   return result;
 }
+const multiply = multiplyExploratoryV3ShamirField;
 
 function power(value, exponent) {
   let result = 1;
