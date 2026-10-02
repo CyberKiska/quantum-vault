@@ -68,8 +68,9 @@ local supervisor can open this pipe.
 ## Size limit
 
 The lane creates and recovers one file of at most 2,000,000 bytes (a file one byte larger is
-`input-unusable` for `source`, before any work). This is the lane's own cap, below the 8 MiB
-encoded maximum that the format profile and the independent recovery tests advertise: the creator
+`input-unusable` for `source`, before any work). This is the creation cap of V3.0. The 8 MiB figure in the format
+profile is a *recovery* maximum, which both readers exercise in the gate; no creator produces
+an archive that large: the creator
 holds each fragment in one allocation of at most 1 MiB, which bounds a two-of-three payload to
 2,088,960 bytes, and a larger creation needs a chunked creator that does not exist yet. At the cap
 a sealed capsule file is 1,050,268 bytes, creation and recovery take a few seconds, and the
