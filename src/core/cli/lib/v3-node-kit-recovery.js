@@ -46,13 +46,16 @@ export function createExploratoryV3KitMemorySpool(provider) {
 // resealed copies can be presented together; creation checks exactly the delivered three.
 const KIT_COHORT_CAPSULES = 3;
 export const V3_KIT_RECOVERY_MAXIMUM_INPUTS = 2 * KIT_COHORT_CAPSULES;
+// The largest capsule file the lane produces: a sealed carrier in the 1 MiB padding class (1,668-byte header,
+// 1,048,576 padded bytes and one 24-byte record frame), which a transparent carrier never reaches.
+export const V3_KIT_CAPSULE_MAXIMUM_BYTES = 1_050_268;
 
 export async function recoverExploratoryV3Kit({ provider, candidates, capsules, recoveryIntent,
   publication, signal, excludeUnopened = false, report = {} }) {
   // The recovery lane takes one input too: a custodian confirms that their own key opens their own capsule.
   if (!Array.isArray(capsules) || capsules.length < (excludeUnopened ? 1 : 2)
     || capsules.length > (excludeUnopened ? V3_KIT_RECOVERY_MAXIMUM_INPUTS : KIT_COHORT_CAPSULES)
-    || capsules.some((b) => !(b instanceof Uint8Array) || b.length > 262_500)) {
+    || capsules.some((b) => !(b instanceof Uint8Array) || b.length > V3_KIT_CAPSULE_MAXIMUM_BYTES)) {
     throw new Error('initial kit capsule bounds exceeded');
   }
   // A recovery attempt is wholly sealed or wholly transparent; a mixed set is refused, never partly counted.

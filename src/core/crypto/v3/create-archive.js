@@ -19,7 +19,11 @@ import { encryptExploratoryV3Payload } from './qenc/payload.js';
 import { readExploratoryV3EnvelopeFrame, readExploratoryV3PayloadFrame } from './qenc/framing.js';
 import { buildExploratoryV3Envelope } from './qenc/slots.js';
 
-export const V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES = 64 * 1024;
+// The in-memory creator keeps every QVFR fragment body in one allocation of at most 1 MiB (the profile's single
+// allocation rule), which limits a 2-of-3 archive to a payload frame of 2,088,960 bytes: 2,087,618 bytes of entry
+// with the default metadata. The lane's cap sits below that for any permitted name and media type. The advertised
+// 8 MiB encoded maximum needs a chunked creator and is not what this lane creates.
+export const V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES = 2_000_000;
 const refKey = (r) => `${r.objectType}\0${r.digestAlgorithm}\0${r.digestValue}`;
 
 // ponytail: one private file, 2-of-3. Broader geometry and product surfaces require their own measured

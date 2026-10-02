@@ -3,6 +3,7 @@ import { checkV3M2Cancellation as check, requireUnsharedBytes } from '../../cryp
 import { classifyExploratoryV3Artifact } from '../../crypto/v3/artifact-classification.js';
 import { deriveExploratoryV3RecipientPublicKeyReference, resealExploratoryV3Qvcs } from '../../crypto/v3/m2/qvcs.js';
 import { exploratoryV3AdapterEnvironment } from './v3-platform-tuples.js';
+import { V3_KIT_CAPSULE_MAXIMUM_BYTES } from './v3-node-kit-recovery.js';
 import { publishExploratoryV3File, readExploratoryV3File } from './v3-node-file-transaction.js';
 import { withExploratoryV3ExternalRecipientKey } from './v3-pkcs8-backup.js';
 
@@ -17,7 +18,7 @@ export async function rotateExploratoryV3Capsule({ adapter, provider, backupPlan
   requireUnsharedBytes(newRecipient?.publicKey, 1_568);
   const publicKey = Uint8Array.from(newRecipient.publicKey);
   const publicKeyRef = deriveExploratoryV3RecipientPublicKeyReference({ publicKey, digestProvider: provider.digestProvider, signal });
-  const old = readExploratoryV3File({ adapter, filePath: capsulePath, maximum: 262_500 });
+  const old = readExploratoryV3File({ adapter, filePath: capsulePath, maximum: V3_KIT_CAPSULE_MAXIMUM_BYTES });
   const oldDigest = createHash('sha3-512').update(old).digest('hex');
   const readback = { framing: false, byteIdentical: false, sourceUnchanged: false };
   let fresh, publication = { visibility: 'not-committed' };
@@ -44,8 +45,8 @@ export async function rotateExploratoryV3Capsule({ adapter, provider, backupPlan
     }
     // The delivered file is what counts: framed as a sealed capsule, byte-identical to the carrier produced, and
     // the carrier it replaces in the custodian's hands untouched. A visible file stays visible if this fails.
-    const written = readExploratoryV3File({ adapter, filePath: outputPath, maximum: 262_500 });
-    const source = readExploratoryV3File({ adapter, filePath: capsulePath, maximum: 262_500 });
+    const written = readExploratoryV3File({ adapter, filePath: outputPath, maximum: V3_KIT_CAPSULE_MAXIMUM_BYTES });
+    const source = readExploratoryV3File({ adapter, filePath: capsulePath, maximum: V3_KIT_CAPSULE_MAXIMUM_BYTES });
     try {
       readback.framing = classifyExploratoryV3Artifact({ bytes: written, signal }).kind === 'sealed-capsule';
       readback.byteIdentical = written.length === fresh.length && written.every((b, i) => b === fresh[i]);

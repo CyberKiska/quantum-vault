@@ -8,7 +8,8 @@ import { loadExploratoryV3PosixAdapter, readExploratoryV3File, createExploratory
 import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit,
   createExploratoryV3TransparentKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
 import { exploratoryV3AdapterEnvironment } from '../src/core/cli/lib/v3-platform-tuples.js';
-import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit } from '../src/core/cli/lib/v3-node-kit-recovery.js';
+import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit,
+  V3_KIT_CAPSULE_MAXIMUM_BYTES } from '../src/core/cli/lib/v3-node-kit-recovery.js';
 import { rotateExploratoryV3Capsule } from '../src/core/cli/lib/v3-node-kit-rotation.js';
 import { checkExploratoryV3PreservedReader } from '../src/core/cli/lib/v3-offline-reader.js';
 import { assertExploratoryV3BackupSecret, encryptExploratoryV3SeedKeyForBackup,
@@ -23,6 +24,7 @@ import { V3_M2_ERROR_CODES } from '../src/core/crypto/v3/m2/common.js';
 import { deriveExploratoryV3RecipientPublicKeyReference, V3_QVCS_LOCAL_MAXIMUM_BYTES } from '../src/core/crypto/v3/m2/qvcs.js';
 import { importExploratoryV3RecoveryIntent } from '../src/core/crypto/v3/m2/recovery-intent.js';
 import { assertExploratoryV3PrivateEntryMetadata } from '../src/core/crypto/v3/m2/qvrp.js';
+import { V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES } from '../src/core/crypto/v3/create-archive.js';
 import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../src/core/crypto/v3/recipient-keys/external-backup.js';
 import { decodeExploratoryV3RecipientPublicKeySpki, V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES } from '../src/core/crypto/v3/recipient-keys/public-key-wrapper.js';
 
@@ -202,7 +204,7 @@ try {
         if (ref.digestValue === keyRef.digestValue) throw new Error('rotation to the same key');
         return { publicKey };
       });
-      (await input('capsule', 262500)).fill(0);
+      (await input('capsule', V3_KIT_CAPSULE_MAXIMUM_BYTES)).fill(0);
       passphrase = await stage('secret-input-invalid', {}, readSecret);
       result = { ...DISABLED, environment, ...await rotateExploratoryV3Capsule({ adapter, provider, backupPlan, capsulePath: config.capsule,
         backup, passphrase, claimedPublicKeyRef: keyRef, expectedCohortRef: intent.expectedCohortRef, newRecipient,
@@ -210,7 +212,7 @@ try {
       ok = result.rotated === true;
     } else if (command === 'create-transparent') {
       // The explicit second choice: no key, no secret; custody of the capsule files is the only protection.
-      const source = await input('source', 65536);
+      const source = await input('source', V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES);
       try {
         result = await createExploratoryV3TransparentKit({ sourceBytes: source, provider, adapter, signal, privateMetadata,
           capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs,
@@ -221,7 +223,7 @@ try {
       ok = result.kitComplete === true;
     } else if (command === 'create-custodian') {
       // The creator holds no opening key: it takes each custodian's public key and no secret.
-      const source = await input('source', 65536);
+      const source = await input('source', V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES);
       try {
         const recipients = [];
         for (const filePath of config.publicKeys) {
@@ -262,7 +264,7 @@ try {
         if (new Set(keyRefs.map((ref) => ref.digestValue)).size !== keyRefs.length) throw new Error();
       });
       if (command === 'create') {
-        const source = await input('source', 65536);
+        const source = await input('source', V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES);
         passphrase = await stage('secret-input-invalid', {}, readSecret);
         try {
           result = await createExploratoryV3ArchiveKit({ sourceBytes: source, recipientBackup: backups[0],
@@ -275,7 +277,7 @@ try {
         ok = result.kitComplete === true;
       } else {
         const files = config.capsules.map((filePath) => {
-          try { return readExploratoryV3File({ adapter, filePath, maximum: 262500 }); } catch { return null; }
+          try { return readExploratoryV3File({ adapter, filePath, maximum: V3_KIT_CAPSULE_MAXIMUM_BYTES }); } catch { return null; }
         });
         const capsules = files.filter((bytes) => bytes !== null), report = {};
         capsuleStatus = () => { let next = 0; return files.map((bytes) => bytes === null ? 'unreadable'

@@ -142,6 +142,29 @@ test('the private metadata pair, validation and precondition refusals apply to t
   assert.deepEqual(state(d), [0, 0, 0]);
 });
 
+test('creation at exactly the lane cap with the longest metadata recovers cold, and one byte over is refused', async () => {
+  const cap = 2_000_000;
+  const big = Uint8Array.from({ length: cap }, (_, i) => (i * 131 + (i >> 8) * 7 + 3) & 0xff);
+  const longest = { logicalName: Array.from({ length: 8 }, () => 'a'.repeat(127)).join('/'), mediaType: `a/${'b'.repeat(125)}` };
+  fs.mkdirSync(path.join(root, 'creator-big'), { mode: 0o700 });
+  fs.writeFileSync(path.join(root, 'creator-big', 'source.bin'), big);
+  fs.writeFileSync(path.join(root, 'creator-big', 'over.bin'), Buffer.concat([Buffer.from(big), Buffer.from([1])]));
+  const d = layout('transparent-cap');
+  const base = (file) => ({ acknowledgeIndependentRetention: true, capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs,
+    source: path.join(root, 'creator-big', file) });
+  const over = await cli('create-transparent', writeConfig('cap-over.json', base('over.bin')));
+  assert.equal(over.code, 1); assert.deepEqual([over.result.error, over.result.input], ['input-unusable', 'source']);
+  assert.deepEqual(state(d), [0, 0, 0]);
+  const created = await cli('create-transparent', writeConfig('cap.json', { ...base('source.bin'), ...longest }));
+  assert.equal(created.code, 0, JSON.stringify(created)); assert.equal(created.result.kitComplete, true);
+  const files = created.result.outputs.slice(0, 3).map((o) => o.outputPath);
+  assert.ok(files.every((f) => fs.statSync(f).size <= 1_050_268));
+  const output = path.join(d.r, 'restore', 'cap');
+  const recovered = await cli('recover', writeConfig('cap-recover.json', { capsules: [files[1], files[2]], intent: d.pinOutputs[0], keyBackup: [], keyRef: [], output }), { cold: true });
+  assert.equal(recovered.code, 0, JSON.stringify(recovered));
+  assert.equal(sha(output), createHash('sha3-512').update(big).digest('hex'));
+});
+
 test('a creator self-check that cannot reconstruct publishes nothing', async () => {
   const d = layout('transparent-no-reconstruction');
   const faulty = { ...provider, slotOperations: { ...provider.slotOperations, unwrapDek: async () => { throw new Error('injected'); } } };

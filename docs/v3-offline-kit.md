@@ -2,7 +2,7 @@
 
 This experimental lane uses synthetic local data. It does not enable production,
 conforming bytes, released providers, or the main `qv` command. Initial creation
-supports one file of at most 65,536 bytes, with two shares and two fragments required
+supports one file of at most 2,000,000 bytes, with two shares and two fragments required
 out of three capsules, sealed either to one explicitly supplied owner ML-KEM-1024 key,
 to one distinct custodian key per capsule, or, as the explicit second choice, not sealed
 at all (see [Custody modes](#custody-modes)).
@@ -64,6 +64,16 @@ generates nor stores it. Record it on independent offline media.
 Supply the secret plus one LF on anonymous **fd 3**. Never put it on the command
 line, in an environment variable or in a file. A calling password manager or
 local supervisor can open this pipe.
+
+## Size limit
+
+The lane creates and recovers one file of at most 2,000,000 bytes (a file one byte larger is
+`input-unusable` for `source`, before any work). This is the lane's own cap, below the 8 MiB
+encoded maximum that the format profile and the independent recovery tests advertise: the creator
+holds each fragment in one allocation of at most 1 MiB, which bounds a two-of-three payload to
+2,088,960 bytes, and a larger creation needs a chunked creator that does not exist yet. At the cap
+a sealed capsule file is 1,050,268 bytes, creation and recovery take a few seconds, and the
+process stays within a few hundred MiB of memory.
 
 ## Custody modes
 
@@ -225,7 +235,7 @@ not rewrite directory permissions. Output files must not exist.
 
 `create` fields:
 
-- `source`: original input file, at most 65,536 bytes.
+- `source`: original input file, at most 2,000,000 bytes.
 - `keyBackup`: explicitly selected encrypted key backup.
 - `keyRef`: the file containing the canonical typed `public-key` reference for that key.
   A read-back copy is exported beside the protected key as `<keyBackupOutput>.public-ref.json`.
@@ -240,7 +250,7 @@ not rewrite directory permissions. Output files must not exist.
 
 `create-custodian` fields:
 
-- `source`: original input file, at most 65,536 bytes.
+- `source`: original input file, at most 2,000,000 bytes.
 - `publicKeys`: exactly three paths to custodian public keys (`*.public-key.der`). Capsule
   *i* is sealed to key *i*; each result output names, by key-reference digest, which key
   its capsule belongs to. Keys must be canonical, and no key may repeat.

@@ -14,7 +14,7 @@ import { classifyExploratoryV3Artifact } from '../../crypto/v3/artifact-classifi
 import { V3_EXTERNAL_BACKUP_BYTES } from '../../crypto/v3/recipient-keys/external-backup.js';
 import { exploratoryV3AdapterEnvironment } from './v3-platform-tuples.js';
 import { checkV3M2Cancellation as check, requireUnsharedBytes } from '../../crypto/v3/m2/common.js';
-import { recoverExploratoryV3Kit, createExploratoryV3SelfCheckPublication } from './v3-node-kit-recovery.js';
+import { recoverExploratoryV3Kit, createExploratoryV3SelfCheckPublication, V3_KIT_CAPSULE_MAXIMUM_BYTES } from './v3-node-kit-recovery.js';
 import { publishExploratoryV3File, readExploratoryV3File, captureExploratoryV3OutputDirectory } from './v3-node-file-transaction.js';
 
 // ponytail: creation emits one fixed 2-of-3 geometry (create-archive.js); another needs its own qualification.
@@ -188,7 +188,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, bac
             recover: async (positions, operations) => {
               const capsules = [];
               try {
-                for (const i of positions) capsules.push(readExploratoryV3File({ adapter, filePath: deliveredPaths[i], maximum: 262_500 }));
+                for (const i of positions) capsules.push(readExploratoryV3File({ adapter, filePath: deliveredPaths[i], maximum: V3_KIT_CAPSULE_MAXIMUM_BYTES }));
                 await recoverExploratoryV3Kit({ provider, candidates, capsules, recoveryIntent: recoverySnapshot,
                   publication: operations, signal });
               } finally { for (const bytes of capsules) bytes.fill(0); }
@@ -255,7 +255,7 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, provider, a
     for (const [index, capsule] of archive.capsules.entries()) {
       const outputPath = path.join(capsuleDirectory, `${randomUUID()}.qvcs`);
       publish('capsule', outputPath, capsule, { custodianKeyRef: custodians[index].publicKeyRef.digestValue });
-      const bytes = readExploratoryV3File({ adapter, filePath: outputPath, maximum: 262_500 });
+      const bytes = readExploratoryV3File({ adapter, filePath: outputPath, maximum: V3_KIT_CAPSULE_MAXIMUM_BYTES });
       try {
         const framed = classifyExploratoryV3Artifact({ bytes, signal }).kind === 'sealed-capsule';
         const identical = bytes.length === capsule.length && bytes.every((b, i) => b === capsule[i]);
@@ -343,7 +343,7 @@ export async function createExploratoryV3TransparentKit({ sourceBytes, provider,
     for (const capsule of archive.capsules) {
       const outputPath = path.join(capsuleDirectory, `${randomUUID()}.qvct`);
       publish('capsule', outputPath, capsule);
-      const bytes = readExploratoryV3File({ adapter, filePath: outputPath, maximum: 262_500 });
+      const bytes = readExploratoryV3File({ adapter, filePath: outputPath, maximum: V3_KIT_CAPSULE_MAXIMUM_BYTES });
       try {
         const framed = classifyExploratoryV3Artifact({ bytes, signal }).kind === 'transparent-capsule';
         const identical = bytes.length === capsule.length && bytes.every((b, i) => b === capsule[i]);
@@ -359,7 +359,7 @@ export async function createExploratoryV3TransparentKit({ sourceBytes, provider,
       recover: async (positions, operations) => {
         const capsules = [];
         try {
-          for (const i of positions) capsules.push(readExploratoryV3File({ adapter, filePath: deliveredPaths[i], maximum: 262_500 }));
+          for (const i of positions) capsules.push(readExploratoryV3File({ adapter, filePath: deliveredPaths[i], maximum: V3_KIT_CAPSULE_MAXIMUM_BYTES }));
           await recoverExploratoryV3Kit({ provider, candidates: [], capsules, recoveryIntent: recoverySnapshot,
             publication: operations, signal });
         } finally { for (const bytes of capsules) bytes.fill(0); }

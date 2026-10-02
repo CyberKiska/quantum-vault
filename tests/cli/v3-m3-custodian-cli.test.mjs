@@ -245,6 +245,29 @@ test('private entry metadata is an explicit pair: chosen, validated before any w
   assert.equal(defaulted.result.privateMetadata, 'minimal-default');
 });
 
+test('sealed creation at exactly the lane cap recovers cold from two custodians, and one byte over is refused', async () => {
+  const cap = 2_000_000;
+  const big = Uint8Array.from({ length: cap }, (_, i) => (i * 131 + (i >> 8) * 7 + 3) & 0xff);
+  fs.mkdirSync(path.join(root, 'creator-cap'), { mode: 0o700 });
+  fs.writeFileSync(path.join(root, 'creator-cap', 'source.bin'), big);
+  fs.writeFileSync(path.join(root, 'creator-cap', 'over.bin'), Buffer.concat([Buffer.from(big), Buffer.from([1])]));
+  const d = layout('cap');
+  const config = (file, extra = {}) => ({ acknowledgeIndependentRetention: true, capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs,
+    publicKeys: custodians.slice(0, 3).map((c) => c.publicKey), source: path.join(root, 'creator-cap', file), ...extra });
+  const over = await cli('create-custodian', writeConfig('cap-over.json', config('over.bin')));
+  assert.equal(over.code, 1); assert.deepEqual([over.result.error, over.result.input], ['input-unusable', 'source']);
+  assert.deepEqual([d.capsuleDirectory, ...d.pinOutputs.map((p) => path.dirname(p))].map((p) => fs.readdirSync(p).length), [0, 0, 0]);
+  const created = await cli('create-custodian', writeConfig('cap.json', config('source.bin')));
+  assert.equal(created.code, 0, JSON.stringify(created)); assert.equal(created.result.kitComplete, true);
+  const files = created.result.outputs.slice(0, 3).map((o) => o.outputPath);
+  assert.deepEqual(files.map((f) => fs.statSync(f).size), [1_050_268, 1_050_268, 1_050_268]);
+  const output = path.join(d.r, 'restore', 'cap');
+  const recovered = await cli('recover', writeConfig('cap-recover.json', { capsules: [files[0], files[2]], intent: d.pinOutputs[1],
+    ...keys(0, 2), output }), { cold: true, secret: secretsOf(0, 2) });
+  assert.equal(recovered.code, 0, JSON.stringify(recovered));
+  assert.equal(sha(output), createHash('sha3-512').update(big).digest('hex'));
+});
+
 test('a repeated, truncated or non-canonical custodian public key is refused before anything is written', async () => {
   const bytes = fs.readFileSync(custodians[0].publicKey);
   const truncated = path.join(root, 'truncated.der'); fs.writeFileSync(truncated, bytes.subarray(0, 1589));
