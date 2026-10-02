@@ -99,6 +99,7 @@ test('CLI creates seven read-back outputs; fresh offline process recovers after 
   assert.equal(created.code, 0, JSON.stringify(created));
   goodResult = created.result;
   assert.equal(goodResult.kitComplete, true); assert.equal(goodResult.outputs.length, 7);
+  assert.equal(goodResult.privateMetadata, 'minimal-default');
   assert.deepEqual(goodResult.deliveryCheck, { subsetSize: 2, cap: 35, cover: 'exhaustive', planned: 3, fullSet: true,
     subsets: [[0, 1], [0, 2], [1, 2]].map((capsules) => ({ capsules, recovered: true })) });
   const capsules = goodResult.outputs.filter((o) => o.kind === 'capsule').map((o) => o.outputPath);
@@ -448,6 +449,22 @@ test('cancellation between subset checks keeps every published file committed an
   assert.equal(result.outputs.length, 7);
   assert.ok(result.outputs.every((o) => o.visibility === 'committed'));
   assert.equal(result.deliveryCheck.subsets.length, 1); assert.equal(result.deliveryCheck.fullSet, null);
+});
+
+test('owner-key creation takes the same explicit private metadata pair, and refuses a bad one before any output', async () => {
+  const d = dirs('owner-metadata');
+  const chosen = await createExploratoryV3ArchiveKit({ ...options(d), privateMetadata: { logicalName: 'letters/2025.txt', mediaType: 'text/plain' } });
+  assert.equal(chosen.kitComplete, true, JSON.stringify(chosen)); assert.equal(chosen.privateMetadata, 'operator-chosen');
+  assert.equal(JSON.stringify(chosen).includes('2025.txt'), false);
+  const refused = dirs('owner-metadata-refused');
+  const bad = await createExploratoryV3ArchiveKit({ ...options(refused), privateMetadata: { logicalName: '../escape', mediaType: null } });
+  assert.equal(bad.kitComplete, false); assert.equal(bad.errorCode, 'kit-incomplete'); assert.equal(bad.outputs.length, 0);
+  assert.equal(fs.readdirSync(refused.capsuleDirectory).length, 0);
+  const config = writeConfig('create-name-only.json', { acknowledgeIndependentRetention: true, capsuleDirectory: refused.capsuleDirectory,
+    keyBackup: path.join(root, 'absent.p8'), keyBackupOutput: refused.keyBackupPath, keyRef: path.join(root, 'absent-ref.json'),
+    pinOutputs: refused.pinPaths, source: path.join(root, 'absent.bin'), logicalName: 'only-a-name.txt' });
+  const named = await cli('create', config);
+  assert.equal(named.code, 1); assert.equal(named.result.error, 'invalid-configuration');
 });
 
 test('replacement gets fresh files and pin; old kit remains usable and is never adopted implicitly', async () => {

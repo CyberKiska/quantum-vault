@@ -88,6 +88,22 @@ the other capsules. Each custodian can confirm that their key opens their capsul
 `false` because one capsule is below the threshold. A key that fails to open its capsule
 is `locked-or-corrupt`; a wrong key and damage are deliberately not distinguished.
 
+## Private entry metadata
+
+The archive stores the recovered file's name and media type inside the encrypted payload,
+never in a capsule's clear framing, and recovery never prints them (the output path is always
+the one you gave). Without a choice, creation uses the fixed values `recovered.bin` and
+`application/octet-stream`, which say nothing about the source, and the result reports
+`privateMetadata: "minimal-default"`. To keep something else, give **both** `logicalName`
+and `mediaType` in the creation configuration; the result then reports
+`privateMetadata: "operator-chosen"` and never repeats the values. `logicalName` follows the
+representation path profile (portable ASCII segments separated by `/`, no leading dot,
+whitespace, trailing dot or device names, at most 1,024 bytes); `mediaType` is a lowercase
+`type/subtype` of at most 127 bytes, or `null` to record none. An invalid pair, or one member
+alone, is `invalid-configuration` before any key or file is touched. A name you choose is
+metadata that anyone who can decrypt the payload can read, so choose it as you would a file
+name you were prepared to hand to a custodian who opens the archive.
+
 ## Protected-key path
 
 The backup is produced and read by the reader's own Node 24.20.0 / OpenSSL 3.5.7;
@@ -208,6 +224,8 @@ not rewrite directory permissions. Output files must not exist.
 - `acknowledgeIndependentRetention`: `true` only after arranging separate key,
   redundant pin and offline-reader retention. This acknowledges a plan, not proof
   of physical custody. The same-owner-key concentration applies to this lane.
+- `logicalName` and `mediaType` (optional, together): the archive's private entry
+  metadata; see [Private entry metadata](#private-entry-metadata).
 
 `create-custodian` fields:
 
@@ -215,7 +233,8 @@ not rewrite directory permissions. Output files must not exist.
 - `publicKeys`: exactly three paths to custodian public keys (`*.public-key.der`). Capsule
   *i* is sealed to key *i*; each result output names, by key-reference digest, which key
   its capsule belongs to. Keys must be canonical, and no key may repeat.
-- `capsuleDirectory`, `pinOutputs`, `acknowledgeIndependentRetention`: as for `create`.
+- `capsuleDirectory`, `pinOutputs`, `acknowledgeIndependentRetention`, and the optional
+  `logicalName` and `mediaType` pair: as for `create`.
 
 The creator cannot open what it delivers, so it checks differently: before anything is
 written it seals the same inner capsules to a throwaway key that is never stored or

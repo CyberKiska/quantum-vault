@@ -12,6 +12,7 @@ import { writeExploratoryV3QvfrSet, disposeExploratoryV3Qvfr } from './m2/qvfr.j
 import { writeExploratoryV3QvshSet, disposeExploratoryV3Qvsh } from './m2/qvsh.js';
 import { readExploratoryV3RepresentationManifest, writeExploratoryV3Qvrp } from './m2/qvrp.js';
 import { checkV3M2Cancellation as check, requireUnsharedBytes } from './m2/common.js';
+import { assertExploratoryV3PrivateEntryMetadata } from './m2/qvrp.js';
 import { encryptExploratoryV3Payload } from './qenc/payload.js';
 import { readExploratoryV3EnvelopeFrame, readExploratoryV3PayloadFrame } from './qenc/framing.js';
 import { buildExploratoryV3Envelope } from './qenc/slots.js';
@@ -26,8 +27,14 @@ const refKey = (r) => `${r.objectType}\0${r.digestAlgorithm}\0${r.digestValue}`;
 export const V3_INITIAL_CREATION_GEOMETRY = Object.freeze({ capsules: 3, threshold: 2, recoveryCount: 2 });
 const GEOMETRY = V3_INITIAL_CREATION_GEOMETRY;
 
-export async function prepareExploratoryV3Archive({ sourceBytes, provider, recipients, selfCheckRecipient, signal }) {
+// The private entry name and media type live only inside the encrypted payload. The default reveals nothing; any
+// other value is the operator's explicit choice and is validated against the representation path profile.
+export const V3_DEFAULT_PRIVATE_METADATA = Object.freeze({ logicalName: 'recovered.bin', mediaType: 'application/octet-stream' });
+
+export async function prepareExploratoryV3Archive({ sourceBytes, provider, recipients, selfCheckRecipient,
+  privateMetadata = V3_DEFAULT_PRIVATE_METADATA, signal }) {
   requireUnsharedBytes(sourceBytes);
+  const metadata = assertExploratoryV3PrivateEntryMetadata(privateMetadata);
   if (!Array.isArray(recipients) || recipients.length !== GEOMETRY.capsules) throw new Error('one recipient per capsule required');
   if (sourceBytes.length > V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES) throw new Error('creation entry cap exceeded');
   const entry = Uint8Array.from(sourceBytes);
@@ -52,7 +59,7 @@ export async function prepareExploratoryV3Archive({ sourceBytes, provider, recip
       digest: digestExploratoryV3HashFrame({ digestProvider, purpose: V3_DIGEST_PURPOSES.representationEntryId,
         fields: [{ id: 1, type: 'ASCII_ID', value: 'QV-REPRESENTATION-ENTRY-BYTES-v1' },
           { id: 2, type: 'UINT64', value: entry.length }, { id: 3, type: 'OCTETS', value: entry }], signal }) });
-    const manifest = { entries: [{ digest, length: entry.length, mediaType: 'application/octet-stream', logicalName: 'recovered.bin' }],
+    const manifest = { entries: [{ digest, length: entry.length, mediaType: metadata.mediaType, logicalName: metadata.logicalName }],
       profile: 'QV-PRIVATE-REPRESENTATION-v1', salt: await hexRandom(),
       schema: 'quantum-vault-private-representation-manifest/v3', version: 3 };
     const qvrp = writeExploratoryV3Qvrp({ digestProvider, entries: [entry], manifest, signal });

@@ -49,6 +49,9 @@ export function selectExploratoryV3SelfCheckSubsets(count, size) {
   return Object.freeze({ cover: 'cyclic-windows', subsets: Object.freeze(subsets) });
 }
 
+// Which private entry metadata the archive carries; the values themselves are never reported.
+const metadataChoice = (privateMetadata) => (privateMetadata === undefined ? 'minimal-default' : 'operator-chosen');
+
 // Retention directories are explicit, absolute, normalized, separate, and distinct on disk.
 function captureRetentionDirectories({ adapter, directories }) {
   if (directories.some((p) => !path.isAbsolute(p) || path.normalize(p) !== p)
@@ -115,7 +118,7 @@ const subsetCheckResult = (plan, checks) => Object.freeze({ subsetSize: KIT_MINI
 // Local result only: never attach this shared inventory to recipient deliveries.
 export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, backupPlan, adapter,
   recipientBackup, recipientRef, passphrase, capsuleDirectory, pinPaths, keyBackupPath,
-  acknowledgeIndependentRetention, preservedReader, signal, testOnlyFault = () => {} }) {
+  acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
   if (exploratoryV3AdapterEnvironment(adapter) !== 'qualified') throw new Error('creation requires a qualified platform');
   requireUnsharedBytes(sourceBytes);
@@ -145,7 +148,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, bac
         try {
           keys = await provider.carrierOperations.seedExpand({ seed, signal });
           const owner = { publicKey: keys.publicKey, publicKeyRef: keyRef };
-          archive = await prepareExploratoryV3Archive({ sourceBytes: source, provider,
+          archive = await prepareExploratoryV3Archive({ sourceBytes: source, provider, privateMetadata,
             recipients: Array.from({ length: KIT_CAPSULES }, () => owner), signal });
         } finally { seed.fill(0); keys?.privateKey.fill(0); keys?.publicKey.fill(0); }
         const selfCheck = createExploratoryV3SelfCheckPublication(source);
@@ -207,7 +210,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, bac
   return Object.freeze({ status: 'exploratory-disabled', conformingBytesEnabled: false,
     productionEligible: false, releaseEligible: false, kitComplete, outputs: Object.freeze(outputs), errorCode,
     independentRetention: 'acknowledged-not-proven', durableCustody: 'not-established',
-    deliveryCheck: subsetCheckResult(plan, checks), custodyMode: 'owner-key',
+    deliveryCheck: subsetCheckResult(plan, checks), custodyMode: 'owner-key', privateMetadata: metadataChoice(privateMetadata),
     openingKeyConcentration: 'one-owner-key-for-all-three-capsules',
     pinLoss: 'loss-of-all-copies-blocks-anchored-recovery', reader: preservedReader.identity });
 }
@@ -217,7 +220,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, bac
 // throwaway key and fully reconstructed from every minimal subset; the delivered files are then verified by
 // framing and by byte-for-byte readback, since only each custodian can open their own.
 export async function createExploratoryV3CustodianKit({ sourceBytes, provider, adapter, recipients, capsuleDirectory,
-  pinPaths, acknowledgeIndependentRetention, preservedReader, signal, testOnlyFault = () => {} }) {
+  pinPaths, acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
   if (exploratoryV3AdapterEnvironment(adapter) !== 'qualified') throw new Error('creation requires a qualified platform');
   requireUnsharedBytes(sourceBytes);
@@ -237,7 +240,7 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, provider, a
   try {
     await withExploratoryV3EphemeralRecipientKey({ provider, signal, consume: async (candidates, throwaway) => {
       archive = await prepareExploratoryV3Archive({ sourceBytes: source, provider, recipients: custodians,
-        selfCheckRecipient: throwaway, signal });
+        selfCheckRecipient: throwaway, privateMetadata, signal });
       const recoveryIntent = { expectedCohortRef: archive.expectedCohortRef };
       const complete = await runMinimalSubsetChecks({ checks, plan, sinks, signal, testOnlyFault, event: 'creator-subset-recovered',
         recover: (positions, operations) => recoverExploratoryV3Kit({ provider, candidates, recoveryIntent,
@@ -277,6 +280,7 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, provider, a
     productionEligible: false, releaseEligible: false, kitComplete, outputs: Object.freeze(outputs), errorCode,
     independentRetention: 'acknowledged-not-proven', durableCustody: 'not-established',
     custodyMode: 'custodian-keys', openingKeyConcentration: 'one-distinct-key-per-capsule', creatorHoldsOpeningKey: false,
+    privateMetadata: metadataChoice(privateMetadata),
     reconstructionCheck: Object.freeze({ basis: 'throwaway-key-copies-of-the-same-inner-capsules', ...subsetCheckResult(plan, checks) }),
     readback: Object.freeze({ ...readback, capsules: KIT_CAPSULES }),
     pinLoss: 'loss-of-all-copies-blocks-anchored-recovery', reader: preservedReader.identity });

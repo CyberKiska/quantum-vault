@@ -120,6 +120,17 @@ function validatePath(name, exactPaths, foldedPaths) {
   ));
 }
 
+// The operator's private choice for one entry: a path under the representation path profile and an optional
+// media type, validated exactly as a manifest entry is.
+export function assertExploratoryV3PrivateEntryMetadata(metadata) {
+  exactKeys(metadata, ['logicalName', 'mediaType']);
+  validatePath(metadata.logicalName, pathTrie(), pathTrie());
+  if (metadata.mediaType !== null
+    && (typeof metadata.mediaType !== 'string' || metadata.mediaType.length > 127
+      || !MEDIA_TYPE.test(metadata.mediaType))) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  return Object.freeze({ logicalName: metadata.logicalName, mediaType: metadata.mediaType });
+}
+
 function validateManifest(manifest, manifestBytes) {
   exactKeys(manifest, MANIFEST_FIELDS);
   if (manifest.schema !== 'quantum-vault-private-representation-manifest/v3'

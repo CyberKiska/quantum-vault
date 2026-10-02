@@ -208,6 +208,42 @@ test('a custodian rotates their capsule to a new key; old and new carriers both 
   }
 });
 
+test('private entry metadata is an explicit pair: chosen, validated before any work, never reported', async () => {
+  fs.mkdirSync(path.join(root, 'creator-meta'), { mode: 0o700 });
+  fs.writeFileSync(path.join(root, 'creator-meta', 'source.bin'), source);
+  const base = (d) => ({ acknowledgeIndependentRetention: true, capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs,
+    publicKeys: custodians.slice(0, 3).map((c) => c.publicKey), source: path.join(root, 'creator-meta', 'source.bin') });
+  const state = (d) => [d.capsuleDirectory, ...d.pinOutputs.map((p) => path.dirname(p))].map((p) => fs.readdirSync(p).length);
+  // One member alone, a bad name or a bad media type is an invalid configuration, before any file or key is read.
+  for (const [name, extra] of [['name-only', { logicalName: 'report.pdf' }], ['media-only', { mediaType: 'application/pdf' }],
+    ['dotfile', { logicalName: '.hidden', mediaType: null }], ['space', { logicalName: 'a b', mediaType: null }],
+    ['upper-media', { logicalName: 'ok', mediaType: 'Application/Pdf' }], ['number', { logicalName: 'ok', mediaType: 3 }]]) {
+    const d = layout(`meta-${name}`);
+    const refused = await cli('create-custodian', writeConfig(`meta-${name}.json`, { ...base(d), ...extra }));
+    assert.equal(refused.code, 1, name); assert.equal(refused.result.error, 'invalid-configuration', name);
+    assert.deepEqual(state(d), [0, 0, 0], name);
+  }
+  // Recovery commands take no metadata members.
+  const recoverWithMeta = await cli('verify', writeConfig('meta-verify.json', { capsules: kit.capsules, intent: pin, ...keys(0), logicalName: 'x', mediaType: null }));
+  assert.equal(recoverWithMeta.result.error, 'invalid-configuration');
+  // The chosen pair, with an explicit absent media type, creates a complete kit that still recovers to the explicit output.
+  const d = layout('meta-chosen');
+  const created = await cli('create-custodian', writeConfig('meta-chosen.json', { ...base(d), logicalName: 'tax/2025/return.pdf', mediaType: null }));
+  assert.equal(created.code, 0, JSON.stringify(created));
+  assert.equal(created.result.kitComplete, true); assert.equal(created.result.privateMetadata, 'operator-chosen');
+  assert.equal(JSON.stringify(created.result).includes('return.pdf'), false, 'the chosen name is never reported');
+  const files = created.result.outputs.slice(0, 3).map((o) => o.outputPath);
+  const output = path.join(d.r, 'restore', 'chosen');
+  const recovered = await cli('recover', writeConfig('meta-recover.json', { capsules: [files[0], files[1]], intent: d.pinOutputs[0],
+    ...keys(0, 1), output }), { cold: true, secret: secretsOf(0, 1) });
+  assert.equal(recovered.code, 0, JSON.stringify(recovered)); assert.equal(sha(output), expectedDigest);
+  assert.equal(JSON.stringify(recovered.result).includes('return.pdf'), false, 'recovery never reports the private name');
+  // Without a choice the kit reports the minimal default.
+  const plain = layout('meta-default');
+  const defaulted = await cli('create-custodian', writeConfig('meta-default.json', base(plain)));
+  assert.equal(defaulted.result.privateMetadata, 'minimal-default');
+});
+
 test('a repeated, truncated or non-canonical custodian public key is refused before anything is written', async () => {
   const bytes = fs.readFileSync(custodians[0].publicKey);
   const truncated = path.join(root, 'truncated.der'); fs.writeFileSync(truncated, bytes.subarray(0, 1589));

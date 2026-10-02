@@ -21,6 +21,7 @@ import { decodeV3CanonicalJson } from '../src/core/crypto/v3/format/canonical-js
 import { V3_M2_ERROR_CODES } from '../src/core/crypto/v3/m2/common.js';
 import { deriveExploratoryV3RecipientPublicKeyReference, V3_QVCS_LOCAL_MAXIMUM_BYTES } from '../src/core/crypto/v3/m2/qvcs.js';
 import { importExploratoryV3RecoveryIntent } from '../src/core/crypto/v3/m2/recovery-intent.js';
+import { assertExploratoryV3PrivateEntryMetadata } from '../src/core/crypto/v3/m2/qvrp.js';
 import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../src/core/crypto/v3/recipient-keys/external-backup.js';
 import { decodeExploratoryV3RecipientPublicKeySpki, V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES } from '../src/core/crypto/v3/recipient-keys/public-key-wrapper.js';
 
@@ -116,11 +117,18 @@ try {
       const bounds = { inspect: [1, 16], recover: [2, 6], verify: [1, 6] }[command];
       const list = value.artifacts ?? value.capsules;
       if (command === 'create-custodian' && (!Array.isArray(value.publicKeys) || value.publicKeys.length !== 3)) throw new Error();
-      // Recovery commands may carry the per-invocation acknowledgement; it is never defaulted.
-      const acknowledgement = bounds && Object.hasOwn(value, 'acknowledgeUnqualifiedEnvironment');
-      if (acknowledgement && typeof value.acknowledgeUnqualifiedEnvironment !== 'boolean') throw new Error();
-      if (Object.keys(value).filter((key) => !acknowledgement || key !== 'acknowledgeUnqualifiedEnvironment')
-        .sort().join() !== FIELDS[command].join() || (bounds
+      // Optional members, never defaulted: recovery commands may carry the per-invocation acknowledgement, and creation
+      // may carry the private entry name and media type, which must then be given together.
+      const creating = command === 'create' || command === 'create-custodian';
+      const optional = new Set(bounds ? ['acknowledgeUnqualifiedEnvironment'] : creating ? ['logicalName', 'mediaType'] : []);
+      const present = Object.keys(value).filter((key) => optional.has(key));
+      if (Object.hasOwn(value, 'acknowledgeUnqualifiedEnvironment') && optional.has('acknowledgeUnqualifiedEnvironment')
+        && typeof value.acknowledgeUnqualifiedEnvironment !== 'boolean') throw new Error();
+      if (creating && present.length > 0) {
+        if (present.length !== 2) throw new Error();
+        assertExploratoryV3PrivateEntryMetadata({ logicalName: value.logicalName, mediaType: value.mediaType });
+      }
+      if (Object.keys(value).filter((key) => !optional.has(key)).sort().join() !== FIELDS[command].join() || (bounds
         && (!Array.isArray(list) || list.length < bounds[0] || list.length > bounds[1]))) throw new Error();
       return value;
     });
@@ -140,6 +148,8 @@ try {
       }
     };
     let result, ok = true;
+    const privateMetadata = Object.hasOwn(config, 'logicalName')
+      ? { logicalName: config.logicalName, mediaType: config.mediaType } : undefined;
     if (command === 'inspect') {
       // Outer grammar only, by the operator's own positions: no key, no opening.
       result = { ...DISABLED, environment, artifacts: config.artifacts.map((filePath) => {
@@ -211,7 +221,7 @@ try {
         await stage('input-unusable', { input: 'publicKeys' }, () => {
           if (new Set(recipients.map(({ publicKeyRef }) => publicKeyRef.digestValue)).size !== recipients.length) throw new Error();
         });
-        result = await createExploratoryV3CustodianKit({ sourceBytes: source, recipients, provider, adapter, signal,
+        result = await createExploratoryV3CustodianKit({ sourceBytes: source, recipients, provider, adapter, signal, privateMetadata,
           capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs,
           acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
           preservedReader: await checkExploratoryV3PreservedReader(root) });
@@ -243,7 +253,7 @@ try {
         passphrase = await stage('secret-input-invalid', {}, readSecret);
         try {
           result = await createExploratoryV3ArchiveKit({ sourceBytes: source, recipientBackup: backups[0],
-            recipientRef: keyRefs[0], passphrase, provider, backupPlan, adapter, signal,
+            recipientRef: keyRefs[0], passphrase, provider, backupPlan, adapter, signal, privateMetadata,
             capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs, keyBackupPath: config.keyBackupOutput,
             acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
             preservedReader: await checkExploratoryV3PreservedReader(root) });
