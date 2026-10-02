@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lstat, mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -136,13 +136,15 @@ test('JSON errors include schema version and qvCode', async () => {
   });
 });
 
-test('root-level symlink path components keep the documented macOS /tmp carve-out narrow', async () => {
+test('root-level symlink path components keep the documented macOS /tmp carve-out narrow', async (t) => {
   const tmpStats = await lstat('/tmp');
   if (!tmpStats.isSymbolicLink()) {
     return;
   }
 
+  // The literal /tmp prefix is the subject; os.tmpdir() would exercise /var instead.
   const dir = await mkdtemp('/tmp/qv-cli-root-symlink-');
+  t.after(() => rm(dir, { recursive: true, force: true }));
   const archivePath = join(dir, 'archive-state.json');
   await writeFile(archivePath, await readFile(archiveStateFixture));
 
