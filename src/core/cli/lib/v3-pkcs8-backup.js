@@ -184,6 +184,23 @@ export async function withExploratoryV3ExternalRecipientKey({ plan, backup, pass
   } finally { pass.fill(0); encrypted.fill(0); der?.fill(0); }
 }
 
+// A throwaway key for a creation-time check that must not need a custodian's key. It is never exported,
+// stored or delivered; carriers sealed to it exist only in memory for the check.
+export async function withExploratoryV3EphemeralRecipientKey({ provider, consume, signal }) {
+  let seed, keys, privateKeyDer, publicKey;
+  try {
+    seed = await provider.carrierOperations.randomBytes({ bytes: 64, signal });
+    privateKeyDer = encodeExploratoryV3RecipientSeedKey(seed);
+    keys = await provider.carrierOperations.seedExpand({ seed, signal });
+    publicKey = Uint8Array.from(keys.publicKey);
+    const publicKeyRef = deriveExploratoryV3RecipientPublicKeyReference({ publicKey,
+      digestProvider: provider.digestProvider, signal });
+    return await withExploratoryV3ValidatedRecipientCandidates({ candidates: [candidate(privateKeyDer, publicKeyRef)],
+      digestProvider: provider.digestProvider, operations: provider.carrierOperations, signal,
+      consume: (candidates) => consume(candidates, { publicKey, publicKeyRef }) });
+  } finally { seed?.fill(0); privateKeyDer?.fill(0); keys?.privateKey.fill(0); keys?.publicKey.fill(0); publicKey?.fill(0); }
+}
+
 export async function exportExploratoryV3ExternalRecipientKey({ plan, recipient, passphrase,
   provider, signal }) {
   if (!PLANS.has(plan)) throw new Error('external plan required before key input');

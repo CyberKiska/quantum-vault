@@ -410,6 +410,8 @@ test('creation recovers from every delivered pair and then the full set, and eac
   const result = await createExploratoryV3ArchiveKit({ ...options(d),
     testOnlyFault: (at) => { if (at.startsWith('delivery-subset-recovered:')) seen.push(at.split(':')[1]); } });
   assert.equal(result.kitComplete, true);
+  assert.equal(result.custodyMode, 'owner-key');
+  assert.equal(result.openingKeyConcentration, 'one-owner-key-for-all-three-capsules');
   assert.deepEqual(seen, ['0-1', '0-2', '1-2']);
   assert.deepEqual(result.deliveryCheck.subsets.map((r) => r.recovered), [true, true, true]);
   assert.equal(result.deliveryCheck.fullSet, true);
