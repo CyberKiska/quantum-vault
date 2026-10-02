@@ -9,6 +9,7 @@ import { compareV3TypedReferences, validateV3TypedReference } from '../../crypto
 import { assertExploratoryV3BackupSecret, exportExploratoryV3ExternalRecipientKey,
   withExploratoryV3ExternalRecipientKey } from './v3-pkcs8-backup.js';
 import { V3_EXTERNAL_BACKUP_BYTES } from '../../crypto/v3/recipient-keys/external-backup.js';
+import { exploratoryV3AdapterEnvironment } from './v3-platform-tuples.js';
 import { checkV3M2Cancellation as check, requireUnsharedBytes } from '../../crypto/v3/m2/common.js';
 import { recoverExploratoryV3Kit, createExploratoryV3SelfCheckPublication } from './v3-node-kit-recovery.js';
 import { publishExploratoryV3File, readExploratoryV3File, captureExploratoryV3OutputDirectory } from './v3-node-file-transaction.js';
@@ -18,6 +19,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, bac
   recipientBackup, recipientRef, passphrase, capsuleDirectory, pinPaths, keyBackupPath,
   acknowledgeIndependentRetention, preservedReader, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
+  if (exploratoryV3AdapterEnvironment(adapter) !== 'qualified') throw new Error('creation requires a qualified platform');
   requireUnsharedBytes(sourceBytes);
   if (sourceBytes.length > V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES) throw new Error('initial creation cap exceeded');
   if (acknowledgeIndependentRetention !== true || preservedReader?.checked !== true

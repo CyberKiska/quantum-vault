@@ -6,6 +6,7 @@ import { createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-
 import { loadExploratoryV3PosixAdapter, readExploratoryV3File, createExploratoryV3SingleEntryPublication,
   publishExploratoryV3File } from '../src/core/cli/lib/v3-node-file-transaction.js';
 import { createExploratoryV3ArchiveKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
+import { exploratoryV3AdapterEnvironment } from '../src/core/cli/lib/v3-platform-tuples.js';
 import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit } from '../src/core/cli/lib/v3-node-kit-recovery.js';
 import { checkExploratoryV3PreservedReader } from '../src/core/cli/lib/v3-offline-reader.js';
 import { assertExploratoryV3BackupSecret, encryptExploratoryV3SeedKeyForBackup,
@@ -66,7 +67,7 @@ const readSecret = async () => {
 };
 const complete = (o) => o.visibility === 'committed' && o.pathConfirmed
   && o.durability === 'fsync-confirmed' && o.cleanup === 'complete';
-let passphrase, publication, capsuleStatus;
+let passphrase, publication, capsuleStatus, environment;
 try {
   const command = process.argv[2];
   // `internal-export` is the child of a protected-key export: it needs neither the
@@ -74,8 +75,16 @@ try {
   const child = command === 'internal-export';
   const provider = child ? undefined : await stage('unsupported-environment', { component: 'runtime' },
     () => createExploratoryV3NodeRecoveryProvider({ signal }));
-  const adapter = child ? undefined : await stage('unsupported-environment', { component: 'file-adapter' },
-    () => loadExploratoryV3PosixAdapter(path.join(root, 'v3-posix.node')));
+  const adapter = child ? undefined : await stage('unsupported-environment', { component: 'file-adapter' }, () => {
+    const loaded = loadExploratoryV3PosixAdapter(path.join(root, 'v3-posix.node'));
+    environment = exploratoryV3AdapterEnvironment(loaded);
+    return loaded;
+  });
+  // The OS build is a fact about this machine. Only recovery commands may run on an
+  // unqualified one, and only when the invocation's own configuration acknowledges it.
+  const refuseBuild = () => { throw Object.assign(new Error('os-build'), { reader: {
+    error: 'unsupported-environment', component: 'os-build', osBuild: adapter.osBuild } }); };
+  if (environment === 'unqualified' && ['probe', 'provision-key', 'create'].includes(command)) refuseBuild();
   const backupPlan = child ? undefined : await stage('unsupported-environment', { component: 'runtime-config' },
     () => selectExploratoryV3Pkcs8BackupPlan({ script: self, config: path.join(root, 'qv-openssl.cnf'), signal }));
   if (command === 'probe' && process.argv.length === 3) {
@@ -93,10 +102,15 @@ try {
         filePath: process.argv[3], maximum: 16384 }), { maximumBytes: 16384 });
       const bounds = { inspect: [1, 16], recover: [2, 3], verify: [2, 3] }[command];
       const list = value.artifacts ?? value.capsules;
-      if (Object.keys(value).sort().join() !== FIELDS[command].join() || (bounds
+      // Recovery commands may carry the per-invocation acknowledgement; it is never defaulted.
+      const acknowledgement = bounds && Object.hasOwn(value, 'acknowledgeUnqualifiedEnvironment');
+      if (acknowledgement && typeof value.acknowledgeUnqualifiedEnvironment !== 'boolean') throw new Error();
+      if (Object.keys(value).filter((key) => !acknowledgement || key !== 'acknowledgeUnqualifiedEnvironment')
+        .sort().join() !== FIELDS[command].join() || (bounds
         && (!Array.isArray(list) || list.length < bounds[0] || list.length > bounds[1]))) throw new Error();
       return value;
     });
+    if (environment === 'unqualified' && config.acknowledgeUnqualifiedEnvironment !== true) refuseBuild();
     const input = (name, maximum, parse = (bytes) => bytes) => stage('input-unusable', { input: name },
       () => parse(readExploratoryV3File({ adapter, filePath: config[name], maximum })));
     const reference = (bytes) => {
@@ -113,7 +127,7 @@ try {
     let result, ok = true;
     if (command === 'inspect') {
       // Outer grammar only, by the operator's own positions: no key, no opening.
-      result = { ...DISABLED, artifacts: config.artifacts.map((filePath) => {
+      result = { ...DISABLED, environment, artifacts: config.artifacts.map((filePath) => {
         try {
           const { conformingBytesEnabled, operationallyEnabled, plaintextReleaseEnabled, productionEligible,
             releaseEligible, status, ...facts } = classifyExploratoryV3Artifact({ signal,
@@ -142,7 +156,7 @@ try {
             consume: () => true }) === true;
         } catch { ok = false; }
       }
-      result = { ...DISABLED, keyProvisioned: ok, outputs };
+      result = { ...DISABLED, environment, keyProvisioned: ok, outputs };
     } else {
       // The pin is selected and snapshotted before any carrier or key is opened.
       const intent = command === 'create' ? undefined
@@ -159,6 +173,7 @@ try {
             acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
             preservedReader: await checkExploratoryV3PreservedReader(root) });
         } finally { source.fill(0); }
+        result = { ...result, environment };
         ok = result.kitComplete === true;
       } else {
         const files = config.capsules.map((filePath) => {
@@ -179,8 +194,8 @@ try {
               excludeUnopened: true, report, signal }) });
         } finally { for (const bytes of capsules) bytes.fill(0); }
         result = command === 'recover'
-          ? { ...DISABLED, publication: publication.outcome(), inputs: capsuleStatus(), kitComplete: null }
-          : { ...DISABLED, recoverable: publication.complete, inputs: capsuleStatus() };
+          ? { ...DISABLED, environment, publication: publication.outcome(), inputs: capsuleStatus(), kitComplete: null }
+          : { ...DISABLED, environment, recoverable: publication.complete, inputs: capsuleStatus() };
         ok = command === 'recover' ? result.publication.visibility === 'committed' : result.recoverable;
       }
     }
@@ -189,7 +204,7 @@ try {
   }
 } catch (error) {
   // Hidden per-key, capsule-content, filename and authentication failures are not diagnostics.
-  console.log(JSON.stringify({ status: 'exploratory-disabled', ...(signal.aborted ? { error: 'cancelled' }
+  console.log(JSON.stringify({ status: 'exploratory-disabled', environment, ...(signal.aborted ? { error: 'cancelled' }
     : error?.reader ?? { error: error?.code === V3_M2_ERROR_CODES.UNANCHORED ? 'unanchored' : 'locked-or-incomplete' }),
   inputs: capsuleStatus?.(), kitComplete: false, recoverable: false,
   publication: publication?.outcome?.() ?? { visibility: 'not-committed' } }));

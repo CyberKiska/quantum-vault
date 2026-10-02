@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { afterEach, test } from 'node:test';
 import { loadExploratoryV3PosixAdapter, createExploratoryV3FileTransaction,
-  publishExploratoryV3File, inspectExploratoryV3FileOrphan } from '../../src/core/cli/lib/v3-node-file-transaction.js';
+  publishExploratoryV3File, inspectExploratoryV3FileOrphan, readExploratoryV3File } from '../../src/core/cli/lib/v3-node-file-transaction.js';
 if (process.env.QV_M3_QUALIFY !== '1') {
   test('M3 platform qualification is explicitly invoked', { skip: 'set QV_M3_QUALIFY=1 with the exact offline toolchain' }, () => {});
 } else {
@@ -156,6 +156,64 @@ test('file publisher executes its exact 17 MiB artifact bound and rejects one by
   assert.throws(() => createExploratoryV3FileTransaction({ adapter,
     outputPath: path.join(directory, 'over-limit'), expectedByteLength: data.length + 1 }));
   assert.deepEqual(fs.readdirSync(directory), ['maximum']);
+});
+
+test('an unqualified OS build runs every check but reports only unqualified claims', () => {
+  assert.equal(adapter.osBuild, '24G830', 'the real host is the qualified tuple');
+  const unqualified = { ...adapter, osBuild: '99Z999' };
+  const directory = root(), outputPath = path.join(directory, 'out');
+  const qualifiedResult = publishExploratoryV3File({ adapter, outputPath: path.join(directory, 'qualified'), bytes });
+  assert.deepEqual([qualifiedResult.environment, qualifiedResult.durability, qualifiedResult.pathConfirmed],
+    ['qualified', 'fsync-confirmed', true]);
+  const result = publishExploratoryV3File({ adapter: unqualified, outputPath, bytes });
+  assert.deepEqual([result.environment, result.visibility, result.cleanup, result.durability, result.pathConfirmed],
+    ['unqualified', 'committed', 'complete', 'unqualified-environment', 'unqualified-environment']);
+  assert.deepEqual(fs.readFileSync(outputPath), Buffer.from(bytes));
+  // The same refusals hold: no replacement, no symlink target or ancestor, private parent, ACL rejection.
+  assert.equal(publishExploratoryV3File({ adapter: unqualified, outputPath, bytes: new Uint8Array([9]) }).visibility, 'not-committed');
+  fs.symlinkSync(outputPath, path.join(directory, 'alias'));
+  assert.equal(publishExploratoryV3File({ adapter: unqualified, outputPath: path.join(directory, 'alias'), bytes }).visibility, 'not-committed');
+  fs.mkdirSync(path.join(directory, 'parent'), { mode: 0o700 });
+  fs.symlinkSync(path.join(directory, 'parent'), path.join(directory, 'parent-alias'));
+  assert.throws(() => publishExploratoryV3File({ adapter: unqualified, outputPath: path.join(directory, 'parent-alias', 'out'), bytes }));
+  fs.mkdirSync(path.join(directory, 'open'), { mode: 0o755 });
+  fs.chmodSync(path.join(directory, 'open'), 0o755);
+  assert.throws(() => publishExploratoryV3File({ adapter: unqualified, outputPath: path.join(directory, 'open', 'out'), bytes }));
+  // A failure is never relabelled as an unqualified success.
+  const failed = publishExploratoryV3File({ adapter: unqualified, outputPath: path.join(directory, 'failed'), bytes,
+    testOnlyFault: (at) => { if (at === 'directory-sync') fail(); } });
+  assert.deepEqual([failed.environment, failed.visibility, failed.durability], ['unqualified', 'committed', 'unconfirmed']);
+  const refused = publishExploratoryV3File({ adapter: unqualified, outputPath: path.join(directory, 'refused'), bytes,
+    testOnlyFault: (at) => { if (at === 'before-link') fail(); } });
+  assert.deepEqual([refused.visibility, refused.durability, refused.pathConfirmed], ['not-committed', 'not-requested', false]);
+});
+
+test('an adapter without a usable observed build is refused before any file work', () => {
+  const directory = root();
+  for (const osBuild of [undefined, '', 'x'.repeat(17), '24G8/30', 7, null]) {
+    assert.throws(() => publishExploratoryV3File({ adapter: { ...adapter, osBuild },
+      outputPath: path.join(directory, 'out'), bytes }), /unsupported file adapter tuple/, String(osBuild));
+  }
+  assert.deepEqual(fs.readdirSync(directory), []);
+});
+
+test('ancestors need search permission only; the final directory is still opened for reading', () => {
+  const directory = root(), ancestor = path.join(directory, 'ancestor'), inner = path.join(ancestor, 'inner');
+  fs.mkdirSync(inner, { recursive: true, mode: 0o700 });
+  fs.chmodSync(ancestor, 0o700);
+  fs.writeFileSync(path.join(inner, 'input.bin'), bytes, { mode: 0o600 });
+  // Search and write but no read permission on the ancestor: A30-11.
+  fs.chmodSync(ancestor, 0o300);
+  try {
+    assert.deepEqual(readExploratoryV3File({ adapter, filePath: path.join(inner, 'input.bin'), maximum: 1024 }), bytes);
+    assert.equal(publishExploratoryV3File({ adapter, outputPath: path.join(inner, 'out'), bytes }).visibility, 'committed');
+    // Search permission is still required of every ancestor, and the final directory must be readable.
+    fs.chmodSync(ancestor, 0o600);
+    assert.throws(() => readExploratoryV3File({ adapter, filePath: path.join(inner, 'input.bin'), maximum: 1024 }));
+    fs.chmodSync(ancestor, 0o300);
+    fs.chmodSync(inner, 0o300);
+    assert.throws(() => readExploratoryV3File({ adapter, filePath: path.join(inner, 'input.bin'), maximum: 1024 }));
+  } finally { fs.chmodSync(inner, 0o700); fs.chmodSync(ancestor, 0o700); }
 });
 
 }

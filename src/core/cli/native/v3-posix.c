@@ -46,15 +46,18 @@ static napi_value open_directory(napi_env e, napi_callback_info info) {
   napi_get_cb_info(e, info, &n, a, NULL, NULL);
   if (n != 1 || string(e, a[0], p, 0)) return NULL;
   if (p[0] != '/') { errno = EINVAL; return fail(e); }
-  int fd = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-  if (fd < 0) return fail(e);
   char *save, *part = strtok_r(p + 1, "/", &save);
+  // Ancestors need search permission only (O_SEARCH); the final directory keeps
+  // its read open. No component may be a symbolic link or a dot segment.
+  int fd = open("/", (part ? O_SEARCH : O_RDONLY | O_DIRECTORY) | O_CLOEXEC);
+  if (fd < 0) return fail(e);
   while (part) {
+    char *following = strtok_r(NULL, "/", &save);
     if (!strcmp(part, ".") || !strcmp(part, "..")) { close(fd); errno = EINVAL; return fail(e); }
-    int next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    int next = openat(fd, part, (following ? O_SEARCH : O_RDONLY | O_DIRECTORY) | O_NOFOLLOW | O_CLOEXEC);
     int err = errno; close(fd); errno = err;
     if (next < 0) return fail(e);
-    fd = next; part = strtok_r(NULL, "/", &save);
+    fd = next; part = following;
   }
   struct statfs volume;
   if (fstatfs(fd, &volume) || strcmp(volume.f_fstypename, "apfs") || !(volume.f_flags & MNT_LOCAL)) {
@@ -149,11 +152,13 @@ static napi_value assert_private(napi_env e, napi_callback_info info) {
   if (result != -1 || saved != EINVAL) { errno = EACCES; return fail(e); }
   return ok(e);
 }
+// Policy lives in JavaScript: this reports the observed build and enforces nothing
+// about it. Only the platform itself is checked here.
 static napi_value init(napi_env e, napi_value exports) {
 #ifdef __APPLE__
   char build[32]; size_t build_length = sizeof(build);
-  if (sysctlbyname("kern.osversion", build, &build_length, NULL, 0) || strcmp(build, "24G830")) {
-    napi_throw_error(e, NULL, "unqualified macOS build"); return NULL;
+  if (sysctlbyname("kern.osversion", build, &build_length, NULL, 0) || build_length < 2 || build_length >= sizeof(build)) {
+    napi_throw_error(e, NULL, "unobservable macOS build"); return NULL;
   }
   struct { const char *name; napi_callback fn; } f[] = {
     {"openDirectory", open_directory}, {"openAt", open_at}, {"mkdirAt", mkdir_at},
@@ -163,6 +168,9 @@ static napi_value init(napi_env e, napi_value exports) {
     napi_value v; napi_create_function(e, f[i].name, NAPI_AUTO_LENGTH, f[i].fn, NULL, &v);
     napi_set_named_property(e, exports, f[i].name, v);
   }
+  napi_value observed;
+  napi_create_string_utf8(e, build, NAPI_AUTO_LENGTH, &observed);
+  napi_set_named_property(e, exports, "osBuild", observed);
   return exports;
 #else
   napi_throw_error(e, NULL, "unqualified filesystem platform"); return NULL;

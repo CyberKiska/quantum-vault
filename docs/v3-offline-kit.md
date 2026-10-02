@@ -119,12 +119,28 @@ trust root or an approval signature. A failed build leaves an incomplete directo
 `/absolute/reader/node /absolute/reader/reader.mjs probe` checks the exact runtime,
 provider plan, OpenSSL configuration and native adapter load. Creation also checks
 every reader file against its retained checksum inventory and runs a fresh probe.
-Only local APFS on macOS 15.7.9 build 24G830, arm64, has filesystem execution
-evidence; the native adapter rejects other OS builds, and every command including
-recovery then stops with `unsupported-environment`. Browser operations and other
-operating systems/filesystems are unsupported by this lane. A retained reader is
-therefore not yet a long-term recovery guarantee: keep the source revision that
-built it as well.
+A platform tuple is **qualified** (named in the single list in
+`src/core/cli/lib/v3-platform-tuples.js`), **unqualified** (macOS on arm64, another
+OS build) or **unsupported**. Only local APFS on macOS build 24G830, arm64, has
+filesystem execution evidence, so it is the one qualified tuple. `probe`,
+`provision-key` and `create` run only there and otherwise stop with
+`unsupported-environment`, component `os-build`, naming the observed build.
+`recover`, `verify` and `inspect` also run on an unqualified macOS arm64 build, but
+only when that invocation's configuration contains
+`"acknowledgeUnqualifiedEnvironment": true`; without it they refuse the same way,
+before any input or secret is read. The acknowledgement is never defaulted,
+persisted or inferred, so a routine OS update never silently changes what runs.
+Linux, Intel Macs, other runtimes and non-APFS volumes are unsupported. A retained
+reader is therefore not yet a long-term recovery guarantee: keep the source
+revision that built it as well.
+
+Every result carries `environment`, `qualified` or `unqualified`. Cryptographic
+checks, input bounds, no-follow reads, owner and mode checks, no-replace
+publication and ACL rejection are identical in both states; only the claims
+differ. On an unqualified build a recovered file's `durability` and `pathConfirmed`
+read `unqualified-environment` instead of `fsync-confirmed` and `true`: the
+operations succeeded, but nothing about this build backs the claim. A failure is
+never relabelled as a success.
 
 Every command takes one configuration file of canonical RFC 8785 JSON (no
 whitespace, duplicate or unknown fields), at most 16,384 bytes. Every path is
@@ -163,6 +179,9 @@ not rewrite directory permissions. Output files must not exist.
 - `intent`: one independently retained pin path, never selected from a capsule.
 - `keyBackup` and `keyRef`: paths to the retained encrypted key and public-reference file.
 - `output`: one explicit new destination; authenticated entry names never select it.
+- `acknowledgeUnqualifiedEnvironment` (optional boolean, also accepted by `verify`
+  and `inspect`): `true` to run on an unqualified build for this invocation only.
+  Leave it out on a qualified machine, and do not copy it into examples or scripts.
 
 `verify` takes the `recover` fields without `output`. It performs the complete
 authenticated recovery into a sink that keeps nothing and reports only whether the
@@ -199,7 +218,7 @@ A refusal names its cause only when the cause is not secret:
 
 | `error` | Cause |
 | --- | --- |
-| `unsupported-environment` | `component` is `runtime`, `file-adapter` (OS build or platform) or `runtime-config` (the OpenSSL configuration is missing or changed) |
+| `unsupported-environment` | `component` is `runtime`, `file-adapter` (the native adapter cannot load or the platform is unsupported), `runtime-config` (the OpenSSL configuration is missing or changed) or `os-build` (an unqualified OS build, with `osBuild` naming it) |
 | `invalid-configuration` | unknown command, malformed configuration or wrong field set |
 | `input-unusable` | `input` names the missing or malformed explicit input by role |
 | `secret-input-invalid` | fd 3 did not supply 64 lowercase hexadecimal characters and one LF |
