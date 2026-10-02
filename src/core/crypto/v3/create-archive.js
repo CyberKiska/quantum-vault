@@ -7,6 +7,8 @@ import { readExploratoryV3RecoveryRoute } from './archive-objects/recovery-route
 import { buildExploratoryV3CohortMerkleTree } from './qcont/cohort-merkle.js';
 import { writeExploratoryV3Qvcl } from './m2/qvcl.js';
 import { writeExploratoryV3Qvic, disposeExploratoryV3VerifiedQvic } from './m2/qvic.js';
+import { writeExploratoryV3Qvct } from './m2/qvct.js';
+import { V3_DISCLOSURE_PROFILE_IDS } from './disclosure/profiles.js';
 import { createExploratoryV3Qvcs, createExploratoryV3QvcsCreationTransaction } from './m2/qvcs.js';
 import { writeExploratoryV3QvfrSet, disposeExploratoryV3Qvfr } from './m2/qvfr.js';
 import { writeExploratoryV3QvshSet, disposeExploratoryV3Qvsh } from './m2/qvsh.js';
@@ -21,9 +23,11 @@ export const V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES = 64 * 1024;
 const refKey = (r) => `${r.objectType}\0${r.digestAlgorithm}\0${r.digestValue}`;
 
 // ponytail: one private file, 2-of-3. Broader geometry and product surfaces require their own measured
-// qualification. `recipients` seal capsule i to recipients[i] (the same key three times is the owner-key mode;
-// distinctness is the caller's custody policy). `selfCheckRecipient`, when given, also seals every inner
-// capsule to that throwaway key, for a recovery check that needs no custodian key; those carriers are never delivered.
+// qualification. `disclosure: 'sealed'` (default) seals capsule i to recipients[i] (the same key three times is the
+// owner-key mode; distinctness is the caller's custody policy). `selfCheckRecipient`, when given, also seals every
+// inner capsule to that throwaway key, for a recovery check that needs no custodian key; those carriers are never
+// delivered. `disclosure: 'transparent'` is the explicit second choice: the state commits the transparent audit
+// profile, each capsule is a public QVCT carrier of its inner capsule, and no key exists.
 export const V3_INITIAL_CREATION_GEOMETRY = Object.freeze({ capsules: 3, threshold: 2, recoveryCount: 2 });
 const GEOMETRY = V3_INITIAL_CREATION_GEOMETRY;
 
@@ -32,10 +36,13 @@ const GEOMETRY = V3_INITIAL_CREATION_GEOMETRY;
 export const V3_DEFAULT_PRIVATE_METADATA = Object.freeze({ logicalName: 'recovered.bin', mediaType: 'application/octet-stream' });
 
 export async function prepareExploratoryV3Archive({ sourceBytes, provider, recipients, selfCheckRecipient,
-  privateMetadata = V3_DEFAULT_PRIVATE_METADATA, signal }) {
+  disclosure = 'sealed', privateMetadata = V3_DEFAULT_PRIVATE_METADATA, signal }) {
   requireUnsharedBytes(sourceBytes);
+  const transparent = disclosure === 'transparent';
+  if (!transparent && disclosure !== 'sealed') throw new Error('disclosure must be sealed or transparent');
+  if (transparent && (recipients !== undefined || selfCheckRecipient !== undefined)) throw new Error('a transparent archive has no recipient');
   const metadata = assertExploratoryV3PrivateEntryMetadata(privateMetadata);
-  if (!Array.isArray(recipients) || recipients.length !== GEOMETRY.capsules) throw new Error('one recipient per capsule required');
+  if (!transparent && (!Array.isArray(recipients) || recipients.length !== GEOMETRY.capsules)) throw new Error('one recipient per capsule required');
   if (sourceBytes.length > V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES) throw new Error('creation entry cap exceeded');
   const entry = Uint8Array.from(sourceBytes);
   const { digestProvider, payloadOperations, slotOperations, carrierOperations } = provider;
@@ -84,7 +91,8 @@ export async function prepareExploratoryV3Archive({ sourceBytes, provider, recip
       cryptoSuiteId: 'QV-ARCHIVE-CRYPTO-SUITE-v3-candidate-1',
       disclosurePolicyId: 'QV-DISCLOSURE-FLOOR-SUCCESSOR-ONLY-EXPLICIT-EXPORT-v1',
       envelopeRef: envelope.reference, formatGeneration: 3, governanceRootRef: null,
-      minimumDisclosureProfileId: 'QV-DISCLOSURE-SEALED-METADATA-MINIMIZED-v1',
+      minimumDisclosureProfileId: transparent ? V3_DISCLOSURE_PROFILE_IDS.transparentAudit
+        : V3_DISCLOSURE_PROFILE_IDS.sealedMetadataMinimized,
       operatingProfileId: 'QV-OPERATING-PERSONAL-BACKUP-v1', payloadRef: payloadFrame.reference,
       publicDescriptionRef: null, representationManifestRef: representation.reference,
       representationProfileId: 'QV-PRIVATE-REPRESENTATION-v1', schema: 'quantum-vault-archive-state/v3', version: 3 });
@@ -128,8 +136,9 @@ export async function prepareExploratoryV3Archive({ sourceBytes, provider, recip
       const shareBytes = shares[index].bytes;
       let inner, innerBytes;
       try {
-        inner = await writeExploratoryV3Qvic({ carrierKind: 'qvcs', closureCarrierBytes: closureBytes,
-          participantBinding: { participantBindingKind: 0, participantId: new Uint8Array(32), participantSetReferenceDigest: new Uint8Array(64) },
+        inner = await writeExploratoryV3Qvic({ carrierKind: transparent ? 'qvct' : 'qvcs', closureCarrierBytes: closureBytes,
+          participantBinding: transparent ? null
+            : { participantBindingKind: 0, participantId: new Uint8Array(32), participantSetReferenceDigest: new Uint8Array(64) },
           descriptorBytes: canonical({ capsuleIndex: index, closureRef: closure.verified.qvcl.closure.reference,
             cohortRef: cohort.reference, fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
             merkleLeaf: leaves[index], merkleProofHex: Array.from(merkle.proofs[index], (b) => b.toString(16).padStart(2, '0')).join(''),
@@ -143,8 +152,12 @@ export async function prepareExploratoryV3Archive({ sourceBytes, provider, recip
           operations: carrierOperations, participantBindingKind: 0, participantId: new Uint8Array(32),
           participantSetReferenceDigest: new Uint8Array(64), recipientPublicKey: publicKey,
           recipientPublicKeyRef: publicKeyRef, signal })).bytes;
-        capsules.push(await seal(recipients[index]));
-        if (selfCheckRecipient) selfCheckCapsules.push(await seal(selfCheckRecipient));
+        if (transparent) {
+          capsules.push((await writeExploratoryV3Qvct({ innerCapsuleBytes: innerBytes, digestProvider, signal })).bytes);
+        } else {
+          capsules.push(await seal(recipients[index]));
+          if (selfCheckRecipient) selfCheckCapsules.push(await seal(selfCheckRecipient));
+        }
       } finally {
         fragmentBytes.fill(0); shareBytes.fill(0); innerBytes?.fill(0);
         if (inner) disposeExploratoryV3VerifiedQvic({ verifiedCapsule: inner.verified });

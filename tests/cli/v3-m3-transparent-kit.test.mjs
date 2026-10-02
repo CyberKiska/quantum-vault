@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { after, before, test } from 'node:test';
+import { canonicalizeJsonToBytes as canonical } from '../../src/core/crypto/manifest/jcs.js';
+import { createExploratoryV3NodeRecoveryProvider } from '../../src/core/cli/lib/v3-node-recovery-provider.js';
+import { createExploratoryV3TransparentKit } from '../../src/core/cli/lib/v3-node-kit-transaction.js';
+import { checkExploratoryV3PreservedReader } from '../../src/core/cli/lib/v3-offline-reader.js';
+import { loadExploratoryV3PosixAdapter } from '../../src/core/cli/lib/v3-node-file-transaction.js';
+import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
+
+// Platform suite: transparent mode, the explicit second choice. No key or secret exists anywhere in this file.
+if (process.env.QV_M3_QUALIFY !== '1') {
+  test('M3 platform qualification is explicitly invoked', { skip: 'set QV_M3_QUALIFY=1 with the exact offline toolchain' }, () => {});
+} else {
+const reader = process.env.QV_M3_READER;
+if (!reader) throw new Error('QV_M3_READER must name a freshly built offline reader');
+const root = fs.mkdtempSync('/private/tmp/qv-m3-transparent-');
+const home = path.join(root, 'fresh-home'); fs.mkdirSync(home, { mode: 0o700 });
+const creator = path.join(root, 'creator-machine'); fs.mkdirSync(creator, { mode: 0o700 });
+const coldPolicy = `(version 1)(allow default)(deny network*)(deny file-read* (subpath "/Users") (subpath "/opt") (subpath ${JSON.stringify(creator)}))`;
+const cli = createReaderCli({ reader, cwd: root, home, coldPolicy });
+const source = new Uint8Array(65536).fill(0x6e);
+const expectedDigest = createHash('sha3-512').update(source).digest('hex');
+const writeConfig = (name, value) => { const p = path.join(root, name); fs.writeFileSync(p, canonical(value)); return p; };
+const sha = (file) => createHash('sha3-512').update(fs.readFileSync(file)).digest('hex');
+const layout = (name) => {
+  const r = path.join(root, name); fs.mkdirSync(r, { mode: 0o700 });
+  for (const p of ['capsules', 'pin-a', 'pin-b', 'restore']) fs.mkdirSync(path.join(r, p), { mode: 0o700 });
+  return { r, capsuleDirectory: path.join(r, 'capsules'), pinOutputs: [path.join(r, 'pin-a', 'intent.json'), path.join(r, 'pin-b', 'intent.json')] };
+};
+const state = (d) => [d.capsuleDirectory, ...d.pinOutputs.map((p) => path.dirname(p))].map((p) => fs.readdirSync(p).length);
+let provider, adapter, preservedReader, kit, pin;
+const options = (d, extra = {}) => ({ sourceBytes: source, provider, adapter, capsuleDirectory: d.capsuleDirectory, pinPaths: d.pinOutputs,
+  acknowledgeIndependentRetention: true, preservedReader, ...extra });
+
+before(async () => {
+  provider = await createExploratoryV3NodeRecoveryProvider();
+  adapter = loadExploratoryV3PosixAdapter(path.join(reader, 'v3-posix.node'));
+  preservedReader = await checkExploratoryV3PreservedReader(reader);
+});
+after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+test('transparent creation needs no key or secret, reports its disclosure, and every delivered pair is recovered', async () => {
+  const d = layout('created'), events = [];
+  fs.writeFileSync(path.join(creator, 'source.bin'), source);
+  const created = await cli('create-transparent', writeConfig('create-transparent.json', { acknowledgeIndependentRetention: true,
+    capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs, source: path.join(creator, 'source.bin') }));
+  assert.equal(created.code, 0, JSON.stringify(created));
+  const result = created.result;
+  assert.equal(result.kitComplete, true);
+  assert.deepEqual([result.custodyMode, result.disclosure, result.openingKeyConcentration, result.privateMetadata],
+    ['transparent', 'complete-inner-capsule-public', 'none-no-key-exists', 'minimal-default']);
+  assert.deepEqual(result.outputs.map((o) => o.kind), ['capsule', 'capsule', 'capsule', 'cohort-pin', 'cohort-pin']);
+  assert.ok(result.outputs.every((o) => o.visibility === 'committed' && o.durability === 'fsync-confirmed'));
+  assert.ok(result.outputs.slice(0, 3).every((o) => o.outputPath.endsWith('.qvct')));
+  assert.deepEqual(result.deliveryCheck, { subsetSize: 2, cap: 35, cover: 'exhaustive', planned: 3, fullSet: true,
+    subsets: [[0, 1], [0, 2], [1, 2]].map((capsules) => ({ capsules, recovered: true })) });
+  assert.deepEqual(result.readback, { framing: 3, byteIdentical: 3, capsules: 3 });
+  assert.deepEqual(state(d), [3, 1, 1]);
+  assert.doesNotMatch(JSON.stringify(result), /custodianKeyRef|privateKey|secret/iu);
+  kit = { ...d, capsules: result.outputs.slice(0, 3).map((o) => o.outputPath) };
+  pin = d.pinOutputs[1];
+  fs.rmSync(creator, { recursive: true });
+  // The in-process entry takes the same preconditions and reports the same events.
+  const again = layout('created-in-process');
+  const second = await createExploratoryV3TransparentKit({ ...options(again), testOnlyFault: (at) => {
+    if (at.startsWith('delivery-subset-recovered:')) events.push(at.split(':')[1]);
+  } });
+  assert.equal(second.kitComplete, true); assert.deepEqual(events, ['0-1', '0-2', '1-2']);
+});
+
+test('any two transparent capsules recover in a cold process with no key and no secret; one does not', async () => {
+  const empty = { keyBackup: [], keyRef: [] };
+  for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
+    const output = path.join(kit.r, 'restore', `pair-${a}${b}`);
+    const recovered = await cli('recover', writeConfig(`recover-${a}${b}.json`, { capsules: [kit.capsules[a], kit.capsules[b]], intent: pin, ...empty, output }), { cold: true });
+    assert.equal(recovered.code, 0, JSON.stringify(recovered));
+    assert.deepEqual(recovered.result.inputs, ['opened', 'opened']); assert.equal(sha(output), expectedDigest);
+    assert.deepEqual(fs.readdirSync(home), []);
+  }
+  const all = path.join(kit.r, 'restore', 'all-three');
+  const everything = await cli('recover', writeConfig('recover-all.json', { capsules: kit.capsules, intent: pin, ...empty, output: all }), { cold: true });
+  assert.equal(everything.code, 0); assert.deepEqual(everything.result.inputs, ['opened', 'opened', 'opened']); assert.equal(sha(all), expectedDigest);
+  const copy = path.join(kit.r, 'copy.qvct'); fs.copyFileSync(kit.capsules[0], copy);
+  const dup = await cli('verify', writeConfig('verify-dup.json', { capsules: [kit.capsules[0], copy, kit.capsules[1]], intent: pin, ...empty }), { cold: true });
+  assert.equal(dup.code, 0); assert.deepEqual(dup.result.inputs, ['opened', 'duplicate', 'opened']);
+  const alone = await cli('verify', writeConfig('verify-one.json', { capsules: [kit.capsules[2]], intent: pin, ...empty }), { cold: true });
+  assert.equal(alone.code, 1); assert.deepEqual(alone.result.inputs, ['opened']); assert.equal(alone.result.recoverable, false);
+  const single = path.join(kit.r, 'restore', 'single');
+  const refused = await cli('recover', writeConfig('recover-two-copies.json', { capsules: [kit.capsules[0], copy], intent: pin, ...empty, output: single }), { cold: true });
+  assert.equal(refused.code, 1); assert.deepEqual(refused.result.inputs, ['opened', 'duplicate']); assert.equal(fs.existsSync(single), false);
+});
+
+test('the pin still anchors, a damaged capsule is named, and the transparent profile is plain to inspect', async () => {
+  const strangerPin = path.join(root, 'stranger-pin.json');
+  fs.writeFileSync(strangerPin, canonical({ expectedCohortRef: { ...JSON.parse(fs.readFileSync(pin, 'utf8')).expectedCohortRef, digestValue: 'cd'.repeat(64) } }));
+  const unanchored = await cli('verify', writeConfig('verify-stranger.json', { capsules: [kit.capsules[0], kit.capsules[1]], intent: strangerPin, keyBackup: [], keyRef: [] }), { cold: true });
+  assert.equal(unanchored.code, 1); assert.equal(unanchored.result.error, 'unanchored');
+  const damaged = path.join(kit.r, 'damaged.qvct'), bytes = fs.readFileSync(kit.capsules[2]);
+  bytes[bytes.length - 1] ^= 1; fs.writeFileSync(damaged, bytes);
+  const spare = await cli('verify', writeConfig('verify-damaged.json', { capsules: [kit.capsules[0], damaged, kit.capsules[1]], intent: pin, keyBackup: [], keyRef: [] }), { cold: true });
+  assert.equal(spare.code, 0, JSON.stringify(spare)); assert.deepEqual(spare.result.inputs, ['opened', 'fixity-failed', 'opened']);
+  const inspected = await cli('inspect', writeConfig('inspect-transparent.json', { artifacts: [kit.capsules[0], pin] }), { cold: true });
+  assert.equal(inspected.code, 0);
+  assert.deepEqual(inspected.result.artifacts[0], { byteLength: fs.statSync(kit.capsules[0]).size, carrier: 'qvct', formatGeneration: 3,
+    innerCapsuleLength: fs.statSync(kit.capsules[0]).size - 16, innerMetadata: 'public', kind: 'transparent-capsule' });
+});
+
+test('a sealed and a transparent capsule are refused together, and sealed capsules never open without a key', async () => {
+  // Real sealed capsules and their pin from the committed vectors, copied out of the sandbox's denied paths.
+  const vectors = path.resolve(import.meta.dirname, '../../docs/schema/corpus/v3/m2');
+  const sealed = [0, 1].map((i) => { const target = path.join(root, `sealed-${i}.qvcs`); fs.copyFileSync(path.join(vectors, `sealed-recovery/capsule-${i}.qvcs`), target); return target; });
+  const sealedPin = path.join(root, 'sealed-pin.json'); fs.copyFileSync(path.join(vectors, 'recovery-intent/original-pin.json'), sealedPin);
+  const mixed = await cli('verify', writeConfig('verify-mixed.json', { capsules: [kit.capsules[0], sealed[0]], intent: pin, keyBackup: [], keyRef: [] }), { cold: true });
+  assert.equal(mixed.code, 1); assert.deepEqual([mixed.result.error, mixed.result.input], ['input-unusable', 'capsules']);
+  // With no key, sealed capsules are simply locked: nothing is guessed, discovered or recovered.
+  const locked = await cli('verify', writeConfig('verify-sealed-no-key.json', { capsules: sealed, intent: sealedPin, keyBackup: [], keyRef: [] }), { cold: true });
+  assert.equal(locked.code, 1); assert.equal(locked.result.error, 'locked-or-incomplete');
+  assert.deepEqual(locked.result.inputs, ['locked-or-corrupt', 'locked-or-corrupt']);
+});
+
+test('the private metadata pair, validation and precondition refusals apply to transparent creation too', async () => {
+  fs.mkdirSync(path.join(root, 'creator-again'), { mode: 0o700 });
+  fs.writeFileSync(path.join(root, 'creator-again', 'source.bin'), source);
+  const base = (d) => ({ acknowledgeIndependentRetention: true, capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs,
+    source: path.join(root, 'creator-again', 'source.bin') });
+  const bad = layout('transparent-bad');
+  for (const extra of [{ logicalName: 'only-name.txt' }, { logicalName: '../x', mediaType: null }]) {
+    const refused = await cli('create-transparent', writeConfig('transparent-bad.json', { ...base(bad), ...extra }));
+    assert.equal(refused.result.error, 'invalid-configuration'); assert.deepEqual(state(bad), [0, 0, 0]);
+  }
+  const chosen = layout('transparent-chosen');
+  const created = await cli('create-transparent', writeConfig('transparent-chosen.json', { ...base(chosen), logicalName: 'plain/readme.txt', mediaType: 'text/plain' }));
+  assert.equal(created.code, 0, JSON.stringify(created)); assert.equal(created.result.privateMetadata, 'operator-chosen');
+  assert.equal(JSON.stringify(created.result).includes('readme.txt'), false);
+  const d = layout('transparent-preconditions');
+  await assert.rejects(createExploratoryV3TransparentKit({ ...options(d), adapter: { ...adapter, osBuild: '99Z999' } }), /qualified platform/u);
+  await assert.rejects(createExploratoryV3TransparentKit({ ...options(d), acknowledgeIndependentRetention: false }), /retention required/u);
+  await assert.rejects(createExploratoryV3TransparentKit({ ...options(d), pinPaths: [d.pinOutputs[0]] }), /retention required/u);
+  assert.deepEqual(state(d), [0, 0, 0]);
+});
+
+test('a creator self-check that cannot reconstruct publishes nothing', async () => {
+  const d = layout('transparent-no-reconstruction');
+  const faulty = { ...provider, slotOperations: { ...provider.slotOperations, unwrapDek: async () => { throw new Error('injected'); } } };
+  const result = await createExploratoryV3TransparentKit({ ...options(d), provider: faulty });
+  assert.equal(result.kitComplete, false); assert.equal(result.errorCode, 'kit-incomplete'); assert.equal(result.outputs.length, 0);
+  assert.deepEqual(state(d), [0, 0, 0]);
+});
+
+test('a failure or cancellation before publication writes nothing; a failed readback leaves the files visible and incomplete', async () => {
+  const early = layout('transparent-early'), controller = new AbortController();
+  const stopped = await createExploratoryV3TransparentKit({ ...options(early), signal: controller.signal,
+    testOnlyFault: (at) => { if (at === 'self-checked') controller.abort(); } });
+  assert.equal(stopped.kitComplete, false); assert.equal(stopped.errorCode, 'cancelled'); assert.equal(stopped.outputs.length, 0);
+  assert.deepEqual(state(early), [0, 0, 0]);
+  const damaged = layout('transparent-damaged');
+  const mismatch = await createExploratoryV3TransparentKit({ ...options(damaged), testOnlyFault: (at, outcome) => {
+    if (at !== 'after-capsule') return;
+    const bytes = fs.readFileSync(outcome.outputPath); bytes[bytes.length - 1] ^= 1; fs.writeFileSync(outcome.outputPath, bytes);
+  } });
+  assert.equal(mismatch.kitComplete, false); assert.equal(mismatch.errorCode, 'kit-incomplete');
+  assert.equal(mismatch.outputs.length, 1); assert.equal(mismatch.outputs[0].visibility, 'committed'); assert.deepEqual(state(damaged), [1, 0, 0]);
+  // A capsule corrupted after the readback is caught by the delivered-pair checks.
+  const late = layout('transparent-late'), paths = [];
+  let corrupted = false;
+  const incomplete = await createExploratoryV3TransparentKit({ ...options(late), testOnlyFault: (at, outcome) => {
+    if (at === 'after-capsule') paths.push(outcome.outputPath);
+    if (at === 'after-cohort-pin' && !corrupted) {
+      corrupted = true;
+      const bytes = fs.readFileSync(paths[1]); bytes[bytes.length - 1] ^= 1; fs.writeFileSync(paths[1], bytes);
+    }
+  } });
+  assert.equal(incomplete.kitComplete, false); assert.equal(incomplete.errorCode, 'kit-incomplete');
+  assert.equal(incomplete.outputs.length, 5); assert.ok(incomplete.outputs.every((o) => o.visibility === 'committed'));
+  assert.deepEqual(incomplete.deliveryCheck.subsets.map((r) => r.recovered), [false, true, false]);
+  assert.equal(incomplete.deliveryCheck.fullSet, false);
+});
+
+}

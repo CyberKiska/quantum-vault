@@ -130,7 +130,8 @@ test('secrets are matched to keys by order, and the key lists are validated befo
   for (const [name, extra, expected] of [
     ['mismatched', { keyBackup: keys(0, 2).keyBackup, keyRef: keys(0).keyRef }, { error: 'invalid-configuration' }],
     ['four', { keyBackup: [0, 1, 2, 0].map((i) => custodians[i].backup), keyRef: [0, 1, 2, 0].map((i) => custodians[i].ref) }, { error: 'invalid-configuration' }],
-    ['empty', { keyBackup: [], keyRef: [] }, { error: 'invalid-configuration' }],
+    // No keys is the transparent case: valid configuration, and sealed capsules simply stay locked.
+    ['empty', { keyBackup: [], keyRef: [] }, { error: 'locked-or-incomplete' }],
     ['repeated', { keyBackup: keys(0, 0).keyBackup, keyRef: keys(0, 0).keyRef }, { error: 'input-unusable', input: 'keyRef' }],
   ]) {
     const refused = await cli('recover', writeConfig(`recover-${name}.json`, { ...base, ...extra }), { cold: true, secret: secretsOf(0, 2) });

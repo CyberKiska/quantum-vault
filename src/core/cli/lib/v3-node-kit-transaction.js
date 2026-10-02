@@ -307,3 +307,80 @@ function validateCustodianRecipients({ recipients, provider }) {
   }
   return custodians;
 }
+
+// Transparent mode, the explicit second choice: no key exists, so there is nothing to lose or to leak, and the
+// confidentiality of the archive rests on custody of the capsule files alone (any two of them recover it). The
+// capsules are public QVCT carriers by deliberate profile choice. Without a key the creator can check what it
+// delivers directly: a full recovery in memory first, then every delivered pair and the full set from the files.
+export async function createExploratoryV3TransparentKit({ sourceBytes, provider, adapter, capsuleDirectory, pinPaths,
+  acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
+  assertExploratoryV3PreservedReader(preservedReader);
+  if (exploratoryV3AdapterEnvironment(adapter) !== 'qualified') throw new Error('creation requires a qualified platform');
+  requireUnsharedBytes(sourceBytes);
+  if (sourceBytes.length > V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES) throw new Error('initial creation cap exceeded');
+  if (acknowledgeIndependentRetention !== true || preservedReader?.checked !== true
+    || !Array.isArray(pinPaths) || pinPaths.length !== 2) throw new Error('explicit redundant pin and offline-reader retention required');
+  const pins = [...pinPaths];
+  const parents = captureRetentionDirectories({ adapter, directories: [capsuleDirectory, ...pins.map((p) => path.dirname(p))] });
+  const source = Uint8Array.from(sourceBytes);
+  const plan = selectExploratoryV3SelfCheckSubsets(KIT_CAPSULES, KIT_MINIMAL_SUBSET);
+  const sinks = [...plan.subsets, null].map(() => createExploratoryV3SelfCheckPublication(source));
+  const selfCheck = createExploratoryV3SelfCheckPublication(source);
+  const checks = { subsets: [], fullSet: null };
+  const outputs = [], readback = { framing: 0, byteIdentical: 0 };
+  let archive, intentBytes;
+  let kitComplete = false, errorCode = null;
+  try {
+    archive = await prepareExploratoryV3Archive({ sourceBytes: source, provider, disclosure: 'transparent', privateMetadata, signal });
+    const recoveryIntent = { expectedCohortRef: archive.expectedCohortRef };
+    await recoverExploratoryV3Kit({ provider, candidates: [], capsules: archive.capsules, recoveryIntent,
+      publication: selfCheck.operations, signal });
+    if (!selfCheck.complete) throw new Error('creator self-check failed');
+    intentBytes = exportExploratoryV3RecoveryIntent(recoveryIntent, { signal });
+    source.fill(0);
+    testOnlyFault('self-checked');
+    const publish = createKitPublisher({ adapter, parents, outputs, signal, testOnlyFault });
+    for (const capsule of archive.capsules) {
+      const outputPath = path.join(capsuleDirectory, `${randomUUID()}.qvct`);
+      publish('capsule', outputPath, capsule);
+      const bytes = readExploratoryV3File({ adapter, filePath: outputPath, maximum: 262_500 });
+      try {
+        const framed = classifyExploratoryV3Artifact({ bytes, signal }).kind === 'transparent-capsule';
+        const identical = bytes.length === capsule.length && bytes.every((b, i) => b === capsule[i]);
+        readback.framing += framed ? 1 : 0; readback.byteIdentical += identical ? 1 : 0;
+        if (!framed || !identical) throw new Error('capsule readback mismatch');
+      } finally { bytes.fill(0); }
+    }
+    publishPins({ publish, adapter, pins, intentBytes, expectedCohortRef: archive.expectedCohortRef, signal });
+    // Every check reads the delivered files again, not the creator's in-memory copies.
+    const deliveredPaths = outputs.filter((o) => o.kind === 'capsule').map((o) => o.outputPath);
+    const recoverySnapshot = importExploratoryV3RecoveryIntent(intentBytes);
+    await runMinimalSubsetChecks({ checks, plan, sinks, signal, testOnlyFault, event: 'delivery-subset-recovered',
+      recover: async (positions, operations) => {
+        const capsules = [];
+        try {
+          for (const i of positions) capsules.push(readExploratoryV3File({ adapter, filePath: deliveredPaths[i], maximum: 262_500 }));
+          await recoverExploratoryV3Kit({ provider, candidates: [], capsules, recoveryIntent: recoverySnapshot,
+            publication: operations, signal });
+        } finally { for (const bytes of capsules) bytes.fill(0); }
+      } });
+    if (checks.subsets.some((r) => !r.recovered) || checks.fullSet !== true) throw new Error('delivery readback mismatch');
+    check(signal);
+    testOnlyFault('complete');
+    const retainedReader = await checkExploratoryV3PreservedReader(preservedReader.directory);
+    if (retainedReader.identity !== preservedReader.identity) throw new Error('reader changed during transaction');
+    check(signal);
+    kitComplete = true;
+  } catch { errorCode = signal?.aborted ? 'cancelled' : 'kit-incomplete'; }
+  finally {
+    source.fill(0); intentBytes?.fill(0);
+    for (const bytes of archive?.capsules ?? []) bytes.fill(0);
+  }
+  return Object.freeze({ status: 'exploratory-disabled', conformingBytesEnabled: false,
+    productionEligible: false, releaseEligible: false, kitComplete, outputs: Object.freeze(outputs), errorCode,
+    independentRetention: 'acknowledged-not-proven', durableCustody: 'not-established',
+    deliveryCheck: subsetCheckResult(plan, checks), custodyMode: 'transparent', disclosure: 'complete-inner-capsule-public',
+    openingKeyConcentration: 'none-no-key-exists', privateMetadata: metadataChoice(privateMetadata),
+    readback: Object.freeze({ ...readback, capsules: KIT_CAPSULES }),
+    pinLoss: 'loss-of-all-copies-blocks-anchored-recovery', reader: preservedReader.identity });
+}

@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-node-recovery-provider.js';
 import { loadExploratoryV3PosixAdapter, readExploratoryV3File, createExploratoryV3SingleEntryPublication,
   publishExploratoryV3File } from '../src/core/cli/lib/v3-node-file-transaction.js';
-import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
+import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit,
+  createExploratoryV3TransparentKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
 import { exploratoryV3AdapterEnvironment } from '../src/core/cli/lib/v3-platform-tuples.js';
 import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit } from '../src/core/cli/lib/v3-node-kit-recovery.js';
 import { rotateExploratoryV3Capsule } from '../src/core/cli/lib/v3-node-kit-rotation.js';
@@ -35,6 +36,7 @@ const DISABLED = { status: 'exploratory-disabled', conformingBytesEnabled: false
 const FIELDS = {
   create: ['acknowledgeIndependentRetention', 'capsuleDirectory', 'keyBackup', 'keyBackupOutput', 'keyRef', 'pinOutputs', 'source'],
   'create-custodian': ['acknowledgeIndependentRetention', 'capsuleDirectory', 'pinOutputs', 'publicKeys', 'source'],
+  'create-transparent': ['acknowledgeIndependentRetention', 'capsuleDirectory', 'pinOutputs', 'source'],
   inspect: ['artifacts'],
   'provision-key': ['keyBackupOutput'],
   recover: ['capsules', 'intent', 'keyBackup', 'keyRef', 'output'],
@@ -97,7 +99,7 @@ try {
   // unqualified one, and only when the invocation's own configuration acknowledges it.
   const refuseBuild = () => { throw Object.assign(new Error('os-build'), { reader: {
     error: 'unsupported-environment', component: 'os-build', osBuild: adapter.osBuild } }); };
-  if (environment === 'unqualified' && ['probe', 'provision-key', 'create', 'create-custodian', 'rotate'].includes(command)) refuseBuild();
+  if (environment === 'unqualified' && ['probe', 'provision-key', 'create', 'create-custodian', 'create-transparent', 'rotate'].includes(command)) refuseBuild();
   const backupPlan = child ? undefined : await stage('unsupported-environment', { component: 'runtime-config' },
     () => selectExploratoryV3Pkcs8BackupPlan({ script: self, config: path.join(root, 'qv-openssl.cnf'), signal }));
   if (command === 'probe' && process.argv.length === 3) {
@@ -119,7 +121,7 @@ try {
       if (command === 'create-custodian' && (!Array.isArray(value.publicKeys) || value.publicKeys.length !== 3)) throw new Error();
       // Optional members, never defaulted: recovery commands may carry the per-invocation acknowledgement, and creation
       // may carry the private entry name and media type, which must then be given together.
-      const creating = command === 'create' || command === 'create-custodian';
+      const creating = ['create', 'create-custodian', 'create-transparent'].includes(command);
       const optional = new Set(bounds ? ['acknowledgeUnqualifiedEnvironment'] : creating ? ['logicalName', 'mediaType'] : []);
       const present = Object.keys(value).filter((key) => optional.has(key));
       if (Object.hasOwn(value, 'acknowledgeUnqualifiedEnvironment') && optional.has('acknowledgeUnqualifiedEnvironment')
@@ -206,6 +208,17 @@ try {
         backup, passphrase, claimedPublicKeyRef: keyRef, expectedCohortRef: intent.expectedCohortRef, newRecipient,
         outputPath: config.output, signal }) };
       ok = result.rotated === true;
+    } else if (command === 'create-transparent') {
+      // The explicit second choice: no key, no secret; custody of the capsule files is the only protection.
+      const source = await input('source', 65536);
+      try {
+        result = await createExploratoryV3TransparentKit({ sourceBytes: source, provider, adapter, signal, privateMetadata,
+          capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs,
+          acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
+          preservedReader: await checkExploratoryV3PreservedReader(root) });
+      } finally { source.fill(0); }
+      result = { ...result, environment };
+      ok = result.kitComplete === true;
     } else if (command === 'create-custodian') {
       // The creator holds no opening key: it takes each custodian's public key and no secret.
       const source = await input('source', 65536);
@@ -237,7 +250,7 @@ try {
       const keyPaths = command === 'create' ? [config.keyBackup] : asList(config.keyBackup);
       const refPaths = command === 'create' ? [config.keyRef] : asList(config.keyRef);
       await stage('invalid-configuration', {}, () => {
-        if (keyPaths.length < 1 || keyPaths.length > V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT
+        if (keyPaths.length < (command === 'create' ? 1 : 0) || keyPaths.length > V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT
           || keyPaths.length !== refPaths.length || (command === 'create' && keyPaths.length !== 1)) throw new Error();
       });
       const backups = [], keyRefs = [];
@@ -267,17 +280,24 @@ try {
         const capsules = files.filter((bytes) => bytes !== null), report = {};
         capsuleStatus = () => { let next = 0; return files.map((bytes) => bytes === null ? 'unreadable'
           : report.inputs?.[next++] ?? 'not-evaluated'); };
-        await stage('input-unusable', { input: 'capsules' }, () => { if (capsules.length < (command === 'recover' ? 2 : 1)) throw new Error(); });
+        await stage('input-unusable', { input: 'capsules' }, () => {
+          if (capsules.length < (command === 'recover' ? 2 : 1)) throw new Error();
+          // A sealed and a transparent capsule are never recovered together.
+          if (new Set(capsules.map((bytes) => classifyExploratoryV3Artifact({ bytes, signal }).carrier).filter(Boolean)).size > 1) throw new Error();
+        });
         publication = command === 'recover'
           ? createExploratoryV3SingleEntryPublication({ adapter, outputPath: config.output })
           : createExploratoryV3DiscardPublication();
-        passphrases = await stage('secret-input-invalid', {}, () => readSecrets(backups.length));
+        // No keys is the transparent case: nothing to read on fd 3, and sealed capsules then simply report locked.
+        passphrases = backups.length === 0 ? [] : await stage('secret-input-invalid', {}, () => readSecrets(backups.length));
+        const attempt = (candidates) => recoverExploratoryV3Kit({ provider, candidates, capsules, recoveryIntent: intent,
+          publication: publication.operations, excludeUnopened: true, report, signal });
         try {
-          await withExploratoryV3ExternalRecipientKeys({ plan: backupPlan, provider, signal,
-            keys: backups.map((backup, index) => ({ backup, passphrase: passphrases[index], claimedPublicKeyRef: keyRefs[index] })),
-            consume: (candidates) => recoverExploratoryV3Kit({
-              provider, candidates, capsules, recoveryIntent: intent, publication: publication.operations,
-              excludeUnopened: true, report, signal }) });
+          if (backups.length === 0) await attempt([]);
+          else {
+            await withExploratoryV3ExternalRecipientKeys({ plan: backupPlan, provider, signal, consume: attempt,
+              keys: backups.map((backup, index) => ({ backup, passphrase: passphrases[index], claimedPublicKeyRef: keyRefs[index] })) });
+          }
         } finally { for (const bytes of capsules) bytes.fill(0); }
         result = command === 'recover'
           ? { ...DISABLED, environment, publication: publication.outcome(), inputs: capsuleStatus(), kitComplete: null }

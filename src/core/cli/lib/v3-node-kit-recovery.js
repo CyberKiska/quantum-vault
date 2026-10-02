@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { withExploratoryV3QvcsRecoveryBatch } from '../../crypto/v3/m2/qvcs.js';
+import { defineExploratoryV3QvctRecoveryOperations, withExploratoryV3QvctRecoveryBatch } from '../../crypto/v3/m2/qvct.js';
 import { aggregateExploratoryV3RecoveryCapsules, reconstructExploratoryV3ArchiveToTransactionalPublication } from '../../crypto/v3/m2/recovery.js';
 import { createExploratoryV3RecoveryProviderPlan } from '../../crypto/v3/m2/recovery-provider-preflight.js';
 import { defineExploratoryV3TransactionalSpoolOperations,
@@ -59,9 +60,20 @@ export async function recoverExploratoryV3Kit({ provider, candidates, capsules, 
     || capsules.some((b) => !(b instanceof Uint8Array) || b.length > 262_500)) {
     throw new Error('initial kit capsule bounds exceeded');
   }
-  const open = (carriers, consume, recoveryProviderPlan) => withExploratoryV3QvcsRecoveryBatch({
-    authorizeSecretWork: async () => true, candidates, carriers, digestProvider: provider.digestProvider,
-    operations: provider.carrierOperations, recoveryProviderPlan, signal, consume });
+  // A recovery attempt is wholly sealed or wholly transparent; a mixed set is refused, never partly counted.
+  const carrierKinds = new Set(capsules.map((bytes) => classifyExploratoryV3Artifact({ bytes, signal }).carrier).filter(Boolean));
+  if (carrierKinds.size > 1) throw new Error('mixed sealed and transparent capsules');
+  const transparent = carrierKinds.has('qvct');
+  // A transparent carrier needs no key; the same payload, slot and spool operations apply.
+  const carrierOperations = transparent ? defineExploratoryV3QvctRecoveryOperations({
+    decryptRecord: provider.payloadOperations.decryptRecord, encryptRecord: provider.payloadOperations.encryptRecord,
+    kmac256: provider.payloadOperations.kmac256, randomBytes: provider.carrierOperations.randomBytes,
+    unwrapDek: provider.slotOperations.unwrapDek }) : provider.carrierOperations;
+  const open = (carriers, consume, recoveryProviderPlan) => (transparent
+    ? withExploratoryV3QvctRecoveryBatch({ authorizeSecretWork: async () => true, carriers,
+      digestProvider: provider.digestProvider, operations: carrierOperations, recoveryProviderPlan, signal, consume })
+    : withExploratoryV3QvcsRecoveryBatch({ authorizeSecretWork: async () => true, candidates, carriers,
+      digestProvider: provider.digestProvider, operations: carrierOperations, recoveryProviderPlan, signal, consume }));
   let usable = capsules;
   if (excludeUnopened) {
     // Recovery only; creation keeps the all-or-nothing self-check. An input that
@@ -81,13 +93,15 @@ export async function recoverExploratoryV3Kit({ provider, candidates, capsules, 
       check(signal);
       const { kind, reason } = classifyExploratoryV3Artifact({ bytes, signal });
       const digest = createHash('sha3-512').update(bytes).digest('hex');
-      let status = kind === 'sealed-capsule' ? 'opened' : reason ?? kind;
+      let status = kind === (transparent ? 'transparent-capsule' : 'sealed-capsule') ? 'opened' : reason ?? kind;
       if (status === 'opened' && seen.has(digest)) status = 'duplicate';
       let identity;
       if (status === 'opened') {
         try { identity = await open([bytes], async ([verified]) => innerCapsuleIdentity(verified)); } catch (error) {
-          if (error?.code !== V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT) throw error;
-          status = 'locked-or-corrupt';
+          if (signal?.aborted) throw error;
+          // A sealed carrier that does not open is one coarse class; a transparent one names its public failure.
+          if (transparent ? !error?.code : error?.code !== V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT) throw error;
+          status = transparent ? error.code : 'locked-or-corrupt';
         }
       }
       if (status === 'opened' && seenInner.has(identity)) status = 'duplicate';
@@ -97,8 +111,8 @@ export async function recoverExploratoryV3Kit({ provider, candidates, capsules, 
     if (usable.length === 0) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
   }
   const transactionalSpoolOperations = createExploratoryV3KitMemorySpool(provider);
-  const recoveryProviderPlan = createExploratoryV3RecoveryProviderPlan({ carrierKind: 'qvcs',
-    carrierOperations: provider.carrierOperations, payloadOperations: provider.payloadOperations,
+  const recoveryProviderPlan = createExploratoryV3RecoveryProviderPlan({ carrierKind: transparent ? 'qvct' : 'qvcs',
+    carrierOperations, payloadOperations: provider.payloadOperations,
     slotOperations: provider.slotOperations, transactionalSpoolOperations });
   return open(usable, async (verified) => {
     const stage10 = aggregateExploratoryV3RecoveryCapsules({ capsules: verified, recoveryIntent, signal });

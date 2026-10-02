@@ -3,8 +3,9 @@
 This experimental lane uses synthetic local data. It does not enable production,
 conforming bytes, released providers, or the main `qv` command. Initial creation
 supports one file of at most 65,536 bytes, with two shares and two fragments required
-out of three capsules, sealed either to one explicitly supplied owner ML-KEM-1024 key
-or to one distinct custodian key per capsule (see [Custody modes](#custody-modes)).
+out of three capsules, sealed either to one explicitly supplied owner ML-KEM-1024 key,
+to one distinct custodian key per capsule, or, as the explicit second choice, not sealed
+at all (see [Custody modes](#custody-modes)).
 
 ## What recovery depends on
 
@@ -73,6 +74,15 @@ opening key with its secret and reference are not. The mode is chosen explicitly
 | --- | --- | --- | --- |
 | Owner key | `create` | one key opens every capsule | Lost: every capsule is lost. Compromised: every capsule becomes readable at once |
 | Custodian keys | `create-custodian` | exactly one distinct key per capsule | Lost: one capsule. Compromised: one capsule; fewer than two capsules still reveal nothing |
+| Transparent | `create-transparent` | none | There is no key to lose or leak. Any two capsule files recover the archive, so protection is custody of the files alone |
+
+Transparent mode is a deliberate disclosure choice, not a fallback: each capsule is a public
+QVCT carrier of its inner capsule, so everything except the encrypted payload (the descriptors,
+share and fragment) is readable, and the archive commits the transparent audit profile. Fewer
+than two capsules still reveal nothing about the recovery secret, but nobody needs a key or a
+secret to combine two of them. It uses no public-key algorithm, so a failure of ML-KEM cannot
+affect it. Choose it only when the files are held by custodians you trust with exactly that, or
+when the aim is an auditable archive rather than a private one.
 
 In custodian mode each custodian runs `provision-key` on their own machine and keeps the
 protected key, its secret and its reference. They hand the creator only the **public**
@@ -173,7 +183,7 @@ A platform tuple is **qualified** (named in the single list in
 `src/core/cli/lib/v3-platform-tuples.js`), **unqualified** (macOS on arm64, another
 OS build) or **unsupported**. Only local APFS on macOS build 24G830, arm64, has
 filesystem execution evidence, so it is the one qualified tuple. `probe`,
-`provision-key`, `create`, `create-custodian` and `rotate` run only there and otherwise stop with
+`provision-key`, `create`, `create-custodian`, `create-transparent` and `rotate` run only there and otherwise stop with
 `unsupported-environment`, component `os-build`, naming the observed build.
 `recover`, `verify` and `inspect` also run on an unqualified macOS arm64 build, but
 only when that invocation's configuration contains
@@ -208,6 +218,7 @@ not rewrite directory permissions. Output files must not exist.
 | `provision-key` | yes | protected key, its public reference and its public key |
 | `create` | yes | three capsules, protected key, reference, two pins |
 | `create-custodian` | no | three capsules, two pins |
+| `create-transparent` | no | three transparent capsules, two pins |
 | `rotate` | yes, the old key's | one new capsule |
 | `verify` | yes, one per key | nothing |
 | `recover` | yes, one per key | one recovered file |
@@ -243,6 +254,14 @@ capsule back and requires a sealed capsule byte-identical to what it produced. T
 result reports `custodyMode: custodian-keys`, `reconstructionCheck` and `readback`;
 only a kit that passes all of it is complete.
 
+`create-transparent` fields: `source`, `capsuleDirectory`, `pinOutputs`,
+`acknowledgeIndependentRetention` and the optional `logicalName` and `mediaType` pair, as for
+`create`, and nothing else: there is no key, reference or secret. The creator needs no key to
+check its work, so it recovers from the capsules in memory before writing anything, reads each
+written file back (a transparent capsule, byte-identical), and then recovers from every pair of
+the written files and from all three. The result reports `custodyMode: transparent`,
+`disclosure: complete-inner-capsule-public` and `deliveryCheck`.
+
 `rotate` fields (a custodian moves their own capsule to a new key):
 
 - `capsule`: the capsule to rotate, read only; it stays valid until its owner discards it.
@@ -271,7 +290,9 @@ new key is already used by another capsule of the kit stays the operator's respo
   or, for custodian keys, two parallel lists of up to three paths (one entry per custodian
   present). Supply one secret per key on fd 3, each as 64 hexadecimal characters and one
   LF, in the order of the keys. A key that does not open fails the whole attempt, so retry
-  without it; the same key twice is refused.
+  without it; the same key twice is refused. For a transparent kit give empty lists
+  (`"keyBackup": []`, `"keyRef": []`): nothing is read from fd 3, and sealed capsules supplied
+  without a key are simply `locked-or-corrupt`.
 - `output`: one explicit new destination; authenticated entry names never select it.
 - `acknowledgeUnqualifiedEnvironment` (optional boolean, also accepted by `verify`
   and `inspect`): `true` to run on an unqualified build for this invocation only.
@@ -302,8 +323,10 @@ must produce the expected output digest. No alternate route is ever tried.
 | `format-invalid`, `unsupported`, `resource-limit` | its outer framing is not a usable sealed capsule |
 | `duplicate` | an earlier input already supplied this capsule (byte-identical, or the same authenticated capsule sealed again); counted once |
 | `unreadable` | the file could not be read |
+| `fixity-failed`, `format-invalid`, `context-mismatch` and the other public classes | a transparent capsule that does not verify; unlike a sealed one it needs no key, so its failure is named |
 
-A capsule that does not open contributes nothing and no longer blocks recovery
+A sealed and a transparent capsule are never recovered together: such a set is `input-unusable`
+for `capsules`. A capsule that does not open contributes nothing and no longer blocks recovery
 when two others open. This never lowers the threshold. Capsules that do open are
 never searched or dropped: any inconsistency among them still refuses the whole
 attempt, and a different capsule is never treated as a copy because it claims the
