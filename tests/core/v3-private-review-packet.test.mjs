@@ -24,6 +24,7 @@ import {
   verifyV3PrivateReviewPacketBytes,
 } from '../../scripts/lib/v3-private-review-packet.mjs';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
+import { hasV3PrivateHandoff, privateHandoff } from '../helpers/private-handoff.mjs';
 
 const MAGIC = Buffer.from('QV3PRP01', 'ascii');
 const HEADER_BYTES = 16;
@@ -106,11 +107,12 @@ let sourceBundle;
 let packet;
 
 test.before(async () => {
+  if (!hasV3PrivateHandoff()) return;
   sourceBundle = await buildV3PrivateReviewBundle({ includeFileBytes: true });
   packet = createV3PrivateReviewPacket(sourceBundle);
 });
 
-test('closed review bundle inventory includes live and M2 corpus executors', () => {
+test('closed review bundle inventory includes live and M2 corpus executors', privateHandoff, () => {
   for (const path of [
     'scripts/verify-v3-live-corpus.mjs',
     'scripts/generate-v3-m2-local-spool-kats.mjs',
@@ -128,7 +130,7 @@ test('closed review bundle inventory includes live and M2 corpus executors', () 
   );
 });
 
-test('private review packet is deterministic, content-addressed, and round-trips every verified byte', async () => {
+test('private review packet is deterministic, content-addressed, and round-trips every verified byte', privateHandoff, async () => {
   const second = createV3PrivateReviewPacket(sourceBundle);
   assert.deepEqual(second.bytes, packet.bytes);
   assert.deepEqual(second.packetIdentity, packet.packetIdentity);
@@ -147,7 +149,7 @@ test('private review packet is deterministic, content-addressed, and round-trips
   assert.equal(JSON.stringify(summary).includes('docs/internal/'), false);
 });
 
-test('authoritative packet verification requires and enforces an external content identity', () => {
+test('authoritative packet verification requires and enforces an external content identity', privateHandoff, () => {
   assert.throws(
     () => verifyV3PrivateReviewPacketBytes(packet.bytes),
     /requires an externally supplied packet digest or review revision/,
@@ -158,7 +160,7 @@ test('authoritative packet verification requires and enforces an external conten
   );
 });
 
-test('whole-packet identity is checked against one private snapshot of caller-owned bytes', () => {
+test('whole-packet identity is checked against one private snapshot of caller-owned bytes', privateHandoff, () => {
   const substituted = buildPayloadSubstitution();
   assert.equal(substituted.byteLength, packet.bytes.byteLength);
   verifyV3PrivateReviewPacketBytes(substituted, { expectedPacketDigestValue: digest(substituted) });
@@ -187,7 +189,7 @@ test('whole-packet identity is checked against one private snapshot of caller-ow
   }
 });
 
-test('file loader consumes one regular offline packet and rejects a symlink transport path', async () => {
+test('file loader consumes one regular offline packet and rejects a symlink transport path', privateHandoff, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'qv-v3-private-packet-'));
   try {
     const packetPath = join(directory, 'review.packet');
@@ -208,7 +210,7 @@ test('file loader consumes one regular offline packet and rejects a symlink tran
   }
 });
 
-test('live collection rejects escaping and symbolic-link path components', async () => {
+test('live collection rejects escaping and symbolic-link path components', privateHandoff, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'qv-v3-live-containment-'));
   try {
     const root = join(directory, 'root');
@@ -230,7 +232,7 @@ test('live collection rejects escaping and symbolic-link path components', async
   }
 });
 
-test('live collection revalidates traversed directories after every file has been read', async () => {
+test('live collection revalidates traversed directories after every file has been read', privateHandoff, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'qv-v3-live-directory-snapshot-'));
   const root = join(directory, 'root');
   await materializeSourceBundle(root);
@@ -256,7 +258,7 @@ test('live collection revalidates traversed directories after every file has bee
   }
 });
 
-test('live collection revalidates the closed script inventory after every file has been read', async () => {
+test('live collection revalidates the closed script inventory after every file has been read', privateHandoff, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'qv-v3-live-script-snapshot-'));
   const root = join(directory, 'root');
   await materializeSourceBundle(root);
@@ -282,7 +284,7 @@ test('live collection revalidates the closed script inventory after every file h
   }
 });
 
-test('script inventory rejects over-limit directories through its bounded traversal lane', async () => {
+test('script inventory rejects over-limit directories through its bounded traversal lane', privateHandoff, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'qv-v3-script-inventory-bound-'));
   try {
     const scripts = join(directory, 'scripts');
@@ -301,7 +303,9 @@ test('script inventory rejects over-limit directories through its bounded traver
 });
 
 test('recorded-ledger read remains root-contained after bundle generation', {
-  skip: process.platform === 'win32' ? 'renaming an open directory is not portable to Windows' : false,
+  skip: process.platform === 'win32'
+    ? 'renaming an open directory is not portable to Windows'
+    : (privateHandoff.skip ?? false),
 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'qv-v3-ledger-containment-'));
   const root = join(directory, 'root');
@@ -338,7 +342,7 @@ test('recorded-ledger read remains root-contained after bundle generation', {
   }
 });
 
-test('packet CLI writes exclusively and reports only aggregate identities', async () => {
+test('packet CLI writes exclusively and reports only aggregate identities', privateHandoff, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'qv-v3-private-packet-cli-'));
   try {
     const packetPath = join(directory, 'review.packet');
@@ -365,7 +369,7 @@ test('packet CLI writes exclusively and reports only aggregate identities', asyn
   }
 });
 
-test('packet rejects payload substitution, tampering, truncation, and trailing bytes', () => {
+test('packet rejects payload substitution, tampering, truncation, and trailing bytes', privateHandoff, () => {
   const { manifest, payload } = splitPacket(packet.bytes);
   const substitutedPayload = Buffer.from(payload);
   substitutedPayload[0] ^= 0x01;
@@ -386,7 +390,7 @@ test('packet rejects payload substitution, tampering, truncation, and trailing b
   );
 });
 
-test('packet rejects strict-JSON duplicate members and noncanonical manifest representations', () => {
+test('packet rejects strict-JSON duplicate members and noncanonical manifest representations', privateHandoff, () => {
   const { manifest, manifestBytes, payload } = splitPacket(packet.bytes);
   const duplicateManifest = Buffer.from(
     manifestBytes.toString('utf8').replace('{"canonicalization":', '{"format":"duplicate","canonicalization":'),
@@ -405,7 +409,7 @@ test('packet rejects strict-JSON duplicate members and noncanonical manifest rep
   );
 });
 
-test('packet rejects an omitted required file even if all attacker-controlled digests are recomputed', () => {
+test('packet rejects an omitted required file even if all attacker-controlled digests are recomputed', privateHandoff, () => {
   const { manifest, payload } = splitPacket(packet.bytes);
   const omittedIndex = manifest.entries.findIndex((entry) => entry.path === '.gitattributes');
   assert.notEqual(omittedIndex, -1);
@@ -419,7 +423,7 @@ test('packet rejects an omitted required file even if all attacker-controlled di
   );
 });
 
-test('packet rejects path escape, case-fold alias, Unicode, and non-file entry semantics', () => {
+test('packet rejects path escape, case-fold alias, Unicode, and non-file entry semantics', privateHandoff, () => {
   const mutations = [
     {
       error: /forbidden segment|not canonical/,
@@ -465,7 +469,7 @@ test('packet rejects path escape, case-fold alias, Unicode, and non-file entry s
   }
 });
 
-test('packet applies count, per-entry, total, and manifest resource bounds before payload use', () => {
+test('packet applies count, per-entry, total, and manifest resource bounds before payload use', privateHandoff, () => {
   {
     const { manifest, payload } = splitPacket(packet.bytes);
     manifest.entries = Array.from({ length: V3_PRIVATE_REVIEW_MAX_FILES + 1 }, (_, index) => ({

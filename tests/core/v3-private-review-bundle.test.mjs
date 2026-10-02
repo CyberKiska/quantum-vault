@@ -7,8 +7,9 @@ import {
   summarizeV3PrivateReviewBundle,
   verifyRecordedV3PrivateReviewBundle,
 } from '../../scripts/build-v3-private-review-bundle.mjs';
+import { privateHandoff } from '../helpers/private-handoff.mjs';
 
-test('private review bundle is deterministic and binds gate-defining sources', async () => {
+test('private review bundle is deterministic and binds gate-defining sources', privateHandoff, async () => {
   const first = await buildV3PrivateReviewBundle();
   const second = await buildV3PrivateReviewBundle();
   assert.deepEqual(second.reviewRevision, first.reviewRevision);
@@ -43,7 +44,7 @@ test('approval evidence is pruned as an excluded subtree, not parsed as review-s
   assert.equal(isExcludedV3PrivateReviewBundlePath('docs/internal/rework-v3/approval-evidence-sibling/owner.qsig'), false);
 });
 
-test('exact-snapshot mode returns the same bytes that its manifest hashes', async () => {
+test('exact-snapshot mode returns the same bytes that its manifest hashes', privateHandoff, async () => {
   const bundle = await buildV3PrivateReviewBundle({ includeFileBytes: true });
   for (const entry of bundle.manifest.files) {
     const bytes = bundle.fileBytesByPath[entry.path];
@@ -53,7 +54,7 @@ test('exact-snapshot mode returns the same bytes that its manifest hashes', asyn
   }
 });
 
-test('default-safe bundle summary does not disclose private paths or per-file digests', async () => {
+test('default-safe bundle summary does not disclose private paths or per-file digests', privateHandoff, async () => {
   const bundle = await buildV3PrivateReviewBundle();
   const summary = summarizeV3PrivateReviewBundle(bundle);
   assert.deepEqual(Object.keys(summary).sort(), [
@@ -73,7 +74,7 @@ test('default-safe bundle summary does not disclose private paths or per-file di
   assert.equal(serialized.includes('sha3_512'), false);
 });
 
-test('recorded review revision remains fail-closed until an exact reviewed bundle is recorded', async () => {
+test('recorded review revision remains fail-closed until an exact reviewed bundle is recorded', privateHandoff, async () => {
   await assert.rejects(
     () => verifyRecordedV3PrivateReviewBundle(),
     /recorded private review revision does not match current bundle/,

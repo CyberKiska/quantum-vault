@@ -42,6 +42,7 @@ import {
 import { buildV3GroundworkBaselineRecord } from '../../scripts/lib/v3-groundwork-baseline.mjs';
 import { buildV3PrivateReviewBundle } from '../../scripts/build-v3-private-review-bundle.mjs';
 import { createV3PrivateReviewPacket } from '../../scripts/lib/v3-private-review-packet.mjs';
+import { privateHandoff } from '../helpers/private-handoff.mjs';
 
 function clone(value) {
   return structuredClone(value);
@@ -501,7 +502,7 @@ function makeReady(inputs) {
   return ready;
 }
 
-test('live G0 readiness result is consistent with the declared review phase', async () => {
+test('live G0 readiness result is consistent with the declared review phase', privateHandoff, async () => {
   const { phase } = JSON.parse(await readFile('docs/schema/v3/registry/review-phase.json', 'utf8'));
   const report = await runV3G0ReadinessCheck();
   assert.equal(report.gate, 'G0');
@@ -531,7 +532,7 @@ test('live G0 readiness result is consistent with the declared review phase', as
   }
 });
 
-test('G0 remains fail-closed after structural completion until every unavailable gate mechanism exists', async () => {
+test('G0 remains fail-closed after structural completion until every unavailable gate mechanism exists', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   const report = evaluateV3G0Readiness(inputs);
   assert.deepEqual(report.blockers.map((blocker) => blocker.code), [
@@ -543,7 +544,7 @@ test('G0 remains fail-closed after structural completion until every unavailable
   assert.equal(report.result, 'blocked');
 });
 
-test('closed proposed-disabled provider semantics do not create a G0 semantic-contract blocker', async () => {
+test('closed proposed-disabled provider semantics do not create a G0 semantic-contract blocker', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   const report = evaluateV3G0Readiness(inputs);
   const blocker = report.blockers.find((entry) => entry.code === 'G0_PROVIDER_CONTRACT_INVALID');
@@ -551,7 +552,7 @@ test('closed proposed-disabled provider semantics do not create a G0 semantic-co
   assert.equal(report.result, 'blocked');
 });
 
-test('approval receipts cannot substitute for successful recomputable preauthorization', async () => {
+test('approval receipts cannot substitute for successful recomputable preauthorization', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.reviewDispositions.decisionDispositions[0].implementationPrincipal = null;
   const recomputed = recomputeV3G0Readiness(inputs);
@@ -567,7 +568,7 @@ test('approval receipts cannot substitute for successful recomputable preauthori
   ));
 });
 
-test('G0 readiness rejects a closed finding whose required evidence is not in the reviewed bundle', async () => {
+test('G0 readiness rejects a closed finding whose required evidence is not in the reviewed bundle', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.reviewDispositions.findings.find((entry) => entry.id === 'F-M0-002')
     .dispositionEvidence[0].evidenceSha3_512 = '4'.repeat(128);
@@ -578,7 +579,7 @@ test('G0 readiness rejects a closed finding whose required evidence is not in th
   ]);
 });
 
-test('G0 authorization verification rejects names without pinned cryptographic inputs', async () => {
+test('G0 authorization verification rejects names without pinned cryptographic inputs', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.approvalVerification = {
     authorityInputSha3_512: null,
@@ -595,7 +596,7 @@ test('G0 authorization verification rejects names without pinned cryptographic i
   }), null);
 });
 
-test('G0 approval verification rejects envelope replay across roles', async () => {
+test('G0 approval verification rejects envelope replay across roles', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   assert(tryVerifyV3G0PinnedAuthorizationInputs({
     expectedTransitionContext: fixtureTransitionContext(inputs),
@@ -612,7 +613,7 @@ test('G0 approval verification rejects envelope replay across roles', async () =
   }), null);
 });
 
-test('G0 approval verification rejects shape extension and envelope path substitution', async () => {
+test('G0 approval verification rejects shape extension and envelope path substitution', privateHandoff, async () => {
   const extended = makeReady(await loadV3G0ReadinessInputs());
   extended.reviewDispositions.gateSignoffs[0].approvalEvidence[0].unreviewedClaim = true;
   assert.equal(tryVerifyV3G0PinnedAuthorizationInputs({
@@ -631,7 +632,7 @@ test('G0 approval verification rejects shape extension and envelope path substit
   }), null);
 });
 
-test('G0 readiness requires an exact closed SHA3-512 private review revision binding', async () => {
+test('G0 readiness requires an exact closed SHA3-512 private review revision binding', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.reviewDispositions.reviewRevision.digestValue = 'AB'.repeat(64);
   inputs.reviewDispositions.reviewRevision.mutableBranch = 'reworkV3';
@@ -642,7 +643,7 @@ test('G0 readiness requires an exact closed SHA3-512 private review revision bin
   );
 });
 
-test('G0 readiness aggregates independent failures instead of stopping at the first one', async () => {
+test('G0 readiness aggregates independent failures instead of stopping at the first one', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.adrCompleteness.records[0].sourceStatus = 'proposed';
   inputs.internalAdrRecords[0].sourceStatus = 'proposed';
@@ -664,7 +665,7 @@ test('G0 readiness aggregates independent failures instead of stopping at the fi
   ]);
 });
 
-test('G0 readiness composes exact browser and resource groundwork contracts', async () => {
+test('G0 readiness composes exact browser and resource groundwork contracts', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.browserPlan.claimLimits[0] = 'this plan qualifies every browser tuple';
   inputs.resourcePlan.claimLimits[0] = 'fixture sizes are accepted release maxima';
@@ -675,7 +676,7 @@ test('G0 readiness composes exact browser and resource groundwork contracts', as
   ]);
 });
 
-test('G0 readiness rejects unresolved preimage sources and tampered KAT bytes', async () => {
+test('G0 readiness rejects unresolved preimage sources and tampered KAT bytes', privateHandoff, async () => {
   const unresolved = makeReady(await loadV3G0ReadinessInputs());
   unresolved.preimages.entries.find((entry) => entry.id === 'stateId').fields[0]
     .source.schemaBundlePath = 'docs/schema/v3/preimage-sources/not-present.schema.json';
@@ -689,7 +690,7 @@ test('G0 readiness rejects unresolved preimage sources and tampered KAT bytes', 
   assert.deepEqual(implementedBlockerCodes(report), ['G0_PREIMAGE_VECTORS_INCOMPLETE']);
 });
 
-test('G0 readiness fails closed on duplicate decision and active-preimage records', async () => {
+test('G0 readiness fails closed on duplicate decision and active-preimage records', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.reviewDispositions.decisionDispositions.push(clone(inputs.reviewDispositions.decisionDispositions[0]));
   inputs.preimages.entries.push(clone(inputs.preimages.entries.find((entry) => entry.id === 'stateId')));
@@ -702,7 +703,7 @@ test('G0 readiness fails closed on duplicate decision and active-preimage record
   ]);
 });
 
-test('G0 readiness cannot be bypassed by deleting an ADR, finding, or incomplete preimage', async () => {
+test('G0 readiness cannot be bypassed by deleting an ADR, finding, or incomplete preimage', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   delete inputs.dependencies.records['015'];
   inputs.reviewDispositions.findings = inputs.reviewDispositions.findings.filter((finding) => finding.id !== 'F-M0-003');
@@ -720,7 +721,7 @@ test('G0 readiness cannot be bypassed by deleting an ADR, finding, or incomplete
   ]);
 });
 
-test('G0 readiness cannot be bypassed by deleting or weakening a release-evidence identity role', async () => {
+test('G0 readiness cannot be bypassed by deleting or weakening a release-evidence identity role', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.objectTypes.objectTypes.find(
     (entry) => entry.id === 'implementation-manifest',
@@ -739,7 +740,7 @@ test('G0 readiness cannot be bypassed by deleting or weakening a release-evidenc
   );
 });
 
-test('G0 readiness rejects a complete-looking evidence graph with hidden local reference semantics', async () => {
+test('G0 readiness rejects a complete-looking evidence graph with hidden local reference semantics', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   const schema = inputs.releaseEvidenceSchemas['test-evidence.schema.json'];
   schema.$defs = {
@@ -751,7 +752,7 @@ test('G0 readiness rejects a complete-looking evidence graph with hidden local r
     && blocker.subjects.some((subject) => subject.includes('authoritative JCS SHA3-512 digest mismatch'))));
 });
 
-test('G0 readiness rejects risk acceptance where a finding forbids it', async () => {
+test('G0 readiness rejects risk acceptance where a finding forbids it', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   const finding = inputs.reviewDispositions.findings.find((entry) => entry.gates.includes('G0'));
   finding.status = 'risk-accepted-with-narrowed-claim';
@@ -761,7 +762,7 @@ test('G0 readiness rejects risk acceptance where a finding forbids it', async ()
   assert.deepEqual(implementedBlockerCodes(report), ['G0_FINDINGS_NOT_DISPOSITIONED']);
 });
 
-test('G0 readiness rejects a disposition that weakens its immutable finding definition', async () => {
+test('G0 readiness rejects a disposition that weakens its immutable finding definition', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.reviewDispositions.findings.find((entry) => entry.id === 'F-M0-003').severity = 'advisory';
   const report = evaluateV3G0Readiness(inputs);
@@ -770,7 +771,7 @@ test('G0 readiness rejects a disposition that weakens its immutable finding defi
   ]);
 });
 
-test('G0 readiness rejects review by the decision owner or implementation principal and contradictory flags', async () => {
+test('G0 readiness rejects review by the decision owner or implementation principal and contradictory flags', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   const disposition = inputs.reviewDispositions.decisionDispositions[0];
   disposition.independentReviewers = [disposition.implementationPrincipal];
@@ -786,7 +787,7 @@ test('G0 readiness rejects review by the decision owner or implementation princi
   ]);
 });
 
-test('G0 readiness conditionally rejects implementation-principal source/disposition mismatch', async () => {
+test('G0 readiness conditionally rejects implementation-principal source/disposition mismatch', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.internalAdrRecords[0].sourceHeaders.implementationPrincipal = 'principal:substituted-implementer';
   const report = evaluateV3G0Readiness(inputs);
@@ -795,7 +796,7 @@ test('G0 readiness conditionally rejects implementation-principal source/disposi
   ]);
 });
 
-test('G0 readiness rejects accepted ledger facts that do not match the private ADR sources', async () => {
+test('G0 readiness rejects accepted ledger facts that do not match the private ADR sources', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.internalAdrRecords[0].sourceStatus = 'proposed';
   const report = evaluateV3G0Readiness(inputs);
@@ -804,7 +805,7 @@ test('G0 readiness rejects accepted ledger facts that do not match the private A
   ]);
 });
 
-test('G0 readiness rejects proposed top-level registries despite accepted-looking records', async () => {
+test('G0 readiness rejects proposed top-level registries despite accepted-looking records', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.adrCompleteness.status = 'proposed-incomplete';
   inputs.releaseEvidenceRegistry.status = 'proposed-disabled';
@@ -815,7 +816,7 @@ test('G0 readiness rejects proposed top-level registries despite accepted-lookin
   assert(report.blockers.some((blocker) => blocker.code === 'G0_RELEASE_EVIDENCE_GRAPH_INCOMPLETE'));
 });
 
-test('preauthorization binds every non-authorization later-gate semantic', async () => {
+test('preauthorization binds every non-authorization later-gate semantic', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   const before = evaluateV3G0PreauthorizationReadiness(inputs);
   inputs.reviewDispositions.gateSignoffs = inputs.reviewDispositions.gateSignoffs
@@ -829,7 +830,7 @@ test('preauthorization binds every non-authorization later-gate semantic', async
   );
 });
 
-test('preauthorization rejects review-phase byte divergence and non-review substitution', async () => {
+test('preauthorization rejects review-phase byte divergence and non-review substitution', privateHandoff, async () => {
   const divergent = makeReady(await loadV3G0ReadinessInputs());
   const acceptedDigest = digestV3G0PreauthorizationReadinessReport(
     evaluateV3G0PreauthorizationReadiness(divergent),
@@ -995,7 +996,7 @@ async function writePrivateReviewPacketFixture() {
   return { directory, packet, path };
 }
 
-test('digest-pinned private packet clears only implemented offline mechanism blockers', async () => {
+test('digest-pinned private packet clears only implemented offline mechanism blockers', privateHandoff, async () => {
   const { packet, path } = await writePrivateReviewPacketFixture();
   const inputs = await loadV3G0ReadinessInputs({
     reviewPacketPath: path,
@@ -1019,7 +1020,7 @@ test('digest-pinned private packet clears only implemented offline mechanism blo
   ]) assert(codes.has(unresolved), `${unresolved} was incorrectly cleared`);
 });
 
-test('private packet lane rejects digest substitution and payload tampering', async () => {
+test('private packet lane rejects digest substitution and payload tampering', privateHandoff, async () => {
   const { directory, packet, path } = await writePrivateReviewPacketFixture();
   await assert.rejects(
     loadV3G0ReadinessInputs({
@@ -1041,7 +1042,7 @@ test('private packet lane rejects digest substitution and payload tampering', as
   );
 });
 
-test('private packet lane requires the exact phase-referenced baseline record', async () => {
+test('private packet lane requires the exact phase-referenced baseline record', privateHandoff, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'qv-g0-review-packet-missing-baseline-'));
   const bundle = await buildV3PrivateReviewBundle({ includeFileBytes: true });
   const phasePath = 'docs/schema/v3/registry/review-phase.json';
@@ -1065,7 +1066,7 @@ test('private packet lane requires the exact phase-referenced baseline record', 
   );
 });
 
-test('G0 approval lane rejects a cryptographically obsolete v1 policy shape', async () => {
+test('G0 approval lane rejects a cryptographically obsolete v1 policy shape', privateHandoff, async () => {
   const inputs = makeReady(await loadV3G0ReadinessInputs());
   inputs.approvalVerification.policy.format = 'quantum-vault-v3-g0-authority-policy/v1';
   inputs.approvalVerification.policy.profile = 'QV-G0-LOCAL-AUTHORITY-POLICY-v1';

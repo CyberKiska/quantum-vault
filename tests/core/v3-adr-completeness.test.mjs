@@ -9,6 +9,7 @@ import {
   verifyV3AdrProgress,
   verifyV3AdrCompleteness,
 } from '../../scripts/verify-v3-adr-completeness.mjs';
+import { privateHandoff } from '../helpers/private-handoff.mjs';
 
 async function loadInputs() {
   const directory = 'docs/schema/v3/registry';
@@ -117,7 +118,7 @@ test('ADR completeness verification requires rationale for every non-applicable 
   );
 });
 
-test('ADR applicability is derived from the private source and cannot be weakened in the ledger', async () => {
+test('ADR applicability is derived from the private source and cannot be weakened in the ledger', privateHandoff, async () => {
   const inputs = await loadInputs();
   inputs.internalRecords = await scanInternalAdrDirectory('docs/internal/rework-v3/decisions');
   inputs.ledger.records[1].grammarPreimageApplicable = false;
@@ -125,7 +126,7 @@ test('ADR applicability is derived from the private source and cannot be weakene
   assert.throws(() => verifyV3AdrCompleteness(inputs), /private ADR sources differ/);
 });
 
-test('an applicable ADR cannot self-exempt its grammar lane with generic prose', async () => {
+test('an applicable ADR cannot self-exempt its grammar lane with generic prose', privateHandoff, async () => {
   const markdown = (await readFile('docs/internal/rework-v3/decisions/001-digest-profile.md', 'utf8'))
     .replace(
       'Grammar/preimage applicability: applicable',
@@ -137,7 +138,7 @@ test('an applicable ADR cannot self-exempt its grammar lane with generic prose',
   );
 });
 
-test('a verifier-classified non-applicable ADR cannot weaken its exact rationale', async () => {
+test('a verifier-classified non-applicable ADR cannot weaken its exact rationale', privateHandoff, async () => {
   const markdown = (await readFile('docs/internal/rework-v3/decisions/012-transaction-and-secret-release.md', 'utf8'))
     .replace(
       /Grammar\/preimage applicability: not-applicable — .+/,
@@ -149,7 +150,7 @@ test('a verifier-classified non-applicable ADR cannot weaken its exact rationale
   );
 });
 
-test('ADR progress validation permits one consistently accepted layer record', async () => {
+test('ADR progress validation permits one consistently accepted layer record', privateHandoff, async () => {
   const inputs = await loadInputs();
   inputs.internalRecords = await scanInternalAdrDirectory('docs/internal/rework-v3/decisions');
   inputs.ledger.status = 'g0-review-in-progress';
@@ -179,7 +180,7 @@ test('ADR progress validation permits one consistently accepted layer record', a
   });
 });
 
-test('accepted ADRs require an exact canonical implementation principal distinct from reviewers', async () => {
+test('accepted ADRs require an exact canonical implementation principal distinct from reviewers', privateHandoff, async () => {
   const inputs = await loadInputs();
   inputs.internalRecords = await scanInternalAdrDirectory('docs/internal/rework-v3/decisions');
   inputs.ledger.status = 'g0-review-in-progress';

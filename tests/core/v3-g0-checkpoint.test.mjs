@@ -29,6 +29,7 @@ import {
 import {
   captureV3G0ReadinessEvidenceFromRawOptions,
 } from '../../scripts/verify-v3-g0-readiness.mjs';
+import { privateHandoff } from '../helpers/private-handoff.mjs';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -304,7 +305,7 @@ test('content-addressed checkpoint subject rejects unauthenticated edits', async
   );
 });
 
-test('current branch is substantively blocked and cannot produce a checkpoint', async () => {
+test('current branch is substantively blocked and cannot produce a checkpoint', privateHandoff, async () => {
   const { inputs, recomputed } = await captureV3G0ReadinessEvidenceFromRawOptions({
     rootDir: ROOT_DIR,
   });
