@@ -11,15 +11,17 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 
 import { V3_M2_IMPLEMENTATION_PROFILE } from '../../src/core/crypto/v3/m2/implementation-profile.js';
 import {
+  assertV3M2CompanionClean,
   buildV3M2CompletionPlan,
   assertV3M2SourceUnchanged,
   executeV3M2CompletionPlan,
+  snapshotV3M2Source,
   verifyV3M2CompletionState,
 } from '../../scripts/verify-v3-m2-complete.mjs';
 import {
@@ -55,6 +57,40 @@ function request(mutator = () => {}) {
   const value = structuredClone(base);
   mutator(value);
   return value;
+}
+
+const execFileAsync = promisify(execFile);
+const GIT_ENVIRONMENT = Object.freeze({
+  ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+});
+
+// A minimal companion that satisfies the resolver, the offline-source scan and
+// the toolchain pin; `git` makes it a clean committed checkout.
+async function createSyntheticCompanion(sandbox, { git = false, channel = '1.98.0' } = {}) {
+  const companion = join(sandbox, 'companion');
+  await Promise.all(['tests', 'src/v3/m2', 'src/v3/qenc'].map((path) => mkdir(
+    join(companion, 'crates/qvault-core', path), { recursive: true },
+  )));
+  await Promise.all([
+    writeFile(join(companion, 'Cargo.toml'), '[workspace]\n'),
+    writeFile(join(companion, 'Cargo.lock'), ''),
+    writeFile(join(companion, 'rust-toolchain.toml'), `[toolchain]\nchannel = "${channel}"\n`),
+    writeFile(join(companion, 'crates/qvault-core/tests/v3_m2_maximum_recovery.rs'), '// synthetic\n'),
+    writeFile(join(companion, 'crates/qvault-core/src/v3/m2/.keep'), ''),
+    writeFile(join(companion, 'crates/qvault-core/src/v3/qenc/.keep'), ''),
+  ]);
+  if (git) {
+    for (const args of [['init', '-q'], ['add', '-A'],
+      ['-c', 'user.name=qv', '-c', 'user.email=qv@example.invalid', 'commit', '-q', '-m', 'synthetic']]) {
+      await execFileAsync('git', args, { cwd: companion, env: GIT_ENVIRONMENT });
+    }
+  }
+  return companion;
+}
+
+async function runScript(script, environment, extra = []) {
+  return execFileAsync(process.execPath, [script, ...extra], { env: environment })
+    .then(() => assert.fail(`${script} was accepted`), (error) => error);
 }
 
 test('M2 technical completion state stays exploratory-disabled and offline', () => {
@@ -119,7 +155,13 @@ test('completion execution records actual commands and aborts on failure or canc
 });
 
 test('M2 completion command plan is closed, offline for Cargo, and physically measures the advertised maximum', async () => {
-  const plan = await buildV3M2CompletionPlan();
+  const sandbox = await mkdtemp(join(await realpath(tmpdir()), 'qv-m2-plan-'));
+  let plan;
+  let companion;
+  try {
+    companion = await createSyntheticCompanion(sandbox, { git: true });
+    plan = await buildV3M2CompletionPlan(companion);
+  } finally { await rm(sandbox, { force: true, recursive: true }); }
   assert.ok(plan.length >= 15);
   assert.equal(new Set(plan.map(({ id }) => id)).size, plan.length);
   assert.equal(plan.some(({ id }) => id === 'js:m2-qenc-tests'), true);
@@ -134,6 +176,7 @@ test('M2 completion command plan is closed, offline for Cargo, and physically me
   assert.equal(cargoSteps.length, 4);
   assert.equal(plan.some(({ command }) => command === 'cargo'), false);
   for (const step of cargoSteps) {
+    assert.equal(step.cwd, companion);
     assert.deepEqual([step.args[0], step.args[2]], ['run', 'cargo']);
     assert.match(step.args[1], /^\d+\.\d+\.\d+$/);
     if (step.args[3] !== 'fmt') assert.ok(step.args.includes('--offline'));
@@ -381,6 +424,14 @@ test('Rust maximum preflight rejects symlinked companion and target paths', {
   skip: process.platform === 'win32',
 }, async () => {
   await assert.rejects(resolveV3M2RustCompanionRoot('relative'), /must be absolute/);
+  await assert.rejects(resolveV3M2RustCompanionRoot(''), /QV_M2_RUST_ROOT must name the Rust companion/);
+  const configured = process.env.QV_M2_RUST_ROOT;
+  delete process.env.QV_M2_RUST_ROOT;
+  try {
+    await assert.rejects(resolveV3M2RustCompanionRoot(), /QV_M2_RUST_ROOT must name the Rust companion/);
+  } finally {
+    if (configured !== undefined) process.env.QV_M2_RUST_ROOT = configured;
+  }
   const temporaryBase = await realpath(tmpdir());
   const root = await mkdtemp(join(temporaryBase, 'qv-m2-rust-root-preflight-'));
   const alias = `${root}-link`;
@@ -504,31 +555,19 @@ test('Rust toolchain verification runs the pinned release through rustup and nam
 test('M2 gate and Rust maximum wrapper refuse a mismatched toolchain before any Rust build', {
   skip: process.platform === 'win32' || !currentRuntimeQualified,
 }, async () => {
-  const base = await realpath(tmpdir());
-  const sandbox = await mkdtemp(join(base, 'qv-m2-toolchain-refusal-'));
-  const companion = join(sandbox, 'companion');
+  const sandbox = await mkdtemp(join(await realpath(tmpdir()), 'qv-m2-toolchain-refusal-'));
   const bin = join(sandbox, 'bin');
   const log = join(sandbox, 'rustup.log');
   try {
-    await Promise.all([
-      mkdir(join(companion, 'crates/qvault-core/tests'), { recursive: true }),
-      mkdir(join(companion, 'crates/qvault-core/src/v3/m2'), { recursive: true }),
-      mkdir(join(companion, 'crates/qvault-core/src/v3/qenc'), { recursive: true }),
-      mkdir(bin),
-    ]);
-    await Promise.all([
-      writeFile(join(companion, 'Cargo.toml'), '[workspace]\n'),
-      writeFile(join(companion, 'Cargo.lock'), ''),
-      writeFile(join(companion, 'rust-toolchain.toml'), '[toolchain]\nchannel = "1.98.0"\n'),
-      writeFile(join(companion, 'crates/qvault-core/tests/v3_m2_maximum_recovery.rs'), '// synthetic\n'),
-      writeFile(join(bin, 'rustup'), `#!/bin/sh
+    const companion = await createSyntheticCompanion(sandbox, { git: true });
+    await mkdir(bin);
+    await writeFile(join(bin, 'rustup'), `#!/bin/sh
 printf '%s\\n' "$*" >> '${log}'
 case "$3" in
   rustc) printf 'rustc 1.98.1 (aaaaaaaaa 2026-08-20)\\nrelease: 1.98.1\\n' ;;
   cargo) printf 'cargo 1.98.1 (bbbbbbbbb 2026-08-05)\\nrelease: 1.98.1\\n' ;;
 esac
-`),
-    ]);
+`);
     await chmod(join(bin, 'rustup'), 0o700);
     const environment = {
       ...process.env,
@@ -536,8 +575,7 @@ esac
       QV_M2_RUST_ROOT: companion,
     };
     for (const script of ['scripts/verify-v3-m2-complete.mjs', 'scripts/verify-v3-m2-rust-maximum.mjs']) {
-      const failure = await promisify(execFile)(process.execPath, [script], { env: environment })
-        .then(() => assert.fail(`${script} accepted a mismatched toolchain`), (error) => error);
+      const failure = await runScript(script, environment);
       assert.equal(failure.code, 1);
       assert.match(failure.stderr, /rustc reports 1\.98\.1 but rust-toolchain\.toml pins 1\.98\.0/);
       assert.doesNotMatch(failure.stdout, /M2 gate:/);
@@ -545,5 +583,69 @@ esac
     const invocations = (await readFile(log, 'utf8')).trim().split('\n');
     assert.ok(invocations.length > 0 && invocations.every((line) => line === 'run 1.98.0 rustc -vV'),
       'only the version probe may run before the refusal');
+  } finally { await rm(sandbox, { force: true, recursive: true }); }
+});
+
+test('M2 gate and Rust maximum wrapper require an explicit canonical companion root', {
+  skip: process.platform === 'win32' || !currentRuntimeQualified,
+}, async () => {
+  const sandbox = await mkdtemp(join(await realpath(tmpdir()), 'qv-m2-root-refusal-'));
+  try {
+    const companion = await createSyntheticCompanion(sandbox, { git: true });
+    const alias = join(sandbox, 'alias');
+    await symlink(companion, alias, 'dir');
+    const withoutRoot = { ...process.env };
+    delete withoutRoot.QV_M2_RUST_ROOT;
+    for (const [root, pattern] of [
+      [undefined, /QV_M2_RUST_ROOT must name the Rust companion/],
+      ['relative/qv-cli', /must be absolute/],
+      [alias, /non-symbolic directory/],
+    ]) {
+      const environment = root === undefined ? withoutRoot : { ...withoutRoot, QV_M2_RUST_ROOT: root };
+      for (const [script, extra] of [
+        ['scripts/verify-v3-m2-complete.mjs', []],
+        ['scripts/verify-v3-m2-complete.mjs', ['--plan']],
+        ['scripts/verify-v3-m2-rust-maximum.mjs', []],
+      ]) {
+        const failure = await runScript(script, environment, extra);
+        assert.equal(failure.code, 1);
+        assert.match(failure.stderr, pattern);
+        assert.equal(failure.stderr.includes(dirname(process.cwd())), false);
+        assert.doesNotMatch(failure.stdout, /M2 gate:/);
+      }
+    }
+  } finally { await rm(sandbox, { force: true, recursive: true }); }
+});
+
+test('M2 completion refuses a companion with uncommitted changes before any step', {
+  skip: process.platform === 'win32' || !currentRuntimeQualified,
+}, async () => {
+  const sandbox = await mkdtemp(join(await realpath(tmpdir()), 'qv-m2-dirty-refusal-'));
+  const bin = join(sandbox, 'bin');
+  const log = join(sandbox, 'rustup.log');
+  try {
+    const companion = await createSyntheticCompanion(sandbox, { git: true });
+    const cleanliness = async () => assertV3M2CompanionClean(await snapshotV3M2Source(companion));
+    await cleanliness();
+    await mkdir(bin);
+    await writeFile(join(bin, 'rustup'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n`);
+    await chmod(join(bin, 'rustup'), 0o700);
+    const environment = {
+      ...process.env, PATH: `${bin}:${process.env.PATH}`, QV_M2_RUST_ROOT: companion,
+    };
+    for (const [change, restore] of [
+      [() => writeFile(join(companion, 'extra.rs'), '// new\n'), () => rm(join(companion, 'extra.rs'))],
+      [() => writeFile(join(companion, 'Cargo.lock'), '# changed\n'), () => writeFile(join(companion, 'Cargo.lock'), '')],
+    ]) {
+      await change();
+      await assert.rejects(cleanliness(), /1 uncommitted change\(s\); completion evidence must name a clean revision/);
+      const failure = await runScript('scripts/verify-v3-m2-complete.mjs', environment);
+      assert.equal(failure.code, 1);
+      assert.match(failure.stderr, /uncommitted change/);
+      assert.doesNotMatch(failure.stdout, /M2 gate:/);
+      await restore();
+      await cleanliness();
+    }
+    await assert.rejects(readFile(log), { code: 'ENOENT' }, 'no toolchain probe may precede the refusal');
   } finally { await rm(sandbox, { force: true, recursive: true }); }
 });

@@ -10,6 +10,7 @@ import { readJsonStrict } from './lib/strict-json.mjs';
 import { assertV3M2QualifiedFixtureRuntime } from './lib/v3-m2-qualified-runtime.mjs';
 import {
   readV3M2RustToolchainPin,
+  resolveV3M2RustCompanionRoot,
   runBoundedProcess,
   v3M2RustToolchainInvocation,
   verifyV3M2RustToolchain,
@@ -188,13 +189,6 @@ async function discoverJavaScriptTests() {
   return [...core.sort(), ...cli];
 }
 
-function companionRoot() {
-  const configured = process.env.QV_M2_RUST_ROOT;
-  const candidate = configured ?? resolve(root, '..', '..', 'qv-cli');
-  assert(isAbsolute(candidate), 'QV_M2_RUST_ROOT must be absolute');
-  return resolve(candidate);
-}
-
 async function runCommand({ args, command, cwd, env = {}, signal }, cargoTarget) {
   const environment = { ...process.env, ...env };
   // Never share Cargo artifacts between companion checkouts. The maximum
@@ -252,6 +246,13 @@ export async function snapshotV3M2Source(repositoryRoot, signal) {
   });
 }
 
+// Evidence must name a revision; a dirty companion names none.
+export function assertV3M2CompanionClean(snapshot) {
+  const changed = snapshot.dirtyFiles.split('\n').filter(Boolean).length;
+  assert(changed === 0,
+    `Rust companion has ${changed} uncommitted change(s); completion evidence must name a clean revision`);
+}
+
 export function assertV3M2SourceUnchanged(before, after) {
   assert(JSON.stringify(before) === JSON.stringify(after),
     'M2 sources changed during execution; completion evidence is invalid');
@@ -275,10 +276,8 @@ export async function executeV3M2CompletionPlan(plan, { signal, cargoTarget }) {
   return completed;
 }
 
-export async function buildV3M2CompletionPlan() {
-  const rustRoot = companionRoot();
-  await regularFile(resolve(rustRoot, 'Cargo.toml'), 'Rust companion Cargo.toml');
-  await regularFile(resolve(rustRoot, 'Cargo.lock'), 'Rust companion Cargo.lock');
+export async function buildV3M2CompletionPlan(configuredRoot = process.env.QV_M2_RUST_ROOT) {
+  const rustRoot = await resolveV3M2RustCompanionRoot(configuredRoot);
   const pin = await readV3M2RustToolchainPin(rustRoot);
   const rustStep = (id, args, env) => Object.freeze({
     ...v3M2RustToolchainInvocation(pin, 'cargo', args),
@@ -343,8 +342,9 @@ async function main() {
   assert(arguments_.length <= 1 && arguments_.every((value) => value === '--plan'),
     'usage: node scripts/verify-v3-m2-complete.mjs [--plan]');
   const summary = verifyV3M2CompletionState(await loadState());
-  await assertOfflineM2Source(companionRoot());
-  const plan = await buildV3M2CompletionPlan();
+  const rustRoot = await resolveV3M2RustCompanionRoot();
+  await assertOfflineM2Source(rustRoot);
+  const plan = await buildV3M2CompletionPlan(rustRoot);
   if (arguments_[0] === '--plan') {
     process.stdout.write(`${JSON.stringify({
       ...summary,
@@ -360,16 +360,17 @@ async function main() {
   process.once('SIGTERM', cancel);
   let temporaryRoot;
   try {
-    const roots = [root, companionRoot()];
+    const roots = [root, rustRoot];
     const snapshot = () => Promise.all(roots.map((path) =>
       snapshotV3M2Source(path, cancellation.signal)));
+    const sources = await snapshot();
+    assertV3M2CompanionClean(sources[1]);
     // Refuse a toolchain other than the companion's pin before any step runs.
-    const pin = await readV3M2RustToolchainPin(roots[1]);
+    const pin = await readV3M2RustToolchainPin(rustRoot);
     const rustToolchain = () => verifyV3M2RustToolchain({
-      companionRoot: roots[1], pin, signal: cancellation.signal,
+      companionRoot: rustRoot, pin, signal: cancellation.signal,
     });
     const toolchain = await rustToolchain();
-    const sources = await snapshot();
     temporaryRoot = await mkdtemp(resolve(tmpdir(), 'qv-m2-completion-'));
     const completed = await executeV3M2CompletionPlan(plan, {
       signal: cancellation.signal, cargoTarget: resolve(temporaryRoot, 'target'),

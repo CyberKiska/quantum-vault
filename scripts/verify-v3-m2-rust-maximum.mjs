@@ -101,9 +101,10 @@ async function assertPathMissing(path, label) {
 export async function resolveV3M2RustCompanionRoot(
   configured = process.env.QV_M2_RUST_ROOT,
 ) {
-  const candidate = configured ?? resolve(import.meta.dirname, '..', '..', '..', 'qv-cli');
-  assert(isAbsolute(candidate), 'QV_M2_RUST_ROOT must be absolute');
-  const absolute = resolve(candidate);
+  assert(typeof configured === 'string' && configured !== '',
+    'QV_M2_RUST_ROOT must name the Rust companion checkout as an absolute path');
+  assert(isAbsolute(configured), 'QV_M2_RUST_ROOT must be absolute');
+  const absolute = resolve(configured);
   const info = await lstat(absolute);
   assert(info.isDirectory() && !info.isSymbolicLink(),
     'Rust companion root must be a regular non-symbolic directory');
@@ -895,8 +896,8 @@ export async function runV3M2RustMaximum({ signal } = {}) {
     node: process.version,
     openssl: process.versions.openssl,
   });
-  const nodeExecutionIdentity = await collectNodeRuntimeIdentity();
   const companionRoot = await resolveV3M2RustCompanionRoot();
+  const nodeExecutionIdentity = await collectNodeRuntimeIdentity();
   const pin = await readV3M2RustToolchainPin(companionRoot);
   const toolchain = await verifyV3M2RustToolchain({ companionRoot, pin, signal });
   const temporaryBase = await realpath(tmpdir());
