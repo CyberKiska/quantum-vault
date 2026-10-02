@@ -99,6 +99,8 @@ test('CLI creates seven read-back outputs; fresh offline process recovers after 
   assert.equal(created.code, 0, JSON.stringify(created));
   goodResult = created.result;
   assert.equal(goodResult.kitComplete, true); assert.equal(goodResult.outputs.length, 7);
+  assert.deepEqual(goodResult.deliveryCheck, { subsetSize: 2, cap: 35, cover: 'exhaustive', planned: 3, fullSet: true,
+    subsets: [[0, 1], [0, 2], [1, 2]].map((capsules) => ({ capsules, recovered: true })) });
   const capsules = goodResult.outputs.filter((o) => o.kind === 'capsule').map((o) => o.outputPath);
   assert.equal(new Set(capsules.map((p) => fs.readFileSync(p).toString('hex'))).size, 3);
   assert.ok(capsules.every((p) => /^[0-9a-f-]{36}\.qvcs$/.test(path.basename(p))));
@@ -390,6 +392,46 @@ test('partial pin export and cancellation preserve visible capsules and mark kit
     testOnlyFault: (at) => { if (at === 'after-capsule') controller.abort(); } });
   assert.equal(stopped.kitComplete, false); assert.equal(stopped.errorCode, 'cancelled');
   assert.equal(stopped.outputs.length, 1); assert.equal(stopped.outputs[0].visibility, 'committed');
+});
+
+test('creation recovers from every delivered pair and then the full set, and each success is observable', async () => {
+  const d = dirs('every-subset'), seen = [];
+  const result = await createExploratoryV3ArchiveKit({ ...options(d),
+    testOnlyFault: (at) => { if (at.startsWith('delivery-subset-recovered:')) seen.push(at.split(':')[1]); } });
+  assert.equal(result.kitComplete, true);
+  assert.deepEqual(seen, ['0-1', '0-2', '1-2']);
+  assert.deepEqual(result.deliveryCheck.subsets.map((r) => r.recovered), [true, true, true]);
+  assert.equal(result.deliveryCheck.fullSet, true);
+});
+
+test('a capsule corrupted or removed after publication leaves the kit visible, committed and incomplete', async () => {
+  for (const [damage, position] of [['flip', 2], ['flip', 0], ['remove', 1]]) {
+    const d = dirs(`damaged-${damage}-${position}`), paths = [];
+    const result = await createExploratoryV3ArchiveKit({ ...options(d), testOnlyFault: (at, outcome) => {
+      if (at === 'after-capsule') paths.push(outcome.outputPath);
+      if (at !== 'after-public-key-reference') return;
+      if (damage === 'remove') { fs.rmSync(paths[position]); return; }
+      const bytes = fs.readFileSync(paths[position]); bytes[bytes.length - 1] ^= 1; fs.writeFileSync(paths[position], bytes);
+    } });
+    assert.equal(result.kitComplete, false); assert.equal(result.errorCode, 'kit-incomplete');
+    assert.equal(result.outputs.length, 7);
+    assert.ok(result.outputs.every((o) => o.visibility === 'committed'));
+    // A pair recovers exactly when it avoids the damaged position.
+    assert.deepEqual(result.deliveryCheck.subsets.map((r) => [r.capsules.join('-'), r.recovered]),
+      [[0, 1], [0, 2], [1, 2]].map((pair) => [pair.join('-'), !pair.includes(position)]));
+    assert.equal(result.deliveryCheck.fullSet, false);
+    assert.equal(fs.readdirSync(d.capsuleDirectory).length, damage === 'remove' ? 2 : 3);
+  }
+});
+
+test('cancellation between subset checks keeps every published file committed and the kit incomplete', async () => {
+  const d = dirs('subset-cancelled'), controller = new AbortController();
+  const result = await createExploratoryV3ArchiveKit({ ...options(d), signal: controller.signal,
+    testOnlyFault: (at) => { if (at === 'delivery-subset-recovered:0-1') controller.abort(); } });
+  assert.equal(result.kitComplete, false); assert.equal(result.errorCode, 'cancelled');
+  assert.equal(result.outputs.length, 7);
+  assert.ok(result.outputs.every((o) => o.visibility === 'committed'));
+  assert.equal(result.deliveryCheck.subsets.length, 1); assert.equal(result.deliveryCheck.fullSet, null);
 });
 
 test('replacement gets fresh files and pin; old kit remains usable and is never adopted implicitly', async () => {

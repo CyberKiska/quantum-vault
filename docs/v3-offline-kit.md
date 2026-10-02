@@ -37,6 +37,11 @@ Do not send the common pin, key backup, inventory, or reader identity beside eac
 recipient's sealed capsule. Fresh UUID filenames reveal no private source name.
 Readback and acknowledgement establish local observations; they do not prove
 separate media, durable custody, recipient delivery, anonymity, or future survival.
+After publication, creation reads the delivered capsule files again and recovers
+from each pair of them, then from all three, into a sink that keeps nothing. The
+`deliveryCheck` result lists every pair with its outcome; one failure makes the
+kit incomplete while every published file stays visible. This shows that the
+bytes written recover at the time of creation, not that they survive later.
 Preserve the old kit until the replacement passes readback and cold recovery.
 Select the new pin explicitly. Adoption does not revoke an old valid kit.
 
