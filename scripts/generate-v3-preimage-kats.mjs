@@ -1,8 +1,11 @@
-import { createHash } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
+import { disposeExploratoryV3Qvfr, writeExploratoryV3QvfrSet } from '../src/core/crypto/v3/m2/qvfr.js';
+import { createBrowserBundledExploratoryDigestProvider } from '../src/core/crypto/v3/providers/browser-bundled.js';
+import { buildBrowserV3ExploratoryPlan } from '../src/core/crypto/v3/providers/browser-v3-plan.js';
 import {
   extractV3PreimageSource,
   loadV3PreimageSourceContract,
@@ -265,7 +268,31 @@ function signatureInputSource() {
   };
 }
 
-function sourceCases(compositionKat, mathematicsKat, selected) {
+// The committed fragmentCommitment vector is fragment 0 of a 2-of-3 QVFR set over a
+// 4,128-byte ramp (byte i is i mod 256): one block, so the frame is the 36-byte
+// header plus the first 4,096 source bytes. It is rebuilt here by the QVFR writer
+// itself from these parameters, not copied from any other vector.
+const FRAGMENT_COMMITMENT_SET = Object.freeze({ sourceLength: 4128, fragmentCount: 3, recoveryCount: 2, fragmentIndex: 0 });
+
+async function fragmentCommitmentFrame() {
+  const digestProvider = createBrowserBundledExploratoryDigestProvider({
+    resolved: await buildBrowserV3ExploratoryPlan({ runtimeCrypto: webcrypto }),
+  });
+  const source = Uint8Array.from({ length: FRAGMENT_COMMITMENT_SET.sourceLength }, (_, index) => index & 0xff);
+  const fragments = await writeExploratoryV3QvfrSet({
+    digestProvider,
+    fragmentCount: FRAGMENT_COMMITMENT_SET.fragmentCount,
+    recoveryCount: FRAGMENT_COMMITMENT_SET.recoveryCount,
+    source,
+  });
+  try {
+    return Buffer.concat(fragments[FRAGMENT_COMMITMENT_SET.fragmentIndex].frameChunks);
+  } finally {
+    for (const fragment of fragments) disposeExploratoryV3Qvfr({ fragment });
+  }
+}
+
+function sourceCases(compositionKat, fragmentFrame) {
   const payloadFrame = Buffer.from(compositionKat.expected.payloadFrameHex, 'hex');
   const envelopeFrame = Buffer.from(compositionKat.expected.envelopeFrameHex, 'hex');
   const shareBytes = Buffer.concat([
@@ -286,8 +313,7 @@ function sourceCases(compositionKat, mathematicsKat, selected) {
       source: { envelopeFrameProfileId: 'QV-ENVELOPE-FRAME-v1' },
     }],
     ['fragmentCommitment', {
-      artifactBytes: selected.has('fragmentCommitment')
-        ? Buffer.from(mathematicsKat.erasure.qvfr.fragments[0].frameHex, 'hex') : null,
+      artifactBytes: fragmentFrame,
       source: {
         encodedLength: 4132,
         fragmentIndex: 0,
@@ -457,8 +483,8 @@ export async function generateV3PreimageKats({
   const contract = await loadV3PreimageSourceContract({ rootDir: resolvedRoot });
   const contractSummary = summarizeV3PreimageSourceContract(contract);
   const compositionKat = JSON.parse(await readFile(resolve(resolvedRoot, 'docs/schema/corpus/v3/crypto-suite/composition.kat.json'), 'utf8'));
-  const mathematicsKat = JSON.parse(await readFile(resolve(resolvedRoot, 'docs/schema/corpus/v3/m2/mathematics.kat.json'), 'utf8'));
-  const cases = sourceCases(compositionKat, mathematicsKat, selected);
+  const fragmentFrame = selected.has('fragmentCommitment') ? await fragmentCommitmentFrame() : null;
+  const cases = sourceCases(compositionKat, fragmentFrame);
   assert(JSON.stringify([...cases.keys()]) === JSON.stringify(EXPECTED_PREIMAGES), 'preimage KAT source set is not the exact extractable set');
   assert(JSON.stringify([...contract.entriesById.keys()]) === JSON.stringify(EXPECTED_PREIMAGES), 'source contract extractable set differs from the KAT source set');
 
