@@ -12,7 +12,7 @@ once and is **not** protected by that threshold, so losing any one of them loses
 the archive:
 
 - one copy of the canonical `RecoveryIntent` (the cohort pin); two are exported;
-- the external encrypted PKCS#8 key backup, its backup secret, and the public key
+- the encrypted PKCS#8 key backup, its backup secret, and the public key
   reference file written beside it;
 - the complete offline reader directory on a supported machine.
 
@@ -27,7 +27,7 @@ Keep the following independently of the original machine and its catalog:
 - At least two intact capsules from this distribution; retaining all three adds redundancy.
 - Two separately held copies of the exported canonical `RecoveryIntent`. Losing
   every copy blocks this anchored route even when enough capsules survive.
-- The external encrypted PKCS#8 key backup, the public key reference supplied at
+- The encrypted PKCS#8 key backup, the public key reference supplied at
   provisioning, and the independently retained backup secret. Keep these away
   from the capsules, and keep the secret away from the key backup.
 - The complete offline reader directory and these instructions, with its identity
@@ -44,7 +44,8 @@ Select the new pin explicitly. Adoption does not revoke an old valid kit.
 
 The key backup is protected by a generated 256-bit secret, not by a password.
 It is exactly 64 lowercase hexadecimal characters: the output of
-`/absolute/reader/openssl rand -hex 32`. Anything else, including a human-chosen
+`/absolute/reader/node -p "require('node:crypto').randomBytes(32).toString('hex')"`
+(the reader's own CSPRNG; any equivalent `openssl rand -hex 32` also works). Anything else, including a human-chosen
 passphrase of any length, is refused before key work. PBKDF2 is not memory-hard,
 so a guessable password would make the backup far weaker than the ML-KEM-1024 and
 AES-256 protection of the capsules it opens. The format can be checked; the
@@ -55,16 +56,30 @@ Supply the secret plus one LF on anonymous **fd 3**. Never put it on the command
 line, in an environment variable or in a file. A calling password manager or
 local supervisor can open this pipe.
 
-## External protected-key path
+## Protected-key path
 
-The tested external tool is OpenSSL 3.6.3 (9 June 2026), default provider. The
-adapter calls its `pkcs8` command using standard RFC 5958 EncryptedPrivateKeyInfo /
-RFC 8018 PBES2, PBKDF2-HMAC-SHA256 (1,000,000 iterations, 16-byte salt), AES-256-CBC.
-It accepts exactly that bounded encoding and the seed-only RFC 9935 private-key
-choice. This is an existing external format, not a QV password container. CBC
-packaging is not an AEAD integrity claim: import must also pass the exact key
-wrapper, public-reference and randomized pairwise checks; capsule authentication
-and the independent cohort pin remain mandatory.
+The backup is produced and read by the reader's own Node 24.20.0 / OpenSSL 3.5.7;
+no other tool is needed. It is a standard RFC 5958 EncryptedPrivateKeyInfo with
+RFC 8018 PBES2: PBKDF2-HMAC-SHA256 (16-byte salt, 2,048 iterations) and AES-256-CBC
+over the seed-only RFC 9935 private-key choice. The encoding is exactly 198 bytes
+and is the only one accepted; fixed parameters and length are checked before any
+decryption, and the key type and seed are checked after it. This is an existing
+standard format, not a QV password container. The iteration count is not a
+security parameter: the secret is a generated 256-bit value, which PBKDF2 neither
+strengthens nor needs. CBC packaging is not an AEAD integrity claim: import must
+also pass the exact key wrapper, public-reference and randomized pairwise checks;
+capsule authentication and the independent cohort pin remain mandatory.
+
+Import runs in the reader's process. Export runs in a child process of the same
+runtime started with `qv-openssl.cnf`, a reader member that selects seed-only
+ML-KEM output for that child only. The key and the secret reach it on anonymous
+pipes (stdin and fd 3), never in its arguments, environment or a file, and its
+output is bounded and re-imported before it is released.
+
+Independence check, not a product path: any OpenSSL 3.5 or later decrypts the
+backup with the secret on fd 3, for example
+`openssl pkcs8 -inform DER -outform DER -passin fd:3 -provider default -propquery provider=default -provparam ml-kem.output_formats=seed-only < key.p8`,
+which prints the 86-byte seed-only private key.
 
 `reader.mjs provision-key /absolute/config.json` creates a new opening key. The
 64-byte FIPS 203 seed comes from the runtime's random-bytes operation and is
@@ -77,32 +92,32 @@ explicit step and never a side effect of archive creation. Configuration:
   is written beside it as `<keyBackupOutput>.public-ref.json`.
 
 The seed-only 86-byte RFC 5958/9935 DER object is **unprotected**. It exists only
-in process memory and on the anonymous pipes to the external tool. It is never a
-disk interchange file or kit member in this workflow. The adapter round-trips
-through OpenSSL before releasing ciphertext, then the kit reimports the bytes
-actually written. There is no key directory scan, provider fallback, network
+in process memory and on the anonymous pipes to the export child. It is never a
+disk interchange file or kit member in this workflow. The export is re-imported
+before ciphertext is released, then the kit reimports the bytes actually written. There is no key directory scan, provider fallback, network
 lookup or rescue mode.
 
 Sources: [RFC 5958, August 2010](https://www.rfc-editor.org/rfc/rfc5958.txt),
 [RFC 8018, January 2017](https://www.rfc-editor.org/rfc/rfc8018.html),
 [RFC 9935, March 2026](https://www.rfc-editor.org/rfc/rfc9935.html),
 [FIPS 203, August 2024](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.203.pdf),
-[OpenSSL 3.6 pkcs8](https://docs.openssl.org/3.6/man1/openssl-pkcs8/),
-[OpenSSL 3.6 ML-KEM configuration](https://docs.openssl.org/3.6/man7/EVP_PKEY-ML-KEM/).
+[OpenSSL 3.5 pkcs8](https://docs.openssl.org/3.5/man1/openssl-pkcs8/),
+[OpenSSL 3.5 ML-KEM configuration](https://docs.openssl.org/3.5/man7/EVP_PKEY-ML-KEM/),
+[Node.js `--openssl-config`](https://nodejs.org/docs/latest-v24.x/api/cli.html#--openssl-configfile).
 These standards and tests do not prove composition security or FIPS module validation.
 
 ## Build and use without a network
 
 Use the exact Node 24.20.0 / OpenSSL 3.5.7 executable. With existing locked build
 dependencies, run `node scripts/build-v3-offline-reader.mjs /absolute/new-reader`.
-The macOS arm64 builder uses the installed OpenSSL 3.6.3 files, relocates its two
-libraries, signs those copies locally, and copies Node plus the built reader and
-native file adapter. No download or package install occurs. Retain the entire
+The macOS arm64 builder copies Node, builds the reader and the native file adapter,
+and writes `qv-openssl.cnf`; it needs no OpenSSL files from the host. No download
+or package install occurs. Retain the entire
 result. The checksum inventory detects accidental changes; it is not a software
 trust root or an approval signature. A failed build leaves an incomplete directory.
 
 `/absolute/reader/node /absolute/reader/reader.mjs probe` checks the exact runtime,
-provider plan, external tool version and native adapter load. Creation also checks
+provider plan, OpenSSL configuration and native adapter load. Creation also checks
 every reader file against its retained checksum inventory and runs a fresh probe.
 Only local APFS on macOS 15.7.9 build 24G830, arm64, has filesystem execution
 evidence; the native adapter rejects other OS builds, and every command including
@@ -132,11 +147,11 @@ not rewrite directory permissions. Output files must not exist.
 `create` fields:
 
 - `source`: original input file, at most 65,536 bytes.
-- `keyBackup`: explicitly selected external encrypted key backup.
+- `keyBackup`: explicitly selected encrypted key backup.
 - `keyRef`: the file containing the canonical typed `public-key` reference for that key.
   A read-back copy is exported beside the protected key as `<keyBackupOutput>.public-ref.json`.
 - `capsuleDirectory`: private output directory for three independent UUID files.
-- `keyBackupOutput`: new external protected-key export path in a separate directory.
+- `keyBackupOutput`: new protected-key export path in a separate directory.
 - `pinOutputs`: two new independent pin paths, each in a separate directory.
 - `acknowledgeIndependentRetention`: `true` only after arranging separate key,
   redundant pin and offline-reader retention. This acknowledges a plan, not proof
@@ -184,7 +199,7 @@ A refusal names its cause only when the cause is not secret:
 
 | `error` | Cause |
 | --- | --- |
-| `unsupported-environment` | `component` is `runtime`, `file-adapter` (OS build or platform) or `external-key-tool` |
+| `unsupported-environment` | `component` is `runtime`, `file-adapter` (OS build or platform) or `runtime-config` (the OpenSSL configuration is missing or changed) |
 | `invalid-configuration` | unknown command, malformed configuration or wrong field set |
 | `input-unusable` | `input` names the missing or malformed explicit input by role |
 | `secret-input-invalid` | fd 3 did not supply 64 lowercase hexadecimal characters and one LF |

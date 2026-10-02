@@ -7,7 +7,8 @@ import { prepareExploratoryV3Archive, V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES } 
 import { exportExploratoryV3RecoveryIntent, importExploratoryV3RecoveryIntent } from '../../crypto/v3/m2/recovery-intent.js';
 import { compareV3TypedReferences, validateV3TypedReference } from '../../crypto/v3/digest-profile.js';
 import { assertExploratoryV3BackupSecret, exportExploratoryV3ExternalRecipientKey,
-  withExploratoryV3ExternalRecipientKey } from './v3-openssl-pkcs8.js';
+  withExploratoryV3ExternalRecipientKey } from './v3-pkcs8-backup.js';
+import { V3_EXTERNAL_BACKUP_BYTES } from '../../crypto/v3/recipient-keys/external-backup.js';
 import { checkV3M2Cancellation as check, requireUnsharedBytes } from '../../crypto/v3/m2/common.js';
 import { recoverExploratoryV3Kit, createExploratoryV3SelfCheckPublication } from './v3-node-kit-recovery.js';
 import { publishExploratoryV3File, readExploratoryV3File, captureExploratoryV3OutputDirectory } from './v3-node-file-transaction.js';
@@ -31,7 +32,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, bac
     throw new Error('retention directories must be distinct');
   }
   const keyRef = validateV3TypedReference(recipientRef);
-  requireUnsharedBytes(recipientBackup, 199);
+  requireUnsharedBytes(recipientBackup, V3_EXTERNAL_BACKUP_BYTES);
   assertExploratoryV3BackupSecret(passphrase);
   const source = Uint8Array.from(sourceBytes), backup = Uint8Array.from(recipientBackup), password = Uint8Array.from(passphrase);
   const deliveryCheck = createExploratoryV3SelfCheckPublication(source);
@@ -79,7 +80,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, bac
     // Per-output commitment: subsequent failure cannot retract an earlier file.
     for (const capsule of archive.capsules) publish('capsule', path.join(capsuleDirectory, `${randomUUID()}.qvcs`), capsule);
     publish('protected-key', keyBackupPath, protectedExport);
-    const keyReadback = readExploratoryV3File({ adapter, filePath: keyBackupPath, maximum: 199 });
+    const keyReadback = readExploratoryV3File({ adapter, filePath: keyBackupPath, maximum: V3_EXTERNAL_BACKUP_BYTES });
     try {
       await withExploratoryV3ExternalRecipientKey({ plan: backupPlan, provider, backup: keyReadback,
         passphrase: password, claimedPublicKeyRef: keyRef, signal, consume: () => true });
@@ -99,7 +100,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, bac
       readExploratoryV3File({ adapter, filePath: o.outputPath, maximum: 262_500 }));
     try {
       await withExploratoryV3ExternalRecipientKey({ plan: backupPlan, provider,
-        backup: readExploratoryV3File({ adapter, filePath: keyBackupPath, maximum: 199 }), passphrase: password,
+        backup: readExploratoryV3File({ adapter, filePath: keyBackupPath, maximum: V3_EXTERNAL_BACKUP_BYTES }), passphrase: password,
         claimedPublicKeyRef: keyRef, signal, consume: async (candidates) => {
           // Self-check was completed above; this checks readback authentication and
           // both thresholds without exporting another plaintext file.

@@ -8,8 +8,9 @@ import { loadExploratoryV3PosixAdapter, readExploratoryV3File, createExploratory
 import { createExploratoryV3ArchiveKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
 import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit } from '../src/core/cli/lib/v3-node-kit-recovery.js';
 import { checkExploratoryV3PreservedReader } from '../src/core/cli/lib/v3-offline-reader.js';
-import { assertExploratoryV3BackupSecret, provisionExploratoryV3ExternalRecipientKey,
-  selectExploratoryV3OpenSslBackupPlan, withExploratoryV3ExternalRecipientKey } from '../src/core/cli/lib/v3-openssl-pkcs8.js';
+import { assertExploratoryV3BackupSecret, encryptExploratoryV3SeedKeyForBackup,
+  provisionExploratoryV3ExternalRecipientKey, selectExploratoryV3Pkcs8BackupPlan,
+  withExploratoryV3ExternalRecipientKey } from '../src/core/cli/lib/v3-pkcs8-backup.js';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
 import { classifyExploratoryV3Artifact } from '../src/core/crypto/v3/artifact-classification.js';
 import { validateV3TypedReference } from '../src/core/crypto/v3/digest-profile.js';
@@ -17,9 +18,10 @@ import { decodeV3CanonicalJson } from '../src/core/crypto/v3/format/canonical-js
 import { V3_M2_ERROR_CODES } from '../src/core/crypto/v3/m2/common.js';
 import { V3_QVCS_LOCAL_MAXIMUM_BYTES } from '../src/core/crypto/v3/m2/qvcs.js';
 import { importExploratoryV3RecoveryIntent } from '../src/core/crypto/v3/m2/recovery-intent.js';
-import { validateExploratoryV3ExternalBackup } from '../src/core/crypto/v3/recipient-keys/external-backup.js';
+import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../src/core/crypto/v3/recipient-keys/external-backup.js';
 
-const root = path.dirname(fileURLToPath(import.meta.url));
+const self = fileURLToPath(import.meta.url);
+const root = path.dirname(self);
 const controller = new AbortController();
 process.on('SIGINT', () => controller.abort());
 process.on('SIGTERM', () => controller.abort());
@@ -38,38 +40,52 @@ const FIELDS = {
 const stage = async (error, detail, work) => {
   try { return await work(); } catch { throw Object.assign(new Error(error), { reader: { error, ...detail } }); }
 };
-const readSecret = async () => {
-  const stream = fs.createReadStream(null, { fd: 3, autoClose: true, highWaterMark: 66, signal });
+const readFd = async (fd, length) => {
+  const stream = fs.createReadStream(null, { fd, autoClose: true, highWaterMark: length + 1, signal });
   const chunks = [];
   let count = 0;
-  const timer = setTimeout(() => stream.destroy(new Error('secret input timeout')), 30_000);
+  const timer = setTimeout(() => stream.destroy(new Error('input timeout')), 30_000);
   try {
     for await (const chunk of stream) {
       chunks.push(chunk); count += chunk.length;
-      if (count > 65) throw new Error('secret input bound exceeded');
+      if (count > length) throw new Error('input bound exceeded');
     }
     const bytes = Buffer.concat(chunks);
-    try {
-      if (count !== 65 || bytes[64] !== 10) throw new Error('64 hexadecimal characters and LF required on fd 3');
-      const secret = Uint8Array.from(bytes.subarray(0, 64));
-      try { assertExploratoryV3BackupSecret(secret); } catch (error) { secret.fill(0); throw error; }
-      return secret;
-    } finally { bytes.fill(0); }
+    if (count !== length) { bytes.fill(0); throw new Error('exact input length required'); }
+    return bytes;
   } finally { clearTimeout(timer); stream.destroy(); for (const bytes of chunks) bytes.fill(0); }
+};
+const readSecret = async () => {
+  const bytes = await readFd(3, 65);
+  try {
+    if (bytes[64] !== 10) throw new Error('64 hexadecimal characters and LF required on fd 3');
+    const secret = Uint8Array.from(bytes.subarray(0, 64));
+    try { assertExploratoryV3BackupSecret(secret); } catch (error) { secret.fill(0); throw error; }
+    return secret;
+  } finally { bytes.fill(0); }
 };
 const complete = (o) => o.visibility === 'committed' && o.pathConfirmed
   && o.durability === 'fsync-confirmed' && o.cleanup === 'complete';
 let passphrase, publication, capsuleStatus;
 try {
-  const provider = await stage('unsupported-environment', { component: 'runtime' },
-    () => createExploratoryV3NodeRecoveryProvider({ signal }));
-  const adapter = await stage('unsupported-environment', { component: 'file-adapter' },
-    () => loadExploratoryV3PosixAdapter(path.join(root, 'v3-posix.node')));
-  const backupPlan = await stage('unsupported-environment', { component: 'external-key-tool' },
-    () => selectExploratoryV3OpenSslBackupPlan({ executable: path.join(root, 'openssl'), signal }));
   const command = process.argv[2];
+  // `internal-export` is the child of a protected-key export: it needs neither the
+  // provider nor the file adapter, and runs under the seed-only configuration.
+  const child = command === 'internal-export';
+  const provider = child ? undefined : await stage('unsupported-environment', { component: 'runtime' },
+    () => createExploratoryV3NodeRecoveryProvider({ signal }));
+  const adapter = child ? undefined : await stage('unsupported-environment', { component: 'file-adapter' },
+    () => loadExploratoryV3PosixAdapter(path.join(root, 'v3-posix.node')));
+  const backupPlan = child ? undefined : await stage('unsupported-environment', { component: 'runtime-config' },
+    () => selectExploratoryV3Pkcs8BackupPlan({ script: self, config: path.join(root, 'qv-openssl.cnf'), signal }));
   if (command === 'probe' && process.argv.length === 3) {
     console.log('qv-exploratory-offline-reader-ready');
+  } else if (child && process.argv.length === 3) {
+    // Seed wrapper on stdin, secret on fd 3, protected key on stdout.
+    passphrase = await readSecret();
+    const wrapper = await readFd(0, 86);
+    try { process.stdout.write(encryptExploratoryV3SeedKeyForBackup({ privateKeyDer: wrapper, secret: passphrase })); }
+    finally { wrapper.fill(0); }
   } else {
     const config = await stage('invalid-configuration', {}, () => {
       if (!Object.hasOwn(FIELDS, command) || process.argv.length !== 4) throw new Error();
@@ -121,7 +137,7 @@ try {
       if (outputs.length === 2 && complete(outputs[1])) {
         try {
           ok = await withExploratoryV3ExternalRecipientKey({ plan: backupPlan, provider, passphrase, signal,
-            backup: readExploratoryV3File({ adapter, filePath: config.keyBackupOutput, maximum: 199 }),
+            backup: readExploratoryV3File({ adapter, filePath: config.keyBackupOutput, maximum: V3_EXTERNAL_BACKUP_BYTES }),
             claimedPublicKeyRef: reference(readExploratoryV3File({ adapter, filePath: referencePath, maximum: 4096 })),
             consume: () => true }) === true;
         } catch { ok = false; }
@@ -131,7 +147,7 @@ try {
       // The pin is selected and snapshotted before any carrier or key is opened.
       const intent = command === 'create' ? undefined
         : await input('intent', 4096, (bytes) => importExploratoryV3RecoveryIntent(bytes, { signal }));
-      const backup = await input('keyBackup', 199, (bytes) => { validateExploratoryV3ExternalBackup(bytes); return bytes; });
+      const backup = await input('keyBackup', V3_EXTERNAL_BACKUP_BYTES, (bytes) => { validateExploratoryV3ExternalBackup(bytes); return bytes; });
       const keyRef = await input('keyRef', 4096, reference);
       if (command === 'create') {
         const source = await input('source', 65536);

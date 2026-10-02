@@ -9,7 +9,8 @@ import { createExploratoryV3NodeRecoveryProvider } from '../../src/core/cli/lib/
 import { createExploratoryV3ArchiveKit } from '../../src/core/cli/lib/v3-node-kit-transaction.js';
 import { checkExploratoryV3PreservedReader } from '../../src/core/cli/lib/v3-offline-reader.js';
 import { loadExploratoryV3PosixAdapter } from '../../src/core/cli/lib/v3-node-file-transaction.js';
-import { selectExploratoryV3OpenSslBackupPlan, exportExploratoryV3ExternalRecipientKey } from '../../src/core/cli/lib/v3-openssl-pkcs8.js';
+import { selectExploratoryV3Pkcs8BackupPlan, exportExploratoryV3ExternalRecipientKey } from '../../src/core/cli/lib/v3-pkcs8-backup.js';
+import { V3_EXTERNAL_BACKUP_BYTES } from '../../src/core/crypto/v3/recipient-keys/external-backup.js';
 import { buildV3M3RecipientFixture } from '../helpers/v3-m3-recipient-fixture.mjs';
 
 if (process.env.QV_M3_QUALIFY !== '1') {
@@ -56,7 +57,8 @@ async function cli(command, config, { cold = false, secret = passphrase, entry =
 }
 before(async () => {
   provider = await createExploratoryV3NodeRecoveryProvider();
-  backupPlan = await selectExploratoryV3OpenSslBackupPlan({ executable: path.join(reader, 'openssl') });
+  backupPlan = await selectExploratoryV3Pkcs8BackupPlan({ script: path.join(reader, 'reader.mjs'),
+    config: path.join(reader, 'qv-openssl.cnf') });
   adapter = loadExploratoryV3PosixAdapter(path.join(reader, 'v3-posix.node'));
   preservedReader = await checkExploratoryV3PreservedReader(reader);
   const fixture = await buildV3M3RecipientFixture(provider);
@@ -130,7 +132,7 @@ test('cold key/pin loss, wrong reference, corrupt/noncanonical/duplicate/oversiz
   fs.writeFileSync(badRef, canonical({ ...recipientRef, objectType: 'custody-cohort' }));
   variants.push([{ keyRef: badRef }, unusable('keyRef')]);
   const badKey = path.join(root, 'foreign-key.p8');
-  fs.writeFileSync(badKey, Buffer.alloc(199, 0x30));
+  fs.writeFileSync(badKey, Buffer.alloc(V3_EXTERNAL_BACKUP_BYTES, 0x30));
   variants.push([{ keyBackup: badKey }, unusable('keyBackup')]);
   const pin = fs.readFileSync(good.pinPaths[0]);
   for (const [name, bytes] of [['truncated', pin.subarray(0, 20)], ['noncanonical', Buffer.concat([pin, Buffer.from('\n')])],
@@ -217,12 +219,15 @@ test('an unsupported environment is named by component before configuration, inp
   };
   const withoutAdapter = stub('reader-without-adapter', (dir) =>
     fs.writeFileSync(path.join(dir, 'v3-posix.node'), 'not a native module'));
-  const otherTool = stub('reader-with-other-tool', (dir) => {
+  const withoutConfig = stub('reader-without-config', (dir) =>
+    fs.copyFileSync(path.join(reader, 'v3-posix.node'), path.join(dir, 'v3-posix.node')));
+  const editedConfig = stub('reader-with-edited-config', (dir) => {
     fs.copyFileSync(path.join(reader, 'v3-posix.node'), path.join(dir, 'v3-posix.node'));
-    fs.writeFileSync(path.join(dir, 'openssl'),
-      '#!/bin/sh\necho "OpenSSL 9.9.9 1 Jan 2099 (Library: OpenSSL 9.9.9 1 Jan 2099)"\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'qv-openssl.cnf'),
+      `${fs.readFileSync(path.join(reader, 'qv-openssl.cnf'), 'utf8')}ml-kem.input_formats = seed-only\n`);
   });
-  for (const [entry, component] of [[withoutAdapter, 'file-adapter'], [otherTool, 'external-key-tool']]) {
+  for (const [entry, component] of [[withoutAdapter, 'file-adapter'], [withoutConfig, 'runtime-config'],
+    [editedConfig, 'runtime-config']]) {
     for (const command of ['probe', 'recover', 'inspect']) {
       const refused = await cli(command, path.join(root, 'absent-config.json'), { entry });
       assert.equal(refused.code, 1, JSON.stringify(refused));
@@ -243,7 +248,7 @@ test('provisioned key: generated, protected and read back, then used to create a
     [['protected-key', 'committed', 'fsync-confirmed', 'complete'],
       ['public-key-reference', 'committed', 'fsync-confirmed', 'complete']]);
   const written = fs.readFileSync(keyPath);
-  assert.equal(written.length, 199);
+  assert.equal(written.length, V3_EXTERNAL_BACKUP_BYTES);
   assert.notDeepEqual(JSON.parse(fs.readFileSync(refPath, 'utf8')), recipientRef, 'not the synthetic fixture key');
   // An existing key is never replaced, and a malformed secret provisions nothing.
   const again = await cli('provision-key', provision);
@@ -320,6 +325,13 @@ test('source mutation after call uses the initial snapshot; fake reader evidence
   assert.equal(result.kitComplete, true);
   await assert.rejects(createExploratoryV3ArchiveKit({ ...options(d), preservedReader: { checked: true } }));
   await assert.rejects(createExploratoryV3ArchiveKit({ ...options(d), acknowledgeIndependentRetention: false }));
+});
+
+test('the reader carries its own runtime and one configuration, and no external key tool or library', () => {
+  assert.deepEqual(fs.readdirSync(reader).sort(),
+    ['RECOVERY.md', 'node', 'qv-openssl.cnf', 'reader-manifest.json', 'reader.mjs', 'v3-posix.node']);
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(reader, 'reader-manifest.json'), 'utf8')).files),
+    ['RECOVERY.md', 'node', 'qv-openssl.cnf', 'reader.mjs', 'v3-posix.node']);
 });
 
 }

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
+import { V3_PKCS8_SEED_ONLY_OPENSSL_CONFIG } from '../src/core/cli/lib/v3-pkcs8-backup.js';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = process.argv[2];
 if (!output || !path.isAbsolute(output) || process.version !== 'v24.20.0' || process.versions.openssl !== '3.5.7') {
@@ -16,15 +17,7 @@ run(process.execPath, [path.join(root, 'scripts/build-v3-posix-adapter.mjs'), pa
 await build({ entryPoints: [path.join(root, 'scripts/v3-offline-reader.mjs')], bundle: true, platform: 'node',
   format: 'esm', target: 'node24', outfile: path.join(output, 'reader.mjs'), logLevel: 'warning' });
 await fs.copyFile(process.execPath, path.join(output, 'node'));
-const openssl = '/opt/homebrew/Cellar/openssl@3/3.6.3';
-for (const name of ['openssl', 'libcrypto.3.dylib', 'libssl.3.dylib']) {
-  await fs.copyFile(path.join(openssl, name === 'openssl' ? 'bin' : 'lib', name), path.join(output, name));
-  for (const library of ['libcrypto.3.dylib', 'libssl.3.dylib']) {
-    run('/usr/bin/install_name_tool', ['-change', path.join(openssl, 'lib', library), `@loader_path/${library}`, path.join(output, name)]);
-  }
-  if (name !== 'openssl') run('/usr/bin/install_name_tool', ['-id', `@loader_path/${name}`, path.join(output, name)]);
-  run('/usr/bin/codesign', ['--force', '--sign', '-', path.join(output, name)]);
-}
+await fs.writeFile(path.join(output, 'qv-openssl.cnf'), V3_PKCS8_SEED_ONLY_OPENSSL_CONFIG, { flag: 'wx' });
 await fs.copyFile(path.join(root, 'docs/v3-offline-kit.md'), path.join(output, 'RECOVERY.md'));
 const files = {};
 for (const name of (await fs.readdir(output)).sort()) {
