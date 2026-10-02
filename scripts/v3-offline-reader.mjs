@@ -8,6 +8,7 @@ import { loadExploratoryV3PosixAdapter, readExploratoryV3File, createExploratory
 import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
 import { exploratoryV3AdapterEnvironment } from '../src/core/cli/lib/v3-platform-tuples.js';
 import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit } from '../src/core/cli/lib/v3-node-kit-recovery.js';
+import { rotateExploratoryV3Capsule } from '../src/core/cli/lib/v3-node-kit-rotation.js';
 import { checkExploratoryV3PreservedReader } from '../src/core/cli/lib/v3-offline-reader.js';
 import { assertExploratoryV3BackupSecret, encryptExploratoryV3SeedKeyForBackup,
   provisionExploratoryV3ExternalRecipientKey, selectExploratoryV3Pkcs8BackupPlan,
@@ -36,6 +37,7 @@ const FIELDS = {
   inspect: ['artifacts'],
   'provision-key': ['keyBackupOutput'],
   recover: ['capsules', 'intent', 'keyBackup', 'keyRef', 'output'],
+  rotate: ['capsule', 'intent', 'keyBackup', 'keyRef', 'newPublicKey', 'output'],
   verify: ['capsules', 'intent', 'keyBackup', 'keyRef'],
 };
 // Named failures state only facts about this machine, the operator's own
@@ -94,7 +96,7 @@ try {
   // unqualified one, and only when the invocation's own configuration acknowledges it.
   const refuseBuild = () => { throw Object.assign(new Error('os-build'), { reader: {
     error: 'unsupported-environment', component: 'os-build', osBuild: adapter.osBuild } }); };
-  if (environment === 'unqualified' && ['probe', 'provision-key', 'create', 'create-custodian'].includes(command)) refuseBuild();
+  if (environment === 'unqualified' && ['probe', 'provision-key', 'create', 'create-custodian', 'rotate'].includes(command)) refuseBuild();
   const backupPlan = child ? undefined : await stage('unsupported-environment', { component: 'runtime-config' },
     () => selectExploratoryV3Pkcs8BackupPlan({ script: self, config: path.join(root, 'qv-openssl.cnf'), signal }));
   if (command === 'probe' && process.argv.length === 3) {
@@ -176,6 +178,24 @@ try {
         } catch { ok = false; }
       }
       result = { ...DISABLED, environment, keyProvisioned: ok, outputs };
+    } else if (command === 'rotate') {
+      // The capsule's own custodian reseals it to a new key. The pin anchors the capsule first; the old carrier is
+      // only read, and the new one is a no-replace file.
+      const intent = await input('intent', 4096, (bytes) => importExploratoryV3RecoveryIntent(bytes, { signal }));
+      const backup = await input('keyBackup', V3_EXTERNAL_BACKUP_BYTES, (bytes) => { validateExploratoryV3ExternalBackup(bytes); return bytes; });
+      const keyRef = await input('keyRef', 4096, reference);
+      const newRecipient = await input('newPublicKey', V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES, (spki) => {
+        const publicKey = decodeExploratoryV3RecipientPublicKeySpki(spki);
+        const ref = deriveExploratoryV3RecipientPublicKeyReference({ publicKey, digestProvider: provider.digestProvider, signal });
+        if (ref.digestValue === keyRef.digestValue) throw new Error('rotation to the same key');
+        return { publicKey };
+      });
+      (await input('capsule', 262500)).fill(0);
+      passphrase = await stage('secret-input-invalid', {}, readSecret);
+      result = { ...DISABLED, environment, ...await rotateExploratoryV3Capsule({ adapter, provider, backupPlan, capsulePath: config.capsule,
+        backup, passphrase, claimedPublicKeyRef: keyRef, expectedCohortRef: intent.expectedCohortRef, newRecipient,
+        outputPath: config.output, signal }) };
+      ok = result.rotated === true;
     } else if (command === 'create-custodian') {
       // The creator holds no opening key: it takes each custodian's public key and no secret.
       const source = await input('source', 65536);

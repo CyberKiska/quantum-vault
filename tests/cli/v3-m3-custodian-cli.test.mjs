@@ -18,7 +18,7 @@ const creator = path.join(root, 'creator-machine'); fs.mkdirSync(creator, { mode
 const coldPolicy = `(version 1)(allow default)(deny network*)(deny file-read* (subpath "/Users") (subpath "/opt") (subpath ${JSON.stringify(creator)}))`;
 const cli = createReaderCli({ reader, cwd: root, home, coldPolicy });
 // Public synthetic values in the required generated-secret format; never real secrets.
-const secrets = ['1', '2', '3'].map((digit) => digit.repeat(64));
+const secrets = ['1', '2', '3', '4'].map((digit) => digit.repeat(64));
 const source = new Uint8Array(65536).fill(0x3d);
 const expectedDigest = createHash('sha3-512').update(source).digest('hex');
 const writeConfig = (name, value) => { const p = path.join(root, name); fs.writeFileSync(p, canonical(value)); return p; };
@@ -49,12 +49,12 @@ const keys = (...picked) => ({ keyBackup: picked.map((i) => custodians[i].backup
 const secretsOf = (...picked) => Buffer.from(picked.map((i) => custodians[i].secret).join('\n'));
 
 test('three custodians provision their own keys; the creator needs only their public keys', async () => {
-  assert.equal(new Set(custodians.map((c) => c.refDigest)).size, 3);
+  assert.equal(new Set(custodians.map((c) => c.refDigest)).size, 4);
   for (const c of custodians) assert.equal(fs.readFileSync(c.publicKey).length, 1590);
   const d = layout('kit');
   fs.writeFileSync(path.join(creator, 'source.bin'), source);
   const created = await cli('create-custodian', writeConfig('create-custodian.json', { acknowledgeIndependentRetention: true,
-    capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs, publicKeys: custodians.map((c) => c.publicKey),
+    capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs, publicKeys: custodians.slice(0, 3).map((c) => c.publicKey),
     source: path.join(creator, 'source.bin') }));
   assert.equal(created.code, 0, JSON.stringify(created));
   const result = created.result;
@@ -62,7 +62,7 @@ test('three custodians provision their own keys; the creator needs only their pu
   assert.deepEqual([result.custodyMode, result.openingKeyConcentration, result.creatorHoldsOpeningKey],
     ['custodian-keys', 'one-distinct-key-per-capsule', false]);
   assert.deepEqual(result.outputs.map((o) => o.kind), ['capsule', 'capsule', 'capsule', 'cohort-pin', 'cohort-pin']);
-  assert.deepEqual(result.outputs.slice(0, 3).map((o) => o.custodianKeyRef), custodians.map((c) => c.refDigest));
+  assert.deepEqual(result.outputs.slice(0, 3).map((o) => o.custodianKeyRef), custodians.slice(0, 3).map((c) => c.refDigest));
   assert.equal(result.reconstructionCheck.fullSet, true);
   assert.deepEqual(result.readback, { framing: 3, byteIdentical: 3, capsules: 3 });
   assert.equal(fs.readdirSync(d.capsuleDirectory).length, 3);
@@ -140,12 +140,80 @@ test('secrets are matched to keys by order, and the key lists are validated befo
   }
 });
 
+test('a custodian rotates their capsule to a new key; old and new carriers both recover and count once', async () => {
+  const dir = path.join(kit.r, 'rotated'); fs.mkdirSync(dir, { mode: 0o700 });
+  const output = path.join(dir, 'capsule-0-new.qvcs'), oldBytes = fs.readFileSync(kit.capsules[0]);
+  const rotate = (name, extra = {}, secret = secretsOf(0)) => cli('rotate', writeConfig(`rotate-${name}.json`, { capsule: kit.capsules[0],
+    intent: pin, keyBackup: custodians[0].backup, keyRef: custodians[0].ref, newPublicKey: custodians[3].publicKey, output, ...extra }),
+  { cold: true, secret });
+  const refused = async (name, extra, expected, secret) => {
+    const refusedRun = await rotate(name, { output: path.join(dir, `never-${name}`), ...extra }, secret);
+    const { error, input } = refusedRun.result;
+    assert.equal(refusedRun.code, 1, name); assert.deepEqual(input === undefined ? { error } : { error, input }, expected, name);
+    assert.equal(fs.existsSync(path.join(dir, `never-${name}`)), false, name);
+  };
+  // Refusals first: nothing is written for a wrong key or secret, a wrong pin, the same key, a malformed or missing input.
+  await refused('wrong-key', { keyBackup: custodians[1].backup, keyRef: custodians[1].ref }, { error: 'locked-or-incomplete' }, secretsOf(1));
+  await refused('wrong-secret', {}, { error: 'locked-or-incomplete' }, secretsOf(2));
+  await refused('bad-secret', {}, { error: 'secret-input-invalid' }, Buffer.from('not a generated secret'));
+  const strangerPin = path.join(root, 'stranger-pin.json');
+  fs.writeFileSync(strangerPin, canonical({ expectedCohortRef: { ...JSON.parse(fs.readFileSync(pin, 'utf8')).expectedCohortRef, digestValue: 'ab'.repeat(64) } }));
+  await refused('wrong-pin', { intent: strangerPin }, { error: 'unanchored' });
+  await refused('same-key', { newPublicKey: custodians[0].publicKey }, { error: 'input-unusable', input: 'newPublicKey' });
+  await refused('missing-key', { newPublicKey: path.join(root, 'absent.der') }, { error: 'input-unusable', input: 'newPublicKey' });
+  await refused('missing-capsule', { capsule: path.join(root, 'absent.qvcs') }, { error: 'input-unusable', input: 'capsule' });
+  await refused('not-a-capsule', { capsule: pin }, { error: 'locked-or-incomplete' });
+  assert.deepEqual(fs.readFileSync(kit.capsules[0]), oldBytes);
+
+  const rotated = await rotate('ok');
+  assert.equal(rotated.code, 0, JSON.stringify(rotated));
+  assert.equal(rotated.result.rotated, true);
+  assert.deepEqual(rotated.result.readback, { framing: true, byteIdentical: true, sourceUnchanged: true });
+  assert.deepEqual([rotated.result.publication.visibility, rotated.result.publication.durability, rotated.result.publication.pathConfirmed],
+    ['committed', 'fsync-confirmed', true]);
+  assert.equal(rotated.result.newKeyRef.digestValue, custodians[3].refDigest);
+  assert.equal(JSON.stringify(rotated.result).includes(custodians[0].refDigest), false, 'the old key is not named in the result');
+  assert.deepEqual(fs.readFileSync(kit.capsules[0]), oldBytes, 'the old carrier is only read');
+  assert.notDeepEqual(fs.readFileSync(output), oldBytes);
+  // An existing output is never replaced, and the failed retry leaves the first rotation intact.
+  const newBytes = fs.readFileSync(output);
+  const again = await rotate('again');
+  assert.equal(again.code, 1); assert.equal(again.result.rotated, false); assert.equal(again.result.publication.visibility, 'not-committed');
+  assert.deepEqual(fs.readFileSync(output), newBytes);
+
+  const recoverWith = async (name, capsuleFiles, picked) => {
+    const restored = path.join(kit.r, 'restore', `rotated-${name}`);
+    const run = await cli('recover', writeConfig(`recover-rotated-${name}.json`, { capsules: capsuleFiles, intent: pin,
+      keyBackup: picked.map((i) => custodians[i].backup), keyRef: picked.map((i) => custodians[i].ref), output: restored }),
+    { cold: true, secret: secretsOf(...picked) });
+    return { run, restored };
+  };
+  // The new carrier with the other custodian, the old carrier with its old key, and both together: one capsule.
+  for (const [name, files, picked, statuses] of [
+    ['new-and-other', [output, kit.capsules[1]], [3, 1], ['opened', 'opened']],
+    ['old-and-other', [kit.capsules[0], kit.capsules[1]], [0, 1], ['opened', 'opened']],
+    ['both-and-other', [kit.capsules[0], output, kit.capsules[2]], [0, 3, 2], ['opened', 'duplicate', 'opened']],
+    ['both-alone', [kit.capsules[0], output], [0, 3], ['opened', 'duplicate']],
+  ]) {
+    const { run, restored } = await recoverWith(name, files, picked);
+    assert.deepEqual(run.result.inputs, statuses, name);
+    if (name === 'both-alone') { assert.equal(run.code, 1); assert.equal(fs.existsSync(restored), false); continue; }
+    assert.equal(run.code, 0, JSON.stringify(run)); assert.equal(sha(restored), expectedDigest, name);
+  }
+  // Each carrier opens only with its own key; the new custodian confirms theirs through verify.
+  for (const [file, picked, status] of [[output, 3, 'opened'], [output, 0, 'locked-or-corrupt'], [kit.capsules[0], 3, 'locked-or-corrupt']]) {
+    const verified = await cli('verify', writeConfig(`verify-rotated-${picked}.json`, { capsules: [file], intent: pin, ...keys(picked) }),
+      { cold: true, secret: secretsOf(picked) });
+    assert.deepEqual(verified.result.inputs, [status]);
+  }
+});
+
 test('a repeated, truncated or non-canonical custodian public key is refused before anything is written', async () => {
   const bytes = fs.readFileSync(custodians[0].publicKey);
   const truncated = path.join(root, 'truncated.der'); fs.writeFileSync(truncated, bytes.subarray(0, 1589));
   const noncanonical = path.join(root, 'noncanonical.der'); fs.writeFileSync(noncanonical, Buffer.concat([bytes.subarray(0, 22), Buffer.alloc(1568, 0xff)]));
   const foreignWrapper = path.join(root, 'foreign-wrapper.der'); fs.writeFileSync(foreignWrapper, Buffer.concat([Buffer.alloc(22, 1), bytes.subarray(22)]));
-  const other = custodians.map((c) => c.publicKey);
+  const other = custodians.slice(0, 3).map((c) => c.publicKey);
   fs.mkdirSync(path.join(root, 'creator-again'), { mode: 0o700 });
   fs.writeFileSync(path.join(root, 'creator-again', 'source.bin'), source);
   for (const [name, publicKeys] of [['repeated', [other[0], other[1], other[0]]], ['truncated', [other[0], truncated, other[2]]],

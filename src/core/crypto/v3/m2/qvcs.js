@@ -1319,6 +1319,7 @@ export async function createExploratoryV3Qvcs({
 
 export async function openExploratoryV3Qvcs({
   _recoveryBatch,
+  _withInnerCapsule,
   authorizeSecretWork,
   bytes,
   candidates,
@@ -1477,7 +1478,16 @@ export async function openExploratoryV3Qvcs({
         participantBinding: qvsp.participantBinding,
         signal,
       });
+      // Internal to this module: the authenticated inner bytes are lent for the call only and wiped after it.
+      if (_withInnerCapsule !== undefined) {
+        await _withInnerCapsule(Object.freeze({
+          innerCapsuleBytes, participantBinding: qvsp.participantBinding, verifiedCapsule,
+        }));
+      }
     } catch (error) {
+      if (verifiedCapsule !== undefined) {
+        try { disposeExploratoryV3VerifiedQvic({ verifiedCapsule }); } catch { /* the original failure is reported */ }
+      }
       coarsen(error, signal);
     } finally {
       innerCapsuleBytes.fill(0);
@@ -1503,6 +1513,79 @@ export async function openExploratoryV3Qvcs({
       preflight?.sharedSecret, selected?.sharedSecret, selected?.keyContext,
       keys?.noncePrefix, keys?.recordRootKey);
   }
+}
+
+// Rotation: opens one carrier with a key that is already available and seals the same authenticated inner
+// capsule to a new recipient. Archive, state, cohort and share epoch are unchanged; only the carrier differs. The
+// inner bytes never leave this module, the source carrier is untouched, and the pin must name the capsule's cohort.
+export async function resealExploratoryV3Qvcs({
+  authorizeCreation,
+  authorizeSecretWork,
+  bytes,
+  candidates,
+  digestProvider,
+  expectedCohortRef,
+  operations,
+  recipientPublicKey,
+  recipientPublicKeyRef,
+  signal,
+}) {
+  let expected;
+  try {
+    expected = validateV3TypedReference(expectedCohortRef);
+    if (expected.objectType !== 'custody-cohort') throw new TypeError('cohort reference required');
+  } catch {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  let resealed;
+  let failure;
+  const opening = await openExploratoryV3Qvcs({
+    authorizeSecretWork,
+    bytes,
+    candidates,
+    digestProvider,
+    operations,
+    signal,
+    _withInnerCapsule: async ({ innerCapsuleBytes, participantBinding, verifiedCapsule }) => {
+      try {
+        if (!compareV3TypedReferences(expected, verifiedCapsule.capsule.descriptor.cohortRef)) {
+          failV3M2(V3_M2_ERROR_CODES.UNANCHORED);
+        }
+        let target;
+        try { target = validateV3TypedReference(recipientPublicKeyRef); } catch { failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID); }
+        if (timingSafeEqual(fromHex(target.digestValue), participantBinding.recipientPublicKeyReferenceDigest)) {
+          failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+        }
+        resealed = await createExploratoryV3Qvcs({
+          authorizeCreation,
+          creationTransaction: createExploratoryV3QvcsCreationTransaction(),
+          digestProvider,
+          innerCapsuleBytes,
+          operations,
+          participantBindingKind: participantBinding.participantBindingKind,
+          participantId: participantBinding.participantId,
+          participantSetReferenceDigest: participantBinding.participantSetReferenceDigest,
+          recipientPublicKey,
+          recipientPublicKeyRef,
+          signal,
+        });
+      } catch (error) {
+        failure = error;
+      }
+    },
+  });
+  try {
+    if (failure !== undefined) throw failure;
+  } finally {
+    disposeExploratoryV3VerifiedQvic({ verifiedCapsule: opening.verifiedCapsule });
+  }
+  return disabledV3M2Result({
+    get bytes() { return Uint8Array.from(resealed.bytes); },
+    recipientPublicKeyRef: Object.freeze({ ...resealed.recipientPublicKeyRef }),
+    resealed: true,
+    selfChecked: true,
+    sourcePublicKeyRef: Object.freeze({ ...opening.selectedPublicKeyRef }),
+  });
 }
 
 function createRendezvousChunkSource() {

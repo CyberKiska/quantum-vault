@@ -248,7 +248,7 @@ test('an unqualified OS build never creates, provisions or probes, and recovers 
     keyBackupOutput: path.join(root, 'never.p8'), keyRef: `${good.keyBackupPath}.public-ref.json`,
     pinOutputs: good.pinPaths, source: path.join(root, 'never-source.bin') });
   for (const [command, config] of [['probe', absent], ['provision-key', absent], ['create', absent], ['create', acknowledgedCreate],
-    ['create-custodian', absent]]) {
+    ['create-custodian', absent], ['rotate', absent]]) {
     const refused = await cli(command, config, { entry });
     assert.equal(refused.code, 1, `${command}: ${JSON.stringify(refused)}`);
     assert.deepEqual(shape(refused), refusal, command);

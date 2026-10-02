@@ -157,7 +157,7 @@ A platform tuple is **qualified** (named in the single list in
 `src/core/cli/lib/v3-platform-tuples.js`), **unqualified** (macOS on arm64, another
 OS build) or **unsupported**. Only local APFS on macOS build 24G830, arm64, has
 filesystem execution evidence, so it is the one qualified tuple. `probe`,
-`provision-key`, `create` and `create-custodian` run only there and otherwise stop with
+`provision-key`, `create`, `create-custodian` and `rotate` run only there and otherwise stop with
 `unsupported-environment`, component `os-build`, naming the observed build.
 `recover`, `verify` and `inspect` also run on an unqualified macOS arm64 build, but
 only when that invocation's configuration contains
@@ -192,6 +192,7 @@ not rewrite directory permissions. Output files must not exist.
 | `provision-key` | yes | protected key, its public reference and its public key |
 | `create` | yes | three capsules, protected key, reference, two pins |
 | `create-custodian` | no | three capsules, two pins |
+| `rotate` | yes, the old key's | one new capsule |
 | `verify` | yes, one per key | nothing |
 | `recover` | yes, one per key | one recovered file |
 
@@ -222,6 +223,25 @@ delivered and recovers from every pair and from all three; then it reads each wr
 capsule back and requires a sealed capsule byte-identical to what it produced. The
 result reports `custodyMode: custodian-keys`, `reconstructionCheck` and `readback`;
 only a kit that passes all of it is complete.
+
+`rotate` fields (a custodian moves their own capsule to a new key):
+
+- `capsule`: the capsule to rotate, read only; it stays valid until its owner discards it.
+- `intent`: the pin. The capsule must belong to the pinned cohort, or nothing is written.
+- `keyBackup` and `keyRef`: the key that currently opens the capsule; its secret on fd 3.
+- `newPublicKey`: the new custodian's `*.public-key.der`. It must be canonical and differ
+  from the current key.
+- `output`: one new destination for the new carrier; an existing file is never replaced.
+
+Rotation opens the old carrier with the old key and seals the same authenticated inner
+capsule to the new key. The archive, state and cohort do not change, so the old pin, the
+other capsules and the old carrier keep working: recovery counts the old and the new carrier
+once (`duplicate`). The result reports `rotated`, the publication outcome and a readback
+(framed as a sealed capsule, byte-identical to what was produced, old carrier unchanged).
+Rotation cannot recall the old carrier, its key or any copy of it: a compromised old key
+still opens every copy of the old carrier, and a lost old key with no other route cannot be
+rotated away from. A sealed carrier does not show which key it was sealed to, so whether the
+new key is already used by another capsule of the kit stays the operator's responsibility.
 
 `recover` fields:
 
