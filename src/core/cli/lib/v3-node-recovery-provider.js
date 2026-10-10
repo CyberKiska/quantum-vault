@@ -22,7 +22,7 @@ export async function createExploratoryV3NodeRecoveryProvider({ signal } = {}) {
   if (resolved.plan.status !== 'resolved-disabled') throw new Error('unsupported V3 provider plan');
   const digestProvider = createNodeNativeExploratoryDigestProvider({ cryptoModule: crypto, resolved });
   const operations = {
-    randomBytes: ({ bytes, signal: s }) => { check(s); return Uint8Array.from(crypto.randomBytes(bytes)); },
+    randomBytes: ({ bytes, signal: s }) => { check(s); return crypto.randomFillSync(new Uint8Array(bytes)); },
     sha3_256: ({ bytes, signal: s }) => { check(s); return Uint8Array.from(crypto.createHash('sha3-256').update(bytes).digest()); },
     seedExpand: ({ seed, signal: s }) => { check(s); return expandNodeNativeV3MlKemSeed({ cryptoModule: crypto, seed }); },
     encapsulate: ({ publicKey, signal: s }) => {
