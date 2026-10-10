@@ -3,17 +3,32 @@
 // allows for it. Every expectation comes from the field tables and the result taxonomy of
 // docs/schema/v3/m2/wire-profiles.json, never from either reader.
 //
-//   node tests/helpers/v3-mutation-operations.mjs <output file>   writes the canonical operations file
+//
+//   node tests/helpers/v3-mutation-operations.mjs <output file>             writes the canonical operations file
+//   node tests/helpers/v3-mutation-operations.mjs --outcomes <output file>  writes the parity record of what the reader
+//                                                                           does with each committed operation
+import { createHash, webcrypto } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
+import { readExploratoryV3Qvcl } from '../../src/core/crypto/v3/m2/qvcl.js';
+import { readExploratoryV3Qvct } from '../../src/core/crypto/v3/m2/qvct.js';
+import { readExploratoryV3QvcsStructure } from '../../src/core/crypto/v3/m2/qvcs.js';
+import { readExploratoryV3Qvfr } from '../../src/core/crypto/v3/m2/qvfr.js';
+import { readExploratoryV3Qvic } from '../../src/core/crypto/v3/m2/qvic.js';
+import { readExploratoryV3Qvrp } from '../../src/core/crypto/v3/m2/qvrp.js';
+import { readExploratoryV3Qvsh } from '../../src/core/crypto/v3/m2/qvsh.js';
+import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
+import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
 
 export const V3_MUTATION_OPERATIONS_FORMAT = 'quantum-vault-v3-mutation-operations/v1';
+export const V3_MUTATION_OUTCOMES_FORMAT = 'quantum-vault-v3-mutation-outcomes/v1';
 export const V3_MUTATION_SEED = 0x9e3779b9;
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const corpusRoot = path.join(repository, 'docs/schema/corpus/v3/m2/structural-readers');
+const operationsFile = path.join(repository, 'tests/data/v3-mutation-operations.json');
 
 // Contract: the standalone family (magic, version, flags, reserved, fields, counts, lengths, truncation, extension,
 // exact EOF) is `format-invalid`; a checked bound exceeded is `resource-limit`; an unsupported generation and an
@@ -161,7 +176,54 @@ export function buildV3MutationOperations() {
   return { format: V3_MUTATION_OPERATIONS_FORMAT, seed: V3_MUTATION_SEED, operations };
 }
 
+// The reader of each source file of the corpus.
+export function createV3MutationReaders(digestProvider) {
+  return {
+    'qvsh-positive.qvsh': (bytes) => readExploratoryV3Qvsh({ bytes, digestProvider }),
+    'qvfr-positive.qvfr': (bytes) => readExploratoryV3Qvfr({ bytes, digestProvider }),
+    'qvrp-positive.qvrp': (bytes) => readExploratoryV3Qvrp({ bytes, digestProvider }),
+    'qvrp-stream-multi-positive.qvrp': (bytes) => readExploratoryV3Qvrp({ bytes, digestProvider }),
+    'qvcl-positive.qvcl': (bytes) => readExploratoryV3Qvcl({ bytes, digestProvider }),
+    'qvic-positive.qvic': (bytes) => readExploratoryV3Qvic({ bytes, digestProvider }),
+    'qvct-positive.qvct': (bytes) => readExploratoryV3Qvct({ bytes, digestProvider }),
+    'qvcs-positive.qvcs': (bytes) => readExploratoryV3QvcsStructure({ bytes }),
+  };
+}
+
+// What the reader of `operation.source` does with the mutant: 'accepted' or the error's result class. A failure
+// without a class is not a contract result and escapes.
+export async function outcomeOfV3Mutation(readers, operation, originalBytes) {
+  const mutant = applyV3MutationOperation(operation, originalBytes);
+  try { await readers[operation.source](mutant); return 'accepted'; } catch (error) {
+    if (typeof error?.code !== 'string') throw error;
+    return error.code;
+  }
+}
+
+const sha3 = (bytes) => createHash('sha3-512').update(bytes).digest('hex');
+
+// A parity record, not the correctness check (that is each operation's `allowed`): the readers of both repositories
+// must give every committed operation exactly this outcome, so neither can drift from the other.
+export async function buildV3MutationOutcomes(readers) {
+  const operationsBytes = readFileSync(operationsFile);
+  const { operations } = JSON.parse(operationsBytes.toString('utf8'));
+  const originals = {}, sources = {}, outcomes = {};
+  for (const { file } of V3_MUTATION_SOURCES) {
+    originals[file] = Uint8Array.from(readFileSync(path.join(corpusRoot, file)));
+    sources[file] = sha3(originals[file]);
+  }
+  for (const operation of operations) outcomes[operation.id] = await outcomeOfV3Mutation(readers, operation, originals[operation.source]);
+  return { format: V3_MUTATION_OUTCOMES_FORMAT, operations: sha3(operationsBytes), sources, outcomes };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv.length !== 3) throw new Error('usage: node tests/helpers/v3-mutation-operations.mjs <output file>');
-  writeFileSync(process.argv[2], canonicalizeJsonToBytes(buildV3MutationOperations()));
+  const outcomesForm = process.argv[2] === '--outcomes';
+  if (process.argv.length !== (outcomesForm ? 4 : 3)) {
+    throw new Error('usage: node tests/helpers/v3-mutation-operations.mjs [--outcomes] <output file>');
+  }
+  if (outcomesForm) {
+    const digestProvider = createBrowserBundledExploratoryDigestProvider({
+      resolved: await buildBrowserV3ExploratoryPlan({ runtimeCrypto: webcrypto }) });
+    writeFileSync(process.argv[3], canonicalizeJsonToBytes(await buildV3MutationOutcomes(createV3MutationReaders(digestProvider))));
+  } else writeFileSync(process.argv[2], canonicalizeJsonToBytes(buildV3MutationOperations()));
 }
