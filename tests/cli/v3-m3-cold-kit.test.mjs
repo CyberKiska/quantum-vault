@@ -511,6 +511,19 @@ test('the launcher clears an inherited NODE_OPTIONS that a direct run would exec
   assert.equal(launched.stdout.trim(), 'qv-exploratory-offline-reader-ready');
 });
 
+test('the launcher starts the reader without core files', () => {
+  // A stub reader reports its own core-file limit. The wrapper raises nothing and lowers it to 1024 blocks first,
+  // so only the launcher can bring the soft limit to zero.
+  const dir = path.join(root, 'launcher-core'); fs.mkdirSync(dir, { mode: 0o700 });
+  fs.copyFileSync(path.join(reader, 'qv-reader'), path.join(dir, 'qv-reader')); fs.chmodSync(path.join(dir, 'qv-reader'), 0o700);
+  fs.symlinkSync(path.join(reader, 'node'), path.join(dir, 'node'));
+  fs.writeFileSync(path.join(dir, 'reader.mjs'), 'console.log(JSON.stringify(process.report.getReport().userLimits.core_file_size_blocks));\n');
+  const run = spawnSync('/bin/sh', ['-c', 'ulimit -c 1024; exec "$0"', path.join(dir, 'qv-reader')],
+    { env: { PATH: '/usr/bin:/bin', HOME: freshHome }, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(JSON.parse(run.stdout.trim()).soft, 0);
+});
+
 test('the launcher passes arguments and the fd 3 secret through to the reader', async () => {
   const keyHome = path.join(root, 'launcher-key'); fs.mkdirSync(keyHome, { mode: 0o700 });
   const config = writeConfig('launcher-provision.json', { keyBackupOutput: path.join(keyHome, 'key.p8') });

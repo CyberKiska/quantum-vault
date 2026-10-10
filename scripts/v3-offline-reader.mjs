@@ -86,6 +86,7 @@ const readSecret = async () => (await readSecrets(1))[0];
 const complete = (o) => o.visibility === 'committed' && o.pathConfirmed
   && o.durability === 'full-sync-confirmed' && o.cleanup === 'complete';
 let passphrase, passphrases = [], publication, capsuleStatus, environment;
+const keyContainers = [];
 try {
   const command = process.argv[2];
   // `internal-export` is the child of a protected-key export: it needs neither the
@@ -199,6 +200,7 @@ try {
       // only read, and the new one is a no-replace file.
       const intent = await input('intent', 4096, (bytes) => importExploratoryV3RecoveryIntent(bytes, { signal }));
       const backup = await input('keyBackup', V3_EXTERNAL_BACKUP_BYTES, (bytes) => { validateExploratoryV3ExternalBackup(bytes); return bytes; });
+      keyContainers.push(backup);
       const keyRef = await input('keyRef', 4096, reference);
       const newRecipient = await input('newPublicKey', V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES, (spki) => {
         const publicKey = decodeExploratoryV3RecipientPublicKeySpki(spki);
@@ -259,7 +261,8 @@ try {
       });
       const backups = [], keyRefs = [];
       for (const filePath of keyPaths) {
-        backups.push(await readInput(filePath, 'keyBackup', V3_EXTERNAL_BACKUP_BYTES, (bytes) => { validateExploratoryV3ExternalBackup(bytes); return bytes; }));
+        const backup = await readInput(filePath, 'keyBackup', V3_EXTERNAL_BACKUP_BYTES, (bytes) => { validateExploratoryV3ExternalBackup(bytes); return bytes; });
+        backups.push(backup); keyContainers.push(backup);
       }
       for (const filePath of refPaths) keyRefs.push(await readInput(filePath, 'keyRef', 4096, reference));
       await stage('input-unusable', { input: 'keyRef' }, () => {
@@ -319,4 +322,4 @@ try {
   inputs: capsuleStatus?.(), kitComplete: false, recoverable: false,
   publication: publication?.outcome?.() ?? { visibility: 'not-committed' } }));
   process.exitCode = 1;
-} finally { passphrase?.fill(0); for (const secret of passphrases) secret.fill(0); }
+} finally { passphrase?.fill(0); for (const secret of passphrases) secret.fill(0); for (const container of keyContainers) container.fill(0); }
