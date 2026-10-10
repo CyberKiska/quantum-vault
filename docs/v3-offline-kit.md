@@ -116,17 +116,23 @@ channel; a substituted public key would otherwise seal a capsule to the wrong pe
 Custodian creation reports `kitDelivered` when its own checks pass, `kitComplete: false` and
 `custodianConfirmation: "pending"`: the creator cannot open any capsule, so the kit is
 complete only when each custodian has run `verify` on their own capsule and seen `opened`.
+`verify` on one capsule exits with status 1, because one capsule is below the threshold;
+`inputs: ["opened"]` is the confirmation.
 
 ### Recovering with custodians
 
 The recommended recovery needs no custodian to hand over a secret. The person recovering
 runs `provision-key` for a fresh key and gives its `.public-key.der` file (and fingerprint)
-to two custodians. Each custodian runs `rotate` on their own capsule with the pin and that
-public key, and returns the new capsule. The person recovering then runs `recover` alone
-with the two returned capsules and their own key. Each returned capsule is a second carrier
-of the same inner capsule, so the originals stay valid. Bringing two custodians' key
-backups and secrets into one `recover` invocation also works, but only as the fallback for a
-custodian who cannot run the reader.
+to two custodians. A reseal gives the holder of that key your capsule. Before you run
+`rotate`, confirm the request with the person over a channel other than the one the key
+arrived on, and compare the `newKeyFingerprint` that `rotate` prints with the fingerprint
+their `provision-key` printed. Do not reseal to a key whose fingerprint you have not
+compared. Each custodian runs `rotate` on their own capsule with the pin and that public
+key, and returns the new capsule. The person recovering then runs `recover` alone with the
+two returned capsules and their own key. Each returned capsule is a second carrier of the
+same inner capsule, so the originals stay valid. Bringing two custodians' key backups and
+secrets into one `recover` invocation also works, but only as the fallback for a custodian
+who cannot run the reader.
 
 ## Private entry metadata
 

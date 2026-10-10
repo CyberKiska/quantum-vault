@@ -361,6 +361,7 @@ test('provisioned key: generated, protected and read back, then used to create a
   // An existing key is never replaced, and a malformed secret provisions nothing.
   const again = await cli('provision-key', provision);
   assert.equal(again.code, 1); assert.equal(again.result.keyProvisioned, false);
+  assert.equal(Object.hasOwn(again.result, 'fingerprint'), false, 'no fingerprint for a key that was never stored');
   assert.equal(again.result.outputs[0].visibility, 'not-committed');
   assert.deepEqual(fs.readFileSync(keyPath), written);
   const weak = await cli('provision-key', writeConfig('provision-weak.json',

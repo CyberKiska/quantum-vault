@@ -192,7 +192,8 @@ try {
               claimedPublicKeyRef, consume: () => true }) === true;
         } catch { ok = false; }
       }
-      result = { ...DISABLED, environment, keyProvisioned: ok, fingerprint: fingerprintExploratoryV3PublicKeyReference(publicKeyRef), outputs };
+      result = { ...DISABLED, environment, keyProvisioned: ok,
+        ...(ok ? { fingerprint: fingerprintExploratoryV3PublicKeyReference(publicKeyRef) } : {}), outputs };
     } else if (command === 'rotate') {
       // The capsule's own custodian reseals it to a new key. The pin anchors the capsule first; the old carrier is
       // only read, and the new one is a no-replace file.

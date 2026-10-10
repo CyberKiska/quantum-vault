@@ -6,6 +6,7 @@ import { exploratoryV3AdapterEnvironment } from './v3-platform-tuples.js';
 import { V3_KIT_CAPSULE_MAXIMUM_BYTES } from './v3-node-kit-recovery.js';
 import { publishExploratoryV3File, readExploratoryV3File } from './v3-node-file-transaction.js';
 import { withExploratoryV3ExternalRecipientKey } from './v3-pkcs8-backup.js';
+import { fingerprintExploratoryV3PublicKeyReference } from './v3-key-fingerprint.js';
 
 // Rotation of one capsule to a new key (contract 7.7, ADR 005 section 6.5). The old carrier is read, never
 // written, and stays valid until its owner discards it; the new carrier is a second carrier of the same
@@ -53,6 +54,7 @@ export async function rotateExploratoryV3Capsule({ adapter, provider, backupPlan
       readback.sourceUnchanged = createHash('sha3-512').update(source).digest('hex') === oldDigest;
     } finally { written.fill(0); source.fill(0); }
     return Object.freeze({ rotated: readback.framing && readback.byteIdentical && readback.sourceUnchanged,
-      publication, readback: Object.freeze(readback), newKeyRef: Object.freeze({ ...publicKeyRef }) });
+      publication, readback: Object.freeze(readback), newKeyRef: Object.freeze({ ...publicKeyRef }),
+      newKeyFingerprint: fingerprintExploratoryV3PublicKeyReference(publicKeyRef) });
   } finally { old.fill(0); fresh?.fill(0); publicKey.fill(0); }
 }

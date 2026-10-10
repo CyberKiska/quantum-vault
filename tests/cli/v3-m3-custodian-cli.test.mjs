@@ -176,6 +176,7 @@ test('a custodian rotates their capsule to a new key; old and new carriers both 
   assert.deepEqual([rotated.result.publication.visibility, rotated.result.publication.durability, rotated.result.publication.pathConfirmed],
     ['committed', 'full-sync-confirmed', true]);
   assert.equal(rotated.result.newKeyRef.digestValue, custodians[3].refDigest);
+  assert.equal(rotated.result.newKeyFingerprint, custodians[3].fingerprint);
   assert.equal(JSON.stringify(rotated.result).includes(custodians[0].refDigest), false, 'the old key is not named in the result');
   assert.deepEqual(fs.readFileSync(kit.capsules[0]), oldBytes, 'the old carrier is only read');
   assert.notDeepEqual(fs.readFileSync(output), oldBytes);
@@ -228,6 +229,7 @@ test('hand-over by reseal: two custodians reseal to a fresh key and its holder r
       keyBackup: custodians[index].backup, keyRef: custodians[index].ref, newPublicKey: recoverer.publicKey, output }),
     { cold: true, secret: secretsOf(index) });
     assert.equal(rotated.code, 0, JSON.stringify(rotated)); assert.equal(rotated.result.rotated, true);
+    assert.equal(rotated.result.newKeyFingerprint, provisioned.result.fingerprint);
     resealed.push(output);
   }
   const recoverAlone = (name, capsules) => {
