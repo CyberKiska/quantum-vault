@@ -24,6 +24,7 @@ import { V3_M2_ERROR_CODES } from '../src/core/crypto/v3/m2/common.js';
 import { deriveExploratoryV3RecipientPublicKeyReference, V3_QVCS_LOCAL_MAXIMUM_BYTES } from '../src/core/crypto/v3/m2/qvcs.js';
 import { importExploratoryV3RecoveryIntent } from '../src/core/crypto/v3/m2/recovery-intent.js';
 import { assertExploratoryV3PrivateEntryMetadata } from '../src/core/crypto/v3/m2/qvrp.js';
+import { fingerprintExploratoryV3PublicKeyReference } from '../src/core/cli/lib/v3-key-fingerprint.js';
 import { V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES } from '../src/core/crypto/v3/create-archive.js';
 import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../src/core/crypto/v3/recipient-keys/external-backup.js';
 import { decodeExploratoryV3RecipientPublicKeySpki, V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES } from '../src/core/crypto/v3/recipient-keys/public-key-wrapper.js';
@@ -191,7 +192,7 @@ try {
               claimedPublicKeyRef, consume: () => true }) === true;
         } catch { ok = false; }
       }
-      result = { ...DISABLED, environment, keyProvisioned: ok, outputs };
+      result = { ...DISABLED, environment, keyProvisioned: ok, fingerprint: fingerprintExploratoryV3PublicKeyReference(publicKeyRef), outputs };
     } else if (command === 'rotate') {
       // The capsule's own custodian reseals it to a new key. The pin anchors the capsule first; the old carrier is
       // only read, and the new one is a no-replace file.
@@ -242,7 +243,7 @@ try {
           preservedReader: await checkExploratoryV3PreservedReader(root) });
       } finally { source.fill(0); }
       result = { ...result, environment };
-      ok = result.kitComplete === true;
+      ok = result.kitDelivered === true;
     } else {
       // The pin is selected and snapshotted before any carrier or key is opened.
       const intent = command === 'create' ? undefined

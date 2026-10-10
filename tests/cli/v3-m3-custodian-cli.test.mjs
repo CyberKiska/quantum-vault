@@ -33,9 +33,10 @@ before(async () => {
     const provisioned = await cli('provision-key', writeConfig(`provision-${index}.json`, { keyBackupOutput: backup }), { secret: Buffer.from(secret) });
     assert.equal(provisioned.code, 0, JSON.stringify(provisioned));
     assert.equal(provisioned.result.keyProvisioned, true);
+    assert.match(provisioned.result.fingerprint, /^([0-9a-f]{4}-){7}[0-9a-f]{4}$/u);
     assert.deepEqual(provisioned.result.outputs.map((o) => o.kind), ['protected-key', 'public-key-reference', 'public-key']);
     custodians.push({ secret, backup, ref: `${backup}.public-ref.json`, publicKey: `${backup}.public-key.der`,
-      refDigest: JSON.parse(fs.readFileSync(`${backup}.public-ref.json`, 'utf8')).digestValue });
+      refDigest: JSON.parse(fs.readFileSync(`${backup}.public-ref.json`, 'utf8')).digestValue, fingerprint: provisioned.result.fingerprint });
   }
 });
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -58,11 +59,13 @@ test('three custodians provision their own keys; the creator needs only their pu
     source: path.join(creator, 'source.bin') }));
   assert.equal(created.code, 0, JSON.stringify(created));
   const result = created.result;
-  assert.equal(result.kitComplete, true);
+  assert.deepEqual([result.kitDelivered, result.kitComplete, result.custodianConfirmation], [true, false, 'pending']);
   assert.deepEqual([result.custodyMode, result.openingKeyConcentration, result.creatorHoldsOpeningKey],
     ['custodian-keys', 'one-distinct-key-per-capsule', false]);
   assert.deepEqual(result.outputs.map((o) => o.kind), ['capsule', 'capsule', 'capsule', 'cohort-pin', 'cohort-pin']);
   assert.deepEqual(result.outputs.slice(0, 3).map((o) => o.custodianKeyRef), custodians.slice(0, 3).map((c) => c.refDigest));
+  assert.ok(result.outputs.slice(0, 3).every((o) => /^([0-9a-f]{4}-){7}[0-9a-f]{4}$/u.test(o.custodianKeyFingerprint)));
+  assert.deepEqual(result.outputs.slice(0, 3).map((o) => o.custodianKeyFingerprint), custodians.slice(0, 3).map((c) => c.fingerprint));
   assert.equal(result.reconstructionCheck.fullSet, true);
   assert.deepEqual(result.readback, { framing: 3, byteIdentical: 3, capsules: 3 });
   assert.equal(fs.readdirSync(d.capsuleDirectory).length, 3);
@@ -231,7 +234,8 @@ test('private entry metadata is an explicit pair: chosen, validated before any w
   const d = layout('meta-chosen');
   const created = await cli('create-custodian', writeConfig('meta-chosen.json', { ...base(d), logicalName: 'tax/2025/return.pdf', mediaType: null }));
   assert.equal(created.code, 0, JSON.stringify(created));
-  assert.equal(created.result.kitComplete, true); assert.equal(created.result.privateMetadata, 'operator-chosen');
+  assert.deepEqual([created.result.kitDelivered, created.result.kitComplete, created.result.custodianConfirmation], [true, false, 'pending']);
+  assert.equal(created.result.privateMetadata, 'operator-chosen');
   assert.equal(JSON.stringify(created.result).includes('return.pdf'), false, 'the chosen name is never reported');
   const files = created.result.outputs.slice(0, 3).map((o) => o.outputPath);
   const output = path.join(d.r, 'restore', 'chosen');
@@ -258,7 +262,8 @@ test('sealed creation at exactly the lane cap recovers cold from two custodians,
   assert.equal(over.code, 1); assert.deepEqual([over.result.error, over.result.input], ['input-unusable', 'source']);
   assert.deepEqual([d.capsuleDirectory, ...d.pinOutputs.map((p) => path.dirname(p))].map((p) => fs.readdirSync(p).length), [0, 0, 0]);
   const created = await cli('create-custodian', writeConfig('cap.json', config('source.bin')));
-  assert.equal(created.code, 0, JSON.stringify(created)); assert.equal(created.result.kitComplete, true);
+  assert.equal(created.code, 0, JSON.stringify(created));
+  assert.deepEqual([created.result.kitDelivered, created.result.kitComplete, created.result.custodianConfirmation], [true, false, 'pending']);
   const files = created.result.outputs.slice(0, 3).map((o) => o.outputPath);
   assert.deepEqual(files.map((f) => fs.statSync(f).size), [1_050_268, 1_050_268, 1_050_268]);
   const output = path.join(d.r, 'restore', 'cap');

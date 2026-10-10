@@ -13,6 +13,7 @@ import { deriveExploratoryV3RecipientPublicKeyReference } from '../../crypto/v3/
 import { classifyExploratoryV3Artifact } from '../../crypto/v3/artifact-classification.js';
 import { V3_EXTERNAL_BACKUP_BYTES } from '../../crypto/v3/recipient-keys/external-backup.js';
 import { exploratoryV3AdapterEnvironment } from './v3-platform-tuples.js';
+import { fingerprintExploratoryV3PublicKeyReference } from './v3-key-fingerprint.js';
 import { checkV3M2Cancellation as check, requireUnsharedBytes } from '../../crypto/v3/m2/common.js';
 import { recoverExploratoryV3Kit, createExploratoryV3SelfCheckPublication, V3_KIT_CAPSULE_MAXIMUM_BYTES } from './v3-node-kit-recovery.js';
 import { publishExploratoryV3File, readExploratoryV3File, captureExploratoryV3OutputDirectory } from './v3-node-file-transaction.js';
@@ -254,7 +255,8 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, provider, a
     const publish = createKitPublisher({ adapter, parents, outputs, signal, testOnlyFault });
     for (const [index, capsule] of archive.capsules.entries()) {
       const outputPath = path.join(capsuleDirectory, `${randomUUID()}.qvcs`);
-      publish('capsule', outputPath, capsule, { custodianKeyRef: custodians[index].publicKeyRef.digestValue });
+      publish('capsule', outputPath, capsule, { custodianKeyRef: custodians[index].publicKeyRef.digestValue,
+        custodianKeyFingerprint: fingerprintExploratoryV3PublicKeyReference(custodians[index].publicKeyRef) });
       const bytes = readExploratoryV3File({ adapter, filePath: outputPath, maximum: V3_KIT_CAPSULE_MAXIMUM_BYTES });
       try {
         const framed = classifyExploratoryV3Artifact({ bytes, signal }).kind === 'sealed-capsule';
@@ -277,7 +279,8 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, provider, a
     for (const custodian of custodians) custodian.publicKey.fill(0);
   }
   return Object.freeze({ status: 'exploratory-disabled', conformingBytesEnabled: false,
-    productionEligible: false, releaseEligible: false, kitComplete, outputs: Object.freeze(outputs), errorCode,
+    productionEligible: false, releaseEligible: false, kitDelivered: kitComplete, kitComplete: false,
+    custodianConfirmation: kitComplete ? 'pending' : 'not-applicable', outputs: Object.freeze(outputs), errorCode,
     independentRetention: 'acknowledged-not-proven', durableCustody: 'not-established',
     custodyMode: 'custodian-keys', openingKeyConcentration: 'one-distinct-key-per-capsule', creatorHoldsOpeningKey: false,
     privateMetadata: metadataChoice(privateMetadata),

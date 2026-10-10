@@ -11,6 +11,7 @@ import { loadExploratoryV3PosixAdapter } from '../../src/core/cli/lib/v3-node-fi
 import { deriveExploratoryV3RecipientPublicKeyReference, encodeExploratoryV3RecipientSeedKey,
   withExploratoryV3ValidatedRecipientCandidates } from '../../src/core/crypto/v3/m2/qvcs.js';
 import { importExploratoryV3RecoveryIntent } from '../../src/core/crypto/v3/m2/recovery-intent.js';
+import { fingerprintExploratoryV3PublicKeyReference } from '../../src/core/cli/lib/v3-key-fingerprint.js';
 
 // Platform suite: needs a freshly built reader for its file adapter, like the other kit tests.
 if (process.env.QV_M3_QUALIFY !== '1') {
@@ -71,13 +72,18 @@ test('three custodian keys: each capsule is sealed to its own key, the creator h
   const result = await createExploratoryV3CustodianKit({ ...options(d), testOnlyFault: (at) => {
     if (at.startsWith('creator-subset-recovered:')) events.push(at.split(':')[1]);
   } });
-  assert.equal(result.kitComplete, true, JSON.stringify(result));
+  assert.equal(result.kitDelivered, true, JSON.stringify(result));
+  assert.equal(result.kitComplete, false);
+  assert.equal(result.custodianConfirmation, 'pending');
   assert.equal(result.custodyMode, 'custodian-keys');
   assert.equal(result.openingKeyConcentration, 'one-distinct-key-per-capsule');
   assert.equal(result.creatorHoldsOpeningKey, false);
   assert.deepEqual(result.outputs.map((o) => o.kind), ['capsule', 'capsule', 'capsule', 'cohort-pin', 'cohort-pin']);
   assert.ok(result.outputs.every((o) => o.visibility === 'committed' && o.durability === 'full-sync-confirmed'));
   assert.deepEqual(result.outputs.slice(0, 3).map((o) => o.custodianKeyRef), custodians.map((c) => c.publicKeyRef.digestValue));
+  assert.ok(result.outputs.slice(0, 3).every((o) => /^([0-9a-f]{4}-){7}[0-9a-f]{4}$/u.test(o.custodianKeyFingerprint)));
+  assert.deepEqual(result.outputs.slice(0, 3).map((o) => o.custodianKeyFingerprint),
+    custodians.map((c) => fingerprintExploratoryV3PublicKeyReference(c.publicKeyRef)));
   assert.deepEqual(events, ['0-1', '0-2', '1-2']);
   assert.deepEqual(result.reconstructionCheck, { basis: 'throwaway-key-copies-of-the-same-inner-capsules', subsetSize: 2,
     cap: 35, cover: 'exhaustive', planned: 3, fullSet: true,
@@ -129,6 +135,7 @@ test('a failure or cancellation before publication writes nothing; a failed read
   const stopped = await createExploratoryV3CustodianKit({ ...options(early), signal: controller.signal,
     testOnlyFault: (at) => { if (at === 'creator-subset-recovered:0-1') controller.abort(); } });
   assert.equal(stopped.kitComplete, false); assert.equal(stopped.errorCode, 'cancelled');
+  assert.equal(stopped.kitDelivered, false); assert.equal(stopped.custodianConfirmation, 'not-applicable');
   assert.equal(stopped.outputs.length, 0); assert.equal(stopped.reconstructionCheck.subsets.length, 1);
   assert.equal(stopped.reconstructionCheck.fullSet, null);
   assert.deepEqual(listing(early), [0, 0, 0]);

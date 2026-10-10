@@ -109,6 +109,14 @@ the other capsules. Each custodian can confirm that their key opens their capsul
 `false` because one capsule is below the threshold. A key that fails to open its capsule
 is `locked-or-corrupt`; a wrong key and damage are deliberately not distinguished.
 
+`provision-key` prints the key's **fingerprint**, eight groups of four hexadecimal digits
+taken from its public key reference, and custodian creation prints the fingerprint of every
+capsule's key. Before creating, compare each fingerprint with its custodian over a separate
+channel; a substituted public key would otherwise seal a capsule to the wrong person.
+Custodian creation reports `kitDelivered` when its own checks pass, `kitComplete: false` and
+`custodianConfirmation: "pending"`: the creator cannot open any capsule, so the kit is
+complete only when each custodian has run `verify` on their own capsule and seen `opened`.
+
 ## Private entry metadata
 
 The archive stores the recovered file's name and media type inside the encrypted payload,
