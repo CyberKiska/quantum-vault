@@ -212,6 +212,41 @@ test('a custodian rotates their capsule to a new key; old and new carriers both 
   }
 });
 
+test('hand-over by reseal: two custodians reseal to a fresh key and its holder recovers alone', async () => {
+  // The person recovering provisions a fresh key and gives only its public key to the custodians.
+  const home = path.join(root, 'recoverer'); fs.mkdirSync(home, { mode: 0o700 });
+  const recoverer = { backup: path.join(home, 'key.p8'), secret: '0123456789abcdef'.repeat(4) };
+  recoverer.ref = `${recoverer.backup}.public-ref.json`; recoverer.publicKey = `${recoverer.backup}.public-key.der`;
+  const provisioned = await cli('provision-key', writeConfig('handover-provision.json', { keyBackupOutput: recoverer.backup }),
+    { secret: Buffer.from(recoverer.secret) });
+  assert.equal(provisioned.code, 0, JSON.stringify(provisioned)); assert.equal(provisioned.result.keyProvisioned, true);
+  const dir = path.join(kit.r, 'handover'); fs.mkdirSync(dir, { mode: 0o700 });
+  const resealed = [];
+  for (const index of [0, 1]) {
+    const output = path.join(dir, `capsule-${index}-resealed.qvcs`);
+    const rotated = await cli('rotate', writeConfig(`handover-rotate-${index}.json`, { capsule: kit.capsules[index], intent: pin,
+      keyBackup: custodians[index].backup, keyRef: custodians[index].ref, newPublicKey: recoverer.publicKey, output }),
+    { cold: true, secret: secretsOf(index) });
+    assert.equal(rotated.code, 0, JSON.stringify(rotated)); assert.equal(rotated.result.rotated, true);
+    resealed.push(output);
+  }
+  const recoverAlone = (name, capsules) => {
+    const output = path.join(kit.r, 'restore', `handover-${name}`);
+    return cli('recover', writeConfig(`handover-recover-${name}.json`, { capsules, intent: pin, keyBackup: recoverer.backup,
+      keyRef: recoverer.ref, output }), { cold: true, secret: Buffer.from(recoverer.secret) }).then((run) => ({ run, output }));
+  };
+  // Two resealed capsules and one key recover; no custodian key or secret is involved.
+  const both = await recoverAlone('both', resealed);
+  assert.equal(both.run.code, 0, JSON.stringify(both.run));
+  assert.deepEqual(both.run.result.inputs, ['opened', 'opened']);
+  assert.equal(sha(both.output), expectedDigest);
+  // One resealed capsule and a third custodian's original capsule: the original does not open, so it is below the threshold.
+  const mixed = await recoverAlone('mixed', [resealed[0], kit.capsules[2]]);
+  assert.equal(mixed.run.code, 1); assert.equal(mixed.run.result.error, 'locked-or-incomplete');
+  assert.deepEqual(mixed.run.result.inputs, ['opened', 'locked-or-corrupt']);
+  assert.equal(fs.existsSync(mixed.output), false);
+});
+
 test('private entry metadata is an explicit pair: chosen, validated before any work, never reported', async () => {
   fs.mkdirSync(path.join(root, 'creator-meta'), { mode: 0o700 });
   fs.writeFileSync(path.join(root, 'creator-meta', 'source.bin'), source);

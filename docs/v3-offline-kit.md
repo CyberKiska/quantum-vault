@@ -117,6 +117,17 @@ Custodian creation reports `kitDelivered` when its own checks pass, `kitComplete
 `custodianConfirmation: "pending"`: the creator cannot open any capsule, so the kit is
 complete only when each custodian has run `verify` on their own capsule and seen `opened`.
 
+### Recovering with custodians
+
+The recommended recovery needs no custodian to hand over a secret. The person recovering
+runs `provision-key` for a fresh key and gives its `.public-key.der` file (and fingerprint)
+to two custodians. Each custodian runs `rotate` on their own capsule with the pin and that
+public key, and returns the new capsule. The person recovering then runs `recover` alone
+with the two returned capsules and their own key. Each returned capsule is a second carrier
+of the same inner capsule, so the originals stay valid. Bringing two custodians' key
+backups and secrets into one `recover` invocation also works, but only as the fallback for a
+custodian who cannot run the reader.
+
 ## Private entry metadata
 
 The archive stores the recovered file's name and media type inside the encrypted payload,
