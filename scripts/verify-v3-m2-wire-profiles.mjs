@@ -9,7 +9,7 @@ import { buildV3M2SealedCarrierContextKats } from './generate-v3-m2-sealed-conte
 import { readJsonStrict } from './lib/strict-json.mjs';
 
 const PROFILE_SHA3_512 =
-  'a8302058e1f84cdae613ed21f094d7bb60918b0f3754760f67e47ebced967331bec45245062d21da1ba35f4b5a27c6107b4b971665206223ad7a82b8cab23acf';
+  '77e473dd84202966545344700fe30db8a4e2c6692b1f2b61655d34c28926f188740fc3b148cfc25f31e89b48d26a126d6a491346de8b9a848c80a22053dcd7aa';
 const QVCL_RECORD_READERS_SHA3_512 =
   '019864645c71f97088b72dc60eaf17949e9bb3909dfa81d2a3e60cc39a064eefffbf27d6e6cb781c31b6166b7f411bc0048d8840f91dc4358f03b7e0415371b9';
 const QVCL_TRAVERSAL_SHA3_512 =
@@ -19,9 +19,9 @@ const QVFR_STANDALONE_VALIDATION_SHA3_512 = 'ec24db961327159be4662b02a2c3a91497e
 const QVIC_STAGE9_FAILURE_PRECEDENCE_SHA3_512 = 'f4bec02fb7b8f3814050466d334b87582e16d8be9fb0707d6833493366f867d88ace504d1c81fc243c017b07323f54f6e5c72765bbb0b3c48998526cad3f4b0e';
 const QVIC_STAGE9_JOIN_ORDER_SHA3_512 =
   'd6c2dc4f931f07fd5b544684780f6eca03cd5ae88f18ff36c43cb4156d9c78f1db48a3393ce1553cfd589618c2c18d8a36cca9e36c277f37a04cc2b5d0771546';
-const RECOVERY_EXECUTION_SHA3_512 = 'fbc85b3b10e1493ed467040a5d0a471fa0c888b035746847eac1644f9a19c7acbaff35e897503968b1fe69c6ad930409cfc9f6edfb8b093fc1f138ff87dc3112';
+const RECOVERY_EXECUTION_SHA3_512 = 'a5d19a438c7d4c24484fc1019dd01c406b2b609b25bd0384cc56b7105b93803a69aa7a458756c477fb4b873c4a2e75396a90a8d9a46bcc46bf6467a17a63726d';
 const QVCS_KEY_TRIAL_SHA3_512 =
-  '7e61afcc8f60f5bc42b23b219d5d77ff86b54ba04c554aefeb5f6f8621aed1721ec801a27e79f00b15dc790f9ce6bde1cc8bc0d7a1f90c644b9e3bed256a4eeb';
+  '802b27ab0141948a77701e58b50f3356c0ee7fa941ab5aa72fb2b8993c8b09e7387a7d4ae98ab7241818b7a719da2038aa848844d3babee4a659a173d186d0c5';
 const QVCS_STREAMING_SHA3_512 =
   '97a2250020879f1823c23d2f4a579c13a48f85746377d216608795cfbc9ab2055d6791190737ffd090b390a9cdfa50d41e380940f979523f473a8b8378064183';
 const RESULT_TAXONOMY_SHA3_512 =
@@ -1125,7 +1125,7 @@ function verifySealedCarrier(profile, providerRegistry) {
     && keyTrial.zeroCandidates.includes('zero provider-preflight')
     && keyTrial.providerPreflight.includes('single carrier-independent recoveryExecution.providerPreflight QVCS batch')
     && keyTrial.privateConsistencyPhase.includes('for every structurally valid candidate without early exit')
-    && keyTrial.dummyContinuation.includes('public test-only ek dk ciphertext')
+    && keyTrial.dummyContinuation.includes('public test-only seed ek ciphertext')
     && keyTrial.dummyContinuation.includes('can never clear a failure bit qualify a candidate')
     && keyTrial.privateConsistencyResult.includes('schedules zero carrier-ciphertext decapsulations')
     && keyTrial.workRule.includes('fixed all-zero 32-byte value')
@@ -1163,21 +1163,23 @@ function verifySealedCarrier(profile, providerRegistry) {
     && seedExpand.randomnessInput === 'none'
     && seedExpand.randomnessOutput === 'none'
     && seedExpand.encapsulationKeyBytes === 1568
-    && seedExpand.decapsulationKeyBytes === 3168
-    && seedExpand.returnedEmbeddedEncapsulationKeyConsistency === 'returned-1568-byte-ek-equals-dk-bytes-1536-through-3103'
+    && seedExpand.decapsulationKey === 'provider-internal-never-returned'
+    && seedExpand.privateKeyBoundary === 'seed-only-the-64-byte-seed-is-the-only-private-key-input-and-no-private-key-is-output'
     && seedExpand.useRestriction === 'candidate-normalization-and-seed-only-private-key-import-only-never-fresh-key-generation'
     && seedExpand.expandedOutputLifetime.includes('never-portable-interchange-artifact-or-persistence')
     && seedExpand.pairwiseConsistency.includes('separate-ml-kem-1024-encapsulate-and-ml-kem-1024-decapsulate')
     && seedExpand.providerSerializationAuthority === false
     && seedExpand.formatAuthority.includes('provider-and-api-encodings-are-nonnormative-adapters')
-    && keyTrial.privateConsistencyPhase.includes('FIPS 203 ML-KEM.KeyGen_internal(d,z)')
+    && keyTrial.privateConsistencyPhase.includes('FIPS 203 ML-KEM.KeyGen_internal(d,z) inside the provider')
+    && keyTrial.privateConsistencyPhase.includes('the seed is the only private key that crosses the provider boundary')
     && keyTrial.privateConsistencyPhase.includes('fresh pairwise encapsulation and one decapsulation')
     && seedExpand.qvUseGate.includes('candidate-import-semantics-only')
     && seedExpand.qvUseGate.includes('does-not-enable-provider-recipient-key-generation')
     && encapsulate?.encapsulationKeyBytes === 1568
     && encapsulate.ciphertextBytes === 1568
     && encapsulate.sharedSecretBytes === 32
-    && decapsulate?.decapsulationKeyBytes === 3168
+    && decapsulate?.seedBytes === 64
+    && decapsulate.privateKeyInput === 'exact-64-byte-seed-d-concatenated-with-z'
     && decapsulate.ciphertextBytes === 1568
     && decapsulate.sharedSecretBytes === 32
     && decapsulate.implicitRejectionMeaning === 'not-success-and-not-authentication-evidence'

@@ -3,7 +3,10 @@ import * as nodeCrypto from 'node:crypto';
 import test from 'node:test';
 import { createBrowserBundledExploratoryAdapters } from '../../src/core/crypto/v3/providers/browser-bundled.js';
 import { createBrowserWebCryptoExploratoryAdapter } from '../../src/core/crypto/v3/providers/browser-webcrypto.js';
-import { createNodeNativeExploratoryAdapter } from '../../src/core/crypto/v3/providers/node-native.js';
+import { createNodeNativeExploratoryAdapter, decapsulateNodeNativeV3MlKemSeed, expandNodeNativeV3MlKemSeed }
+  from '../../src/core/crypto/v3/providers/node-native.js';
+import { V3_PROVIDER_PUBLIC_TEST_VECTORS } from '../../src/core/crypto/v3/providers/public-test-vectors.js';
+import { V3_M2_RECOVERY_PROVIDER_PREFLIGHT_VECTOR_SNAPSHOT } from '../../src/core/crypto/v3/m2/recovery-provider-preflight.js';
 import {
   createNodeWebCryptoExploratoryAdapter,
   nodeKmacOperationParameters,
@@ -87,7 +90,7 @@ test('exact Node 24.20 API-shape tests run native SHA3/ML-KEM and Web Crypto AES
   const webcryptoByOperation = new Map(webcryptoResults.map((result) => [result.operationId, result]));
   assert.equal(nativeByOperation.get('ml-kem-1024-decapsulate').evidence.includes('fips-203-implicit-rejection-negative'), true);
   assert.equal(nativeByOperation.get('ml-kem-1024-seed-expand').evidence
-    .includes('rfc-9935-transient-both-export-normalization'), true);
+    .includes('rfc-9935-seed-only-provider-key-object'), true);
   assert.equal(webcryptoByOperation.get('kmac256-l64').evidence.includes('wrong-unit-output-negative'), true);
   assert.deepEqual(nodeKmacOperationParameters('kmac256-l64', 'v24.20.0'), { outputLength: 64, outputBytes: 8 });
   assert.deepEqual(nodeKmacOperationParameters('kmac256-l256', 'v24.20.0'), { outputLength: 256, outputBytes: 32 });
@@ -96,42 +99,51 @@ test('exact Node 24.20 API-shape tests run native SHA3/ML-KEM and Web Crypto AES
   }
 });
 
-test('exact Node seed expansion rejects altered transient provider serialization', async (t) => {
+test('exact Node seed expansion is seed-only and rejects an altered public key', async (t) => {
   if (process.version !== 'v24.20.0') return t.skip('exact Node v24.20.0 required');
+  // Contract 10: the provider returns only the public key, and decapsulates from the seed itself.
+  const seed = Uint8Array.from(Buffer.from(V3_PROVIDER_PUBLIC_TEST_VECTORS.mlKem1024.seedHex, 'hex'));
+  const expanded = expandNodeNativeV3MlKemSeed({ cryptoModule: nodeCrypto, seed });
+  assert.deepEqual(Object.keys(expanded), ['publicKey']);
+  assert.equal(nodeCrypto.createHash('sha3-512').update(expanded.publicKey).digest('hex'),
+    V3_PROVIDER_PUBLIC_TEST_VECTORS.mlKem1024.publicKeySha3_512);
+  const ciphertext = Uint8Array.from(Buffer.from(V3_M2_RECOVERY_PROVIDER_PREFLIGHT_VECTOR_SNAPSHOT.mlKem.ciphertextBase64, 'base64'));
+  assert.equal(Buffer.from(decapsulateNodeNativeV3MlKemSeed({ cryptoModule: nodeCrypto, ciphertext, seed })).toString('hex'),
+    V3_PROVIDER_PUBLIC_TEST_VECTORS.mlKem1024.sharedSecretHex, 'the fixed public ciphertext decapsulates to its KAT secret');
   function mutatingCrypto(transform) {
     return Object.freeze({
       ...nodeCrypto,
-      createPrivateKey(options) {
-        const key = nodeCrypto.createPrivateKey(options);
+      createPublicKey(value) {
+        const key = nodeCrypto.createPublicKey(value);
         return Object.freeze({
-          key,
           export(exportOptions) {
             const bytes = Buffer.from(key.export(exportOptions));
             return transform(bytes) ?? bytes;
           },
         });
       },
-      createPublicKey(value) { return nodeCrypto.createPublicKey(value.key ?? value); },
-      decapsulate(value, ciphertext) {
-        return nodeCrypto.decapsulate(value.key ?? value, ciphertext);
-      },
     });
   }
-  for (const mutate of [
-    (bytes) => { bytes[0] ^= 1; },
-    (bytes) => { bytes[30] ^= 1; },
-    (bytes) => { bytes[bytes.byteLength - 33] ^= 1; },
-    (bytes) => { bytes[bytes.byteLength - 1] ^= 1; },
-    (bytes) => bytes.subarray(0, 86),
+  // A broken SPKI representation is refused by the expansion itself; a well-formed but different key is caught
+  // by the public-key KAT here, and in recovery by the claimed-reference comparison.
+  for (const [mutate, representation] of [
+    [(bytes) => { bytes[0] ^= 1; }, true],
+    [(bytes) => bytes.subarray(0, 1_589), true],
+    [(bytes) => { bytes[30] ^= 1; }, false],
+    [(bytes) => { bytes[bytes.byteLength - 1] ^= 1; }, false],
   ]) {
-    const adapter = createNodeNativeExploratoryAdapter({
-      cryptoModule: mutatingCrypto(mutate),
-    });
+    const adapter = createNodeNativeExploratoryAdapter({ cryptoModule: mutatingCrypto(mutate) });
     await assert.rejects(adapter.executePublicTest({
       operationId: 'ml-kem-1024-seed-expand',
       providerId: adapter.descriptor.id,
       signal: undefined,
     }), (error) => error?.code === 'provider-operation-failed');
+    if (representation) assert.throws(() => expandNodeNativeV3MlKemSeed({ cryptoModule: mutatingCrypto(mutate), seed }));
+    else {
+      const altered = expandNodeNativeV3MlKemSeed({ cryptoModule: mutatingCrypto(mutate), seed }).publicKey;
+      assert.notEqual(nodeCrypto.createHash('sha3-512').update(altered).digest('hex'),
+        V3_PROVIDER_PUBLIC_TEST_VECTORS.mlKem1024.publicKeySha3_512);
+    }
   }
 });
 

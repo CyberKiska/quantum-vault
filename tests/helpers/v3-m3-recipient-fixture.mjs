@@ -15,5 +15,5 @@ export async function buildV3M3RecipientFixture(provider) {
       keyObjectGeneration: 'QV-KEY-OBJECT-GENERATION-1', kemSuiteId: 'ML-KEM-1024-FIPS203-v1',
       privateKeyEncodingId: 'ML-KEM-1024-RFC9935-SEED-ONEASYMMETRICKEY-v1', privateKeyDer,
     }, dispose: () => privateKeyDer.fill(0) };
-  } finally { seed.fill(0); keys?.privateKey.fill(0); keys?.publicKey.fill(0); }
+  } finally { seed.fill(0); keys?.publicKey.fill(0); }
 }

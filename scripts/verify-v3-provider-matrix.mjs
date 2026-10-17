@@ -40,10 +40,10 @@ const AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512 = Object.freeze({
   'kmac256-l64': '32d39b630569f52492a39cb5e69baa9e3c515c1dc22489042a1b7d1fe10141e0cdd0f4d583f3ec6669842b58621905afc63c4bb94c8374e09f9b8add9fc800c8',
   'ml-dsa-sign': '97076cd81fb1708607b58be1558dfdc8ce616aefceae485e91bfca1ea241af6063096d6a3ff868b52fdcadef0c49aa8af027294f7841100de48a3c1920f26bc3',
   'ml-dsa-verify': 'bb04463d88138f2f6f532a458a3f011986c9fed25958dc3dbaf85576f059ad1b3df29e3436a292cbc4d382b3d5773e7270fc29d599b3613e7a493db407f35892',
-  'ml-kem-1024-decapsulate': '446f2b12a760e154ea4d6c124844f9ba4a9daa9abe40339b4dc30f1333a52f4093526c790e876bbf7721f425c73542d00589211fc4356ad78a0962fddd2e569f',
+  'ml-kem-1024-decapsulate': '80d2ff2dce423351ab6126aad823897586ebbc062517edddbbd33b7dd2c33837624696918f0a59e258a42b1a8167b262353f37d3618c7eb7e75d28e8033a1a79',
   'ml-kem-1024-encapsulate': 'cd4e969aa2e9b3a63eede067bfea88f9de6d4c4e1966d689a4e2b179c515bf08f1af22fb2c56b4d356da54ba3929454a8d1c1bde3be83cf5ebd16d6c4f6420f9',
   'ml-kem-1024-keygen': '7536359b74eebbe3f516c07bb7e7f6a5f6dc733728432caa17a764da651a4410ec0f42280e5620dc4b18c5b42b51446663fe0acafac0226260616968d3c99f4f',
-  'ml-kem-1024-seed-expand': '7601db38270d87cec5e01e1d382b010f879ee082844436669faa7cd9bfe185999d7422e29cc833665e2fde1ee7c968d3ae8c269976d07cb83db20e0b1ffd856a',
+  'ml-kem-1024-seed-expand': 'c165800dedd3989582464b976f817e0a3e7a96bc587706b088d7ac37f2a747a5eb51d979aee5d60769f4fd4914b634f7cd02e620341c558d0d8bad89fc352fa5',
   'random-bytes': 'c888d29ecb07f9762b6847c4166361d01bdcc73887a7641ae493281474e587d890bab9f8deceb32cbc9a5106826883a7db938745653948678f3bde9238521643',
   'sha3-512-one-shot': '7b7cbc574929a7c5c798d273eaf1189efc2df5fb77173480bcd4ec981c31b9c4dd72f1c97d50ebe18b736e0218f58e2b7614d9f3a919726ff8e4f158f0ccc38b',
   'sha3-512-stream': '9e0b4ffc508235d36cf06e2e85797c30c0e57a5e07a8c7a2f15cd92e6a1bb82dc764ef05d5c98560f12360fa110b73a48ba64b74dd8e0a64552541615e20688b',
@@ -51,7 +51,7 @@ const AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512 = Object.freeze({
 const AUTHORITATIVE_PROVIDER_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
   audit: '8fed653116c445f7a8ec5beb5ed9e1af6dc926b1b639dbbfe09348d18b32d50855f4efa5febcbcb2c579303bb129a9cee14ce3dc57b78a18a379d9c8edd540d5',
   candidates: 'fd3cd30140a01e58e3efe780c48a41bf9b7543ea174fa4c9ca235747175c7b4953161a2018a542048a5790c8d66a26b681ec1b239ee7b0ef0f906c3c41f6a942',
-  operations: 'be24c5ee982da5f9b91bfb32eaf3a81b44b18591fb8ed97650035b72c0f2050ba22be6b0fcc3cee727b823cb2b193c9f8b7df5844937278df077b9e787131c41',
+  operations: '0e88a2d1afd0ccac9b45c3db64a79286ca3d6018c2b320820c039bb365a55891dd4016b2b656ff7b35bcd9146792eed5b5a86b037d4112b038d4664e9be86886',
   probes: '73f38fa8b4b64285d9f157f8e14b6ead007c0956cab88b8735da80f4be67030502c8ab592607ddc383ac9ea220c0381fb9a33e5ca037652f331d4fa25a332109',
 });
 
@@ -585,8 +585,9 @@ export function verifyV3ProviderMatrix(
     && mlKemSeedExpand?.dBytes === 32
     && mlKemSeedExpand?.zBytes === 32
     && mlKemSeedExpand?.encapsulationKeyBytes === 1568
-    && mlKemSeedExpand?.decapsulationKeyBytes === 3168,
-  'ML-KEM-1024 seed expansion input/output geometry mismatch');
+    && mlKemSeedExpand?.decapsulationKey === 'provider-internal-never-returned'
+    && mlKemSeedExpand?.privateKeyBoundary === 'seed-only-the-64-byte-seed-is-the-only-private-key-input-and-no-private-key-is-output',
+  'ML-KEM-1024 seed expansion input/output geometry mismatch: the seed is the only private key across the provider boundary');
   assert(mlKemSeedExpand?.operation === 'keygen-internal-seed-expansion'
     && mlKemSeedExpand?.primitive === 'FIPS-203-ML-KEM.KeyGen_internal(d,z)'
     && mlKemSeedExpand?.randomnessInput === 'none'
@@ -598,7 +599,8 @@ export function verifyV3ProviderMatrix(
     && mlKemSeedExpand?.formatAuthority.includes('provider-and-api-encodings-are-nonnormative-adapters'),
   'ML-KEM seed expansion must remain seed-only, import-scoped, transient, and non-authoritative');
   assert(mlKemEncapsulate?.encapsulationKeyBytes === 1568 && mlKemEncapsulate?.ciphertextBytes === 1568 && mlKemEncapsulate?.sharedSecretBytes === 32, 'ML-KEM-1024 encapsulation geometry mismatch');
-  assert(mlKemDecapsulate?.decapsulationKeyBytes === 3168 && mlKemDecapsulate?.ciphertextBytes === 1568 && mlKemDecapsulate?.sharedSecretBytes === 32, 'ML-KEM-1024 decapsulation geometry mismatch');
+  assert(mlKemDecapsulate?.seedBytes === 64 && mlKemDecapsulate?.privateKeyInput === 'exact-64-byte-seed-d-concatenated-with-z'
+    && mlKemDecapsulate?.ciphertextBytes === 1568 && mlKemDecapsulate?.sharedSecretBytes === 32, 'ML-KEM-1024 decapsulation geometry mismatch');
   assert(mlKemDecapsulate?.sameLengthCiphertextMismatch === 'fips-203-implicit-rejection-returns-32-byte-shared-secret', 'ML-KEM decapsulation must preserve FIPS 203 implicit rejection');
   assert(mlKemDecapsulate?.implicitRejectionMeaning === 'not-success-and-not-authentication-evidence', 'ML-KEM implicit rejection output must not be treated as success');
   assert(mlKemKeygen?.primitiveOutputBoundary === 'provider-local-key-pair-normalized-to-validated-raw-ek-and-process-local-expanded-dk', 'ML-KEM keygen must normalize provider-local output');

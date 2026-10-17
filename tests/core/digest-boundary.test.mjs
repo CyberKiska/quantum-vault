@@ -39,7 +39,7 @@ test('digest boundary registry closes every implementation surface without enabl
     fileCount: 77,
     format: 'quantum-vault-v3-digest-boundary-registry/v1',
     registeredClasses: 12,
-    registeredSurfaces: 14,
+    registeredSurfaces: 13,
     status: 'valid-proposed-disabled',
   });
 });

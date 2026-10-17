@@ -286,7 +286,6 @@ function maximumReceipt(overrides = {}) {
       pairwiseEncapsulationCalls: 3,
       preflightCalls: 1,
       seedExpandCalls: 3,
-      sha3256Calls: 3,
     },
     qvfrSpool: {
       decryptCalls: 15,

@@ -666,7 +666,6 @@ export function parseV3M2RustMaximumReceipt(output, expected) {
     'pairwiseEncapsulationCalls',
     'preflightCalls',
     'seedExpandCalls',
-    'sha3256Calls',
   ], 'Rust maximum-recovery QVCS opening');
   for (const [value, label] of [
     [receipt.qvfrSpool, 'QVFR spool'],

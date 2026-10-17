@@ -151,7 +151,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, bac
           const owner = { publicKey: keys.publicKey, publicKeyRef: keyRef };
           archive = await prepareExploratoryV3Archive({ sourceBytes: source, provider, privateMetadata,
             recipients: Array.from({ length: KIT_CAPSULES }, () => owner), signal });
-        } finally { seed.fill(0); keys?.privateKey.fill(0); keys?.publicKey.fill(0); }
+        } finally { seed.fill(0); keys?.publicKey.fill(0); }
         const selfCheck = createExploratoryV3SelfCheckPublication(source);
         await recoverExploratoryV3Kit({ provider, candidates, capsules: archive.capsules,
           recoveryIntent: { expectedCohortRef: archive.expectedCohortRef }, publication: selfCheck.operations, signal });

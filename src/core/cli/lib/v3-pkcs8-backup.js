@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { createHash, createPrivateKey } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { fromHex, timingSafeEqual } from '../../crypto/bytes.js';
+import { timingSafeEqual } from '../../crypto/bytes.js';
 import { deriveExploratoryV3RecipientPublicKeyReference, encodeExploratoryV3RecipientSeedKey,
   withExploratoryV3ValidatedRecipientCandidates } from '../../crypto/v3/m2/qvcs.js';
 import { validateV3TypedReference } from '../../crypto/v3/digest-profile.js';
@@ -14,9 +14,8 @@ import { checkV3M2Cancellation as check, requireUnsharedBytes } from '../../cryp
 import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../../crypto/v3/recipient-keys/external-backup.js';
 import { encodeExploratoryV3RecipientPublicKeySpki } from '../../crypto/v3/recipient-keys/public-key-wrapper.js';
 
-// Selects seed-only ML-KEM output, for the export child process only. Node's
-// seed expansion relies on the default `both` export, so this never applies to
-// the main process.
+// Selects seed-only ML-KEM output for the export child process: Node 24 exports a seed-imported key as
+// `both` by default, which is not the closed 198-byte profile. (Node 26 exports seed-only by default.)
 export const V3_PKCS8_SEED_ONLY_OPENSSL_CONFIG = [
   'nodejs_conf = nodejs_init', '[nodejs_init]', 'providers = provider_sect',
   '[provider_sect]', 'default = default_sect', '[default_sect]', 'activate = 1',
@@ -24,10 +23,6 @@ export const V3_PKCS8_SEED_ONLY_OPENSSL_CONFIG = [
 
 const PLANS = new WeakSet();
 const FAILURE = 'external protected-key operation failed';
-// RFC 9935 `both` export of an imported seed-only key: prefix, seed, expanded-key header, key.
-const BOTH_PREFIX = fromHex('30820cbe020100300b060960864801650304040304820caa30820ca60440');
-const EXPANDED_KEY_HEADER = fromHex('04820c60');
-const BOTH_BYTES = BOTH_PREFIX.byteLength + 64 + EXPANDED_KEY_HEADER.byteLength + 3168;
 const SEED_WRAPPER_BYTES = 86;
 
 const sha3 = (bytes) => createHash('sha3-512').update(bytes).digest('hex');
@@ -119,28 +114,21 @@ function candidate(privateKeyDer, claimedPublicKeyRef) {
     kemSuiteId: 'ML-KEM-1024-FIPS203-v1', privateKeyEncodingId: 'ML-KEM-1024-RFC9935-SEED-ONEASYMMETRICKEY-v1' };
 }
 
-// Runs in the main process under the default configuration, which re-exports an
-// imported ML-KEM key as `both`; only its seed is taken, and the unchanged
-// admission path (expansion, key checks, pairwise test, reference) validates it.
-// The KeyObject itself cannot be wiped; its copies here are.
+// Runs in the main process. Only the 64-byte seed is taken ('raw-seed', the same on every Node release that has
+// ML-KEM), and the unchanged admission path (seed expansion inside the provider, key checks, pairwise test,
+// reference) validates it. The KeyObject itself cannot be wiped; its copies here are.
 function seedWrapperFromBackup(backup, secret) {
   const encrypted = Buffer.from(backup);
   const passphrase = Buffer.from(secret);
-  let both;
+  let seed;
   try {
     const key = createPrivateKey({ key: encrypted, format: 'der', type: 'pkcs8', passphrase });
     if (key.asymmetricKeyType !== 'ml-kem-1024') throw new Error(FAILURE);
-    both = key.export({ format: 'der', type: 'pkcs8' });
-    const seedEnd = BOTH_PREFIX.byteLength + 64;
-    if (both.byteLength !== BOTH_BYTES
-      || !timingSafeEqual(both.subarray(0, BOTH_PREFIX.byteLength), BOTH_PREFIX)
-      || !timingSafeEqual(both.subarray(seedEnd, seedEnd + EXPANDED_KEY_HEADER.byteLength), EXPANDED_KEY_HEADER)) {
-      throw new Error(FAILURE);
-    }
-    const seed = Uint8Array.from(both.subarray(BOTH_PREFIX.byteLength, seedEnd));
-    try { return encodeExploratoryV3RecipientSeedKey(seed); } finally { seed.fill(0); }
+    seed = key.export({ format: 'raw-seed' });
+    if (seed.byteLength !== 64) throw new Error(FAILURE);
+    return encodeExploratoryV3RecipientSeedKey(Uint8Array.from(seed));
   } catch { throw new Error(FAILURE); } finally {
-    encrypted.fill(0); passphrase.fill(0); both?.fill(0);
+    encrypted.fill(0); passphrase.fill(0); seed?.fill(0);
   }
 }
 
@@ -211,7 +199,7 @@ export async function withExploratoryV3EphemeralRecipientKey({ provider, consume
     return await withExploratoryV3ValidatedRecipientCandidates({ candidates: [candidate(privateKeyDer, publicKeyRef)],
       digestProvider: provider.digestProvider, operations: provider.carrierOperations, signal,
       consume: (candidates) => consume(candidates, { publicKey, publicKeyRef }) });
-  } finally { seed?.fill(0); privateKeyDer?.fill(0); keys?.privateKey.fill(0); keys?.publicKey.fill(0); publicKey?.fill(0); }
+  } finally { seed?.fill(0); privateKeyDer?.fill(0); keys?.publicKey.fill(0); publicKey?.fill(0); }
 }
 
 export async function exportExploratoryV3ExternalRecipientKey({ plan, recipient, passphrase,
@@ -251,5 +239,5 @@ export async function provisionExploratoryV3ExternalRecipientKey({ plan, passphr
     const backup = await exportExploratoryV3ExternalRecipientKey({ plan, passphrase, provider, signal,
       recipient: candidate(privateKeyDer, publicKeyRef) });
     return { backup, publicKeyRef, publicKeySpki: encodeExploratoryV3RecipientPublicKeySpki(keys.publicKey) };
-  } finally { seed?.fill(0); privateKeyDer?.fill(0); keys?.privateKey.fill(0); keys?.publicKey.fill(0); }
+  } finally { seed?.fill(0); privateKeyDer?.fill(0); keys?.publicKey.fill(0); }
 }

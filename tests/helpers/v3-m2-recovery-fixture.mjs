@@ -1,6 +1,5 @@
 import * as nodeCrypto from 'node:crypto';
 import { kmac256 } from '@noble/hashes/sha3-addons.js';
-import { sha3_256 } from '@noble/hashes/sha3.js';
 import { ml_kem1024 } from '@noble/post-quantum/ml-kem.js';
 import { concatBytes } from '../../src/core/crypto/bytes.js';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
@@ -126,9 +125,10 @@ export async function bindV3M2TestRecoveryProvider({
     let encapsulationCounter = 0;
     operations = defineExploratoryV3QvcsOperations({
       ...common,
-      decapsulate: ({ ciphertext, privateKey }) => Uint8Array.from(
-        ml_kem1024.decapsulate(ciphertext, privateKey),
-      ),
+      decapsulate: ({ ciphertext, seed }) => {
+        const { secretKey } = ml_kem1024.keygen(seed);
+        try { return Uint8Array.from(ml_kem1024.decapsulate(ciphertext, secretKey)); } finally { secretKey.fill(0); }
+      },
       encapsulate: ({ publicKey }) => {
         const pair = ml_kem1024.encapsulate(
           publicKey, new Uint8Array(32).fill((++encapsulationCounter) & 0xff),
@@ -141,12 +141,8 @@ export async function bindV3M2TestRecoveryProvider({
       preflight: () => { throw new Error('standalone preflight is forbidden in test facade'); },
       seedExpand: ({ seed }) => {
         const keys = ml_kem1024.keygen(seed);
-        return {
-          privateKey: Uint8Array.from(keys.secretKey),
-          publicKey: Uint8Array.from(keys.publicKey),
-        };
+        try { return { publicKey: Uint8Array.from(keys.publicKey) }; } finally { keys.secretKey.fill(0); }
       },
-      sha3_256: ({ bytes }) => Uint8Array.from(sha3_256(bytes)),
     });
     recoveryProviderPlan = createExploratoryV3RecoveryProviderPlan({
       carrierKind,
@@ -861,9 +857,10 @@ export async function buildV3M2MaximumSealedRecoveryCorpusFixture({
   let encapsulationCounter = 0;
   let randomCounter = 0;
   const operations = defineExploratoryV3QvcsOperations({
-    decapsulate: ({ ciphertext, privateKey }) => {
-      const providerOutput = ml_kem1024.decapsulate(ciphertext, privateKey);
-      try { return Uint8Array.from(providerOutput); } finally { providerOutput.fill(0); }
+    decapsulate: ({ ciphertext, seed: inputSeed }) => {
+      const { secretKey } = ml_kem1024.keygen(inputSeed);
+      const providerOutput = ml_kem1024.decapsulate(ciphertext, secretKey);
+      try { return Uint8Array.from(providerOutput); } finally { providerOutput.fill(0); secretKey.fill(0); }
     },
     decryptRecord: payloadOperations.decryptRecord,
     encryptRecord: payloadOperations.encryptRecord,
@@ -884,24 +881,20 @@ export async function buildV3M2MaximumSealedRecoveryCorpusFixture({
     kmac256: payloadOperations.kmac256,
     preflight: () => ({
       ciphertext: Uint8Array.from(preflightPair.cipherText),
-      privateKey: Uint8Array.from(preflightKeys.secretKey),
       publicKey: Uint8Array.from(preflightKeys.publicKey),
+      seed: Uint8Array.from(preflightSeed),
       sharedSecret: Uint8Array.from(preflightPair.sharedSecret),
     }),
     randomBytes: ({ bytes }) => new Uint8Array(bytes).fill((++randomCounter) & 0xff),
     seedExpand: ({ seed: inputSeed }) => {
       const pair = ml_kem1024.keygen(inputSeed);
       try {
-        return {
-          privateKey: Uint8Array.from(pair.secretKey),
-          publicKey: Uint8Array.from(pair.publicKey),
-        };
+        return { publicKey: Uint8Array.from(pair.publicKey) };
       } finally {
         pair.secretKey.fill(0);
         pair.publicKey.fill(0);
       }
     },
-    sha3_256: ({ bytes }) => Uint8Array.from(sha3_256(bytes)),
     unwrapDek: slotOperations.unwrapDek,
   });
   const capsules = [];

@@ -3,7 +3,6 @@ import * as nodeCrypto from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { before, test } from 'node:test';
 import { kmac256 } from '@noble/hashes/sha3-addons.js';
-import { sha3_256 } from '@noble/hashes/sha3.js';
 import { ml_kem1024 } from '@noble/post-quantum/ml-kem.js';
 import {
   defineExploratoryV3PayloadOperations,
@@ -262,9 +261,10 @@ before(async () => {
   const preflightKeys = ml_kem1024.keygen(preflightSeed);
   const preflightPair = ml_kem1024.encapsulate(preflightKeys.publicKey, new Uint8Array(32).fill(0x66));
   operations = defineExploratoryV3QvcsOperations({
-    decapsulate: ({ ciphertext, privateKey }) => Uint8Array.from(
-      ml_kem1024.decapsulate(ciphertext, privateKey),
-    ),
+    decapsulate: ({ ciphertext, seed }) => {
+      const { secretKey } = ml_kem1024.keygen(seed);
+      try { return Uint8Array.from(ml_kem1024.decapsulate(ciphertext, secretKey)); } finally { secretKey.fill(0); }
+    },
     decryptRecord: async ({ aad, ciphertext, key, nonce, tag }) => {
       const combined = new Uint8Array(ciphertext.byteLength + tag.byteLength);
       combined.set(ciphertext);
@@ -300,19 +300,15 @@ before(async () => {
     ),
     preflight: () => ({
       ciphertext: Uint8Array.from(preflightPair.cipherText),
-      privateKey: Uint8Array.from(preflightKeys.secretKey),
       publicKey: Uint8Array.from(preflightKeys.publicKey),
+      seed: Uint8Array.from(preflightSeed),
       sharedSecret: Uint8Array.from(preflightPair.sharedSecret),
     }),
     randomBytes: ({ bytes }) => new Uint8Array(bytes).fill((++randomCounter) & 0xff),
     seedExpand: ({ seed }) => {
       const result = ml_kem1024.keygen(seed);
-      return {
-        privateKey: Uint8Array.from(result.secretKey),
-        publicKey: Uint8Array.from(result.publicKey),
-      };
+      try { return { publicKey: Uint8Array.from(result.publicKey) }; } finally { result.secretKey.fill(0); }
     },
-    sha3_256: ({ bytes }) => Uint8Array.from(sha3_256(bytes)),
     unwrapDek: async ({ kek, wrappedDek }) => {
       const wrappingKey = await nodeCrypto.webcrypto.subtle.importKey(
         'raw', kek, 'AES-KW', false, ['unwrapKey'],
@@ -1303,7 +1299,7 @@ test('sealed carriers open into the full authenticated stage-11 recovery pipelin
   assert.equal(counter.seedExpandCalls, 1);
   assert.equal(counter.carrierDecapsulationCalls, vector.capsules.length);
   assert.equal(Object.values(counter).filter(Number.isInteger)
-    .reduce((sum, count) => sum + count, 0), 26);
+    .reduce((sum, count) => sum + count, 0), 25);
 });
 
 test('stage 11 rejects a role-function mutation after the exact stage-5 preflight', async () => {

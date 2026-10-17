@@ -1,7 +1,6 @@
 import * as nodeCrypto from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { kmac256 } from '@noble/hashes/sha3-addons.js';
-import { sha3_256 } from '@noble/hashes/sha3.js';
 import { ml_kem1024 } from '@noble/post-quantum/ml-kem.js';
 import {
   V3_DIGEST_PURPOSES,
@@ -51,9 +50,10 @@ const preflightPair = ml_kem1024.encapsulate(
 let encapsulationCounter = 0;
 let randomCounter = 0;
 const operations = defineExploratoryV3QvcsOperations({
-  decapsulate: ({ ciphertext, privateKey }) => Uint8Array.from(
-    ml_kem1024.decapsulate(ciphertext, privateKey),
-  ),
+  decapsulate: ({ ciphertext, seed }) => {
+    const { secretKey } = ml_kem1024.keygen(seed);
+    try { return Uint8Array.from(ml_kem1024.decapsulate(ciphertext, secretKey)); } finally { secretKey.fill(0); }
+  },
   decryptRecord: async ({ aad, ciphertext, key, nonce, tag }) => {
     const combined = new Uint8Array(ciphertext.byteLength + 16);
     combined.set(ciphertext);
@@ -87,19 +87,15 @@ const operations = defineExploratoryV3QvcsOperations({
   ),
   preflight: () => ({
     ciphertext: Uint8Array.from(preflightPair.cipherText),
-    privateKey: Uint8Array.from(preflightKeys.secretKey),
     publicKey: Uint8Array.from(preflightKeys.publicKey),
+    seed: Uint8Array.from(preflightSeed),
     sharedSecret: Uint8Array.from(preflightPair.sharedSecret),
   }),
   randomBytes: ({ bytes }) => new Uint8Array(bytes).fill((++randomCounter) & 0xff),
   seedExpand: ({ seed }) => {
     const keys = ml_kem1024.keygen(seed);
-    return {
-      privateKey: Uint8Array.from(keys.secretKey),
-      publicKey: Uint8Array.from(keys.publicKey),
-    };
+    try { return { publicKey: Uint8Array.from(keys.publicKey) }; } finally { keys.secretKey.fill(0); }
   },
-  sha3_256: ({ bytes }) => Uint8Array.from(sha3_256(bytes)),
   unwrapDek: async ({ kek, wrappedDek }) => {
     const wrappingKey = await nodeCrypto.webcrypto.subtle.importKey(
       'raw', kek, 'AES-KW', false, ['unwrapKey'],

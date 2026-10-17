@@ -124,6 +124,8 @@ const SEALED = Object.freeze({
 const ML_KEM = Object.freeze({
   ciphertextBase64: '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',
   ciphertextSha3_512: '0b9ddac8f64ab278f35b9ee6e86235cfd5dee3a259b525c02aa93c121194f2e1a31a6d7126272541dfda9fc61a7ad7ca9bfed3013a04b0d69971a9992463713b',
+  // The expanded-key digest of the KAT seed. The JS providers are seed-only and never see the expanded key
+  // (contract 10); the value stays here because the Rust reader, which expands in process, checks it.
   privateKeySha3_512: 'a1d0bd1cc897b8d250bb45a124abb059df5a3d8f26430675c57b3a46417e053667b3682c7940768e2c8e44a5e016c34ee9dd4a10ba80d89c6d5ae3cdc63cf3af',
   publicKeySha3_512: '51557ffe635255199247df6ce698ff688c3f56e5def423533d543e34dce39d02930b358c150f4300920df104d85b9f62f3a0f525d11c9bb88162a21d36d5af6f',
   sharedSecret: 'c5960fa68784df41af3d9defaf85b76c6363d85595a3c8603a7e1be0ef697ffc',
@@ -811,14 +813,11 @@ async function mlKemTuple({ counter, digestProvider, operations, signal }) {
     bump(counter, 'ml-kem-1024-seed-expand');
     expanded = await operations.seedExpand({ seed: seedInput, signal });
     checkV3M2Cancellation(signal);
-    exactKeys(expanded, ['privateKey', 'publicKey']);
+    exactKeys(expanded, ['publicKey']);
     requireUnsharedBytes(expanded.publicKey, 1_568);
-    requireUnsharedBytes(expanded.privateKey, 3_168);
     requireExact(seedInput, seedSnapshot);
     digestExact({ bytes: expanded.publicKey, digestProvider,
       expectedHex: ML_KEM.publicKeySha3_512, signal });
-    digestExact({ bytes: expanded.privateKey, digestProvider,
-      expectedHex: ML_KEM.privateKeySha3_512, signal });
 
     publicInput = Uint8Array.from(expanded.publicKey);
     const publicSnapshot = Uint8Array.from(publicInput);
@@ -832,13 +831,13 @@ async function mlKemTuple({ counter, digestProvider, operations, signal }) {
       requireExact(publicInput, publicSnapshot);
     } finally { wipe(publicSnapshot); }
     ciphertextInput = Uint8Array.from(encapsulated.ciphertext);
-    privateInput = Uint8Array.from(expanded.privateKey);
+    privateInput = Uint8Array.from(seed);
     const ciphertextSnapshot = Uint8Array.from(ciphertextInput);
     const privateSnapshot = Uint8Array.from(privateInput);
     try {
       bump(counter, 'ml-kem-1024-decapsulate');
       recovered = await operations.decapsulate({
-        ciphertext: ciphertextInput, privateKey: privateInput, signal,
+        ciphertext: ciphertextInput, seed: privateInput, signal,
       });
       checkV3M2Cancellation(signal);
       requireUnsharedBytes(recovered, 32);
@@ -855,13 +854,13 @@ async function mlKemTuple({ counter, digestProvider, operations, signal }) {
       expectedHex: ML_KEM.ciphertextSha3_512, signal });
     return Object.freeze({
       ciphertext: fixedCiphertext,
-      privateKey: Uint8Array.from(expanded.privateKey),
       publicKey: Uint8Array.from(expanded.publicKey),
+      seed: Uint8Array.from(seed),
       sharedSecret: fixedSharedSecret,
     });
   } finally {
     wipe(ciphertextInput, encapsulated?.ciphertext, encapsulated?.sharedSecret,
-      expanded?.privateKey, expanded?.publicKey, privateInput, publicInput, recovered, seed,
+      expanded?.publicKey, privateInput, publicInput, recovered, seed,
       seedInput, seedSnapshot);
   }
 }
@@ -970,7 +969,7 @@ export async function runExploratoryV3QvcsRecoveryProviderPreflight({
       retained,
     });
   } catch (error) {
-    wipe(retained?.ciphertext, retained?.privateKey, retained?.publicKey,
+    wipe(retained?.ciphertext, retained?.publicKey, retained?.seed,
       retained?.sharedSecret);
     throw error;
   }

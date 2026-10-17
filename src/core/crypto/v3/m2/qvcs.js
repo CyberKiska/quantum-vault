@@ -83,7 +83,7 @@ const CANDIDATE_FIELDS = Object.freeze([
 const OPERATION_FIELDS = Object.freeze([
   'conformingBytesEnabled', 'decapsulate', 'decryptRecord', 'encryptRecord', 'encapsulate', 'kmac256',
   'operationallyEnabled', 'preflight', 'productionEligible', 'releaseEligible', 'seedExpand',
-  'sha3_256', 'status', 'randomBytes', 'unwrapDek',
+  'status', 'randomBytes', 'unwrapDek',
 ]);
 const CREATION_TRANSACTIONS = new WeakMap();
 const SOURCE_STRUCTURES = new WeakMap();
@@ -130,7 +130,7 @@ function normalizeOperations(operations) {
     || operations.productionEligible !== false
     || operations.releaseEligible !== false
     || ['decapsulate', 'decryptRecord', 'encryptRecord', 'encapsulate', 'kmac256', 'preflight',
-      'randomBytes', 'seedExpand', 'sha3_256', 'unwrapDek']
+      'randomBytes', 'seedExpand', 'unwrapDek']
       .some((name) => typeof operations[name] !== 'function')) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
@@ -159,11 +159,10 @@ export function defineExploratoryV3QvcsOperations({
   preflight,
   randomBytes,
   seedExpand,
-  sha3_256,
   unwrapDek,
 }) {
   for (const operation of [decapsulate, decryptRecord, encryptRecord, encapsulate, kmac256,
-    preflight, randomBytes, seedExpand, sha3_256, unwrapDek]) {
+    preflight, randomBytes, seedExpand, unwrapDek]) {
     if (typeof operation !== 'function') throw new TypeError('QVCS operations must be functions');
   }
   return Object.freeze({
@@ -179,7 +178,6 @@ export function defineExploratoryV3QvcsOperations({
     releaseEligible: false,
     randomBytes,
     seedExpand,
-    sha3_256,
     status: V3_QVCS_OPERATIONS_STATUS,
     unwrapDek,
   });
@@ -212,27 +210,6 @@ function validatePublicKey(publicKey) {
     const first = publicKey[offset] | ((publicKey[offset + 1] & 0x0f) << 8);
     const second = (publicKey[offset + 1] >>> 4) | (publicKey[offset + 2] << 4);
     if (first >= 3_329 || second >= 3_329) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  }
-}
-
-async function validatePrivateKey({ operations, privateKey, publicKey, signal, workCounter }) {
-  requireUnsharedBytes(privateKey, 3_168);
-  validatePublicKey(publicKey);
-  if (!timingSafeEqual(privateKey.subarray(1_536, 3_104), publicKey)) {
-    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  }
-  const publicInput = Uint8Array.from(publicKey);
-  let digest;
-  try {
-    bump(workCounter, 'sha3_256Calls');
-    digest = await operations.sha3_256({ bytes: publicInput, signal });
-    checkV3M2Cancellation(signal);
-    requireUnsharedBytes(digest, 32);
-    if (!timingSafeEqual(digest, privateKey.subarray(3_104, 3_136))) {
-      failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-    }
-  } finally {
-    wipe(publicInput, digest);
   }
 }
 
@@ -311,19 +288,19 @@ function snapshotCandidates(candidates) {
 
 function validatePreflight(value) {
   try {
-    exactKeys(value, ['ciphertext', 'privateKey', 'publicKey', 'sharedSecret']);
+    exactKeys(value, ['ciphertext', 'publicKey', 'seed', 'sharedSecret']);
     requireUnsharedBytes(value.ciphertext, 1_568);
-    requireUnsharedBytes(value.privateKey, 3_168);
     validatePublicKey(value.publicKey);
+    requireUnsharedBytes(value.seed, 64);
     requireUnsharedBytes(value.sharedSecret, 32);
     return Object.freeze({
       ciphertext: Uint8Array.from(value.ciphertext),
-      privateKey: Uint8Array.from(value.privateKey),
       publicKey: Uint8Array.from(value.publicKey),
+      seed: Uint8Array.from(value.seed),
       sharedSecret: Uint8Array.from(value.sharedSecret),
     });
   } finally {
-    wipe(value?.ciphertext, value?.privateKey, value?.publicKey, value?.sharedSecret);
+    wipe(value?.ciphertext, value?.publicKey, value?.seed, value?.sharedSecret);
   }
 }
 
@@ -366,26 +343,24 @@ async function normalizeCandidates({ candidates, digestProvider, operations, pre
   try {
     for (const candidate of candidates) {
     checkV3M2Cancellation(signal);
-    const seed = parseSeed(candidate.privateKeyDer);
+    let seed = parseSeed(candidate.privateKeyDer);
     let expanded;
     let publicKey;
-    let privateKey;
     let pairwise;
     let recovered;
     let seedInput;
     let pairwisePublicInput;
     let pairwiseCiphertextInput;
-    let pairwisePrivateInput;
+    let pairwiseSeedInput;
     try {
       try {
         bump(workCounter, 'seedExpandCalls');
         seedInput = Uint8Array.from(seed);
         expanded = await operations.seedExpand({ seed: seedInput, signal });
         checkV3M2Cancellation(signal);
-        exactKeys(expanded, ['privateKey', 'publicKey']);
+        exactKeys(expanded, ['publicKey']);
         publicKey = Uint8Array.from(requireUnsharedBytes(expanded.publicKey, 1_568));
-        privateKey = Uint8Array.from(requireUnsharedBytes(expanded.privateKey, 3_168));
-        await validatePrivateKey({ operations, privateKey, publicKey, signal, workCounter });
+        validatePublicKey(publicKey);
         if (!compareV3TypedReferences(
           publicKeyReference(publicKey, digestProvider, signal),
           candidate.claimedPublicKeyRef,
@@ -393,9 +368,9 @@ async function normalizeCandidates({ candidates, digestProvider, operations, pre
       } catch (error) {
         if (signal?.aborted) throw error;
         failed = true;
-        wipe(publicKey, privateKey);
+        wipe(publicKey, seed);
         publicKey = Uint8Array.from(preflight.publicKey);
-        privateKey = Uint8Array.from(preflight.privateKey);
+        seed = Uint8Array.from(preflight.seed);
       }
       try {
         bump(workCounter, 'pairwiseEncapsulationCalls');
@@ -416,10 +391,10 @@ async function normalizeCandidates({ candidates, digestProvider, operations, pre
       try {
         bump(workCounter, 'pairwiseDecapsulationCalls');
         pairwiseCiphertextInput = Uint8Array.from(pairwise.ciphertext);
-        pairwisePrivateInput = Uint8Array.from(privateKey);
+        pairwiseSeedInput = Uint8Array.from(seed);
         recovered = await operations.decapsulate({
           ciphertext: pairwiseCiphertextInput,
-          privateKey: pairwisePrivateInput,
+          seed: pairwiseSeedInput,
           signal,
         });
         checkV3M2Cancellation(signal);
@@ -431,11 +406,11 @@ async function normalizeCandidates({ candidates, digestProvider, operations, pre
         recovered = new Uint8Array(32);
       }
       if (!timingSafeEqual(recovered, pairwise.sharedSecret)) failed = true;
-      normalized.push(Object.freeze({ candidate, privateKey: Uint8Array.from(privateKey) }));
+      normalized.push(Object.freeze({ candidate, seed: Uint8Array.from(seed) }));
     } finally {
-      wipe(seed, expanded?.privateKey, expanded?.publicKey, publicKey, privateKey,
+      wipe(seed, expanded?.publicKey, publicKey,
         pairwise?.ciphertext, pairwise?.sharedSecret, recovered, seedInput, pairwisePublicInput,
-        pairwiseCiphertextInput, pairwisePrivateInput);
+        pairwiseCiphertextInput, pairwiseSeedInput);
     }
     }
     if (failed) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
@@ -443,7 +418,7 @@ async function normalizeCandidates({ candidates, digestProvider, operations, pre
     return normalized;
   } finally {
     if (!completed) {
-      for (const candidate of normalized) candidate.privateKey.fill(0);
+      for (const candidate of normalized) candidate.seed.fill(0);
     }
   }
 }
@@ -525,10 +500,10 @@ async function createRecoveryBatch({
     return batch;
   } catch (error) {
     for (const candidate of snapshots) candidate.privateKeyDer.fill(0);
-    for (const candidate of normalized) candidate.privateKey.fill(0);
+    for (const candidate of normalized) candidate.seed.fill(0);
     throw error;
   } finally {
-    wipe(preflight?.ciphertext, preflight?.privateKey, preflight?.publicKey,
+    wipe(preflight?.ciphertext, preflight?.seed, preflight?.publicKey,
       preflight?.sharedSecret);
   }
 }
@@ -538,7 +513,7 @@ function disposeRecoveryBatch(batch) {
   if (!retained) return false;
   RECOVERY_BATCHES.delete(batch);
   for (const candidate of retained.snapshots) candidate.privateKeyDer.fill(0);
-  for (const candidate of retained.normalized) candidate.privateKey.fill(0);
+  for (const candidate of retained.normalized) candidate.seed.fill(0);
   return true;
 }
 
@@ -571,16 +546,16 @@ async function selectCandidate({ normalized, operations, signal, structure, work
     let sharedSecret;
     let check;
     let ciphertextInput;
-    let privateKeyInput;
+    let seedCopy;
     const context = keyContext(structure, entry.candidate.claimedPublicKeyRef);
     try {
       try {
         bump(workCounter, 'carrierDecapsulationCalls');
         ciphertextInput = structure.mlKem1024Ciphertext;
-        privateKeyInput = Uint8Array.from(entry.privateKey);
+        seedCopy = Uint8Array.from(entry.seed);
         sharedSecret = await operations.decapsulate({
           ciphertext: ciphertextInput,
-          privateKey: privateKeyInput,
+          seed: seedCopy,
           signal,
         });
         checkV3M2Cancellation(signal);
@@ -614,7 +589,7 @@ async function selectCandidate({ normalized, operations, signal, structure, work
         selected = { entry, keyContext: context, sharedSecret: Uint8Array.from(sharedSecret) };
       }
     } finally {
-      wipe(sharedSecret, check, ciphertextInput, privateKeyInput);
+      wipe(sharedSecret, check, ciphertextInput, seedCopy);
     }
   }
   if (failure || matches !== 1 || selected === null) {
@@ -1310,7 +1285,7 @@ export async function createExploratoryV3Qvcs({
     if (error?.code) throw error;
     failV3M2(V3_M2_ERROR_CODES.OPERATION_FAILED);
   } finally {
-    wipe(publicKey, preflight?.ciphertext, preflight?.privateKey, preflight?.publicKey,
+    wipe(publicKey, preflight?.ciphertext, preflight?.seed, preflight?.publicKey,
       preflight?.sharedSecret, carrierSalt, encapsulated?.ciphertext,
       encapsulated?.sharedSecret, plaintext, keyCheck, keys?.noncePrefix, keys?.recordRootKey,
       carrierPublicKeyInput);
@@ -1508,9 +1483,9 @@ export async function openExploratoryV3Qvcs({
   } finally {
     if (recoveryBatch === null) {
       for (const candidate of snapshots) candidate.privateKeyDer.fill(0);
-      for (const candidate of normalized) candidate.privateKey.fill(0);
+      for (const candidate of normalized) candidate.seed.fill(0);
     }
-    wipe(preflight?.ciphertext, preflight?.privateKey, preflight?.publicKey,
+    wipe(preflight?.ciphertext, preflight?.seed, preflight?.publicKey,
       preflight?.sharedSecret, selected?.sharedSecret, selected?.keyContext,
       keys?.noncePrefix, keys?.recordRootKey);
   }
@@ -2058,9 +2033,9 @@ export async function openExploratoryV3QvcsSource({
     }
     if (recoveryBatch === null) {
       for (const candidate of snapshots) candidate.privateKeyDer.fill(0);
-      for (const candidate of normalized) candidate.privateKey.fill(0);
+      for (const candidate of normalized) candidate.seed.fill(0);
     }
-    wipe(preflight?.ciphertext, preflight?.privateKey, preflight?.publicKey,
+    wipe(preflight?.ciphertext, preflight?.seed, preflight?.publicKey,
       preflight?.sharedSecret, selected?.sharedSecret, selected?.keyContext,
       keys?.noncePrefix, keys?.recordRootKey, pass1?.identity,
       pass2?.fragmentDigest, pass2?.identity);

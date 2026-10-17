@@ -3,7 +3,6 @@ import * as nodeCrypto from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { before, test } from 'node:test';
 import { kmac256 } from '@noble/hashes/sha3-addons.js';
-import { sha3_256 } from '@noble/hashes/sha3.js';
 import { ml_kem1024 } from '@noble/post-quantum/ml-kem.js';
 import {
   V3_M2_ERROR_CODES,
@@ -130,7 +129,6 @@ async function expectPreflightFailure({
     'pairwiseDecapsulationCalls',
     'pairwiseEncapsulationCalls',
     'seedExpandCalls',
-    'sha3_256Calls',
   ]) assert.equal(counter[field] ?? 0, 0, `${id}: ${field}`);
   assert.equal(consumeCalls, 0, id);
 }
@@ -164,9 +162,10 @@ before(async () => {
   const resolved = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
   digestProvider = createBrowserBundledExploratoryDigestProvider({ resolved });
   baseline = Object.freeze({
-    decapsulate: ({ ciphertext, privateKey }) => Uint8Array.from(
-      ml_kem1024.decapsulate(ciphertext, privateKey),
-    ),
+    decapsulate: ({ ciphertext, seed }) => {
+      const { secretKey } = ml_kem1024.keygen(seed);
+      try { return Uint8Array.from(ml_kem1024.decapsulate(ciphertext, secretKey)); } finally { secretKey.fill(0); }
+    },
     decryptRecord: async ({ aad, ciphertext, key, nonce, tag }) => {
       const combined = new Uint8Array(ciphertext.byteLength + tag.byteLength);
       combined.set(ciphertext);
@@ -205,12 +204,8 @@ before(async () => {
     randomBytes: ({ bytes }) => new Uint8Array(bytes).fill(0x5a),
     seedExpand: ({ seed }) => {
       const output = ml_kem1024.keygen(seed);
-      return {
-        privateKey: Uint8Array.from(output.secretKey),
-        publicKey: Uint8Array.from(output.publicKey),
-      };
+      try { return { publicKey: Uint8Array.from(output.publicKey) }; } finally { output.secretKey.fill(0); }
     },
-    sha3_256: ({ bytes }) => Uint8Array.from(sha3_256(bytes)),
     unwrapDek: async ({ kek, wrappedDek }) => {
       const key = await aesKey(kek, 'AES-KW', 'unwrapKey');
       const unwrapped = await nodeCrypto.webcrypto.subtle.unwrapKey(
@@ -332,10 +327,16 @@ test('ML-KEM faults stop at seed expansion, encapsulation, or decapsulation', as
       overrides: {
         seedExpand: (input) => {
           const output = baseline.seedExpand(input);
-          const privateKey = output.privateKey.slice(1);
-          output.privateKey.fill(0);
-          return { privateKey, publicKey: output.publicKey };
+          return { publicKey: output.publicKey.slice(1) };
         },
+      },
+      prefixLength: 12,
+    },
+    {
+      // The private key never crosses the provider boundary (contract 10): a provider that returns one is refused.
+      id: 'ml-kem-seed-expand-returns-a-private-key',
+      overrides: {
+        seedExpand: (input) => ({ ...baseline.seedExpand(input), privateKey: new Uint8Array(3_168) }),
       },
       prefixLength: 12,
     },
