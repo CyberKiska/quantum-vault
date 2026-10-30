@@ -200,8 +200,8 @@ test('central kernel reproduces every active source-derived frame and digest KAT
   assert.equal(verified, 21);
 });
 
-test('exact Node 24.20 native provider reproduces every active digest KAT', {
-  skip: process.version !== 'v24.20.0',
+test('exact Node 26.13 native provider reproduces every active digest KAT', {
+  skip: process.version !== 'v26.13.0',
 }, async () => {
   const nodeResolved = await buildNodeV3ExploratoryPlan({
     cryptoModule: nodeCrypto,
@@ -212,7 +212,7 @@ test('exact Node 24.20 native provider reproduces every active digest KAT', {
     resolved: nodeResolved,
     runtimeVersion: process.version,
   });
-  assert.equal(nodeProvider.providerId, 'node-native-24.20.0');
+  assert.equal(nodeProvider.providerId, 'node-native-26.13.0');
   assert.equal(nodeProvider.status, 'exploratory-disabled');
   const registry = JSON.parse(await readFile('docs/schema/v3/registry/preimages.json', 'utf8'));
   let verified = 0;

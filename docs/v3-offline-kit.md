@@ -152,7 +152,7 @@ name you were prepared to hand to a custodian who opens the archive.
 
 ## Protected-key path
 
-The backup is produced and read by the reader's own Node 24.20.0 / OpenSSL 3.5.7;
+The backup is produced and read by the reader's own Node 26.13.0 / OpenSSL 3.5.9;
 no other tool is needed. It is a standard RFC 5958 EncryptedPrivateKeyInfo with
 RFC 8018 PBES2: PBKDF2-HMAC-SHA256 (16-byte salt, 2,048 iterations) and AES-256-CBC
 over the seed-only RFC 9935 private-key choice. The encoding is exactly 198 bytes
@@ -204,7 +204,7 @@ These standards and tests do not prove composition security or FIPS module valid
 
 ## Build and use without a network
 
-Use the exact Node 24.20.0 / OpenSSL 3.5.7 executable. With existing locked build
+Use the exact Node 26.13.0 / OpenSSL 3.5.9 executable. With existing locked build
 dependencies, run `node scripts/build-v3-offline-reader.mjs /absolute/new-reader`.
 The macOS arm64 builder copies Node, builds the reader and the native file adapter,
 and writes `qv-openssl.cnf`; it needs no OpenSSL files from the host. No download

@@ -72,7 +72,7 @@ const COMPLETE_ROLE_GRAPH_STATE = V3_RELEASE_EVIDENCE_COMPLETE_ROLE_GRAPH_STATE;
 const PORTABLE_PATH_PATTERN = '^(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*(?:^|/)[^/]*\\.(?:/|$))(?!.*(?:^|/)(?:[Cc][Oo][Nn]|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|[Cc][Oo][Mm][1-9]|[Ll][Pp][Tt][1-9])(?:\\.[^/]*)?(?:/|$))[A-Za-z0-9_@+.-]+(?:/[A-Za-z0-9_@+.-]+)*$';
 const RELEASE_REGISTRY_INVARIANT_SHA3_512 = '444489848e46bdd7c6d02d29e28108bc68e38b53b63d9447d9bd932a93da0fa1a586f6e9ab64c9c96c34b30f29d96ff98e5dee59a053a503e7d08ccb06b08d54';
 const OFFLINE_INPUT_INVENTORY_SHA3_512 = '42b2c0f85eb687bdbe08cacf97f9427a7da6397731d4354dc39d0122ecfb108dfc2a0cceb3a3734c94ecea9f727a52863e369940739600cb7dd6457bd70657ae';
-const REPRODUCIBILITY_PLAN_SHA3_512 = '1ef230273755a30529c9c7d462853cbddb7ce1dbe5fbf152721ef8610cfffcd8152c9e14634ca8ca3108987c15ef977b7a4c1681dbf58779fa738b16981a8c33';
+const REPRODUCIBILITY_PLAN_SHA3_512 = '60e4796d4ce54fce538048f8d8e1cc2368f3c1deefa1c27a08f10c48000e11a3b48466d1b63c0a5813d0b99e75abab3aedc6edab0ea8da5681baf475a2090471';
 const REFERENCE_DAG_EDGES = [
   { from: 'audit-scope', to: 'implementation-manifest', field: 'implementationManifestRef' },
   { from: 'audit-scope', to: 'reproduction', field: 'reproductionReportRef' },
@@ -647,7 +647,7 @@ export function verifyV3ReleasePreparationDocuments({ inventory, plan, lockfile 
   assert(plan.format === 'quantum-vault-v3-reproducibility-plan/v1', 'reproducibility plan format mismatch');
   assert(plan.status === 'planned-no-builds', 'reproducibility plan must remain planned');
   assert(plan.ownerAdr === '015', 'reproducibility plan owner mismatch');
-  assert(plan.targetTuple.nodeCandidate === 'v24.20.0', 'reproducibility Node candidate mismatch');
+  assert(plan.targetTuple.nodeCandidate === 'v26.13.0', 'reproducibility Node candidate mismatch');
   assert(plan.builderRuns.length === 2, 'reproducibility plan must have exactly two builder runs');
   assertSortedUnique(plan.builderRuns.map((entry) => entry.id), 'reproducibility builder IDs');
   for (const run of plan.builderRuns) {
@@ -791,7 +791,7 @@ export function verifyV3ReleaseEvidenceDocuments({ registry, schemas, inventory,
   assert(plan.format === 'quantum-vault-v3-reproducibility-plan/v1', 'reproducibility plan format mismatch');
   assert(plan.status === 'planned-no-builds', 'reproducibility plan must remain planned');
   assert(plan.ownerAdr === '015', 'reproducibility plan owner mismatch');
-  assert(plan.targetTuple.nodeCandidate === 'v24.20.0', 'reproducibility Node candidate mismatch');
+  assert(plan.targetTuple.nodeCandidate === 'v26.13.0', 'reproducibility Node candidate mismatch');
   assert(plan.builderRuns.length === 2, 'reproducibility plan must have exactly two builder runs');
   assertSortedUnique(plan.builderRuns.map((entry) => entry.id), 'reproducibility builder IDs');
   for (const run of plan.builderRuns) {

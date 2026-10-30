@@ -2,7 +2,7 @@ import { V3_NODE_EXACT_RUNTIME } from '../../src/core/crypto/v3/providers/provid
 
 export const V3_M2_QUALIFIED_FIXTURE_RUNTIME = Object.freeze({
   node: V3_NODE_EXACT_RUNTIME,
-  openssl: '3.5.7',
+  openssl: '3.5.9',
 });
 
 export function isV3M2QualifiedFixtureRuntime(runtime) {

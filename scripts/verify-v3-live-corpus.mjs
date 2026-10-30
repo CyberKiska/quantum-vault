@@ -148,7 +148,7 @@ function createLiveHandlerRegistry(rootDir) {
       });
       assert(nodeReport.status === 'passed-nonqualifying'
         && nodeReport.results.length === 13,
-      'exact Node v24.20.0 API public KAT plan is required');
+      'exact Node v26.13.0 API public KAT plan is required');
       const browserReport = await runBrowserV3ExploratoryPublicSelfTest({
         runtimeCrypto: nodeCrypto.webcrypto,
       });

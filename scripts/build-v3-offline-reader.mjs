@@ -8,7 +8,7 @@ import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
 import { V3_PKCS8_SEED_ONLY_OPENSSL_CONFIG } from '../src/core/cli/lib/v3-pkcs8-backup.js';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = process.argv[2];
-if (!output || !path.isAbsolute(output) || process.version !== 'v24.20.0' || process.versions.openssl !== '3.5.7') {
+if (!output || !path.isAbsolute(output) || process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
   throw new Error('exact runtime and new absolute output directory required');
 }
 await fs.mkdir(output, { mode: 0o700 }); // Existing readers/working kits are never replaced.

@@ -17,8 +17,8 @@ import { V3_EXTERNAL_BACKUP_BYTES } from '../../src/core/crypto/v3/recipient-key
 import { buildV3M3RecipientFixture } from '../helpers/v3-m3-recipient-fixture.mjs';
 import { V3_M3_BACKUP_VECTOR } from '../helpers/v3-m3-backup-vector.mjs';
 
-if (process.version !== 'v24.20.0' || process.versions.openssl !== '3.5.7') {
-  test('key backup needs the exact Node 24.20.0 / OpenSSL 3.5.7 runtime', { skip: 'unqualified runtime' }, () => {});
+if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
+  test('key backup needs the exact Node 26.13.0 / OpenSSL 3.5.9 runtime', { skip: 'unqualified runtime' }, () => {});
 } else {
 const readerScript = fileURLToPath(new URL('../../scripts/v3-offline-reader.mjs', import.meta.url));
 // Public synthetic value in the required generated-secret format; never a real secret.
@@ -153,13 +153,13 @@ test('a valid container for another ML-KEM parameter set is refused after decryp
       /external protected-key operation failed/, name);
   }
   const { privateKey } = generateKeyPairSync('ml-kem-1024');
-  assert.equal(privateKey.export({ format: 'der', type: 'pkcs8' }).length, 3266,
-    'the main process keeps the default representation; seed-only output is the child configuration only');
+  assert.equal(privateKey.export({ format: 'der', type: 'pkcs8' }).length, 86,
+    'Node 26 exports a key whose seed it holds as the 86-byte seed-only form, in every process');
 });
 
-test('the seed-only configuration reaches only the export child, which fails closed without it', () => {
-  assert.throws(() => encryptExploratoryV3SeedKeyForBackup({ privateKeyDer: fixture.candidate.privateKeyDer,
-    secret: passphrase }), /V3 M2 format is invalid|unsupported external PKCS#8 profile/);
+test('the export writes the closed 198-byte profile and refuses malformed wrappers and secrets', () => {
+  assert.equal(encryptExploratoryV3SeedKeyForBackup({ privateKeyDer: fixture.candidate.privateKeyDer,
+    secret: passphrase }).length, V3_EXTERNAL_BACKUP_BYTES);
   for (const patch of [(d) => d.slice(1), (d) => Uint8Array.from([...d, 0]), (d) => { const c = d.slice(); c[3] ^= 1; return c; }]) {
     assert.throws(() => encryptExploratoryV3SeedKeyForBackup({
       privateKeyDer: patch(fixture.candidate.privateKeyDer), secret: passphrase }));

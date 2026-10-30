@@ -56,7 +56,7 @@ test('browser Web Crypto adapter runs AES-GCM, AES-KW, and quota boundary KATs',
   assert.equal(byOperation.get('random-bytes').evidence.includes('one-over-limit-rejected-before-provider'), true);
 });
 
-test('Node adapters reject every operation before KAT execution outside exact Node 24.20.0', async () => {
+test('Node adapters reject every operation before KAT execution outside exact Node 26.13.0', async () => {
   const poisonedCrypto = new Proxy({}, {
     get() { throw new Error('provider must not be touched'); },
   });
@@ -67,14 +67,14 @@ test('Node adapters reject every operation before KAT execution outside exact No
   for (const adapter of adapters) {
     const results = await executeEveryPublicTest(adapter);
     assert.equal(results.every((result) => result.result === 'unsupported'), true);
-    assert.equal(results.every((result) => result.evidence.includes('exact-node-24.20.0-required')
+    assert.equal(results.every((result) => result.evidence.includes('exact-node-26.13.0-required')
       || result.evidence.includes('reserved-signature-operation-disabled')
       || result.evidence.includes('exact-raw-expanded-key-output-unavailable')), true);
   }
 });
 
-test('exact Node 24.20 API-shape tests run native SHA3/ML-KEM and Web Crypto AES/KMAC/random KATs', async (t) => {
-  if (process.version !== 'v24.20.0') return t.skip('exact Node v24.20.0 required');
+test('exact Node 26.13 API-shape tests run native SHA3/ML-KEM and Web Crypto AES/KMAC/random KATs', async (t) => {
+  if (process.version !== 'v26.13.0') return t.skip('exact Node v26.13.0 required');
   const native = createNodeNativeExploratoryAdapter({
     cryptoModule: nodeCrypto,
   });
@@ -92,15 +92,15 @@ test('exact Node 24.20 API-shape tests run native SHA3/ML-KEM and Web Crypto AES
   assert.equal(nativeByOperation.get('ml-kem-1024-seed-expand').evidence
     .includes('rfc-9935-seed-only-provider-key-object'), true);
   assert.equal(webcryptoByOperation.get('kmac256-l64').evidence.includes('wrong-unit-output-negative'), true);
-  assert.deepEqual(nodeKmacOperationParameters('kmac256-l64', 'v24.20.0'), { outputLength: 64, outputBytes: 8 });
-  assert.deepEqual(nodeKmacOperationParameters('kmac256-l256', 'v24.20.0'), { outputLength: 256, outputBytes: 32 });
+  assert.deepEqual(nodeKmacOperationParameters('kmac256-l64', 'v26.13.0'), { outputLength: 64, outputBytes: 8 });
+  assert.deepEqual(nodeKmacOperationParameters('kmac256-l256', 'v26.13.0'), { outputLength: 256, outputBytes: 32 });
   for (const runtime of ['v24.14.1', 'v24.15.0', 'v24.18.0', 'v24.19.0', 'v25.9.0', 'v26.8.0']) {
     assert.equal(nodeKmacOperationParameters('kmac256-l64', runtime), null);
   }
 });
 
 test('exact Node seed expansion is seed-only and rejects an altered public key', async (t) => {
-  if (process.version !== 'v24.20.0') return t.skip('exact Node v24.20.0 required');
+  if (process.version !== 'v26.13.0') return t.skip('exact Node v26.13.0 required');
   // Contract 10: the provider returns only the public key, and decapsulates from the seed itself.
   const seed = Uint8Array.from(Buffer.from(V3_PROVIDER_PUBLIC_TEST_VECTORS.mlKem1024.seedHex, 'hex'));
   const expanded = expandNodeNativeV3MlKemSeed({ cryptoModule: nodeCrypto, seed });

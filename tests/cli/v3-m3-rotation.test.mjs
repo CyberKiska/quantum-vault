@@ -7,8 +7,8 @@ import { deriveExploratoryV3RecipientPublicKeyReference, encodeExploratoryV3Reci
   withExploratoryV3ValidatedRecipientCandidates } from '../../src/core/crypto/v3/m2/qvcs.js';
 
 // Public committed sealed-recovery vectors, their synthetic key, and synthetic new keys: no adapter or reader.
-if (process.version !== 'v24.20.0' || process.versions.openssl !== '3.5.7') {
-  test('rotation needs the exact Node 24.20.0 / OpenSSL 3.5.7 provider', { skip: 'unqualified runtime' }, () => {});
+if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
+  test('rotation needs the exact Node 26.13.0 / OpenSSL 3.5.9 provider', { skip: 'unqualified runtime' }, () => {});
 } else {
 const root = 'docs/schema/corpus/v3/m2/sealed-recovery';
 const index = JSON.parse(await readFile(`${root}/index.json`, 'utf8'));

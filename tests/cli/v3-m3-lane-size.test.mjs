@@ -8,8 +8,8 @@ import { prepareExploratoryV3Archive, V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES } 
 import { disposeExploratoryV3Qvfr, writeExploratoryV3QvfrSet } from '../../src/core/crypto/v3/m2/qvfr.js';
 
 // The lane's size cap against what the in-memory core can actually create: no adapter or reader. Exact runtime only.
-if (process.version !== 'v24.20.0' || process.versions.openssl !== '3.5.7') {
-  test('lane sizes need the exact Node 24.20.0 / OpenSSL 3.5.7 provider', { skip: 'unqualified runtime' }, () => {});
+if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
+  test('lane sizes need the exact Node 26.13.0 / OpenSSL 3.5.9 provider', { skip: 'unqualified runtime' }, () => {});
 } else {
 const provider = await createExploratoryV3NodeRecoveryProvider();
 const entry = (length) => Uint8Array.from({ length }, (_, i) => (i * 131 + (i >> 8) * 7 + 3) & 0xff);

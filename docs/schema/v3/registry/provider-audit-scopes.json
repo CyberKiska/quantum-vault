@@ -51,8 +51,8 @@
       "releaseDisposition": "unsupported-for-release"
     },
     {
-      "id": "audit-node-native-24.20.0",
-      "providerId": "node-native-24.20.0",
+      "id": "audit-node-native-26.13.0",
+      "providerId": "node-native-26.13.0",
       "hardPredicateApplies": false,
       "independentAuditStatus": "not-applicable-platform-api",
       "coveredSubpaths": [],
@@ -62,8 +62,8 @@
       "releaseDisposition": "unsupported-for-release"
     },
     {
-      "id": "audit-node-webcrypto-24.20.0",
-      "providerId": "node-webcrypto-24.20.0",
+      "id": "audit-node-webcrypto-26.13.0",
+      "providerId": "node-webcrypto-26.13.0",
       "hardPredicateApplies": false,
       "independentAuditStatus": "not-applicable-platform-api",
       "coveredSubpaths": [],

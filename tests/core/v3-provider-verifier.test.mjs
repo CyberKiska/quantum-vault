@@ -19,7 +19,7 @@ test('V3 provider boundary verifier binds adapters to registries with zero enabl
 test('live Node provider self-test is nonqualifying or fails closed on a non-pinned runtime', async () => {
   const report = await runV3NodeProviderSelfTest();
   assert.equal(report.enabledOperations, 0);
-  if (process.version === 'v24.20.0') {
+  if (process.version === 'v26.13.0') {
     assert.equal(report.status, 'passed-nonqualifying');
     assert.equal(report.passedTests, 13);
   } else {
@@ -27,7 +27,7 @@ test('live Node provider self-test is nonqualifying or fails closed on a non-pin
     assert.equal(report.passedTests, 0);
     await assert.rejects(
       () => runV3NodeProviderSelfTest({ requireExactNode: true }),
-      /exact Node v24\.20\.0 provider plan is required/,
+      /exact Node v26\.13\.0 provider plan is required/,
     );
   }
 });

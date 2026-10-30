@@ -13,8 +13,8 @@ const subtle = crypto.webcrypto.subtle;
 const aes = (key, name, usage, extractable = false) => subtle.importKey('raw', key, name, extractable, [usage]);
 
 export async function createExploratoryV3NodeRecoveryProvider({ signal } = {}) {
-  if (process.version !== 'v24.20.0' || process.versions.openssl !== '3.5.7') {
-    throw new Error('V3 requires Node 24.20.0 / OpenSSL 3.5.7');
+  if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
+    throw new Error('V3 requires Node 26.13.0 / OpenSSL 3.5.9');
   }
   const resolved = await buildNodeV3ExploratoryPlan({ cryptoModule: crypto,
     runtimeCrypto: crypto.webcrypto, signal });

@@ -22,7 +22,7 @@ import {
   webCryptoRandomTest,
 } from './webcrypto-public-tests.js';
 
-export const V3_NODE_WEBCRYPTO_PROVIDER_ID = 'node-webcrypto-24.20.0';
+export const V3_NODE_WEBCRYPTO_PROVIDER_ID = 'node-webcrypto-26.13.0';
 
 const OPERATION_IDS = Object.freeze([
   'aes-256-gcm-decrypt',
@@ -112,7 +112,7 @@ function nodeKmacTest({ id, operationId, runtimeCrypto, runtimeVersion }) {
 }
 
 export function nodeKmacOperationParameters(operationId, runtimeVersion) {
-  if (runtimeVersion !== 'v24.20.0') return null;
+  if (runtimeVersion !== 'v26.13.0') return null;
   if (operationId === 'kmac256-l64') return Object.freeze({ outputLength: 64, outputBytes: 8 });
   if (operationId === 'kmac256-l256') return Object.freeze({ outputLength: 256, outputBytes: 32 });
   return null;

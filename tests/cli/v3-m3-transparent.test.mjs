@@ -8,8 +8,8 @@ import { classifyExploratoryV3Artifact } from '../../src/core/crypto/v3/artifact
 
 // Transparent mode, the explicit second choice: no key exists, the carriers are public by deliberate profile.
 // Exact runtime only: no adapter or reader.
-if (process.version !== 'v24.20.0' || process.versions.openssl !== '3.5.7') {
-  test('transparent mode needs the exact Node 24.20.0 / OpenSSL 3.5.7 provider', { skip: 'unqualified runtime' }, () => {});
+if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
+  test('transparent mode needs the exact Node 26.13.0 / OpenSSL 3.5.9 provider', { skip: 'unqualified runtime' }, () => {});
 } else {
 const provider = await createExploratoryV3NodeRecoveryProvider();
 const source = Uint8Array.from({ length: 5000 }, (_, i) => (i * 31 + 7) & 0xff);

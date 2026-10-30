@@ -9,8 +9,8 @@ import { createExploratoryV3Qvcs, createExploratoryV3QvcsCreationTransaction,
 
 // Public committed sealed-recovery vectors and their synthetic key: no platform
 // adapter, external tool or qualification reader is involved in these cases.
-if (process.version !== 'v24.20.0' || process.versions.openssl !== '3.5.7') {
-  test('kit recovery needs the exact Node 24.20.0 / OpenSSL 3.5.7 provider', { skip: 'unqualified runtime' }, () => {});
+if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
+  test('kit recovery needs the exact Node 26.13.0 / OpenSSL 3.5.9 provider', { skip: 'unqualified runtime' }, () => {});
 } else {
 const root = 'docs/schema/corpus/v3/m2/sealed-recovery';
 const index = JSON.parse(await readFile(`${root}/index.json`, 'utf8'));

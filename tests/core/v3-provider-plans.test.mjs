@@ -43,7 +43,7 @@ test('complete Node V3 plan resolves only on the exact runtime with seed expansi
     runtimeCrypto: nodeCrypto.webcrypto,
   };
   const resolved = await buildNodeV3ExploratoryPlan(runtimeOptions);
-  if (process.version === 'v24.20.0') {
+  if (process.version === 'v26.13.0') {
     assert.equal(resolved.plan.status, 'resolved-disabled');
     assert.equal(resolved.plan.assignments.length, 13);
     assert.deepEqual(resolved.plan.issues, []);
@@ -57,7 +57,7 @@ test('complete Node V3 plan resolves only on the exact runtime with seed expansi
 });
 
 test('exact Node API KAT lane includes deterministic seed expansion without enablement', async (t) => {
-  if (process.version !== 'v24.20.0') return t.skip('exact Node v24.20.0 required');
+  if (process.version !== 'v26.13.0') return t.skip('exact Node v26.13.0 required');
   assert.equal(V3_NODE_API_PUBLIC_TEST_OPERATION_IDS.length, 13);
   assert.equal(V3_NODE_API_PUBLIC_TEST_OPERATION_IDS.includes('ml-kem-1024-seed-expand'), true);
   const runtimeOptions = {
@@ -179,7 +179,7 @@ test('browser and exact-API Node public self-test reports never claim enablement
   });
   assert.equal(browser.status, 'passed-nonqualifying');
   assert.equal(browser.results.length, 13);
-  if (process.version === 'v24.20.0') {
+  if (process.version === 'v26.13.0') {
     assert.equal(node.status, 'passed-nonqualifying');
     assert.equal(node.results.length, 13);
   } else {

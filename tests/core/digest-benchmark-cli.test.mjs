@@ -60,8 +60,8 @@ test('native digest benchmark requires the exact qualified Node runtime', async 
   if (process.version === V3_NODE_EXACT_RUNTIME) {
     const report = await runNodeDigestBenchmark(createV3DigestBenchmarkConfiguration('quick'));
     assert.equal(report.runtime.nodeVersion, V3_NODE_EXACT_RUNTIME);
-    assert.equal(report.provider.providerId, 'node-native-24.20.0');
-    assert.equal(report.runtime.packageManager, 'npm@11.19.0');
+    assert.equal(report.provider.providerId, 'node-native-26.13.0');
+    assert.equal(report.runtime.packageManager, 'npm@11.20.0');
     assert.equal(report.maximumArtifact.fullMaximumMeasured, false);
     assert.equal(report.operationallyEnabled, false);
     assert.equal(report.productionEligible, false);

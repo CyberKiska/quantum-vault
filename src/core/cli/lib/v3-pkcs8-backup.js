@@ -70,8 +70,8 @@ async function run(args, input, passphrase, signal, maximum) {
 // the exact seed-only configuration. Both are digest-pinned for this plan.
 export async function selectExploratoryV3Pkcs8BackupPlan({ script, config, signal }) {
   check(signal);
-  if (process.version !== 'v24.20.0' || process.versions.openssl !== '3.5.7') {
-    throw new Error('V3 requires Node 24.20.0 / OpenSSL 3.5.7');
+  if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
+    throw new Error('V3 requires Node 26.13.0 / OpenSSL 3.5.9');
   }
   if (!path.isAbsolute(script) || !path.isAbsolute(config)) throw new TypeError('explicit absolute paths required');
   const sources = {};

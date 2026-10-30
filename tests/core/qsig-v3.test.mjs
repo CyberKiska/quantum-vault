@@ -140,7 +140,7 @@ test('Node 24/OpenSSL golden producer carrier parses and reproduces all public f
   }), carrier);
 });
 
-test('Node 24 native FIPS 204 verification checks exact canonical bytes with empty native context', {
+test('Node 26 native FIPS 204 verification checks exact canonical bytes with empty native context', {
   skip: exactMlDsaRuntime ? false : `requires ${V3_NODE_ML_DSA_EXACT_RUNTIME}`,
 }, async () => {
   const verifier = createNodeNativeV3MlDsa87VerificationProvider({ cryptoModule: nodeCrypto });
@@ -163,7 +163,7 @@ test('Node 24 native FIPS 204 verification checks exact canonical bytes with emp
     status: 'exploratory-disabled',
     valid: true,
     validSignatureCanAuthorize: false,
-    verifierId: 'node-native-24.20.0-ml-dsa-87-pure-empty-context',
+    verifierId: 'node-native-26.13.0-ml-dsa-87-pure-empty-context',
   });
 });
 

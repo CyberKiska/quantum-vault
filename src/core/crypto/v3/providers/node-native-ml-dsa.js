@@ -4,7 +4,7 @@ import {
   validateExploratoryV3MlDsa87RawPublicKey,
 } from '../auth/ml-dsa-87-key.js';
 
-export const V3_NODE_ML_DSA_EXACT_RUNTIME = 'v24.20.0';
+export const V3_NODE_ML_DSA_EXACT_RUNTIME = 'v26.13.0';
 export const V3_NODE_ML_DSA_OPENSSL_SERIES = '3.5.';
 
 function exactBytes(value, length, label) {
@@ -27,7 +27,7 @@ export function createNodeNativeV3MlDsa87VerificationProvider({
     throw new Error('exact Node/OpenSSL ML-DSA-87 verification provider is unavailable');
   }
   return Object.freeze({
-    id: 'node-native-24.20.0-ml-dsa-87-pure-empty-context',
+    id: 'node-native-26.13.0-ml-dsa-87-pure-empty-context',
     networkKeyDiscovery: false,
     offline: true,
     status: 'exploratory-disabled',
