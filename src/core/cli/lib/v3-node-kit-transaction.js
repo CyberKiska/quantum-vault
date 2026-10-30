@@ -117,7 +117,7 @@ const subsetCheckResult = (plan, checks) => Object.freeze({ subsetSize: KIT_MINI
   cover: plan.cover, planned: plan.subsets.length, subsets: Object.freeze(checks.subsets), fullSet: checks.fullSet });
 
 // Local result only: never attach this shared inventory to recipient deliveries.
-export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, backupPlan, adapter,
+export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, adapter,
   recipientBackup, recipientRef, passphrase, capsuleDirectory, pinPaths, keyBackupPath,
   acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
@@ -141,7 +141,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, bac
   let archive, protectedExport, intentBytes;
   let kitComplete = false, errorCode = null;
   try {
-    await withExploratoryV3ExternalRecipientKey({ plan: backupPlan, provider, backup, passphrase: password,
+    await withExploratoryV3ExternalRecipientKey({ provider, backup, passphrase: password,
       claimedPublicKeyRef: keyRef, signal, consume: async (candidates) => {
         const recipient = candidates[0];
         const seed = recipient.privateKeyDer.slice(-64);
@@ -158,7 +158,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, bac
         if (!selfCheck.complete) throw new Error('creator self-check failed');
         // Only the creator's completely recovered cohort may generate its pin.
         intentBytes = exportExploratoryV3RecoveryIntent({ expectedCohortRef: archive.expectedCohortRef }, { signal });
-        protectedExport = await exportExploratoryV3ExternalRecipientKey({ plan: backupPlan, recipient,
+        protectedExport = await exportExploratoryV3ExternalRecipientKey({ recipient,
           passphrase: password, provider, signal });
       } });
     source.fill(0);
@@ -168,7 +168,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, bac
     publish('protected-key', keyBackupPath, protectedExport);
     const keyReadback = readExploratoryV3File({ adapter, filePath: keyBackupPath, maximum: V3_EXTERNAL_BACKUP_BYTES });
     try {
-      await withExploratoryV3ExternalRecipientKey({ plan: backupPlan, provider, backup: keyReadback,
+      await withExploratoryV3ExternalRecipientKey({ provider, backup: keyReadback,
         passphrase: password, claimedPublicKeyRef: keyRef, signal, consume: () => true });
     } finally { keyReadback.fill(0); }
     const publicReferencePath = `${keyBackupPath}.public-ref.json`;
@@ -182,7 +182,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, bac
     const deliveredPaths = outputs.filter((o) => o.kind === 'capsule').map((o) => o.outputPath);
     const keyReadbackForChecks = readExploratoryV3File({ adapter, filePath: keyBackupPath, maximum: V3_EXTERNAL_BACKUP_BYTES });
     try {
-      await withExploratoryV3ExternalRecipientKey({ plan: backupPlan, provider, backup: keyReadbackForChecks,
+      await withExploratoryV3ExternalRecipientKey({ provider, backup: keyReadbackForChecks,
         passphrase: password, claimedPublicKeyRef: keyRef, signal, consume: async (candidates) => {
           const recoverySnapshot = importExploratoryV3RecoveryIntent(intentBytes);
           await runMinimalSubsetChecks({ checks, plan, sinks, signal, testOnlyFault, event: 'delivery-subset-recovered',

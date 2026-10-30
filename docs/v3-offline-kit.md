@@ -164,11 +164,9 @@ strengthens nor needs. CBC packaging is not an AEAD integrity claim: import must
 also pass the exact key wrapper, public-reference and randomized pairwise checks;
 capsule authentication and the independent cohort pin remain mandatory.
 
-Import runs in the reader's process. Export runs in a child process of the same
-runtime started with `qv-openssl.cnf`, a reader member that selects seed-only
-ML-KEM output for that child only. The key and the secret reach it on anonymous
-pipes (stdin and fd 3), never in its arguments, environment or a file, and its
-output is bounded and re-imported before it is released.
+Import and export run in the reader's process. The key and the secret never appear
+in an argument, the environment or a file, and an export is checked against the
+closed profile and re-imported under the same secret before it is released.
 
 Independence check, not a product path: any OpenSSL 3.5 or later decrypts the
 backup with the secret on fd 3, for example
@@ -188,7 +186,7 @@ explicit step and never a side effect of archive creation. Configuration:
   written public key is the one the reference names.
 
 The seed-only 86-byte RFC 5958/9935 DER object is **unprotected**. It exists only
-in process memory and on the anonymous pipes to the export child. It is never a
+in process memory. It is never a
 disk interchange file or kit member in this workflow. The export is re-imported
 before ciphertext is released, then the kit reimports the bytes actually written. There is no key directory scan, provider fallback, network
 lookup or rescue mode.
@@ -206,8 +204,8 @@ These standards and tests do not prove composition security or FIPS module valid
 
 Use the exact Node 26.13.0 / OpenSSL 3.5.9 executable. With existing locked build
 dependencies, run `node scripts/build-v3-offline-reader.mjs /absolute/new-reader`.
-The macOS arm64 builder copies Node, builds the reader and the native file adapter,
-and writes `qv-openssl.cnf`; it needs no OpenSSL files from the host. No download
+The macOS arm64 builder copies Node and builds the reader and the native file adapter;
+it needs no OpenSSL files from the host. No download
 or package install occurs. Retain the entire
 result. The checksum inventory detects accidental changes; it is not a software
 trust root or an approval signature. A failed build leaves an incomplete directory.
@@ -219,7 +217,7 @@ through unchanged. Running `node reader.mjs` directly is equivalent only in a cl
 environment.
 
 `/absolute/reader/qv-reader probe` checks the exact runtime,
-provider plan, OpenSSL configuration and native adapter load. Creation also checks
+provider plan and native adapter load. Creation also checks
 every reader file against its retained checksum inventory and runs a fresh probe.
 A platform tuple is **qualified** (named in the single list in
 `src/core/cli/lib/v3-platform-tuples.js`), **unqualified** (macOS on arm64, another
@@ -380,7 +378,7 @@ A refusal names its cause only when the cause is not secret:
 
 | `error` | Cause |
 | --- | --- |
-| `unsupported-environment` | `component` is `runtime`, `file-adapter` (the native adapter cannot load or the platform is unsupported), `runtime-config` (the OpenSSL configuration is missing or changed) or `os-build` (an unqualified OS build, with `osBuild` naming it) |
+| `unsupported-environment` | `component` is `runtime`, `file-adapter` (the native adapter cannot load or the platform is unsupported) or `os-build` (an unqualified OS build, with `osBuild` naming it) |
 | `invalid-configuration` | unknown command, malformed configuration or wrong field set |
 | `input-unusable` | `input` names the missing or malformed explicit input by role |
 | `secret-input-invalid` | fd 3 did not supply 64 lowercase hexadecimal characters and one LF |

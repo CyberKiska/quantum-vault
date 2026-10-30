@@ -12,8 +12,7 @@ import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit,
   V3_KIT_CAPSULE_MAXIMUM_BYTES } from '../src/core/cli/lib/v3-node-kit-recovery.js';
 import { rotateExploratoryV3Capsule } from '../src/core/cli/lib/v3-node-kit-rotation.js';
 import { checkExploratoryV3PreservedReader } from '../src/core/cli/lib/v3-offline-reader.js';
-import { assertExploratoryV3BackupSecret, encryptExploratoryV3SeedKeyForBackup,
-  provisionExploratoryV3ExternalRecipientKey, selectExploratoryV3Pkcs8BackupPlan,
+import { assertExploratoryV3BackupSecret, provisionExploratoryV3ExternalRecipientKey,
   V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT, withExploratoryV3ExternalRecipientKey,
   withExploratoryV3ExternalRecipientKeys } from '../src/core/cli/lib/v3-pkcs8-backup.js';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
@@ -89,12 +88,9 @@ let passphrase, passphrases = [], publication, capsuleStatus, environment;
 const keyContainers = [];
 try {
   const command = process.argv[2];
-  // `internal-export` is the child of a protected-key export: it needs neither the
-  // provider nor the file adapter, and runs under the seed-only configuration.
-  const child = command === 'internal-export';
-  const provider = child ? undefined : await stage('unsupported-environment', { component: 'runtime' },
+  const provider = await stage('unsupported-environment', { component: 'runtime' },
     () => createExploratoryV3NodeRecoveryProvider({ signal }));
-  const adapter = child ? undefined : await stage('unsupported-environment', { component: 'file-adapter' }, () => {
+  const adapter = await stage('unsupported-environment', { component: 'file-adapter' }, () => {
     const loaded = loadExploratoryV3PosixAdapter(path.join(root, 'v3-posix.node'));
     environment = exploratoryV3AdapterEnvironment(loaded);
     return loaded;
@@ -104,16 +100,8 @@ try {
   const refuseBuild = () => { throw Object.assign(new Error('os-build'), { reader: {
     error: 'unsupported-environment', component: 'os-build', osBuild: adapter.osBuild } }); };
   if (environment === 'unqualified' && ['probe', 'provision-key', 'create', 'create-custodian', 'create-transparent', 'rotate'].includes(command)) refuseBuild();
-  const backupPlan = child ? undefined : await stage('unsupported-environment', { component: 'runtime-config' },
-    () => selectExploratoryV3Pkcs8BackupPlan({ script: self, config: path.join(root, 'qv-openssl.cnf'), signal }));
   if (command === 'probe' && process.argv.length === 3) {
     console.log('qv-exploratory-offline-reader-ready');
-  } else if (child && process.argv.length === 3) {
-    // Seed wrapper on stdin, secret on fd 3, protected key on stdout.
-    passphrase = await readSecret();
-    const wrapper = await readFd(0, 86);
-    try { process.stdout.write(encryptExploratoryV3SeedKeyForBackup({ privateKeyDer: wrapper, secret: passphrase })); }
-    finally { wrapper.fill(0); }
   } else {
     const config = await stage('invalid-configuration', {}, () => {
       if (!Object.hasOwn(FIELDS, command) || process.argv.length !== 4) throw new Error();
@@ -168,7 +156,7 @@ try {
       }) };
     } else if (command === 'provision-key') {
       passphrase = await stage('secret-input-invalid', {}, readSecret);
-      const { backup, publicKeyRef, publicKeySpki } = await provisionExploratoryV3ExternalRecipientKey({ plan: backupPlan,
+      const { backup, publicKeyRef, publicKeySpki } = await provisionExploratoryV3ExternalRecipientKey({
         passphrase, provider, signal });
       const referencePath = `${config.keyBackupOutput}.public-ref.json`, publicKeyPath = `${config.keyBackupOutput}.public-key.der`;
       const outputs = [publish('protected-key', config.keyBackupOutput, backup)];
@@ -188,7 +176,7 @@ try {
             publicKey: decodeExploratoryV3RecipientPublicKeySpki(readExploratoryV3File({ adapter, filePath: publicKeyPath,
               maximum: V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES })) });
           ok = compareV3TypedReferences(derived, claimedPublicKeyRef)
-            && await withExploratoryV3ExternalRecipientKey({ plan: backupPlan, provider, passphrase, signal,
+            && await withExploratoryV3ExternalRecipientKey({ provider, passphrase, signal,
               backup: readExploratoryV3File({ adapter, filePath: config.keyBackupOutput, maximum: V3_EXTERNAL_BACKUP_BYTES }),
               claimedPublicKeyRef, consume: () => true }) === true;
         } catch { ok = false; }
@@ -210,7 +198,7 @@ try {
       });
       (await input('capsule', V3_KIT_CAPSULE_MAXIMUM_BYTES)).fill(0);
       passphrase = await stage('secret-input-invalid', {}, readSecret);
-      result = { ...DISABLED, environment, ...await rotateExploratoryV3Capsule({ adapter, provider, backupPlan, capsulePath: config.capsule,
+      result = { ...DISABLED, environment, ...await rotateExploratoryV3Capsule({ adapter, provider, capsulePath: config.capsule,
         backup, passphrase, claimedPublicKeyRef: keyRef, expectedCohortRef: intent.expectedCohortRef, newRecipient,
         outputPath: config.output, signal }) };
       ok = result.rotated === true;
@@ -273,7 +261,7 @@ try {
         passphrase = await stage('secret-input-invalid', {}, readSecret);
         try {
           result = await createExploratoryV3ArchiveKit({ sourceBytes: source, recipientBackup: backups[0],
-            recipientRef: keyRefs[0], passphrase, provider, backupPlan, adapter, signal, privateMetadata,
+            recipientRef: keyRefs[0], passphrase, provider, adapter, signal, privateMetadata,
             capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs, keyBackupPath: config.keyBackupOutput,
             acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
             preservedReader: await checkExploratoryV3PreservedReader(root) });
@@ -302,7 +290,7 @@ try {
         try {
           if (backups.length === 0) await attempt([]);
           else {
-            await withExploratoryV3ExternalRecipientKeys({ plan: backupPlan, provider, signal, consume: attempt,
+            await withExploratoryV3ExternalRecipientKeys({ provider, signal, consume: attempt,
               keys: backups.map((backup, index) => ({ backup, passphrase: passphrases[index], claimedPublicKeyRef: keyRefs[index] })) });
           }
         } finally { for (const bytes of capsules) bytes.fill(0); }

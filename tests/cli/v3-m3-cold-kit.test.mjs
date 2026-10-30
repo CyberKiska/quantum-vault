@@ -9,7 +9,7 @@ import { createExploratoryV3NodeRecoveryProvider } from '../../src/core/cli/lib/
 import { createExploratoryV3ArchiveKit } from '../../src/core/cli/lib/v3-node-kit-transaction.js';
 import { checkExploratoryV3PreservedReader } from '../../src/core/cli/lib/v3-offline-reader.js';
 import { loadExploratoryV3PosixAdapter } from '../../src/core/cli/lib/v3-node-file-transaction.js';
-import { selectExploratoryV3Pkcs8BackupPlan, exportExploratoryV3ExternalRecipientKey } from '../../src/core/cli/lib/v3-pkcs8-backup.js';
+import { exportExploratoryV3ExternalRecipientKey } from '../../src/core/cli/lib/v3-pkcs8-backup.js';
 import { V3_EXTERNAL_BACKUP_BYTES } from '../../src/core/crypto/v3/recipient-keys/external-backup.js';
 import { buildV3M3RecipientFixture } from '../helpers/v3-m3-recipient-fixture.mjs';
 
@@ -29,14 +29,14 @@ const coldPolicy = `(version 1)(allow default)(deny network*)
 const passphrase = new TextEncoder().encode('0123456789abcdef'.repeat(4));
 const source = new Uint8Array(65536).fill(0x7b);
 const expectedDigest = createHash('sha3-512').update(source).digest('hex');
-let provider, backupPlan, adapter, preservedReader, backup, recipientRef;
+let provider, adapter, preservedReader, backup, recipientRef;
 const dirs = (name) => {
   const r = path.join(root, name); fs.mkdirSync(r, { mode: 0o700 });
   for (const p of ['capsules', 'key', 'pin-a', 'pin-b', 'restore']) fs.mkdirSync(path.join(r, p), { mode: 0o700 });
   return { r, capsuleDirectory: path.join(r, 'capsules'), keyBackupPath: path.join(r, 'key', 'key.p8'),
     pinPaths: [path.join(r, 'pin-a', 'intent.json'), path.join(r, 'pin-b', 'intent.json')] };
 };
-const options = (d) => ({ sourceBytes: source, provider, backupPlan, adapter, recipientBackup: backup,
+const options = (d) => ({ sourceBytes: source, provider, adapter, recipientBackup: backup,
   recipientRef, passphrase, ...d, acknowledgeIndependentRetention: true, preservedReader });
 const writeConfig = (name, value) => { const p = path.join(root, name); fs.writeFileSync(p, canonical(value)); return p; };
 async function cli(command, config, { cold = false, secret = passphrase, entry = path.join(reader, 'reader.mjs'), nodeArgs = [] } = {}) {
@@ -57,14 +57,12 @@ async function cli(command, config, { cold = false, secret = passphrase, entry =
 }
 before(async () => {
   provider = await createExploratoryV3NodeRecoveryProvider();
-  backupPlan = await selectExploratoryV3Pkcs8BackupPlan({ script: path.join(reader, 'reader.mjs'),
-    config: path.join(reader, 'qv-openssl.cnf') });
   adapter = loadExploratoryV3PosixAdapter(path.join(reader, 'v3-posix.node'));
   preservedReader = await checkExploratoryV3PreservedReader(reader);
   const fixture = await buildV3M3RecipientFixture(provider);
   try {
     recipientRef = fixture.candidate.claimedPublicKeyRef;
-    backup = await exportExploratoryV3ExternalRecipientKey({ plan: backupPlan, provider, recipient: fixture.candidate, passphrase });
+    backup = await exportExploratoryV3ExternalRecipientKey({ provider, recipient: fixture.candidate, passphrase });
   } finally { fixture.dispose(); }
 });
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -231,7 +229,7 @@ test('a damaged spare capsule is excluded by position; drill and inspection reve
 // a built reader.
 function readerReportingBuild(name, osBuild) {
   const dir = path.join(root, name); fs.mkdirSync(dir, { mode: 0o700 });
-  for (const file of ['reader.mjs', 'qv-openssl.cnf']) fs.copyFileSync(path.join(reader, file), path.join(dir, file));
+  fs.copyFileSync(path.join(reader, 'reader.mjs'), path.join(dir, 'reader.mjs'));
   fs.mkdirSync(path.join(dir, 'v3-posix.node'));
   fs.writeFileSync(path.join(dir, 'v3-posix.node', 'index.js'),
     `module.exports = { ...require(${JSON.stringify(path.join(reader, 'v3-posix.node'))}), osBuild: ${JSON.stringify(osBuild)} };\n`);
@@ -322,18 +320,11 @@ test('an unsupported environment is named by component before configuration, inp
   };
   const withoutAdapter = stub('reader-without-adapter', (dir) =>
     fs.writeFileSync(path.join(dir, 'v3-posix.node'), 'not a native module'));
-  const withoutConfig = stub('reader-without-config', (dir) =>
-    fs.copyFileSync(path.join(reader, 'v3-posix.node'), path.join(dir, 'v3-posix.node')));
-  const editedConfig = stub('reader-with-edited-config', (dir) => {
-    fs.copyFileSync(path.join(reader, 'v3-posix.node'), path.join(dir, 'v3-posix.node'));
-    fs.writeFileSync(path.join(dir, 'qv-openssl.cnf'),
-      `${fs.readFileSync(path.join(reader, 'qv-openssl.cnf'), 'utf8')}ml-kem.input_formats = seed-only\n`);
-  });
   // A runtime other than the exact Node/OpenSSL tuple: the real reader with a spoofed version.
   const spoof = path.join(root, 'spoof-version.cjs');
   fs.writeFileSync(spoof, "Object.defineProperty(process, 'version', { value: 'v24.20.1' });\n");
-  for (const [entry, component, nodeArgs] of [[withoutAdapter, 'file-adapter', []], [withoutConfig, 'runtime-config', []],
-    [editedConfig, 'runtime-config', []], [path.join(reader, 'reader.mjs'), 'runtime', ['--require', spoof]]]) {
+  for (const [entry, component, nodeArgs] of [[withoutAdapter, 'file-adapter', []],
+    [path.join(reader, 'reader.mjs'), 'runtime', ['--require', spoof]]]) {
     for (const command of ['probe', 'recover', 'inspect']) {
       const refused = await cli(command, path.join(root, 'absent-config.json'), { entry, nodeArgs });
       assert.equal(refused.code, 1, JSON.stringify(refused));
@@ -494,11 +485,11 @@ test('source mutation after call uses the initial snapshot; fake reader evidence
   await assert.rejects(createExploratoryV3ArchiveKit({ ...options(d), acknowledgeIndependentRetention: false }));
 });
 
-test('the reader carries its own runtime and one configuration, and no external key tool or library', () => {
+test('the reader carries its own runtime and no configuration, external key tool or library', () => {
   assert.deepEqual(fs.readdirSync(reader).sort(),
-    ['RECOVERY.md', 'node', 'qv-openssl.cnf', 'qv-reader', 'reader-manifest.json', 'reader.mjs', 'v3-posix.node']);
+    ['RECOVERY.md', 'node', 'qv-reader', 'reader-manifest.json', 'reader.mjs', 'v3-posix.node']);
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(reader, 'reader-manifest.json'), 'utf8')).files),
-    ['RECOVERY.md', 'node', 'qv-openssl.cnf', 'qv-reader', 'reader.mjs', 'v3-posix.node']);
+    ['RECOVERY.md', 'node', 'qv-reader', 'reader.mjs', 'v3-posix.node']);
 });
 
 test('the launcher clears an inherited NODE_OPTIONS that a direct run would execute', () => {

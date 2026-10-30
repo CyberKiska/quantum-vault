@@ -13,7 +13,7 @@ import { fingerprintExploratoryV3PublicKeyReference } from './v3-key-fingerprint
 // authenticated inner capsule, which recovery counts once. Only the capsule's own key opens the old carrier.
 // The new public key is supplied by the new custodian; whether it is already used by another capsule of the kit
 // cannot be seen from sealed carriers, so that distinctness stays the caller's responsibility.
-export async function rotateExploratoryV3Capsule({ adapter, provider, backupPlan, capsulePath, backup, passphrase,
+export async function rotateExploratoryV3Capsule({ adapter, provider, capsulePath, backup, passphrase,
   claimedPublicKeyRef, expectedCohortRef, newRecipient, outputPath, signal }) {
   if (exploratoryV3AdapterEnvironment(adapter) !== 'qualified') throw new Error('rotation requires a qualified platform');
   requireUnsharedBytes(newRecipient?.publicKey, 1_568);
@@ -26,7 +26,7 @@ export async function rotateExploratoryV3Capsule({ adapter, provider, backupPlan
   try {
     check(signal);
     if (classifyExploratoryV3Artifact({ bytes: old, signal }).kind !== 'sealed-capsule') throw new Error('not a sealed capsule');
-    await withExploratoryV3ExternalRecipientKey({ plan: backupPlan, provider, backup, passphrase, claimedPublicKeyRef, signal,
+    await withExploratoryV3ExternalRecipientKey({ provider, backup, passphrase, claimedPublicKeyRef, signal,
       consume: async (candidates) => {
         const resealed = await resealExploratoryV3Qvcs({ authorizeCreation: async () => true, authorizeSecretWork: async () => true,
           bytes: old, candidates, digestProvider: provider.digestProvider, expectedCohortRef, operations: provider.carrierOperations,
