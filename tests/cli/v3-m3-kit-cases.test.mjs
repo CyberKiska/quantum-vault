@@ -85,6 +85,32 @@ test('a flipped capsule is excluded and a byte-identical copy counts once', asyn
   assert.deepEqual([drill.result.recoverable, drill.result.error, drill.result.inputs], [false, 'locked-or-incomplete', ['opened', 'duplicate']]);
 });
 
+test('unreadable, non-V3 and repeated inputs are excluded, not refused', async () => {
+  const kit = kits.owner, [one, two, three] = kit.capsules;
+  // Each case works in a fresh scratch directory; `edit` turns a copy of capsule 3 into the case's input.
+  const scratch = () => fs.mkdtempSync(path.join(root, 'exclusion-'));
+  const input = (name, edit) => {
+    const file = path.join(scratch(), name);
+    fs.writeFileSync(file, edit(Buffer.from(fs.readFileSync(three)))); return file;
+  };
+  const flipMagic = (bytes) => { bytes[0] ^= 0x01; return bytes; };
+  assert.deepEqual(await restoredEntry(kit, 'exclusion-magic', [one, two, input('magic.qvcs', flipMagic)], [0]), ['opened', 'opened', 'unsupported']);
+  assert.deepEqual(await restoredEntry(kit, 'exclusion-empty', [one, two, input('empty.qvcs', () => Buffer.alloc(0))], [0]), ['opened', 'opened', 'unsupported']);
+  assert.deepEqual(await restoredEntry(kit, 'exclusion-missing', [one, two, path.join(scratch(), 'missing.qvcs')], [0]), ['opened', 'opened', 'unreadable']);
+  // The superuser reads a mode 000 file; there is then nothing to show.
+  const locked = input('locked.qvcs', (bytes) => bytes);
+  fs.chmodSync(locked, 0o000);
+  if (process.geteuid() !== 0) {
+    assert.deepEqual(await restoredEntry(kit, 'exclusion-locked', [one, two, locked], [0]), ['opened', 'opened', 'unreadable']);
+  }
+  // The same file supplied twice is one capsule, whatever the position.
+  assert.deepEqual(await restoredEntry(kit, 'exclusion-same-file', [one, one, two], [0]), ['opened', 'duplicate', 'opened']);
+  const drill = await verify(kit, [one, input('magic.qvcs', flipMagic), input('short.qvcs', (bytes) => bytes.subarray(0, 100))], [0]);
+  assert.equal(drill.code, 1);
+  assert.deepEqual([drill.result.recoverable, drill.result.error, drill.result.inputs],
+    [false, 'locked-or-incomplete', ['opened', 'unsupported', 'format-invalid']]);
+});
+
 test('custodian capsules recover with their own keys; one capsule alone only confirms', async () => {
   const kit = kits.custodian;
   for (const [name, picks] of [['12', [0, 1]], ['13', [0, 2]], ['23', [1, 2]]]) {
