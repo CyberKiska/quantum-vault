@@ -1,4 +1,4 @@
-# Disabled V3 offline key/kit and single-file lane
+# V3 offline kit and single-file recovery
 
 The self-contained `qv` launcher operates on V3 archives. Its validation uses
 synthetic data. Production, conforming bytes and provider release remain disabled. Initial creation
@@ -32,14 +32,13 @@ state that was signed. Creating a fresh V3 kit produces a new cohort and pin.
 
 ## What recovery depends on
 
-Two of the three capsules are enough. Everything else below is needed exactly
-once and is **not** protected by that threshold, so losing any one of them loses
-the archive:
-
-- one copy of the canonical `RecoveryIntent` (the cohort pin); two are exported;
-- the encrypted PKCS#8 key backup, its backup secret, and the public key
-  reference file written beside it;
-- the complete offline reader directory on a supported machine.
+To restore, retain two intact capsules, an independently held copy of the canonical
+`RecoveryIntent` (the cohort pin), and a reader on a supported machine. Creation
+exports two pin copies. An owner-key kit also needs the owner's encrypted PKCS#8
+key backup, its backup secret and the public key reference written beside it.
+Distinct-custodian recovery needs that material for two of the three recipients,
+or capsules resealed by them for the recovering recipient. Transparent kits require
+only the capsules, pin and reader.
 
 In owner-key mode one key for all capsules concentrates risk. Fewer than two capsules
 reveal nothing with or without the key, but the key is a single point of loss, and anyone
@@ -54,7 +53,7 @@ Keep the following independently of the original machine and its catalog:
 - At least two intact capsules from this distribution; retaining all three adds redundancy.
 - Two separately held copies of the exported canonical `RecoveryIntent`. Losing
   every copy blocks this anchored route even when enough capsules survive.
-- The encrypted PKCS#8 key backup, the public key reference supplied at
+- For sealed kits, the encrypted PKCS#8 key backup, the public key reference supplied at
   provisioning, and the independently retained backup secret. Keep these away
   from the capsules, and keep the secret away from the key backup.
 - The complete offline reader directory and these instructions, with its identity
@@ -466,5 +465,8 @@ QV_M3_ACK_UNQUALIFIED_RECOVERY=1 node --test tests/cli/v3-m3-kit-cases.test.mjs
 ```
 
 This opts the test invocations into recovery on the current build. It exercises
-all three custody modes, output bytes, and refusal with a foreign cohort pin.
+all three custody modes, output bytes, the product manifest and refusal with a foreign
+cohort pin. Add `QV_M3_TTY=1` on a machine with a usable controlling terminal and
+Python 3 to exercise hidden input and terminal restoration after success, invalid
+input and interruption.
 Creator qualification still requires the recorded platform tuple.

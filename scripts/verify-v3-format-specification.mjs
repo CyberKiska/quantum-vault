@@ -6,13 +6,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { readJsonStrict } from './lib/strict-json.mjs';
 
-// Checks the private self-contained V3 format specification against the sources
+// Checks the self-contained V3 format specification against the sources
 // that own its constants. Every block below is rendered from a registry, a module
 // export or a fact derived from the committed vectors, and the specification must
 // embed that exact rendering between its markers. A constant that changes in its
 // source, or is edited in the specification, fails here; nothing is written back.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const V3_FORMAT_SPECIFICATION_PATH = 'docs/internal/rework-v3/spec/v3-format-specification.md';
+export const V3_FORMAT_SPECIFICATION_PATH = 'docs/v3-format-specification.md';
 
 const WIRE = 'docs/schema/v3/m2/wire-profiles.json';
 const SEALED = 'docs/schema/v3/m2/sealed-carrier-registry.json';
@@ -337,7 +337,7 @@ async function main() {
   const file = path.resolve(root, specArgument ? specArgument.slice('--spec='.length) : V3_FORMAT_SPECIFICATION_PATH);
   let specificationText;
   try { specificationText = await readFile(file, 'utf8'); } catch {
-    throw new Error('the private format specification is absent');
+    throw new Error('the format specification is absent');
   }
   const result = await verifyV3FormatSpecification({ specificationText });
   console.log(`V3 format specification: VALID (${result.blocks} source-bound blocks, ${result.vectors} vector digests, ${result.bytes} bytes)`);
