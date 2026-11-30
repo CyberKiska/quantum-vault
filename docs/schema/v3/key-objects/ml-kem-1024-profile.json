@@ -67,17 +67,21 @@
       "bounded-exact-DER-or-raw-parse",
       "reject-unknown-suite-encoding-parameters-choice-fields-or-trailing-data",
       "validate-raw-ek-geometry-and-modulus",
-      "regenerate-ek-and-dk-from-seed-with-ML-KEM.KeyGen_internal-d-z"
+      "extract-exact-64-octet-seed-from-validated-private-wrapper"
     ],
-    "providerInput": "validated-raw-ek-or-regenerated-provider-local-key-pair-only",
-    "providerOutput": "normalize-to-raw-ek-and-process-local-expanded-dk-then-rerun-qv-checks",
+    "publicKeyInput": "validated-raw-encapsulation-key",
+    "privateKeyInput": "exact-64-byte-seed-d-concatenated-with-z",
+    "seedExpansionOutput": "return-the-exact-validated-encapsulation-key-or-no-output",
+    "decapsulationKey": "provider-internal-never-returned",
+    "decapsulation": "derive-the-key-from-the-seed-inside-the-provider-for-each-ciphertext",
     "providerSerializationAuthority": false,
     "providerFallback": "none-provider-or-conversion-failure-makes-that-candidate-unsupported",
     "unknownProviderRepresentation": "reject-no-key-output"
   },
   "generation": {
     "productionEntropy": "fresh-qualified-64-octet-seed-first-32-d-last-32-z-minimum-256-bit-rbg-strength",
-    "nativeProviderRequirement": "provider-must-retain-and-return-the-exact-original-64-octet-seed-together-with-normalizable-ek-and-dk",
+    "nativeProviderRequirement": "portable-generation-requires-the-exact-original-64-octet-seed-and-validated-raw-ek",
+    "reservedOperation": "ml-kem-1024-keygen-is-disabled-and-unused-by-the-seed-import-profile",
     "bundledAdapterRequirement": "adapter-obtains-d-and-z-only-from-qualified-random-bytes-and-invokes-seed-expansion-with-no-public-deterministic-hook",
     "expandedKeyToSeedRecovery": "impossible-and-prohibited",
     "unsupportedProviderRule": "provider-without-exact-original-seed-output-cannot-perform-portable-key-generation",
@@ -86,17 +90,15 @@
   },
   "consistencyChecks": {
     "rawEncapsulationKey": "exact-length-and-fips-203-section-7.2-modulus-check",
-    "expandedDecapsulationKey": "exact-length-and-sha3-256-of-embedded-ek-equals-stored-hash",
-    "returnedAndEmbeddedEk": "fixed-length-equality-returned-ek-equals-dk-octets-1536-through-3103",
-    "seedRegeneration": "regenerated-ek-and-dk-are-the-only-pair-used",
+    "expandedDecapsulationKey": "fips-203-section-7.3-length-and-hash-checks-hold-by-construction-for-the-provider-derived-key",
+    "claimedPublicKeyReference": "match-the-typed-public-key-reference-derived-from-the-validated-raw-ek",
     "pairwise": "fresh-provider-generated-32-octet-m-encapsulate-then-decapsulate-and-qualified-constant-time-compare-exact-32-octet-shared-secrets",
     "pairwiseRandomness": "fresh-qualified-randomness-not-artifact-caller-or-production-test-hook",
     "checkOrder": [
       "parse-and-bound",
       "regenerate-from-seed",
       "validate-ek",
-      "validate-dk",
-      "compare-returned-and-embedded-ek",
+      "match-claimed-public-key-reference",
       "fresh-pairwise-encapsulate-decapsulate",
       "release-key-object-to-authorized-operation"
     ]
@@ -106,7 +108,7 @@
     "partialKeyOutput": false,
     "sharedSecretOutputOnCheckFailure": false,
     "fallbackProviderOrRepresentation": false,
-    "cleanup": "destroy-provider-key-object-and-best-effort-wipe-seed-dk-pairwise-secrets-and-intermediates",
+    "cleanup": "release-provider-key-object-and-best-effort-wipe-seed-pairwise-secrets-and-intermediates",
     "implicitRejection": "same-length-ciphertext-mismatch-may-return-a-secret-that-is-not-success-or-authentication-evidence"
   },
   "fips203PotentialUpdateDisposition": {
@@ -135,7 +137,7 @@
     {
       "surface": "OpenSSL-3.5+-EVP_PKEY-and-EVP_KEM",
       "role": "candidate-provider-only",
-      "requirements": "enable-seed-only-input-and-output-disable-legacy-alternate-inputs-retain-seed-require-random-import-PCT-and-independently-normalize-and-check"
+      "requirements": "accept-only-the-validated-seed-for-private-import-reject-legacy-alternate-inputs-return-only-the-validated-ek-from-seed-expansion-and-require-the-fresh-import-pairwise-check"
     },
     {
       "surface": "Node.js-24.7.0+-node-crypto-or-WebCrypto-ML-KEM",
