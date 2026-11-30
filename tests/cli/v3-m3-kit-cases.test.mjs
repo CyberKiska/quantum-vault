@@ -151,12 +151,16 @@ test('the pin of another kit is unanchored for every case', async () => {
   const occupied = path.join(dir, 'occupied');
   const sentinel = Buffer.from('keep the existing output');
   fs.writeFileSync(occupied, sentinel, { flag: 'wx' });
+  // A stage created and removed during refusal would still update the directory.
+  fs.utimesSync(dir, 1_600_000_000, 1_600_000_000);
+  const directoryMtime = fs.statSync(dir, { bigint: true }).mtimeNs;
   for (const name of ['absent', 'occupied']) {
     const target = path.relative(path.join(root, 'restore'), path.join(dir, name));
     const { run } = await recover(kits.owner, target, kits.owner.capsules.slice(0, 2), [0], kits.custodian.pin);
     assert.equal(run.code, 1);
     assert.equal(run.result.error, 'unanchored');
     assert.deepEqual(fs.readdirSync(dir), ['occupied']);
+    assert.equal(fs.statSync(dir, { bigint: true }).mtimeNs, directoryMtime);
     assert.deepEqual(fs.readFileSync(occupied), sentinel);
   }
 });
