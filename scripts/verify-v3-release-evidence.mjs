@@ -71,7 +71,7 @@ export const V3_RELEASE_EVIDENCE_COMPLETE_ROLE_GRAPH_STATE = 'complete-portable-
 const COMPLETE_ROLE_GRAPH_STATE = V3_RELEASE_EVIDENCE_COMPLETE_ROLE_GRAPH_STATE;
 const PORTABLE_PATH_PATTERN = '^(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*(?:^|/)[^/]*\\.(?:/|$))(?!.*(?:^|/)(?:[Cc][Oo][Nn]|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|[Cc][Oo][Mm][1-9]|[Ll][Pp][Tt][1-9])(?:\\.[^/]*)?(?:/|$))[A-Za-z0-9_@+.-]+(?:/[A-Za-z0-9_@+.-]+)*$';
 const RELEASE_REGISTRY_INVARIANT_SHA3_512 = '444489848e46bdd7c6d02d29e28108bc68e38b53b63d9447d9bd932a93da0fa1a586f6e9ab64c9c96c34b30f29d96ff98e5dee59a053a503e7d08ccb06b08d54';
-const OFFLINE_INPUT_INVENTORY_SHA3_512 = '42b2c0f85eb687bdbe08cacf97f9427a7da6397731d4354dc39d0122ecfb108dfc2a0cceb3a3734c94ecea9f727a52863e369940739600cb7dd6457bd70657ae';
+const OFFLINE_INPUT_INVENTORY_SHA3_512 = 'c973ae6858e027a469e37cb0c9f48401356402b9b358f0e53039b0800234425e6ceb35e2811d2b80f9a186a15e01b4ba17529167cdf52db8a5b8ca3df0a537d3';
 const REPRODUCIBILITY_PLAN_SHA3_512 = '60e4796d4ce54fce538048f8d8e1cc2368f3c1deefa1c27a08f10c48000e11a3b48466d1b63c0a5813d0b99e75abab3aedc6edab0ea8da5681baf475a2090471';
 const REFERENCE_DAG_EDGES = [
   { from: 'audit-scope', to: 'implementation-manifest', field: 'implementationManifestRef' },
