@@ -1,5 +1,4 @@
-// Dedicated disabled V3 lane. This does not dispatch from, migrate, or enable V2.
-import fs from 'node:fs';
+// V3 product commands run from the self-contained launcher.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-node-recovery-provider.js';
@@ -11,10 +10,11 @@ import { exploratoryV3AdapterEnvironment } from '../src/core/cli/lib/v3-platform
 import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit,
   V3_KIT_CAPSULE_MAXIMUM_BYTES } from '../src/core/cli/lib/v3-node-kit-recovery.js';
 import { rotateExploratoryV3Capsule } from '../src/core/cli/lib/v3-node-kit-rotation.js';
-import { checkExploratoryV3PreservedReader } from '../src/core/cli/lib/v3-offline-reader.js';
-import { assertExploratoryV3BackupSecret, provisionExploratoryV3ExternalRecipientKey,
+import { checkExploratoryV3PreservedReader, verifyV3ReaderInventory } from '../src/core/cli/lib/v3-offline-reader.js';
+import { provisionExploratoryV3ExternalRecipientKey,
   V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT, withExploratoryV3ExternalRecipientKey,
   withExploratoryV3ExternalRecipientKeys } from '../src/core/cli/lib/v3-pkcs8-backup.js';
+import { readV3BackupSecrets } from '../src/core/cli/lib/v3-secret-input.js';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
 import { classifyExploratoryV3Artifact } from '../src/core/crypto/v3/artifact-classification.js';
 import { compareV3TypedReferences, validateV3TypedReference } from '../src/core/crypto/v3/digest-profile.js';
@@ -31,8 +31,7 @@ import { decodeExploratoryV3RecipientPublicKeySpki, V3_RECIPIENT_PUBLIC_KEY_SPKI
 const self = fileURLToPath(import.meta.url);
 const root = path.dirname(self);
 const controller = new AbortController();
-process.on('SIGINT', () => controller.abort());
-process.on('SIGTERM', () => controller.abort());
+for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGTSTP']) process.on(name, () => controller.abort());
 const signal = controller.signal;
 const DISABLED = { status: 'exploratory-disabled', conformingBytesEnabled: false, productionEligible: false };
 const FIELDS = {
@@ -41,7 +40,7 @@ const FIELDS = {
   'create-transparent': ['acknowledgeIndependentRetention', 'capsuleDirectory', 'pinOutputs', 'source'],
   inspect: ['artifacts'],
   'provision-key': ['keyBackupOutput'],
-  recover: ['capsules', 'intent', 'keyBackup', 'keyRef', 'output'],
+  restore: ['capsules', 'intent', 'keyBackup', 'keyRef', 'output'],
   rotate: ['capsule', 'intent', 'keyBackup', 'keyRef', 'newPublicKey', 'output'],
   verify: ['capsules', 'intent', 'keyBackup', 'keyRef'],
 };
@@ -51,64 +50,67 @@ const FIELDS = {
 const stage = async (error, detail, work) => {
   try { return await work(); } catch { throw Object.assign(new Error(error), { reader: { error, ...detail } }); }
 };
-const readFd = async (fd, length) => {
-  const stream = fs.createReadStream(null, { fd, autoClose: true, highWaterMark: length + 1, signal });
-  const chunks = [];
-  let count = 0;
-  const timer = setTimeout(() => stream.destroy(new Error('input timeout')), 30_000);
-  try {
-    for await (const chunk of stream) {
-      chunks.push(chunk); count += chunk.length;
-      if (count > length) throw new Error('input bound exceeded');
-    }
-    const bytes = Buffer.concat(chunks);
-    if (count !== length) { bytes.fill(0); throw new Error('exact input length required'); }
-    return bytes;
-  } finally { clearTimeout(timer); stream.destroy(); for (const bytes of chunks) bytes.fill(0); }
-};
-// One secret per key, each 64 lowercase hexadecimal characters and one LF, in the order of the keys.
-const readSecrets = async (count) => {
-  const bytes = await readFd(3, 65 * count);
-  const secrets = [];
-  try {
-    for (let index = 0; index < count; index += 1) {
-      const line = bytes.subarray(index * 65, (index + 1) * 65);
-      if (line[64] !== 10) throw new Error('64 hexadecimal characters and LF required on fd 3 for every key');
-      const secret = Uint8Array.from(line.subarray(0, 64));
-      secrets.push(secret);
-      assertExploratoryV3BackupSecret(secret);
-    }
-    return secrets;
-  } catch (error) { for (const secret of secrets) secret.fill(0); throw error; } finally { bytes.fill(0); }
-};
-const readSecret = async () => (await readSecrets(1))[0];
+const custodyModes = { 'owner-key': 'create', 'distinct-custodian': 'create-custodian', transparent: 'create-transparent' };
+const verbs = ['provision-key', 'create', 'inspect', 'verify', 'restore', 'rotate'];
+function invocation(args) {
+  const [verb, option, mode, config] = args;
+  if ((args.length === 1 && verb === '--help')
+      || (args.length === 2 && [...verbs, 'version', 'probe'].includes(verb) && option === '--help')) {
+    return { command: 'help' };
+  }
+  if (args.length === 1 && ['version', 'probe'].includes(verb)) return { command: verb };
+  if (!verbs.includes(verb)) throw new Error();
+  if (args.length === 2 && path.isAbsolute(option)) return { command: verb, configPath: option };
+  if (verb === 'create' && args.length === 4 && option === '--custody' && Object.hasOwn(custodyModes, mode)
+      && path.isAbsolute(config)) return { command: custodyModes[mode], configPath: config };
+  throw new Error();
+}
 const complete = (o) => o.visibility === 'committed' && o.pathConfirmed
   && o.durability === 'full-sync-confirmed' && o.cleanup === 'complete';
 let passphrase, passphrases = [], publication, capsuleStatus, environment;
 const keyContainers = [];
-try {
-  const command = process.argv[2];
-  const provider = await stage('unsupported-environment', { component: 'runtime' },
+async function run() {
+  const { command, configPath } = await stage('invalid-configuration', {}, () => invocation(process.argv.slice(2)));
+  if (command === 'help') {
+    console.log(JSON.stringify({ ...DISABLED, commands: [...verbs, 'version', 'probe'], usage: [
+      'qv provision-key|inspect|verify|restore|rotate /absolute/config.json',
+      'qv create [--custody owner-key|distinct-custodian|transparent] /absolute/config.json',
+      'qv version', 'qv probe',
+    ], requiredFields: Object.fromEntries(verbs.map((verb) => [verb, verb === 'create'
+      ? Object.fromEntries(Object.entries(custodyModes).map(([mode, id]) => [mode, FIELDS[id]])) : FIELDS[verb]])),
+    custodyDefault: 'owner-key', secretInput: 'pipe on fd 3 or a hidden prompt on the controlling terminal' }));
+    return;
+  }
+  const provider = command === 'version' ? null : await stage('unsupported-environment', { component: 'runtime' },
     () => createExploratoryV3NodeRecoveryProvider({ signal }));
   const adapter = await stage('unsupported-environment', { component: 'file-adapter' }, () => {
     const loaded = loadExploratoryV3PosixAdapter(path.join(root, 'v3-posix.node'));
     environment = exploratoryV3AdapterEnvironment(loaded);
     return loaded;
   });
+  const readSecrets = (count) => readV3BackupSecrets(count, { terminal: process.env.QV_SECRET_SOURCE === 'tty', signal, adapter });
+  const readSecret = async () => (await readSecrets(1))[0];
+  if (command === 'version') {
+    const inventory = await stage('unsupported-environment', { component: 'reader-manifest' },
+      () => verifyV3ReaderInventory(root));
+    console.log(JSON.stringify({ ...DISABLED, version: QV_PRODUCT_VERSION, environment,
+      readerManifestSha3_512: inventory.identity, node: process.version, openssl: process.versions.openssl,
+      platform: process.platform, arch: process.arch, osBuild: adapter.osBuild, releaseEligible: false }));
+    return;
+  }
   // The OS build is a fact about this machine. Only recovery commands may run on an
   // unqualified one, and only when the invocation's own configuration acknowledges it.
   const refuseBuild = () => { throw Object.assign(new Error('os-build'), { reader: {
     error: 'unsupported-environment', component: 'os-build', osBuild: adapter.osBuild } }); };
-  if (environment === 'unqualified' && ['probe', 'provision-key', 'create', 'create-custodian', 'create-transparent', 'rotate'].includes(command)) refuseBuild();
-  if (command === 'probe' && process.argv.length === 3) {
+  if (environment === 'unqualified' && !['inspect', 'restore', 'verify'].includes(command)) refuseBuild();
+  if (command === 'probe') {
     console.log('qv-exploratory-offline-reader-ready');
   } else {
     const config = await stage('invalid-configuration', {}, () => {
-      if (!Object.hasOwn(FIELDS, command) || process.argv.length !== 4) throw new Error();
       const { value } = decodeV3CanonicalJson(readExploratoryV3File({ adapter,
-        filePath: process.argv[3], maximum: 16384 }), { maximumBytes: 16384 });
+        filePath: configPath, maximum: 16384 }), { maximumBytes: 16384 });
       // verify may take one capsule: a custodian confirming that their own key opens it.
-      const bounds = { inspect: [1, 16], recover: [2, 6], verify: [1, 6] }[command];
+      const bounds = { inspect: [1, 16], restore: [2, 6], verify: [1, 6] }[command];
       const list = value.artifacts ?? value.capsules;
       if (command === 'create-custodian' && (!Array.isArray(value.publicKeys) || value.publicKeys.length !== 3)) throw new Error();
       // Optional members, never defaulted: recovery commands may carry the per-invocation acknowledgement, and creation
@@ -122,8 +124,26 @@ try {
         if (present.length !== 2) throw new Error();
         assertExploratoryV3PrivateEntryMetadata({ logicalName: value.logicalName, mediaType: value.mediaType });
       }
-      if (Object.keys(value).filter((key) => !optional.has(key)).sort().join() !== FIELDS[command].join() || (bounds
+      if (Object.keys(value).filter((key) => !optional.has(key)).length !== FIELDS[command].length
+        || !FIELDS[command].every((key) => Object.hasOwn(value, key)) || (bounds
         && (!Array.isArray(list) || list.length < bounds[0] || list.length > bounds[1]))) throw new Error();
+      const isPath = (value) => typeof value === 'string' && path.isAbsolute(value) && path.normalize(value) === value
+        && !value.includes('\0');
+      const paths = (value) => Array.isArray(value) && value.every(isPath);
+      for (const key of FIELDS[command]) {
+        if (key === 'acknowledgeIndependentRetention') {
+          if (value[key] !== true) throw new Error();
+        } else if (['artifacts', 'capsules', 'pinOutputs', 'publicKeys'].includes(key)) {
+          if (!paths(value[key])) throw new Error();
+        } else if (['keyBackup', 'keyRef'].includes(key) && (command === 'verify' || command === 'restore')) {
+          if (!isPath(value[key]) && !paths(value[key])) throw new Error();
+        } else if (!isPath(value[key])) throw new Error();
+      }
+      if (creating && (value.pinOutputs.length !== 2 || new Set(value.pinOutputs).size !== 2)) throw new Error();
+      if (command === 'verify' || command === 'restore') {
+        const count = (item) => Array.isArray(item) ? item.length : 1;
+        if (count(value.keyBackup) !== count(value.keyRef) || count(value.keyBackup) > V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT) throw new Error();
+      }
       return value;
     });
     if (environment === 'unqualified' && config.acknowledgeUnqualifiedEnvironment !== true) refuseBuild();
@@ -239,14 +259,10 @@ try {
       // The pin is selected and snapshotted before any carrier or key is opened.
       const intent = command === 'create' ? undefined
         : await input('intent', 4096, (bytes) => importExploratoryV3RecoveryIntent(bytes, { signal }));
-      // recover and verify take one key per custodian present, each with its own secret, in this order.
+      // Restore and verify take one key per custodian present, each with its own secret, in this order.
       const asList = (value) => (Array.isArray(value) ? value : [value]);
       const keyPaths = command === 'create' ? [config.keyBackup] : asList(config.keyBackup);
       const refPaths = command === 'create' ? [config.keyRef] : asList(config.keyRef);
-      await stage('invalid-configuration', {}, () => {
-        if (keyPaths.length < (command === 'create' ? 1 : 0) || keyPaths.length > V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT
-          || keyPaths.length !== refPaths.length || (command === 'create' && keyPaths.length !== 1)) throw new Error();
-      });
       const backups = [], keyRefs = [];
       for (const filePath of keyPaths) {
         const backup = await readInput(filePath, 'keyBackup', V3_EXTERNAL_BACKUP_BYTES, (bytes) => { validateExploratoryV3ExternalBackup(bytes); return bytes; });
@@ -276,11 +292,11 @@ try {
         capsuleStatus = () => { let next = 0; return files.map((bytes) => bytes === null ? 'unreadable'
           : report.inputs?.[next++] ?? 'not-evaluated'); };
         await stage('input-unusable', { input: 'capsules' }, () => {
-          if (capsules.length < (command === 'recover' ? 2 : 1)) throw new Error();
+          if (capsules.length < (command === 'restore' ? 2 : 1)) throw new Error();
           // A sealed and a transparent capsule are never recovered together.
           if (new Set(capsules.map((bytes) => classifyExploratoryV3Artifact({ bytes, signal }).carrier).filter(Boolean)).size > 1) throw new Error();
         });
-        publication = command === 'recover'
+        publication = command === 'restore'
           ? createExploratoryV3SingleEntryPublication({ adapter, outputPath: config.output })
           : createExploratoryV3DiscardPublication();
         // No keys is the transparent case: nothing to read on fd 3, and sealed capsules then simply report locked.
@@ -294,16 +310,17 @@ try {
               keys: backups.map((backup, index) => ({ backup, passphrase: passphrases[index], claimedPublicKeyRef: keyRefs[index] })) });
           }
         } finally { for (const bytes of capsules) bytes.fill(0); }
-        result = command === 'recover'
+        result = command === 'restore'
           ? { ...DISABLED, environment, publication: publication.outcome(), inputs: capsuleStatus(), kitComplete: null }
           : { ...DISABLED, environment, recoverable: publication.complete, inputs: capsuleStatus() };
-        ok = command === 'recover' ? result.publication.visibility === 'committed' : result.recoverable;
+        ok = command === 'restore' ? result.publication.visibility === 'committed' : result.recoverable;
       }
     }
     console.log(JSON.stringify(result));
     if (!ok) process.exitCode = 1;
   }
-} catch (error) {
+}
+try { await run(); } catch (error) {
   // Hidden per-key, capsule-content, filename and authentication failures are not diagnostics.
   console.log(JSON.stringify({ status: 'exploratory-disabled', environment, ...(signal.aborted ? { error: 'cancelled' }
     : error?.reader ?? { error: error?.code === V3_M2_ERROR_CODES.UNANCHORED ? 'unanchored' : 'locked-or-incomplete' }),

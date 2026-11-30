@@ -45,7 +45,7 @@ after(() => fs.rmSync(root, { recursive: true, force: true }));
 test('transparent creation needs no key or secret, reports its disclosure, and every delivered pair is recovered', async () => {
   const d = layout('created'), events = [];
   fs.writeFileSync(path.join(creator, 'source.bin'), source);
-  const created = await cli('create-transparent', writeConfig('create-transparent.json', { acknowledgeIndependentRetention: true,
+  const created = await cli(['create', '--custody', 'transparent'], writeConfig('create-transparent.json', { acknowledgeIndependentRetention: true,
     capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs, source: path.join(creator, 'source.bin') }));
   assert.equal(created.code, 0, JSON.stringify(created));
   const result = created.result;
@@ -75,13 +75,13 @@ test('any two transparent capsules recover in a cold process with no key and no 
   const empty = { keyBackup: [], keyRef: [] };
   for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
     const output = path.join(kit.r, 'restore', `pair-${a}${b}`);
-    const recovered = await cli('recover', writeConfig(`recover-${a}${b}.json`, { capsules: [kit.capsules[a], kit.capsules[b]], intent: pin, ...empty, output }), { cold: true });
+    const recovered = await cli('restore', writeConfig(`recover-${a}${b}.json`, { capsules: [kit.capsules[a], kit.capsules[b]], intent: pin, ...empty, output }), { cold: true });
     assert.equal(recovered.code, 0, JSON.stringify(recovered));
     assert.deepEqual(recovered.result.inputs, ['opened', 'opened']); assert.equal(sha(output), expectedDigest);
     assert.deepEqual(fs.readdirSync(home), []);
   }
   const all = path.join(kit.r, 'restore', 'all-three');
-  const everything = await cli('recover', writeConfig('recover-all.json', { capsules: kit.capsules, intent: pin, ...empty, output: all }), { cold: true });
+  const everything = await cli('restore', writeConfig('recover-all.json', { capsules: kit.capsules, intent: pin, ...empty, output: all }), { cold: true });
   assert.equal(everything.code, 0); assert.deepEqual(everything.result.inputs, ['opened', 'opened', 'opened']); assert.equal(sha(all), expectedDigest);
   const copy = path.join(kit.r, 'copy.qvct'); fs.copyFileSync(kit.capsules[0], copy);
   const dup = await cli('verify', writeConfig('verify-dup.json', { capsules: [kit.capsules[0], copy, kit.capsules[1]], intent: pin, ...empty }), { cold: true });
@@ -89,7 +89,7 @@ test('any two transparent capsules recover in a cold process with no key and no 
   const alone = await cli('verify', writeConfig('verify-one.json', { capsules: [kit.capsules[2]], intent: pin, ...empty }), { cold: true });
   assert.equal(alone.code, 1); assert.deepEqual(alone.result.inputs, ['opened']); assert.equal(alone.result.recoverable, false);
   const single = path.join(kit.r, 'restore', 'single');
-  const refused = await cli('recover', writeConfig('recover-two-copies.json', { capsules: [kit.capsules[0], copy], intent: pin, ...empty, output: single }), { cold: true });
+  const refused = await cli('restore', writeConfig('recover-two-copies.json', { capsules: [kit.capsules[0], copy], intent: pin, ...empty, output: single }), { cold: true });
   assert.equal(refused.code, 1); assert.deepEqual(refused.result.inputs, ['opened', 'duplicate']); assert.equal(fs.existsSync(single), false);
 });
 
@@ -128,11 +128,11 @@ test('the private metadata pair, validation and precondition refusals apply to t
     source: path.join(root, 'creator-again', 'source.bin') });
   const bad = layout('transparent-bad');
   for (const extra of [{ logicalName: 'only-name.txt' }, { logicalName: '../x', mediaType: null }]) {
-    const refused = await cli('create-transparent', writeConfig('transparent-bad.json', { ...base(bad), ...extra }));
+    const refused = await cli(['create', '--custody', 'transparent'], writeConfig('transparent-bad.json', { ...base(bad), ...extra }));
     assert.equal(refused.result.error, 'invalid-configuration'); assert.deepEqual(state(bad), [0, 0, 0]);
   }
   const chosen = layout('transparent-chosen');
-  const created = await cli('create-transparent', writeConfig('transparent-chosen.json', { ...base(chosen), logicalName: 'plain/readme.txt', mediaType: 'text/plain' }));
+  const created = await cli(['create', '--custody', 'transparent'], writeConfig('transparent-chosen.json', { ...base(chosen), logicalName: 'plain/readme.txt', mediaType: 'text/plain' }));
   assert.equal(created.code, 0, JSON.stringify(created)); assert.equal(created.result.privateMetadata, 'operator-chosen');
   assert.equal(JSON.stringify(created.result).includes('readme.txt'), false);
   const d = layout('transparent-preconditions');
@@ -152,15 +152,15 @@ test('creation at exactly the lane cap with the longest metadata recovers cold, 
   const d = layout('transparent-cap');
   const base = (file) => ({ acknowledgeIndependentRetention: true, capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs,
     source: path.join(root, 'creator-big', file) });
-  const over = await cli('create-transparent', writeConfig('cap-over.json', base('over.bin')));
+  const over = await cli(['create', '--custody', 'transparent'], writeConfig('cap-over.json', base('over.bin')));
   assert.equal(over.code, 1); assert.deepEqual([over.result.error, over.result.input], ['input-unusable', 'source']);
   assert.deepEqual(state(d), [0, 0, 0]);
-  const created = await cli('create-transparent', writeConfig('cap.json', { ...base('source.bin'), ...longest }));
+  const created = await cli(['create', '--custody', 'transparent'], writeConfig('cap.json', { ...base('source.bin'), ...longest }));
   assert.equal(created.code, 0, JSON.stringify(created)); assert.equal(created.result.kitComplete, true);
   const files = created.result.outputs.slice(0, 3).map((o) => o.outputPath);
   assert.ok(files.every((f) => fs.statSync(f).size <= 1_050_268));
   const output = path.join(d.r, 'restore', 'cap');
-  const recovered = await cli('recover', writeConfig('cap-recover.json', { capsules: [files[1], files[2]], intent: d.pinOutputs[0], keyBackup: [], keyRef: [], output }), { cold: true });
+  const recovered = await cli('restore', writeConfig('cap-recover.json', { capsules: [files[1], files[2]], intent: d.pinOutputs[0], keyBackup: [], keyRef: [], output }), { cold: true });
   assert.equal(recovered.code, 0, JSON.stringify(recovered));
   assert.equal(sha(output), createHash('sha3-512').update(big).digest('hex'));
 });

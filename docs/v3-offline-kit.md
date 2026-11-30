@@ -1,7 +1,7 @@
 # Disabled V3 offline key/kit and single-file lane
 
-This experimental lane uses synthetic local data. It does not enable production,
-conforming bytes, released providers, or the main `qv` command. Initial creation
+The self-contained `qv` launcher operates on V3 archives. Its validation uses
+synthetic data. Production, conforming bytes and provider release remain disabled. Initial creation
 supports one file of at most 2,000,000 bytes, with two shares and two fragments required
 out of three capsules, sealed either to one explicitly supplied owner ML-KEM-1024 key,
 to one distinct custodian key per capsule, or, as the explicit second choice, not sealed
@@ -11,13 +11,12 @@ at all (see [Custody modes](#custody-modes)).
 
 | Archive and operation | JavaScript | Rust |
 | --- | --- | --- |
-| Create a V3 kit, provision a key or rotate a capsule | Built `qv-reader` on the recorded macOS arm64 / local APFS tuple | The V3 CLI provides reader operations only |
-| Inspect, verify or restore a V3 kit | Built `qv-reader inspect`, `verify` or `recover`; another macOS arm64 build requires explicit acknowledgement | Unix `qvault-cli v3 inspect`, `verify` or `restore` |
+| Create a V3 kit, provision a key or rotate a capsule | Built `qv` on the recorded macOS arm64 / local APFS tuple | The V3 CLI provides reader operations only |
+| Inspect, verify or restore a V3 kit | Built `qv inspect`, `verify` or `restore`; another macOS arm64 build requires explicit acknowledgement | Unix `qvault-cli v3 inspect`, `verify` or `restore` |
 | Restore a predecessor QVqcont-7 archive | Historical `qv restore` | Historical `qvault-cli restore` |
 
 Both experimental V3 readers recover one file and use the independently retained
-cohort pin. The Node package's regular `qv` command and browser application
-still open the predecessor workflow on this branch.
+cohort pin. Use the separately preserved tools below for predecessor archives.
 
 ### Recovering a historical archive
 
@@ -85,9 +84,12 @@ AES-256 protection of the capsules it opens. The format can be checked; the
 randomness cannot, so generate the value and never invent it. QV neither
 generates nor stores it. Record it on independent offline media.
 
-Supply the secret plus one LF on anonymous **fd 3**. Never put it on the command
-line, in an environment variable or in a file. A calling password manager or
-local supervisor can open this pipe.
+A local password manager or supervisor can send one secret plus LF per key through
+an anonymous pipe on **fd 3**, then close the pipe. With fd 3 absent, the launcher
+prompts on the controlling terminal with echo disabled. Enter one secret per line,
+in key order, within 30 seconds. A malformed record, ordinary file, named pipe or
+unavailable terminal fails the command. Keep secrets out of arguments, environment,
+configuration files and shell history.
 
 ## Size limit
 
@@ -108,8 +110,8 @@ opening key with its secret and reference are not. The mode is chosen explicitly
 | Mode | Command | Opening keys | If a key is lost or compromised |
 | --- | --- | --- | --- |
 | Owner key | `create` | one key opens every capsule | Lost: every capsule is lost. Compromised: every capsule becomes readable at once |
-| Custodian keys | `create-custodian` | exactly one distinct key per capsule | Lost: one capsule. Compromised: one capsule; fewer than two capsules still reveal nothing |
-| Transparent | `create-transparent` | none | There is no key to lose or leak. Any two capsule files recover the archive, so protection is custody of the files alone |
+| Custodian keys | `create --custody distinct-custodian` | exactly one distinct key per capsule | Lost: one capsule. Compromised: one capsule; fewer than two capsules still reveal nothing |
+| Transparent | `create --custody transparent` | none | There is no key to lose or leak. Any two capsule files recover the archive, so protection is custody of the files alone |
 
 Transparent mode is a deliberate disclosure choice, not a fallback: each capsule is a public
 QVCT carrier of its inner capsule, so everything except the encrypted payload (the descriptors,
@@ -127,7 +129,7 @@ same bytes). The creator holds no opening key and no secret. A repeated key is r
 before anything is written, because it would let one custodian open two capsules.
 
 Two custodians recover together by supplying both keys and both secrets in one
-invocation (see `recover`). One custodian cannot recover, with or without the pin and
+invocation (see `restore`). One custodian cannot recover, with or without the pin and
 the other capsules. Each custodian can confirm that their key opens their capsule with
 `verify`, on that one capsule: the capsule reports `opened`, and `recoverable` is
 `false` because one capsule is below the threshold. A key that fails to open its capsule
@@ -152,10 +154,10 @@ to two custodians. A reseal gives the holder of that key your capsule. Before yo
 arrived on, and compare the `newKeyFingerprint` that `rotate` prints with the fingerprint
 their `provision-key` printed. Do not reseal to a key whose fingerprint you have not
 compared. Each custodian runs `rotate` on their own capsule with the pin and that public
-key, and returns the new capsule. The person recovering then runs `recover` alone with the
+key, and returns the new capsule. The person recovering then runs `restore` alone with the
 two returned capsules and their own key. Each returned capsule is a second carrier of the
 same inner capsule, so the originals stay valid. Bringing two custodians' key backups and
-secrets into one `recover` invocation also works, but only as the fallback for a custodian
+secrets into one `restore` invocation also works, but only as the fallback for a custodian
 who cannot run the reader.
 
 ## Private entry metadata
@@ -197,7 +199,7 @@ backup with the secret on fd 3, for example
 `openssl pkcs8 -inform DER -outform DER -passin fd:3 -provider default -propquery provider=default -provparam ml-kem.output_formats=seed-only < key.p8`,
 which prints the 86-byte seed-only private key.
 
-`/absolute/reader/qv-reader provision-key /absolute/config.json` creates a new opening key. The
+`/absolute/reader/qv provision-key /absolute/config.json` creates a new opening key. The
 64-byte FIPS 203 seed comes from the runtime's random-bytes operation and is
 expanded and checked in memory. Only the protected export, the public key
 reference and the public key are written, each as a new file, and the key counts as provisioned only
@@ -220,8 +222,7 @@ Sources: [RFC 5958, August 2010](https://www.rfc-editor.org/rfc/rfc5958.txt),
 [RFC 9935, March 2026](https://www.rfc-editor.org/rfc/rfc9935.html),
 [FIPS 203, August 2024](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.203.pdf),
 [OpenSSL 3.5 pkcs8](https://docs.openssl.org/3.5/man1/openssl-pkcs8/),
-[OpenSSL 3.5 ML-KEM configuration](https://docs.openssl.org/3.5/man7/EVP_PKEY-ML-KEM/),
-[Node.js `--openssl-config`](https://nodejs.org/docs/latest-v24.x/api/cli.html#--openssl-configfile).
+[OpenSSL 3.5 ML-KEM configuration](https://docs.openssl.org/3.5/man7/EVP_PKEY-ML-KEM/).
 These standards and tests do not prove composition security or FIPS module validation.
 
 ## Build and use without a network
@@ -234,22 +235,31 @@ or package install occurs. Retain the entire
 result. The checksum inventory detects accidental changes; it is not a software
 trust root or an approval signature. A failed build leaves an incomplete directory.
 
-Start every command through the launcher, `/absolute/reader/qv-reader <command> <config>`.
+Start every command through the launcher, `/absolute/reader/qv <command> <config>`.
 It clears the inherited environment before the bundled runtime starts, so a variable such as
 `NODE_OPTIONS` cannot run code ahead of the reader's own checks; arguments and fd 3 pass
-through unchanged. Running `node reader.mjs` directly is equivalent only in a clean
-environment.
+through to the reader. The launcher also disables core dumps.
 
-`/absolute/reader/qv-reader probe` checks the exact runtime,
+`qv --help` lists commands, required fields and the three custody modes. `qv create`
+defaults to `--custody owner-key`. The explicit selectors are `--custody distinct-custodian`
+and `--custody transparent`.
+
+`qv version` reports the product version, observed Node/OpenSSL versions, platform,
+architecture, OS build and environment classification. It verifies the listed files
+and reports the lowercase SHA3-512 of the exact canonical `reader-manifest.json`
+bytes in `readerManifestSha3_512`. Compare that digest with an independently
+retained copy. The same manifest can be checked on an unqualified macOS arm64 build.
+
+`/absolute/reader/qv probe` checks the exact runtime,
 provider plan and native adapter load. Creation also checks
 every reader file against its retained checksum inventory and runs a fresh probe.
 A platform tuple is **qualified** (named in the single list in
 `src/core/cli/lib/v3-platform-tuples.js`), **unqualified** (macOS on arm64, another
 OS build) or **unsupported**. Only local APFS on macOS build 24G830, arm64, has
 filesystem execution evidence, so it is the one qualified tuple. `probe`,
-`provision-key`, `create`, `create-custodian`, `create-transparent` and `rotate` run only there and otherwise stop with
+`provision-key`, `create`, `create --custody distinct-custodian`, `create --custody transparent` and `rotate` run only there and otherwise stop with
 `unsupported-environment`, component `os-build`, naming the observed build.
-`recover`, `verify` and `inspect` also run on an unqualified macOS arm64 build, but
+`restore`, `verify` and `inspect` also run on an unqualified macOS arm64 build, but
 only when that invocation's configuration contains
 `"acknowledgeUnqualifiedEnvironment": true`; without it they refuse the same way,
 before any input or secret is read. The acknowledgement is never defaulted,
@@ -266,7 +276,7 @@ read `unqualified-environment` instead of `full-sync-confirmed` and `true`: the
 operations succeeded, but nothing about this build backs the claim. A failure is
 never relabelled as a success.
 
-Every command takes one configuration file of canonical RFC 8785 JSON (no
+Each data command takes one configuration file of canonical RFC 8785 JSON (no
 whitespace, duplicate or unknown fields), at most 16,384 bytes. Every path is
 absolute, normalized, and has no symlink component. All inputs and output parents
 must be on local APFS. Output parents must already exist, owned by the process
@@ -277,15 +287,15 @@ not rewrite directory permissions. Output files must not exist.
 
 | Command | Needs the secret | Writes |
 | --- | --- | --- |
-| `probe` | no | nothing |
+| `version`, `probe` | no | nothing |
 | `inspect` | no | nothing |
 | `provision-key` | yes | protected key, its public reference and its public key |
 | `create` | yes | three capsules, protected key, reference, two pins |
-| `create-custodian` | no | three capsules, two pins |
-| `create-transparent` | no | three transparent capsules, two pins |
+| `create --custody distinct-custodian` | no | three capsules, two pins |
+| `create --custody transparent` | no | three transparent capsules, two pins |
 | `rotate` | yes, the old key's | one new capsule |
 | `verify` | yes, one per key | nothing |
-| `recover` | yes, one per key | one recovered file |
+| `restore` | yes, one per key | one recovered file |
 
 `create` fields:
 
@@ -302,7 +312,7 @@ not rewrite directory permissions. Output files must not exist.
 - `logicalName` and `mediaType` (optional, together): the archive's private entry
   metadata; see [Private entry metadata](#private-entry-metadata).
 
-`create-custodian` fields:
+`create --custody distinct-custodian` fields:
 
 - `source`: original input file, at most 2,000,000 bytes.
 - `publicKeys`: exactly three paths to custodian public keys (`*.public-key.der`). Capsule
@@ -318,7 +328,7 @@ capsule back and requires a sealed capsule byte-identical to what it produced. T
 result reports `custodyMode: custodian-keys`, `reconstructionCheck` and `readback`;
 only a kit that passes all of it is complete.
 
-`create-transparent` fields: `source`, `capsuleDirectory`, `pinOutputs`,
+`create --custody transparent` fields: `source`, `capsuleDirectory`, `pinOutputs`,
 `acknowledgeIndependentRetention` and the optional `logicalName` and `mediaType` pair, as for
 `create`, and nothing else: there is no key, reference or secret. The creator needs no key to
 check its work, so it recovers from the capsules in memory before writing anything, reads each
@@ -330,7 +340,7 @@ the written files and from all three. The result reports `custodyMode: transpare
 
 - `capsule`: the capsule to rotate, read only; it stays valid until its owner discards it.
 - `intent`: the pin. The capsule must belong to the pinned cohort, or nothing is written.
-- `keyBackup` and `keyRef`: the key that currently opens the capsule; its secret on fd 3.
+- `keyBackup` and `keyRef`: the key that currently opens the capsule; its secret on fd 3 or the terminal.
 - `newPublicKey`: the new custodian's `*.public-key.der`. It must be canonical and differ
   from the current key.
 - `output`: one new destination for the new carrier; an existing file is never replaced.
@@ -345,14 +355,14 @@ still opens every copy of the old carrier, and a lost old key with no other rout
 rotated away from. A sealed carrier does not show which key it was sealed to, so whether the
 new key is already used by another capsule of the kit stays the operator's responsibility.
 
-`recover` fields:
+`restore` fields:
 
 - `capsules`: two to six explicit capsule paths (up to twice the three in a kit, so an
   old copy and its resealed replacement can be supplied together); no directory discovery.
 - `intent`: one independently retained pin path, never selected from a capsule.
 - `keyBackup` and `keyRef`: paths to the retained encrypted key and public-reference file,
   or, for custodian keys, two parallel lists of up to three paths (one entry per custodian
-  present). Supply one secret per key on fd 3, each as 64 hexadecimal characters and one
+  present). Supply one secret per key, each as 64 lowercase hexadecimal characters and one
   LF, in the order of the keys. A key that does not open fails the whole attempt, so retry
   without it; the same key twice is refused. For a transparent kit give empty lists
   (`"keyBackup": []`, `"keyRef": []`): nothing is read from fd 3, and sealed capsules supplied
@@ -362,7 +372,7 @@ new key is already used by another capsule of the kit stays the operator's respo
   and `inspect`): `true` to run on an unqualified build for this invocation only.
   Leave it out on a qualified machine, and do not copy it into examples or scripts.
 
-`verify` takes the `recover` fields without `output`, and accepts one to six capsules. It
+`verify` takes the `restore` fields without `output`, and accepts one to six capsules. It
 performs the complete authenticated recovery into a sink that keeps nothing and reports
 only whether the kit is recoverable. Use it as a periodic drill; it writes no plaintext.
 
@@ -378,7 +388,7 @@ Recovery needs only the inputs above, the secret, the complete reader and a
 supported OS. A fresh process with an empty home and no original source/catalog
 must produce the expected output digest. No alternate route is ever tried.
 
-`recover` and `verify` report each supplied capsule by its position in `capsules`:
+`restore` and `verify` report each supplied capsule by its position in `capsules`:
 
 | Status | Meaning |
 | --- | --- |
@@ -405,7 +415,7 @@ A refusal names its cause only when the cause is not secret:
 | `unsupported-environment` | `component` is `runtime`, `file-adapter` (the native adapter cannot load or the platform is unsupported) or `os-build` (an unqualified OS build, with `osBuild` naming it) |
 | `invalid-configuration` | unknown command, malformed configuration or wrong field set |
 | `input-unusable` | `input` names the missing or malformed explicit input by role |
-| `secret-input-invalid` | fd 3 did not supply 64 lowercase hexadecimal characters and one LF |
+| `secret-input-invalid` | The selected pipe or terminal did not supply one valid backup-secret record per key |
 | `unanchored` | every counted capsule opened, but the selected pin does not match them |
 | `locked-or-incomplete` | everything that depends on a key or on capsule content |
 | `cancelled` | the process was interrupted |

@@ -2,8 +2,7 @@
 //
 //   QV_M3_READER=<freshly built reader> node tests/helpers/v3-kit-case-export.mjs <absolute, empty output directory>
 //
-// The kits are created through the reader's own commands (provision-key, create, create-custodian,
-// create-transparent). Every secret is the public synthetic value, so all files are public test data.
+// The launcher provisions keys and creates all three custody modes. Each secret is public synthetic test data.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -81,7 +80,7 @@ const capsulesOf = (result) => result.outputs.filter((o) => o.kind === 'capsule'
 {
   const keys = [await provision('custodian-1'), await provision('custodian-2'), await provision('custodian-3')];
   const kit = kitLayout('custodian');
-  const result = succeeded('create-custodian', await cli('create-custodian', config({ acknowledgeIndependentRetention: true,
+  const result = succeeded('create-custodian', await cli(['create', '--custody', 'distinct-custodian'], config({ acknowledgeIndependentRetention: true,
     capsuleDirectory: kit.capsules, pinOutputs: kit.pins, publicKeys: keys.map((k) => k.publicKey), source })), 'kitDelivered');
   capsulesOf(result).forEach((o, index) => {
     if (o.custodianKeyRef !== keys[index].digest) throw new Error('capsule order differs from key order');
@@ -95,7 +94,7 @@ const capsulesOf = (result) => result.outputs.filter((o) => o.kind === 'capsule'
 // Transparent kit: no key; any two capsules recover.
 {
   const kit = kitLayout('transparent');
-  const result = succeeded('create-transparent', await cli('create-transparent', config({ acknowledgeIndependentRetention: true,
+  const result = succeeded('create-transparent', await cli(['create', '--custody', 'transparent'], config({ acknowledgeIndependentRetention: true,
     capsuleDirectory: kit.capsules, pinOutputs: kit.pins, source })), 'kitComplete');
   capsulesOf(result).forEach((o, index) => copy(o.outputPath, path.join(output, 'transparent', `capsule-${index + 1}.qvct`)));
   deliverPin(kit, path.join(output, 'transparent', 'pin.json'));

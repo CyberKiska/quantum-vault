@@ -5,9 +5,10 @@ import path from 'node:path';
 // several secrets are passed joined by LF, in the order of the keys. `coldPolicy` denies the network and the
 // creating machine's files for a command run with `cold: true`.
 export function createReaderCli({ reader, cwd, home, coldPolicy }) {
-  return async function cli(command, config, { cold = false, secret = Buffer.alloc(0), entry = path.join(reader, 'reader.mjs') } = {}) {
-    let exe = path.join(reader, 'node'), argv = [entry, command, config];
-    if (cold) { exe = '/usr/bin/sandbox-exec'; argv = ['-p', coldPolicy, path.join(reader, 'node'), ...argv]; }
+  return async function cli(command, config, { cold = false, secret = Buffer.alloc(0), entry } = {}) {
+    const args = [...(Array.isArray(command) ? command : [command]), config];
+    let exe = path.join(reader, entry ? 'node' : 'qv'), argv = entry ? [entry, ...args] : args;
+    if (cold) { argv = ['-p', coldPolicy, exe, ...argv]; exe = '/usr/bin/sandbox-exec'; }
     const child = spawn(exe, argv, { cwd, env: { HOME: home, PATH: '/usr/bin:/bin', OPENSSL_CONF: '/dev/null' },
       stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
     let stdout = '', stderr = '';

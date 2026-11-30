@@ -14,11 +14,21 @@ await fs.mkdir(output, { mode: 0o700 }); // Existing readers/working kits are ne
 function run(exe, args) { const r = spawnSync(exe, args, { stdio: 'inherit' }); if (r.status !== 0) throw new Error('offline build operation failed'); }
 run(process.execPath, [path.join(root, 'scripts/build-v3-posix-adapter.mjs'), path.join(output, 'v3-posix.node')]);
 await build({ entryPoints: [path.join(root, 'scripts/v3-offline-reader.mjs')], bundle: true, platform: 'node',
-  format: 'esm', target: 'node24', outfile: path.join(output, 'reader.mjs'), logLevel: 'warning' });
+  format: 'esm', target: 'node26', define: { QV_PRODUCT_VERSION: JSON.stringify(
+    JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')).version) }, outfile: path.join(output, 'reader.mjs'), logLevel: 'warning' });
 await fs.copyFile(process.execPath, path.join(output, 'node'));
 await fs.copyFile(path.join(root, 'docs/v3-offline-kit.md'), path.join(output, 'RECOVERY.md'));
 // The supported way to start the reader: a cleared environment before the runtime starts.
-await fs.writeFile(path.join(output, 'qv-reader'), "#!/bin/sh\n# Starts the offline reader with a cleared environment, so that no inherited NODE_OPTIONS,\n# NODE_PATH, OPENSSL_* or other variable reaches the bundled runtime. Arguments and fd 3\n# (the secret pipe) pass through exec unchanged.\nset -eu\ndir=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd -P)\n# No core file: the process holds seeds and plaintext.\nulimit -c 0\nexec /usr/bin/env -i PATH=/usr/bin:/bin HOME=\"${HOME:-/}\" \"$dir/node\" \"$dir/reader.mjs\" \"$@\"\n", { flag: 'wx', mode: 0o700 });
+await fs.writeFile(path.join(output, 'qv'), `#!/bin/sh
+set -eu
+PATH=/usr/bin:/bin
+export PATH
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+ulimit -c 0
+# Node opens internal descriptors at startup. Check the caller's fd 3 before exec.
+if (: <&3) 2>/dev/null; then source=fd3; else source=tty; fi
+exec /usr/bin/env -i PATH=/usr/bin:/bin HOME="\${HOME:-/}" QV_SECRET_SOURCE="$source" "$dir/node" "$dir/reader.mjs" "$@"
+`, { flag: 'wx', mode: 0o700 });
 const files = {};
 for (const name of (await fs.readdir(output)).sort()) {
   files[name] = createHash('sha3-512').update(await fs.readFile(path.join(output, name))).digest('hex');

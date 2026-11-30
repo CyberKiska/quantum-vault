@@ -1,10 +1,13 @@
-// Narrow filesystem capability for the disabled single-file lane. No crypto.
+// Descriptor-bound filesystem and terminal operations for the offline launcher.
 #include <node_api.h>
 #include <sys/stat.h>
 #include <sys/acl.h>
 #include <sys/file.h>
 #include <sys/mount.h>
 #include <sys/sysctl.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <termios.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <errno.h>
@@ -41,6 +44,36 @@ static int string(napi_env e, napi_value v, char *s, int name) {
 }
 static napi_value number(napi_env e, int n) { napi_value v; napi_create_int32(e, n, &v); return v; }
 static napi_value ok(napi_env e) { napi_value v; napi_get_boolean(e, 1, &v); return v; }
+static napi_value assert_secret_pipe(napi_env e, napi_callback_info info) {
+  size_t n = 1; napi_value a[1]; napi_get_cb_info(e, info, &n, a, NULL, NULL);
+  if (n != 1) { errno = EINVAL; return fail(e); }
+  int fd = integer(e, a[0]); if (fd < 0) return NULL;
+  struct stat s;
+  if (fstat(fd, &s)) return fail(e);
+  if (S_ISFIFO(s.st_mode) && s.st_dev == 0 && s.st_nlink == 0) return ok(e);
+  // Node's child_process "pipe" uses an unnamed local socketpair on Darwin.
+  struct sockaddr_un local = {0}, peer = {0};
+  socklen_t llen = sizeof(local), plen = sizeof(peer);
+  if (S_ISSOCK(s.st_mode) && !getsockname(fd, (struct sockaddr *)&local, &llen)
+    && !getpeername(fd, (struct sockaddr *)&peer, &plen)
+    && local.sun_family == AF_UNIX && peer.sun_family == AF_UNIX
+    && !local.sun_path[0] && !peer.sun_path[0]) return ok(e);
+  errno = EINVAL; return fail(e);
+}
+static napi_value exchange_terminal_echo(napi_env e, napi_callback_info info) {
+  size_t n = 2; napi_value a[2]; napi_get_cb_info(e, info, &n, a, NULL, NULL);
+  if (n != 2) { errno = EINVAL; return fail(e); }
+  int fd = integer(e, a[0]), flags = integer(e, a[1]);
+  if (fd < 0 || flags < 0) return NULL;
+  const tcflag_t mask = ECHO | ECHONL;
+  if (((tcflag_t)flags & ~mask) != 0) { errno = EINVAL; return fail(e); }
+  struct termios settings;
+  if (tcgetattr(fd, &settings)) return fail(e);
+  int previous = (int)(settings.c_lflag & mask);
+  settings.c_lflag = (settings.c_lflag & ~mask) | (tcflag_t)flags;
+  if (tcsetattr(fd, TCSAFLUSH, &settings)) return fail(e);
+  return number(e, previous);
+}
 static napi_value open_directory(napi_env e, napi_callback_info info) {
   size_t n = 1; napi_value a[1]; char p[MAX_PATH];
   napi_get_cb_info(e, info, &n, a, NULL, NULL);
@@ -173,7 +206,7 @@ static napi_value init(napi_env e, napi_value exports) {
   struct { const char *name; napi_callback fn; } f[] = {
     {"openDirectory", open_directory}, {"openAt", open_at}, {"mkdirAt", mkdir_at},
     {"linkAt", link_at}, {"unlinkAt", unlink_at}, {"lock", lock}, {"assertPrivate", assert_private},
-    {"fullSync", full_sync}
+    {"fullSync", full_sync}, {"assertSecretPipe", assert_secret_pipe}, {"exchangeTerminalEcho", exchange_terminal_echo}
   };
   for (size_t i = 0; i < sizeof(f)/sizeof(f[0]); i++) {
     napi_value v; napi_create_function(e, f[i].name, NAPI_AUTO_LENGTH, f[i].fn, NULL, &v);
