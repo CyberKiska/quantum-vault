@@ -7,6 +7,30 @@ out of three capsules, sealed either to one explicitly supplied owner ML-KEM-102
 to one distinct custodian key per capsule, or, as the explicit second choice, not sealed
 at all (see [Custody modes](#custody-modes)).
 
+## Choosing a reader
+
+| Archive and operation | JavaScript | Rust |
+| --- | --- | --- |
+| Create a V3 kit, provision a key or rotate a capsule | Built `qv-reader` on the recorded macOS arm64 / local APFS tuple | The V3 CLI provides reader operations only |
+| Inspect, verify or restore a V3 kit | Built `qv-reader inspect`, `verify` or `recover`; another macOS arm64 build requires explicit acknowledgement | Unix `qvault-cli v3 inspect`, `verify` or `restore` |
+| Restore a predecessor QVqcont-7 archive | Historical `qv restore` | Historical `qvault-cli restore` |
+
+Both experimental V3 readers recover one file and use the independently retained
+cohort pin. The Node package's regular `qv` command and browser application
+still open the predecessor workflow on this branch.
+
+### Recovering a historical archive
+
+Keep the original shards, lifecycle bundle and detached evidence together.
+Work on a disposable copy and choose a new, empty output directory. Retain a
+trusted signer key independently when the original policy requires one.
+Use the historical [JavaScript CLI and command reference](https://github.com/CyberKiska/quantum-vault/blob/485a51388d0d26ee6cae9cd4785753a12eee9d32/docs/cli.md)
+or [Rust CLI and command reference](https://github.com/CyberKiska/qv-rs/blob/05a30136dc59e822b96e0e87ab9f198f4e0fd81e/USAGE.md),
+with that revision's toolchain and locked dependencies. Run `restore --dry-run`
+first, then restore and compare the recovered file against a separately known
+original or digest when available. A historical signature covers the archive
+state that was signed. Creating a fresh V3 kit produces a new cohort and pin.
+
 ## What recovery depends on
 
 Two of the three capsules are enough. Everything else below is needed exactly
