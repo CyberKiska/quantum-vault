@@ -52,8 +52,6 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/build-v3-private-review-packet.mjs',
   'scripts/build.mjs',
   'scripts/capture-v3-groundwork-baseline.mjs',
-  'scripts/cli-selftest.mjs',
-  'scripts/corpus-verify.mjs',
   'scripts/dev.mjs',
   'scripts/generate-v3-m2-local-spool-kats.mjs',
   'scripts/generate-v3-m2-math-kats.mjs',
