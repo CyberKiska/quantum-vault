@@ -12,7 +12,7 @@ import { V3_DISCLOSURE_PROFILE_IDS } from './disclosure/profiles.js';
 import { createExploratoryV3Qvcs, createExploratoryV3QvcsCreationTransaction } from './m2/qvcs.js';
 import { writeExploratoryV3QvfrSet, disposeExploratoryV3Qvfr } from './m2/qvfr.js';
 import { writeExploratoryV3QvshSet, disposeExploratoryV3Qvsh } from './m2/qvsh.js';
-import { readExploratoryV3RepresentationManifest, writeExploratoryV3Qvrp } from './m2/qvrp.js';
+import { writeExploratoryV3Qvrp } from './m2/qvrp.js';
 import { checkV3M2Cancellation as check, requireUnsharedBytes } from './m2/common.js';
 import { assertExploratoryV3PrivateEntryMetadata } from './m2/qvrp.js';
 import { encryptExploratoryV3Payload } from './qenc/payload.js';
@@ -74,10 +74,14 @@ export async function prepareExploratoryV3Archive({ sourceBytes, provider, recip
       profile: 'QV-PRIVATE-REPRESENTATION-v1', salt: await hexRandom(),
       schema: 'quantum-vault-private-representation-manifest/v3', version: 3 };
     const qvrp = writeExploratoryV3Qvrp({ digestProvider, entries: [entry], manifest, signal });
-    const plaintext = qvrp.bytes; transient.push(plaintext);
-    const representation = readExploratoryV3RepresentationManifest({ bytes: qvrp.manifestBytes, digestProvider, signal });
-    const payload = await encryptExploratoryV3Payload({ archiveId, dek, digestProvider, operations: payloadOperations,
-      payloadDomain, plaintext, representationRootRef: representation.reference, signal });
+    const representationRootRef = qvrp.representationReference;
+    let plaintext;
+    try { plaintext = qvrp.bytes; } finally { qvrp.dispose(); }
+    let payload;
+    try {
+      payload = await encryptExploratoryV3Payload({ archiveId, dek, digestProvider, operations: payloadOperations,
+        payloadDomain, plaintext, representationRootRef, signal });
+    } finally { plaintext.fill(0); }
     const payloadFrameBytes = payload.frameBytes; transient.push(payloadFrameBytes);
     const payloadFrame = readExploratoryV3PayloadFrame({ bytes: payloadFrameBytes, digestProvider, signal });
     const routeBytes = canonical({ archiveId, recoverySecretProfileId: 'QV-RECOVERY-SECRET-32-v1',
@@ -98,7 +102,7 @@ export async function prepareExploratoryV3Archive({ sourceBytes, provider, recip
       minimumDisclosureProfileId: transparent ? V3_DISCLOSURE_PROFILE_IDS.transparentAudit
         : V3_DISCLOSURE_PROFILE_IDS.sealedMetadataMinimized,
       operatingProfileId: 'QV-OPERATING-PERSONAL-BACKUP-v1', payloadRef: payloadFrame.reference,
-      publicDescriptionRef: null, representationManifestRef: representation.reference,
+      publicDescriptionRef: null, representationManifestRef: representationRootRef,
       representationProfileId: 'QV-PRIVATE-REPRESENTATION-v1', schema: 'quantum-vault-archive-state/v3', version: 3 });
     const state = readExploratoryV3ArchiveState({ bytes: stateBytes, digestProvider, signal });
     shares = await writeExploratoryV3QvshSet({ digestProvider, randomBytes: carrierOperations.randomBytes,

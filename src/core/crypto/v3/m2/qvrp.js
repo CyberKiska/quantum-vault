@@ -914,29 +914,32 @@ export function withExploratoryV3ValidatedQvrpEntrySources({
 export function readExploratoryV3Qvrp({ bytes, digestProvider, signal }) {
   checkV3M2Cancellation(signal);
   requireUnsharedBytes(bytes);
-  const input = Uint8Array.from(bytes);
-  const header = preflight(input);
-  if (!timingSafeEqual(input.subarray(0, 4), MAGIC)
-    || header.view.getUint16(4, false) !== 1
-    || header.view.getUint16(6, false) !== 0) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  const manifestEnd = V3_QVRP_HEADER_BYTES + header.manifestLength;
+  if (bytes.byteLength > V3_QVRP_LOCAL_MAXIMUM_BYTES) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  return readOwnedQvrp(Uint8Array.from(bytes), digestProvider, signal);
+}
+
+function readOwnedQvrp(input, digestProvider, signal) {
   let decoded;
   try {
-    decoded = decodeV3CanonicalJson(input.subarray(V3_QVRP_HEADER_BYTES, manifestEnd), {
-      maximumArrayItems: V3_QVRP_ENTRY_MAXIMUM_COUNT,
-      maximumBytes: V3_QVRP_MANIFEST_MAXIMUM_BYTES,
-      maximumDepth: 4,
-      maximumObjectMembers: 5,
-      maximumStringUtf8Bytes: 1_024,
-    });
-  } catch (error) { mapDecoder(error); }
-  validateManifest(decoded.value, decoded.canonicalBytes);
-  if (decoded.value.entries.length !== header.entryCount) {
-    input.fill(0);
-    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  }
-  const entries = [];
-  try {
+    checkV3M2Cancellation(signal);
+    const header = preflight(input);
+    if (!timingSafeEqual(input.subarray(0, 4), MAGIC)
+      || header.view.getUint16(4, false) !== 1
+      || header.view.getUint16(6, false) !== 0) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    const manifestEnd = V3_QVRP_HEADER_BYTES + header.manifestLength;
+    const manifestBytes = input.subarray(V3_QVRP_HEADER_BYTES, manifestEnd);
+    try {
+      decoded = decodeV3CanonicalJson(manifestBytes, {
+        maximumArrayItems: V3_QVRP_ENTRY_MAXIMUM_COUNT,
+        maximumBytes: V3_QVRP_MANIFEST_MAXIMUM_BYTES,
+        maximumDepth: 4,
+        maximumObjectMembers: 5,
+        maximumStringUtf8Bytes: 1_024,
+      });
+    } catch (error) { mapDecoder(error); }
+    validateManifest(decoded.value, decoded.canonicalBytes);
+    if (decoded.value.entries.length !== header.entryCount) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    const entries = [];
     let offset = manifestEnd;
     let aggregate = 0n;
     for (let index = 0; index < header.entryCount; index += 1) {
@@ -949,7 +952,7 @@ export function readExploratoryV3Qvrp({ bytes, digestProvider, signal }) {
         failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
       }
       const end = offset + Number(length);
-      const entryBytes = input.slice(offset, end);
+      const entryBytes = input.subarray(offset, end);
       entries.push(entryBytes);
       const computed = entryReference(entryBytes, digestProvider, signal);
       if (!compareV3TypedReferences(computed, decoded.value.entries[index].digest)) {
@@ -964,13 +967,12 @@ export function readExploratoryV3Qvrp({ bytes, digestProvider, signal }) {
     const representationReference = manifestReference(
       decoded.value, decoded.canonicalBytes, digestProvider, signal,
     );
-    const snapshots = entries.map((entry) => Uint8Array.from(entry));
-    const canonicalManifest = Uint8Array.from(decoded.canonicalBytes);
     return disabledV3M2Result({
       get bytes() { return Uint8Array.from(input); },
-      get entries() { return snapshots.map((entry) => Uint8Array.from(entry)); },
+      dispose() { input.fill(0); },
+      get entries() { return entries.map((entry) => Uint8Array.from(entry)); },
       manifest: decoded.value,
-      get manifestBytes() { return Uint8Array.from(canonicalManifest); },
+      get manifestBytes() { return Uint8Array.from(manifestBytes); },
       metrics: Object.freeze({
         aggregateEntryBytes: Number(header.aggregate),
         entryCount: header.entryCount,
@@ -983,7 +985,7 @@ export function readExploratoryV3Qvrp({ bytes, digestProvider, signal }) {
     input.fill(0);
     throw error;
   } finally {
-    for (const entry of entries) entry.fill(0);
+    decoded?.canonicalBytes.fill(0);
   }
 }
 
@@ -994,9 +996,10 @@ export function writeExploratoryV3Qvrp({ digestProvider, entries, manifest, sign
   try { manifestBytes = canonicalizeJsonToBytes(manifest); } catch { failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID); }
   validateManifest(manifest, manifestBytes);
   if (entries.length !== manifest.entries.length) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  const snapshots = entries.map((entry) => Uint8Array.from(requireUnsharedBytes(entry)));
+  const snapshots = [];
   let aggregate = 0;
   try {
+    for (const entry of entries) snapshots.push(Uint8Array.from(requireUnsharedBytes(entry)));
     for (let index = 0; index < snapshots.length; index += 1) {
       checkV3M2Cancellation(signal);
       const entry = snapshots[index];
@@ -1006,31 +1009,29 @@ export function writeExploratoryV3Qvrp({ digestProvider, entries, manifest, sign
         )) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
       aggregate += entry.byteLength;
     }
-  } catch (error) {
+    const total = V3_QVRP_HEADER_BYTES + manifestBytes.byteLength + (8 * entries.length) + aggregate;
+    if (!Number.isSafeInteger(total) || total > V3_QVRP_LOCAL_MAXIMUM_BYTES) {
+      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    }
+    const output = new Uint8Array(total);
+    const view = new DataView(output.buffer);
+    output.set(MAGIC);
+    view.setUint16(4, 1, false);
+    view.setUint16(6, 0, false);
+    view.setUint32(8, manifestBytes.byteLength, false);
+    view.setUint32(12, entries.length, false);
+    writeU64(view, 16, aggregate);
+    output.set(manifestBytes, V3_QVRP_HEADER_BYTES);
+    let offset = V3_QVRP_HEADER_BYTES + manifestBytes.byteLength;
+    for (const entry of snapshots) {
+      writeU64(view, offset, entry.byteLength);
+      offset += 8;
+      output.set(entry, offset);
+      offset += entry.byteLength;
+    }
+    return readOwnedQvrp(output, digestProvider, signal);
+  } finally {
     for (const snapshot of snapshots) snapshot.fill(0);
-    throw error;
+    manifestBytes.fill(0);
   }
-  const total = V3_QVRP_HEADER_BYTES + manifestBytes.byteLength + (8 * entries.length) + aggregate;
-  if (!Number.isSafeInteger(total) || total > V3_QVRP_LOCAL_MAXIMUM_BYTES) {
-    for (const snapshot of snapshots) snapshot.fill(0);
-    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
-  }
-  const output = new Uint8Array(total);
-  const view = new DataView(output.buffer);
-  output.set(MAGIC);
-  view.setUint16(4, 1, false);
-  view.setUint16(6, 0, false);
-  view.setUint32(8, manifestBytes.byteLength, false);
-  view.setUint32(12, entries.length, false);
-  writeU64(view, 16, aggregate);
-  output.set(manifestBytes, V3_QVRP_HEADER_BYTES);
-  let offset = V3_QVRP_HEADER_BYTES + manifestBytes.byteLength;
-  for (const entry of snapshots) {
-    writeU64(view, offset, entry.byteLength);
-    offset += 8;
-    output.set(entry, offset);
-    offset += entry.byteLength;
-    entry.fill(0);
-  }
-  return readExploratoryV3Qvrp({ bytes: output, digestProvider, signal });
 }

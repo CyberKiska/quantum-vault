@@ -564,7 +564,10 @@ async function recoverAuthenticatedQvpl({
               validateRepresentation: (plaintext) => {
                 qvrp = readExploratoryV3Qvrp({ bytes: plaintext, digestProvider, signal });
                 return Object.freeze({
-                  result: qvrp,
+                  result: Object.freeze({
+                    metrics: qvrp.metrics,
+                    representationReference: qvrp.representationReference,
+                  }),
                   valid: sameReference(qvrp.representationReference,
                     context.representationManifestRef),
                 });
@@ -578,7 +581,7 @@ async function recoverAuthenticatedQvpl({
         signal,
       });
     } catch (error) { mapSlot(error); }
-    finally { recoverySecret?.fill(0); }
+    finally { qvrp?.dispose(); recoverySecret?.fill(0); }
   } finally {
     envelopeFrame?.fill(0);
     recoverySecret?.fill(0);
