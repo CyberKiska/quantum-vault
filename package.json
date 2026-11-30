@@ -1,6 +1,7 @@
 {
   "name": "QuantumVault",
-  "version": "2.1.4",
+  "version": "3.0.0",
+  "private": true,
   "type": "module",
   "engines": {
     "node": "^26.13.0",
@@ -8,24 +9,12 @@
   },
   "packageManager": "npm@11.20.0",
   "files": [
-    "bin/",
     "src/",
-    "public/third-party/",
-    "docs/cli.md",
-    "docs/schema/archive/",
-    "docs/schema/corpus/README.md",
-    "docs/schema/corpus/ots/",
-    "docs/schema/corpus/pqpk/",
-    "docs/schema/corpus/qcont/",
-    "docs/schema/corpus/qsig/",
-    "docs/schema/fixtures/",
-    "docs/schema/qv-archive-state-descriptor-v1.schema.json",
-    "docs/schema/qv-build-manifest-v1.schema.json",
-    "docs/schema/qv-cohort-binding-v1.schema.json",
-    "docs/schema/qv-common-types.schema.json",
-    "docs/schema/qv-lifecycle-bundle-v1.schema.json",
-    "docs/schema/qv-source-evidence-v1.schema.json",
-    "docs/schema/qv-transition-record-v1.schema.json",
+    "scripts/build-v3-offline-reader.mjs",
+    "scripts/build-v3-posix-adapter.mjs",
+    "scripts/v3-offline-reader.mjs",
+    "docs/README.md",
+    "docs/v3-offline-kit.md",
     "README.md",
     "LICENSE"
   ],
@@ -91,12 +80,9 @@
     "check": "npm run test:core && npm run test:private && npm run test:cli && npm run corpus:verify && npm run v3:review-state && npm run v3:development-readiness && npm run v3:format-spec && npm run v3:dependencies && npm run v3:registries && npm run v3:digest-boundary && npm run v3:preimage-sources && npm run v3:preimage-kats && npm run v3:corpus-manifest && npm run v3:construction-gates && npm run v3:m2-wire-profiles && npm run v3:m2-math-kats && npm run v3:m2-local-spool-kats && npm run v3:m2-sealed-carrier && npm run v3:m2-sealed-context-kats && npm run v3:browser-contract && npm run v3:provider-matrix && npm run v3:provider-boundary && npm run v3:provider-selftest && npm run v3:crypto-suite-composition && npm run v3:crypto-suite-composition-kat && npm run v3:ml-kem-key-profile && npm run v3:ml-kem-key-kat && npm run v3:release-evidence && npm run v3:release-evidence-instances && npm run v3:resource-plan",
     "v3:browser-provider-test": "playwright test"
   },
-  "dependencies": {
+  "devDependencies": {
     "@noble/hashes": "2.3.0",
     "@noble/post-quantum": "0.7.0",
-    "shamir-secret-sharing": "0.0.4"
-  },
-  "devDependencies": {
     "@playwright/test": "^1.62.1",
     "esbuild": "0.28.1"
   }
