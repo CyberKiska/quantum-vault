@@ -117,10 +117,11 @@ export async function writeExploratoryV3Qvic({
   signal,
 }) {
   checkV3M2Cancellation(signal);
-  const descriptorBytes = Uint8Array.from(requireUnsharedBytes(descriptorInput));
-  const shareBytes = Uint8Array.from(requireUnsharedBytes(shareInput, V3_QVSH_BYTES));
-  const closureCarrierBytes = Uint8Array.from(requireUnsharedBytes(closureInput));
-  const fragmentBytes = Uint8Array.from(requireUnsharedBytes(fragmentInput));
+  const descriptorBytes = requireUnsharedBytes(descriptorInput);
+  const shareBytes = requireUnsharedBytes(shareInput, V3_QVSH_BYTES);
+  const closureCarrierBytes = requireUnsharedBytes(closureInput);
+  const fragmentBytes = requireUnsharedBytes(fragmentInput);
+  let output;
   try {
     const total = V3_QVIC_HEADER_BYTES + descriptorBytes.byteLength + shareBytes.byteLength
       + closureCarrierBytes.byteLength + fragmentBytes.byteLength;
@@ -132,7 +133,7 @@ export async function writeExploratoryV3Qvic({
       || BigInt(fragmentBytes.byteLength) > V3_QVFR_WIRE_MAXIMUM_BYTES
       || BigInt(total) > V3_QVIC_WIRE_MAXIMUM_BYTES
       || total > V3_QVIC_LOCAL_MAXIMUM_BYTES) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
-    const output = new Uint8Array(total);
+    output = new Uint8Array(total);
     output.set(MAGIC);
     writeUint(output, 4, 2, 3);
     writeUint(output, 8, 4, descriptorBytes.byteLength);
@@ -153,15 +154,19 @@ export async function writeExploratoryV3Qvic({
     });
     return disabledV3M2Result({
       get bytes() { return Uint8Array.from(output); },
+      dispose() {
+        output.fill(0);
+        if (isExploratoryV3VerifiedQvic(verified)) {
+          disposeExploratoryV3VerifiedQvic({ verifiedCapsule: verified });
+        }
+      },
       capsuleIndex: verified.capsule.descriptor.capsuleIndex,
       selfChecked: true,
       verified,
     });
-  } finally {
-    descriptorBytes.fill(0);
-    shareBytes.fill(0);
-    closureCarrierBytes.fill(0);
-    fragmentBytes.fill(0);
+  } catch (error) {
+    output?.fill(0);
+    throw error;
   }
 }
 
@@ -337,7 +342,7 @@ export async function readExploratoryV3Qvic({ bytes, digestProvider, signal }) {
   requireUnsharedBytes(bytes);
   const header = parseHeader(bytes);
   let offset = V3_QVIC_HEADER_BYTES;
-  const descriptorBytes = bytes.slice(offset, offset + header.descriptorLength);
+  const descriptorBytes = Uint8Array.from(bytes.subarray(offset, offset + header.descriptorLength));
   let closureCarrier;
   let descriptor;
   let fragment;

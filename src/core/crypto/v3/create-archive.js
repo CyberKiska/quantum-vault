@@ -6,7 +6,7 @@ import { readExploratoryV3CustodyCohort } from './archive-objects/custody-cohort
 import { readExploratoryV3RecoveryRoute } from './archive-objects/recovery-route.js';
 import { buildExploratoryV3CohortMerkleTree } from './qcont/cohort-merkle.js';
 import { writeExploratoryV3Qvcl } from './m2/qvcl.js';
-import { writeExploratoryV3Qvic, disposeExploratoryV3VerifiedQvic } from './m2/qvic.js';
+import { writeExploratoryV3Qvic } from './m2/qvic.js';
 import { writeExploratoryV3Qvct } from './m2/qvct.js';
 import { V3_DISCLOSURE_PROFILE_IDS } from './disclosure/profiles.js';
 import { createExploratoryV3Qvcs, createExploratoryV3QvcsCreationTransaction } from './m2/qvcs.js';
@@ -164,7 +164,7 @@ export async function prepareExploratoryV3Archive({ sourceBytes, provider, recip
         }
       } finally {
         fragmentBytes.fill(0); shareBytes.fill(0); innerBytes?.fill(0);
-        if (inner) disposeExploratoryV3VerifiedQvic({ verifiedCapsule: inner.verified });
+        inner?.dispose();
       }
     }
     complete = true;

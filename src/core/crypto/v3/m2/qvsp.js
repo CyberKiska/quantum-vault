@@ -81,6 +81,7 @@ function parsePrelude(prelude, totalBytes) {
 function resultFrom({ innerCapsuleBytes, parsed, paddedPlaintextLength, paddedSizeClassId }) {
   return disabledV3M2Result({
     get innerCapsuleBytes() { return Uint8Array.from(innerCapsuleBytes); },
+    dispose() { innerCapsuleBytes.fill(0); },
     innerCapsuleLength: parsed.innerCapsuleLength,
     paddedPlaintextLength,
     paddedSizeClassId,
@@ -138,7 +139,7 @@ export function createExploratoryV3QvspStreamCollector({ signal, totalBytes }) {
       const overlapStart = Math.max(start, innerStart);
       const overlapEnd = Math.min(end, innerEnd);
       if (overlapStart < overlapEnd) {
-        const retained = chunk.slice(overlapStart - start, overlapEnd - start);
+        const retained = Uint8Array.from(chunk.subarray(overlapStart - start, overlapEnd - start));
         innerRetained += retained.byteLength;
         innerChunks.push(retained);
       }
@@ -213,7 +214,7 @@ export function createExploratoryV3QvspStreamRouter({ consumeInner, signal, tota
       const overlapStart = Math.max(start, innerStart);
       const overlapEnd = Math.min(end, innerEnd);
       if (overlapStart < overlapEnd) {
-        const routed = chunk.slice(overlapStart - start, overlapEnd - start);
+        const routed = Uint8Array.from(chunk.subarray(overlapStart - start, overlapEnd - start));
         try {
           const accepted = await consumeInner(routed, Object.freeze({
             innerCapsuleLength: parsed.innerCapsuleLength,
@@ -283,7 +284,7 @@ export function readExploratoryV3Qvsp({ bytes: input, signal }) {
   const parsed = parsePrelude(input.subarray(0, V3_QVSP_PRELUDE_BYTES), input.byteLength);
   const innerEnd = V3_QVSP_PRELUDE_BYTES + parsed.innerCapsuleLength;
   if (!zero(input.subarray(innerEnd), signal)) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  const innerCapsuleBytes = input.slice(V3_QVSP_PRELUDE_BYTES, innerEnd);
+  const innerCapsuleBytes = Uint8Array.from(input.subarray(V3_QVSP_PRELUDE_BYTES, innerEnd));
   return resultFrom({ innerCapsuleBytes, paddedPlaintextLength: input.byteLength, paddedSizeClassId, parsed });
 }
 
@@ -321,8 +322,10 @@ export function writeExploratoryV3Qvsp({
   output.set(innerInput, V3_QVSP_PRELUDE_BYTES);
   try {
     const parsed = readExploratoryV3Qvsp({ bytes: output, signal });
+    parsed.dispose();
     return disabledV3M2Result({
       get bytes() { return Uint8Array.from(output); },
+      dispose() { output.fill(0); },
       innerCapsuleLength: parsed.innerCapsuleLength,
       paddedPlaintextLength: parsed.paddedPlaintextLength,
       paddedSizeClassId: parsed.paddedSizeClassId,
