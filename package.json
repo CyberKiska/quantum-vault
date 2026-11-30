@@ -21,7 +21,7 @@
   "scripts": {
     "test:core": "node --test tests/core/*.test.mjs",
     "test:cli": "node --test tests/cli/*.test.mjs",
-    "test:private": "node --test tests/private/handoff-present.test.mjs tests/core/v3-adr-completeness.test.mjs tests/core/v3-format-specification.test.mjs tests/core/v3-g0-checkpoint.test.mjs tests/core/v3-g0-readiness.test.mjs tests/core/v3-private-review-bundle.test.mjs tests/core/v3-private-review-packet.test.mjs",
+    "test:private": "node --test tests/private/handoff-present.test.mjs tests/core/v3-adr-completeness.test.mjs tests/core/v3-g0-checkpoint.test.mjs tests/core/v3-g0-readiness.test.mjs tests/core/v3-private-review-bundle.test.mjs tests/core/v3-private-review-packet.test.mjs",
     "corpus:verify": "node scripts/verify-v3-live-corpus.mjs",
     "v3:dependencies": "node scripts/verify-v3-decision-dependencies.mjs",
     "v3:dependencies:internal": "node scripts/verify-v3-decision-dependencies.mjs --internal",
