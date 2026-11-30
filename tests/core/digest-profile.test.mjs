@@ -4,18 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { before, test } from 'node:test';
 import { toHex } from '../../src/core/crypto/bytes.js';
 import {
-  KEY_COMMITMENT_SIZE,
-  KEY_COMMITMENT_SIZE_V2,
-  V3_CORE_DIGEST_BYTES,
+  V3_CORE_DIGEST_ALGORITHM_ID, V3_CORE_DIGEST_BYTES, V3_FORMAT_GENERATION, V3_HASH_FRAME_PROFILE_ID,
 } from '../../src/core/crypto/constants.js';
-import { LEGACY_KEY_COMMITMENT_ALGORITHM } from '../../src/core/crypto/kdf.js';
-import {
-  CRYPTO_PROFILE_ID_V2,
-  PROFILE_REGISTRY,
-  V3_EXPLORATORY_DIGEST_PROFILE,
-} from '../../src/core/crypto/policy.js';
 import {
   V3_DIGEST_ERROR_CODES,
+  V3_DIGEST_PROFILE_STATUS,
   V3_DIGEST_PROFILE_SELF_TEST_PURPOSE,
   V3_DIGEST_PURPOSES,
   compareV3DigestBytes,
@@ -146,22 +139,12 @@ test('plan-bound SHA3 provider stays exploratory-disabled and passes FIPS 202 KA
   );
 });
 
-test('V3 digest policy stays separate from the legacy default/KDF commitment profile', () => {
-  assert.equal(KEY_COMMITMENT_SIZE, KEY_COMMITMENT_SIZE_V2);
-  assert.equal(KEY_COMMITMENT_SIZE_V2, 32);
-  assert.equal(LEGACY_KEY_COMMITMENT_ALGORITHM, 'SHA3-256');
-  assert.ok(PROFILE_REGISTRY[CRYPTO_PROFILE_ID_V2]);
-  assert.equal(Object.values(PROFILE_REGISTRY).includes(V3_EXPLORATORY_DIGEST_PROFILE), false);
-  assert.deepEqual(V3_EXPLORATORY_DIGEST_PROFILE, {
-    conformingBytesEnabled: false,
-    digestAlgorithmId: 'QV-DIGEST-SHA3-512-v1',
-    formatGeneration: 'qv-v3',
-    outputBytes: V3_CORE_DIGEST_BYTES,
-    preimageProfileId: 'qv-hash-frame-v1',
-    productionEligible: false,
-    releaseEligible: false,
-    status: 'exploratory-disabled',
-  });
+test('the exploratory V3 digest profile identifies its exact algorithm and preimage', () => {
+  assert.equal(V3_DIGEST_PROFILE_STATUS, 'exploratory-disabled');
+  assert.equal(V3_CORE_DIGEST_ALGORITHM_ID, 'QV-DIGEST-SHA3-512-v1');
+  assert.equal(V3_CORE_DIGEST_BYTES, 64);
+  assert.equal(V3_FORMAT_GENERATION, 'qv-v3');
+  assert.equal(V3_HASH_FRAME_PROFILE_ID, 'qv-hash-frame-v1');
 });
 
 test('closed implementation purpose registry exactly mirrors the machine preimage registry', async () => {

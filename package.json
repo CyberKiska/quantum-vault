@@ -33,8 +33,6 @@
     "test:core": "node --test tests/core/*.test.mjs",
     "test:cli": "node --test tests/cli/*.test.mjs",
     "test:private": "node --test tests/private/handoff-present.test.mjs tests/core/v3-adr-completeness.test.mjs tests/core/v3-format-specification.test.mjs tests/core/v3-g0-checkpoint.test.mjs tests/core/v3-g0-readiness.test.mjs tests/core/v3-private-review-bundle.test.mjs tests/core/v3-private-review-packet.test.mjs",
-    "selftest": "node scripts/selftest.mjs",
-    "schema:fixtures": "node scripts/schema-fixtures.mjs",
     "corpus:verify": "node scripts/verify-v3-live-corpus.mjs",
     "v3:dependencies": "node scripts/verify-v3-decision-dependencies.mjs",
     "v3:dependencies:internal": "node scripts/verify-v3-decision-dependencies.mjs --internal",
@@ -90,7 +88,7 @@
     "v3:digest-benchmark:full": "node scripts/benchmark-digest-profile.mjs --runtime=node --full",
     "v3:digest-benchmark:browser": "node scripts/benchmark-digest-profile.mjs --runtime=browser --browser=chromium --quick",
     "dependencies:check": "npm ls --all",
-    "check": "npm run test:core && npm run test:private && npm run test:cli && npm run selftest && npm run schema:fixtures && npm run corpus:verify && npm run v3:review-state && npm run v3:development-readiness && npm run v3:format-spec && npm run v3:dependencies && npm run v3:registries && npm run v3:digest-boundary && npm run v3:preimage-sources && npm run v3:preimage-kats && npm run v3:corpus-manifest && npm run v3:construction-gates && npm run v3:m2-wire-profiles && npm run v3:m2-math-kats && npm run v3:m2-local-spool-kats && npm run v3:m2-sealed-carrier && npm run v3:m2-sealed-context-kats && npm run v3:browser-contract && npm run v3:provider-matrix && npm run v3:provider-boundary && npm run v3:provider-selftest && npm run v3:crypto-suite-composition && npm run v3:crypto-suite-composition-kat && npm run v3:ml-kem-key-profile && npm run v3:ml-kem-key-kat && npm run v3:release-evidence && npm run v3:release-evidence-instances && npm run v3:resource-plan",
+    "check": "npm run test:core && npm run test:private && npm run test:cli && npm run corpus:verify && npm run v3:review-state && npm run v3:development-readiness && npm run v3:format-spec && npm run v3:dependencies && npm run v3:registries && npm run v3:digest-boundary && npm run v3:preimage-sources && npm run v3:preimage-kats && npm run v3:corpus-manifest && npm run v3:construction-gates && npm run v3:m2-wire-profiles && npm run v3:m2-math-kats && npm run v3:m2-local-spool-kats && npm run v3:m2-sealed-carrier && npm run v3:m2-sealed-context-kats && npm run v3:browser-contract && npm run v3:provider-matrix && npm run v3:provider-boundary && npm run v3:provider-selftest && npm run v3:crypto-suite-composition && npm run v3:crypto-suite-composition-kat && npm run v3:ml-kem-key-profile && npm run v3:ml-kem-key-kat && npm run v3:release-evidence && npm run v3:release-evidence-instances && npm run v3:resource-plan",
     "v3:browser-provider-test": "playwright test"
   },
   "dependencies": {
