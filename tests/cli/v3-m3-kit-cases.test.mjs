@@ -9,8 +9,11 @@ import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
 // Platform suite: the shared kit cases (created by tests/helpers/v3-kit-case-export.mjs and committed in the
 // companion) through the built reader. The companion's v3_kit_cases.rs asserts the same table on the same files;
 // every expectation comes from the contract, never from running either reader.
-if (process.env.QV_M3_QUALIFY !== '1') {
-  test('M3 platform qualification is explicitly invoked', { skip: 'set QV_M3_QUALIFY=1 with the exact offline toolchain' }, () => {});
+const qualify = process.env.QV_M3_QUALIFY === '1';
+const recoveryOnly = process.env.QV_M3_ACK_UNQUALIFIED_RECOVERY === '1';
+if (qualify && recoveryOnly) throw new Error('choose qualification or acknowledged recovery');
+if (!qualify && !recoveryOnly) {
+  test('shared kit recovery is explicitly invoked', { skip: 'set QV_M3_QUALIFY=1 or QV_M3_ACK_UNQUALIFIED_RECOVERY=1' }, () => {});
 } else {
 const reader = process.env.QV_M3_READER;
 if (!reader) throw new Error('QV_M3_READER must name a freshly built offline reader');
@@ -24,7 +27,11 @@ const home = path.join(root, 'fresh-home'); fs.mkdirSync(home, { mode: 0o700 });
 const cases = path.join(root, 'cases');
 const cli = createReaderCli({ reader, cwd: root, home, coldPolicy: '' });
 let serial = 0;
-const config = (value) => { const p = path.join(root, `config-${(serial += 1)}.json`); fs.writeFileSync(p, canonical(value)); return p; };
+const config = (value) => {
+  const p = path.join(root, `config-${(serial += 1)}.json`);
+  fs.writeFileSync(p, canonical(recoveryOnly ? { ...value, acknowledgeUnqualifiedEnvironment: true } : value));
+  return p;
+};
 const secretsFor = (count) => Buffer.from(Array.from({ length: count }, () => SECRET).join('\n'));
 const entry = Buffer.alloc(4096, 0x5a);
 fs.mkdirSync(path.join(root, 'restore'), { mode: 0o700 });
@@ -140,9 +147,18 @@ test('the pin of another kit is unanchored for every case', async () => {
     assert.equal(drill.code, 1, name);
     assert.deepEqual([drill.result.error, drill.result.inputs], ['unanchored', ['opened', 'opened']], name);
   }
-  const { run, output } = await recover(kits.owner, 'wrong-pin', [kits.owner.capsules[0], kits.owner.capsules[1]], [0], kits.custodian.pin);
-  assert.equal(run.code, 1); assert.equal(run.result.error, 'unanchored');
-  assert.equal(fs.existsSync(output), false);
+  const dir = fs.mkdtempSync(path.join(root, 'restore', 'wrong-pin-'));
+  const occupied = path.join(dir, 'occupied');
+  const sentinel = Buffer.from('keep the existing output');
+  fs.writeFileSync(occupied, sentinel, { flag: 'wx' });
+  for (const name of ['absent', 'occupied']) {
+    const target = path.relative(path.join(root, 'restore'), path.join(dir, name));
+    const { run } = await recover(kits.owner, target, kits.owner.capsules.slice(0, 2), [0], kits.custodian.pin);
+    assert.equal(run.code, 1);
+    assert.equal(run.result.error, 'unanchored');
+    assert.deepEqual(fs.readdirSync(dir), ['occupied']);
+    assert.deepEqual(fs.readFileSync(occupied), sentinel);
+  }
 });
 
 }

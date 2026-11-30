@@ -422,3 +422,15 @@ The cold test must be allowed to apply its own macOS sandbox. Ordinary test runs
 explicitly skip this opt-in platform suite; a skip is not qualification. Tests
 use synthetic keys, real APFS links, SIGKILL, injected I/O faults and a fresh
 offline reader process. No power interruption or physical media failure is claimed.
+
+On a different macOS arm64 build, the shared recovery cases can run separately.
+Set `QV_M2_RUST_ROOT` to the companion checkout and `QV_M3_READER` to a fresh
+reader directory. Run the following with the pinned Node runtime:
+
+```sh
+QV_M3_ACK_UNQUALIFIED_RECOVERY=1 node --test tests/cli/v3-m3-kit-cases.test.mjs
+```
+
+This opts the test invocations into recovery on the current build. It exercises
+all three custody modes, output bytes, and refusal with a foreign cohort pin.
+Creator qualification still requires the recorded platform tuple.
