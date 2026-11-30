@@ -274,8 +274,8 @@ async function run() {
       });
       if (command === 'create') {
         const source = await input('source', V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES);
-        passphrase = await stage('secret-input-invalid', {}, readSecret);
         try {
+          passphrase = await stage('secret-input-invalid', {}, readSecret);
           result = await createExploratoryV3ArchiveKit({ sourceBytes: source, recipientBackup: backups[0],
             recipientRef: keyRefs[0], passphrase, provider, adapter, signal, privateMetadata,
             capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs, keyBackupPath: config.keyBackupOutput,
