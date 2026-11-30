@@ -270,7 +270,22 @@ async function collectDirectory(directory, rootDir, out, state, depth) {
   await assertDirectoryUnchanged(state, { path: directory, snapshot: before.snapshot });
 }
 
-export async function buildV3GroundworkProtectedTree({ rootDir, paths, testing } = {}) {
+const EXPLORATORY_CUTOVER_ROOTS = new Set(['bin', 'index.html', 'public', 'style.css']);
+
+async function isAbsent(path) {
+  try { await lstat(path); return false; }
+  catch (error) { if (error.code === 'ENOENT') return true; throw error; }
+}
+
+export function buildV3GroundworkProtectedTree(options) {
+  return collectProtectedTree(options, false);
+}
+
+export function buildV3ReviewProtectedTree(options, phase) {
+  return collectProtectedTree(options, phase === 'm1-exploratory');
+}
+
+async function collectProtectedTree({ rootDir, paths, testing } = {}, exploratory) {
   assert(typeof rootDir === 'string' && rootDir.length > 0, 'groundwork baseline rootDir is required');
   assertSortedUniquePortablePaths(paths, 'groundwork protected paths');
   const controls = testingControls(testing);
@@ -281,6 +296,7 @@ export async function buildV3GroundworkProtectedTree({ rootDir, paths, testing }
   const rootAfterRealpath = await lstat(resolvedRoot, { bigint: true });
   assert(sameStatSnapshot(statSnapshot(rootBefore), statSnapshot(rootAfterRealpath)), 'groundwork baseline root changed during capture');
   const filesToRead = [];
+  const removed = [];
   const state = {
     canonicalRoot,
     directories: new Map(),
@@ -290,6 +306,11 @@ export async function buildV3GroundworkProtectedTree({ rootDir, paths, testing }
   };
   rememberDirectory(state, resolvedRoot, rootBefore);
   for (const protectedPath of paths) {
+    if (exploratory && EXPLORATORY_CUTOVER_ROOTS.has(protectedPath)
+      && await isAbsent(resolveContainedPortablePath(resolvedRoot, protectedPath))) {
+      removed.push(protectedPath);
+      continue;
+    }
     const pathState = await snapshotContainedPath(state, protectedPath, 'any');
     const absolutePath = pathState.path;
     const { info } = pathState;
@@ -323,6 +344,10 @@ export async function buildV3GroundworkProtectedTree({ rootDir, paths, testing }
   // identities let observable races fail closed, but a hostile OS can always
   // change and restore namespace state between checks.
   await controls.beforeFinalRevalidation?.();
+  for (const path of removed) {
+    assert(await isAbsent(resolveContainedPortablePath(resolvedRoot, path)),
+      `removed protected root reappeared during capture: ${path}`);
+  }
   for (const entry of filesToRead) {
     await assertFileUnchangedAfterCapture(state, entry.retained);
   }
@@ -331,7 +356,8 @@ export async function buildV3GroundworkProtectedTree({ rootDir, paths, testing }
   }
   return {
     files,
-    format: 'quantum-vault-v3-protected-tree-manifest/v2',
+    format: exploratory ? 'quantum-vault-v3-exploratory-protected-tree/v1' : 'quantum-vault-v3-protected-tree-manifest/v2',
+    ...(exploratory ? { removed } : {}),
     paths: [...paths],
     totalBytes,
   };
