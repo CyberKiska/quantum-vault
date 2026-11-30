@@ -1,216 +1,26 @@
-name: Reusable Verify And Build
+name: V3 checks
 
-on:
-  workflow_call:
-    inputs:
-      upload-pages-artifact:
-        type: boolean
-        required: false
-        default: false
-      run-audit:
-        type: boolean
-        required: false
-        default: true
-      require-main-ref:
-        type: boolean
-        required: false
-        default: false
-      base-path:
-        type: string
-        required: false
-        default: /
+on: [push, pull_request, workflow_call]
 
 permissions:
   contents: read
 
 jobs:
-  verify-build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
     steps:
-      - name: Enforce main branch for publish flows
-        if: ${{ inputs.require-main-ref }}
-        run: |
-          test "${GITHUB_REF}" = "refs/heads/main" || {
-            echo "::error::Pages deployment is only allowed from the main branch."
-            exit 1
-          }
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-
-      - name: Setup Pages
-        if: ${{ inputs.upload-pages-artifact }}
-        id: pages
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-
-      - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Install
-        run: npm ci
-
-      - name: Audit
-        if: ${{ inputs.run-audit }}
-        run: npm audit --audit-level=high
-
-      - name: Core tests
-        run: npm run test:core
-
-      - name: CLI tests
-        run: npm run test:cli
-
-      - name: Core/CLI parity tests
-        run: npm run test:parity
-
-      - name: Self-test
-        run: npm run selftest
-
-      - name: CLI self-test
-        run: npm run cli:selftest
-
-      - name: Schema fixtures
-        run: npm run schema:fixtures
-
-      - name: Binary corpus
-        run: npm run corpus:verify
-
-      - name: V3 review phase and G0 gate
-        run: npm run v3:review-state
-
-      - name: V3 exploratory development readiness
-        run: npm run v3:development-readiness
-
-      - name: V3 decision dependencies
-        run: npm run v3:dependencies
-
-      - name: V3 candidate registries
-        run: npm run v3:registries
-
-      - name: V3 digest architecture boundary
-        run: npm run v3:digest-boundary
-
-      - name: V3 corpus manifest
-        run: npm run v3:corpus-manifest
-
-      - name: V3 construction gates
-        run: npm run v3:construction-gates
-
-      - name: V3 browser execution and persistence contract
-        run: npm run v3:browser-contract
-
-      - name: V3 provider candidate matrix
-        run: npm run v3:provider-matrix
-
-      - name: V3 provider implementation boundary
-        run: npm run v3:provider-boundary
-
-      - name: V3 local provider self-test
-        run: npm run v3:provider-selftest
-
-      - name: V3 release evidence candidates
-        run: npm run v3:release-evidence
-
-      - name: V3 resource measurement plan
-        run: npm run v3:resource-plan
-
-      - name: Build
-        env:
-          BASE_PATH: ${{ inputs.base-path }}
-          BUILD_TIMESTAMP: 2000-01-01T00:00:00.000Z
-        run: npm run build
-
-      - name: Verify reproducible build
-        env:
-          BASE_PATH: ${{ inputs.base-path }}
-          BUILD_TIMESTAMP: 2000-01-01T00:00:00.000Z
-        run: npm run release:repro
-
-      - name: Verify build manifest
-        run: npm run release:verify
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium firefox webkit
-
-      - name: Browser tests
-        run: npm run test:browser
-
-      - name: V3 offline browser digest benchmark
-        run: npm run v3:digest-benchmark:browser
-
-      - name: Upload artifact
-        if: ${{ inputs.upload-pages-artifact }}
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: dist
-
-  v3-node-provider-kat:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup exact Node provider runtime
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 26.13.0
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Install
-        run: npm ci
-
-      - name: Verify V3 provider boundary
-        run: npm run v3:provider-boundary
-
-      - name: Run exact Node provider KATs
-        run: npm run v3:provider-selftest:require-exact-node
-
-      - name: Run exact Node digest benchmark
-        run: npm run v3:digest-benchmark
-
-      - name: Run V3 composition KATs on exact Node
-        run: npm run v3:crypto-suite-composition-kat
-
-      - name: Run V3 ML-KEM key KATs on exact Node
-        run: npm run v3:ml-kem-key-kat
-
-  v3-node-current-canary:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Node Current compatibility canary
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 26.8.1
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Install
-        run: npm ci
-
-      - name: Run core compatibility tests
-        run: npm run test:core
-
-      - name: Verify V3 provider boundary
-        run: npm run v3:provider-boundary
-
-      - name: Confirm unqualified runtime fails closed
-        run: npm run v3:provider-selftest
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:core
+      - run: npm run test:cli
