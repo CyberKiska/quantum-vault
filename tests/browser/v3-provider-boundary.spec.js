@@ -1,13 +1,30 @@
 import { expect, test } from '@playwright/test';
+import { context } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+import { V3_EXPLORATORY_REQUIRED_OPERATION_IDS } from '../../src/core/crypto/v3/providers/plan-builder.js';
 
-test('built V3 provider corpus passes without enabling V3', async ({ browserName, page }) => {
-  await page.goto('./');
+let build;
+const fixtureDirectory = fileURLToPath(new URL('./support/', import.meta.url));
+let origin;
+test.beforeAll(async () => {
+  build = await context({
+    entryPoints: [fileURLToPath(new URL('../../src/core/crypto/v3/providers/browser-selftest-entry.js', import.meta.url))],
+    bundle: true,
+    format: 'esm',
+    outfile: fileURLToPath(new URL('./support/provider.js', import.meta.url)),
+    write: false,
+  });
+  const { port } = await build.serve({ host: '127.0.0.1', port: 0, servedir: fixtureDirectory });
+  origin = `http://127.0.0.1:${port}/`;
+});
+test.afterAll(async () => { await build?.dispose(); });
+
+test('built V3 provider corpus passes without enabling V3', async ({ page }) => {
+  await page.goto(origin);
   const report = await page.evaluate(async () => {
-    const entryUrl = new URL('assets/v3-provider-selftest.js', document.baseURI);
-    const providerSelfTest = await import(entryUrl.href);
+    const providerSelfTest = await import(new URL('provider.js', location.href).href);
     return providerSelfTest.runV3BrowserProviderSelfTest();
   });
-
   expect(report).toMatchObject({
     conformingBytesEnabled: false,
     enabledOperations: 0,
@@ -16,8 +33,7 @@ test('built V3 provider corpus passes without enabling V3', async ({ browserName
     releaseEligible: false,
     status: 'passed-nonqualifying',
   });
-  expect(report.results).toHaveLength(12);
-  expect(new Set(report.results.map(({ operationId }) => operationId)).size).toBe(12);
+  expect(report.results.map(({ operationId }) => operationId).sort())
+    .toEqual([...V3_EXPLORATORY_REQUIRED_OPERATION_IDS].sort());
   expect(report.results.every(({ result }) => result === 'passed')).toBe(true);
-  expect(['chromium', 'firefox', 'webkit']).toContain(browserName);
 });
