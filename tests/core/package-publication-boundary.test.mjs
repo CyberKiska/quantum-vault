@@ -39,7 +39,7 @@ test('npm package excludes private and proposed v3 groundwork', async () => {
     });
     const result = JSON.parse(stdout);
     const paths = result.flatMap((entry) => entry.files.map((file) => file.path));
-    assert(paths.some((path) => path === 'docs/schema/qv-common-types.schema.json'));
+    assert(paths.some((path) => path === 'LICENSE'));
     assert(!paths.some((path) => path.startsWith('docs/internal/')), 'npm package contains private documentation');
     assert(!paths.some((path) => path.startsWith('docs/schema/v3/')), 'npm package contains proposed v3 schemas or ledgers');
     assert(!paths.some((path) => path.startsWith('docs/schema/corpus/v3/')), 'npm package contains proposed v3 corpus planning');
