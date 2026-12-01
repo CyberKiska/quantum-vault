@@ -1,0 +1,28 @@
+{
+  "format": "quantum-vault-v3-experimental-signature-suites/v1",
+  "status": "proposed-disabled",
+  "authority": "development-only-not-part-of-the-transition-pinned-algorithm-registry",
+  "decision": "docs/adr/2026-12-01-lattice-failure-readiness.md",
+  "suites": [
+    {
+      "code": 2,
+      "id": "SLH-DSA-SHA2-256s-FIPS205-PURE-v1",
+      "standardEdition": "NIST-FIPS-205-final-2024-08-13",
+      "parameterSet": "SLH-DSA-SHA2-256s",
+      "securityCategory": 5,
+      "mode": "Pure-SLH-DSA",
+      "nativeContextHex": "",
+      "prehashAllowed": false,
+      "canonicalPublicKeyEncodingId": "SLH-DSA-SHA2-256s-RAW-PK-v1",
+      "keyObjectProfile": "docs/schema/v3/key-objects/slh-dsa-sha2-256s-profile.json",
+      "publicKeyBytes": 64,
+      "signatureBytes": 29792,
+      "signatureInputMaximumBytes": 16384,
+      "qsigMaximumBytes": 46264,
+      "signingProducerContract": "unselected-disabled",
+      "creationEnabled": false,
+      "authorizationEnabled": false,
+      "productionEligible": false
+    }
+  ]
+}
