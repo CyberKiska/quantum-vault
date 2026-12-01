@@ -17,8 +17,8 @@ import {
   encodeExploratoryV3SlhDsaSha2_256sSpki,
   parseExploratoryV3SlhDsaSha2_256sSpki,
 } from '../../src/core/crypto/v3/auth/slh-dsa-sha2-256s-key.js';
-import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
-import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
+import { createNodeNativeExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/node-native.js';
+import { buildNodeV3SymmetricExploratoryPlan } from '../../src/core/crypto/v3/providers/node-v3-plan.js';
 import {
   createNodeNativeV3SlhDsaSha2_256sVerificationProvider,
 } from '../../src/core/crypto/v3/providers/node-native-slh-dsa.js';
@@ -28,11 +28,24 @@ let digestProvider;
 
 before(async () => {
   vector = JSON.parse(await readFile('docs/schema/corpus/v3/vectors/qsig/slh-dsa-sha2-256s-noble-0.7.0.json'));
-  const resolved = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: crypto.webcrypto });
-  digestProvider = createBrowserBundledExploratoryDigestProvider({ resolved });
+  const resolved = await buildNodeV3SymmetricExploratoryPlan({ cryptoModule: crypto,
+    runtimeCrypto: crypto.webcrypto });
+  assert.equal(resolved.plan.status, 'resolved-disabled');
+  assert.equal(resolved.capabilityObservations.flatMap(({ operationResults }) => operationResults)
+    .some(({ operationId }) => /^(ml-kem|ml-dsa|slh-dsa)-/u.test(operationId)), false);
+  digestProvider = createNodeNativeExploratoryDigestProvider({ cryptoModule: crypto, resolved });
 });
 
 const expected = (name) => fromHex(vector.expected[name]);
+const slhOnlyVerifier = () => createNodeNativeV3SlhDsaSha2_256sVerificationProvider({
+  cryptoModule: Object.freeze({
+    createPublicKey: crypto.createPublicKey,
+    verify: (...args) => {
+      assert.equal(args[2].key.asymmetricKeyType, 'slh-dsa-sha2-256s');
+      return crypto.verify(...args);
+    },
+  }),
+});
 
 test('independent SLH-DSA KAT has exact key identity, wire geometry and cross-provider math', async () => {
   const carrier = expected('carrierHex');
@@ -57,7 +70,7 @@ test('independent SLH-DSA KAT has exact key identity, wire geometry and cross-pr
   assert.equal(slh_dsa_sha2_256s.verify(
     expected('signatureHex'), expected('signatureInputHex'), expected('publicKeyHex'),
   ), true);
-  const verifier = createNodeNativeV3SlhDsaSha2_256sVerificationProvider({ cryptoModule: crypto });
+  const verifier = slhOnlyVerifier();
   const report = await verifyExploratoryV3Qsig({ bytes: carrier, digestProvider, verifier });
   assert.equal(report.signatureMath, 'valid');
   assert.equal(report.algorithmEligibility, 'not-evaluated');
@@ -65,10 +78,19 @@ test('independent SLH-DSA KAT has exact key identity, wire geometry and cross-pr
   assert.equal(report.authorizationDecision, 'not-evaluated');
   assert.equal(report.validSignatureCanAuthorize, false);
   assert.equal(report.productionEligible, false);
+  await assert.rejects(
+    verifyExploratoryV3Qsig({
+      bytes: carrier,
+      digestProvider,
+      publicKeyBytes: expected('publicKeyHex').subarray(0, -1),
+      verifier,
+    }),
+    { code: V3_QSIG_ERROR_CODES.KEY_REFERENCE_MISMATCH },
+  );
 });
 
 test('SLH signature substitution fails math; suite and key substitutions fail before math', async () => {
-  const verifier = createNodeNativeV3SlhDsaSha2_256sVerificationProvider({ cryptoModule: crypto });
+  const verifier = slhOnlyVerifier();
   const signature = expected('signatureHex');
   signature[0] ^= 1;
   const altered = encodeExploratoryV3QsigVector({

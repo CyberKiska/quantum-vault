@@ -257,7 +257,11 @@ export async function verifyExploratoryV3Qsig({
     }
     verificationKey = inspected.embeddedPublicKeyBytes;
   } else {
-    verificationKey = SUITES[inspected.suiteCode].validatePublicKey(publicKeyBytes);
+    try {
+      verificationKey = SUITES[inspected.suiteCode].validatePublicKey(publicKeyBytes);
+    } catch {
+      fail(V3_QSIG_ERROR_CODES.KEY_REFERENCE_MISMATCH);
+    }
     if (inspected.embeddedPublicKeyBytes !== null
       && !equalPublicKeys(verificationKey, inspected.embeddedPublicKeyBytes)) {
       fail(V3_QSIG_ERROR_CODES.KEY_REFERENCE_MISMATCH);

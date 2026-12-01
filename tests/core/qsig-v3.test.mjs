@@ -257,6 +257,15 @@ test('local and embedded raw keys must exactly match the signed four-field refer
   });
   assert.equal(local.signatureMath, 'valid');
   await assert.rejects(
+    verifyExploratoryV3Qsig({
+      bytes: detached,
+      digestProvider,
+      publicKeyBytes: bytes('publicKeyHex').subarray(0, -1),
+      verifier,
+    }),
+    assertQsigError(V3_QSIG_ERROR_CODES.KEY_REFERENCE_MISMATCH),
+  );
+  await assert.rejects(
     verifyExploratoryV3Qsig({ bytes: detached, digestProvider, verifier }),
     assertQsigError(V3_QSIG_ERROR_CODES.KEY_REFERENCE_MISMATCH),
   );
