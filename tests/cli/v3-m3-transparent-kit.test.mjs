@@ -7,6 +7,9 @@ import { canonicalizeJsonToBytes as canonical } from '../../src/core/crypto/mani
 import { createExploratoryV3NodeRecoveryProvider } from '../../src/core/cli/lib/v3-node-recovery-provider.js';
 import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit,
   createExploratoryV3TransparentKit } from '../../src/core/cli/lib/v3-node-kit-transaction.js';
+import { createExploratoryV3SelfCheckPublication, recoverExploratoryV3Kit }
+  from '../../src/core/cli/lib/v3-node-kit-recovery.js';
+import { importExploratoryV3RecoveryIntent } from '../../src/core/crypto/v3/m2/recovery-intent.js';
 import { checkExploratoryV3PreservedReader } from '../../src/core/cli/lib/v3-offline-reader.js';
 import { loadExploratoryV3PosixAdapter } from '../../src/core/cli/lib/v3-node-file-transaction.js';
 import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
@@ -87,6 +90,23 @@ test('creator requires matching provider and preserved-reader profiles before pu
   await assert.rejects(createExploratoryV3TransparentKit({ ...options(d), preservedReader: sealedReader }),
     /transparent provider and reader profiles/u);
   assert.deepEqual(state(d), [0, 0, 0]);
+});
+
+test('fresh full transparent kit restores its own delivered capsules', async () => {
+  const d = layout('fresh-full-kit');
+  const created = await createExploratoryV3TransparentKit(options(d));
+  assert.equal(created.kitComplete, true);
+  assert.deepEqual(created.outputs.map(({ kind }) => kind),
+    ['capsule', 'capsule', 'capsule', 'cohort-pin', 'cohort-pin']);
+  const capsules = created.outputs.filter(({ kind }) => kind === 'capsule')
+    .slice(0, 2).map(({ outputPath }) => Uint8Array.from(fs.readFileSync(outputPath)));
+  const pin = importExploratoryV3RecoveryIntent(Uint8Array.from(fs.readFileSync(d.pinOutputs[0])));
+  const publication = createExploratoryV3SelfCheckPublication(source);
+  try {
+    await recoverExploratoryV3Kit({ provider, candidates: [], capsules, recoveryIntent: pin,
+      publication: publication.operations });
+    assert.equal(publication.complete, true);
+  } finally { capsules.forEach((bytes) => bytes.fill(0)); }
 });
 
 test('any two transparent capsules recover cold without a recipient key; one does not', async () => {
