@@ -89,7 +89,7 @@ test('public QSIG profile exactly freezes the exploratory-disabled wire and suit
       { bytes: 4, encoding: 'u32be', name: 'signatureLength', offset: 16 },
       { bytes: 4, encoding: 'u32be', name: 'publicKeyLength', offset: 20 },
     ],
-    flags: [{ bit: 0, id: 'embedded-raw-public-key', requiredPublicKeyBytes: 2592 }],
+    flags: [{ bit: 0, id: 'embedded-raw-public-key', requiredPublicKeyBytes: 'exact-suite-public-key-length' }],
     formatGeneration: V3_QSIG_FORMAT_GENERATION,
     headerBytes: V3_QSIG_HEADER_BYTES,
     magicAscii: 'QVSG',
@@ -99,11 +99,13 @@ test('public QSIG profile exactly freezes the exploratory-disabled wire and suit
     unknownFlagsAllowed: false,
     wrapperVersion: V3_QSIG_WRAPPER_VERSION,
   });
-  assert.equal(profile.suite.code, V3_QSIG_SUITE_CODE_ML_DSA_87_PURE);
-  assert.equal(profile.suite.mode, 'Pure-ML-DSA');
-  assert.equal(profile.suite.nativeContextHex, '');
-  assert.equal(profile.suite.signatureBytes, V3_QSIG_ML_DSA_87_SIGNATURE_BYTES);
-  assert.equal(profile.suite.productionSigningRandomization, 'required-provider-owned-randomness');
+  assert.equal(profile.suites[0].code, V3_QSIG_SUITE_CODE_ML_DSA_87_PURE);
+  assert.equal(profile.suites[0].mode, 'Pure-ML-DSA');
+  assert.equal(profile.suites[0].nativeContextHex, '');
+  assert.equal(profile.suites[0].signatureBytes, V3_QSIG_ML_DSA_87_SIGNATURE_BYTES);
+  assert.equal(profile.suites[0].productionSigningRandomization, 'required-provider-owned-randomness');
+  assert.equal(profile.suites[1].code, 2);
+  assert.equal(profile.suites[1].signatureBytes, 29_792);
   assert.deepEqual(profile.responseImport, {
     comparison: 'length-then-timing-safe-byte-equality',
     matchingDigestRole: 'nonsigned-transport-correlation-only',
@@ -151,6 +153,8 @@ test('Node 26 native FIPS 204 verification checks exact canonical bytes with emp
   });
   assert.deepEqual(report, {
     authorization: 'not-applicable',
+    authorizationDecision: 'not-evaluated',
+    algorithmEligibility: 'not-evaluated',
     conformingBytesEnabled: false,
     evidenceTime: 'not-evaluated',
     mathematicalInspectionPerformed: true,
@@ -160,6 +164,7 @@ test('Node 26 native FIPS 204 verification checks exact canonical bytes with emp
     releaseEligible: false,
     signatureMath: 'valid',
     signerIdentity: 'unanchored',
+    signerTrust: 'not-evaluated',
     status: 'exploratory-disabled',
     valid: true,
     validSignatureCanAuthorize: false,
@@ -284,7 +289,7 @@ test('carrier framing rejects prototype magic, version, flags, suite, lengths, a
     [mutateCarrier((_candidate, view) => view.setUint16(4, 2, false)), V3_QSIG_ERROR_CODES.UNSUPPORTED_GENERATION],
     [mutateCarrier((_candidate, view) => view.setUint16(6, 2, false)), V3_QSIG_ERROR_CODES.UNSUPPORTED_GENERATION],
     [mutateCarrier((_candidate, view) => view.setUint16(8, 0x8001, false)), V3_QSIG_ERROR_CODES.FORMAT_INVALID],
-    [mutateCarrier((_candidate, view) => view.setUint16(10, 2, false)), V3_QSIG_ERROR_CODES.UNSUPPORTED_SUITE],
+    [mutateCarrier((_candidate, view) => view.setUint16(10, 3, false)), V3_QSIG_ERROR_CODES.UNSUPPORTED_SUITE],
     [mutateCarrier((_candidate, view) => view.setUint32(12, V3_QSIG_SIGNATURE_INPUT_MAXIMUM_BYTES + 1, false)), V3_QSIG_ERROR_CODES.RESOURCE_LIMIT],
     [mutateCarrier((_candidate, view) => view.setUint32(16, V3_QSIG_ML_DSA_87_SIGNATURE_BYTES - 1, false)), V3_QSIG_ERROR_CODES.FORMAT_INVALID],
     [mutateCarrier((_candidate, view) => view.setUint32(20, 0, false)), V3_QSIG_ERROR_CODES.FORMAT_INVALID],
