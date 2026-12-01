@@ -38,12 +38,12 @@ The JS checks used Node 26.13.0/OpenSSL 3.5.9 and npm 11.20.0; the Rust checks u
 | Check | Result | Limit |
 | --- | --- | --- |
 | `npm run test:core` | 921 passed, 0 failed, 2 skipped | Exploratory unit and corpus checks, not provider qualification. |
-| `npm run test:cli` | 59 passed, 0 failed, 6 skipped | Platform qualification and shared-kit gates were not invoked on this host. |
+| `npm run test:cli` | 59 passed, 0 failed, 7 skipped | Platform qualification, fresh full-kit, and shared-kit gates were not invoked on this host. |
 | Focused QSIG, digest, format and provider-boundary tests | 27 passed, 0 failed | Covers normalized wrong-key errors and disabled SLH math; no signing or authority decision. |
 | `npm run v3:registries`, `v3:development-readiness`, `v3:format-spec`, `v3:construction-gates`, `corpus:verify`, `v3:review-state` | All passed; 41 source-bound blocks and 19 vector digests | Authoritative registry remains transition-pinned; 0 provider operations enabled. |
 | `cargo test --locked --offline`; `cargo fmt --check` | 224 passed, 0 failed, 3 ignored; formatting passed | Includes Rust/OpenSSL verification of the disabled SLH vector, not Rust archive creation. |
 
-The offline-reader test uses the bundled reader script directly with a fresh home and trapped asymmetric Node APIs. It does not exercise the launcher or prove network isolation. The full-kit creation gate remains closed on this OS build. No fresh complete kit has yet been created and restored in one lattice-disabled run on a qualified host.
+The offline-reader test uses the bundled reader script directly with a fresh home and trapped asymmetric Node APIs. It does not exercise the launcher or prove network isolation. A separate full-kit test now requires fresh transactional creation, two delivered QVCT capsules, a committed pin, and exact restored content under an asymmetric-API trap. The full-kit creation gate remains closed on this OS build, so its positive path has not yet run on a qualified host.
 
 ## Research context
 
