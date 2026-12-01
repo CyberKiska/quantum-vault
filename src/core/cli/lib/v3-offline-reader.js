@@ -26,10 +26,11 @@ export async function verifyV3ReaderInventory(directory) {
   }
   return { directory: root, identity: createHash('sha3-512').update(manifestBytes).digest('hex') };
 }
-export async function checkExploratoryV3PreservedReader(directory) {
+export async function checkExploratoryV3PreservedReader(directory, { profile = 'sealed' } = {}) {
+  if (!['sealed', 'transparent'].includes(profile)) throw new TypeError('unsupported reader probe profile');
   const inventory = await verifyV3ReaderInventory(directory);
   const root = inventory.directory;
-  const child = spawn(path.join(root, 'qv'), ['probe'], {
+  const child = spawn(path.join(root, 'qv'), profile === 'transparent' ? ['probe', '--profile', 'transparent'] : ['probe'], {
     cwd: root, env: { HOME: root, OPENSSL_CONF: '/dev/null', PATH: '/usr/bin:/bin' },
     stdio: ['ignore', 'pipe', 'ignore'],
   });
@@ -40,7 +41,7 @@ export async function checkExploratoryV3PreservedReader(directory) {
   try { code = await new Promise((resolve, reject) => { child.on('error', reject); child.on('close', resolve); }); }
   finally { clearTimeout(timer); }
   if (code !== 0 || over || output.trim() !== 'qv-exploratory-offline-reader-ready') throw new Error('offline reader probe failed');
-  const reader = Object.freeze({ checked: true, ...inventory });
+  const reader = Object.freeze({ checked: true, profile, ...inventory });
   READERS.add(reader);
   return reader;
 }

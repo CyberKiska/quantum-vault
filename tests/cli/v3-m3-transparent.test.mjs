@@ -5,13 +5,15 @@ import { createExploratoryV3SelfCheckPublication, recoverExploratoryV3Kit } from
 import { withExploratoryV3EphemeralRecipientKey } from '../../src/core/cli/lib/v3-pkcs8-backup.js';
 import { prepareExploratoryV3Archive } from '../../src/core/crypto/v3/create-archive.js';
 import { classifyExploratoryV3Artifact } from '../../src/core/crypto/v3/artifact-classification.js';
+import { disposeExploratoryV3VerifiedQvic, verifyExploratoryV3Qvic } from '../../src/core/crypto/v3/m2/qvic.js';
+import { readExploratoryV3EnvelopeFrame } from '../../src/core/crypto/v3/qenc/framing.js';
 
-// Transparent mode, the explicit second choice: no key exists, the carriers are public by deliberate profile.
+// Transparent mode needs no recipient opening key; archive secrets are protected by threshold custody.
 // Exact runtime only: no adapter or reader.
 if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
   test('transparent mode needs the exact Node 26.13.0 / OpenSSL 3.5.9 provider', { skip: 'unqualified runtime' }, () => {});
 } else {
-const provider = await createExploratoryV3NodeRecoveryProvider();
+const provider = await createExploratoryV3NodeRecoveryProvider({ profile: 'transparent' });
 const source = Uint8Array.from({ length: 5000 }, (_, i) => (i * 31 + 7) & 0xff);
 const archive = await prepareExploratoryV3Archive({ sourceBytes: source, provider, disclosure: 'transparent' });
 const pin = { expectedCohortRef: archive.expectedCohortRef };
@@ -28,6 +30,8 @@ async function attempt(inputs, { excludeUnopened = true, intent = pin } = {}) {
 }
 
 test('a transparent archive is three public carriers with no key, framed as transparent capsules', () => {
+  assert.deepEqual(Object.keys(provider.carrierOperations), ['randomBytes']);
+  assert.equal(provider.profile, 'transparent');
   assert.equal(archive.capsules.length, 3);
   assert.deepEqual(archive.selfCheckCapsules, []);
   assert.equal(new Set(archive.capsules.map((c) => Buffer.from(c).toString('hex'))).size, 3);
@@ -40,9 +44,23 @@ test('a transparent archive is three public carriers with no key, framed as tran
   }
 });
 
+test('every transparent carrier commits an envelope with only the threshold slot', async () => {
+  for (const carrier of archive.capsules) {
+    const verified = await verifyExploratoryV3Qvic({ bytes: carrier.subarray(16), carrierKind: 'qvct',
+      digestProvider: provider.digestProvider });
+    try {
+      const envelopes = verified.capsule.closureCarrier.records.filter(({ reference }) => reference.objectType === 'envelope');
+      assert.equal(envelopes.length, 1);
+      const envelope = readExploratoryV3EnvelopeFrame({ bytes: envelopes[0].bytes, digestProvider: provider.digestProvider });
+      assert.deepEqual(envelope.document.value.manifest.slots.map(({ slotKind }) => slotKind), ['threshold-recovery']);
+    } finally { disposeExploratoryV3VerifiedQvic({ verifiedCapsule: verified }); }
+  }
+});
+
 test('the sealed choice stays opaque: the same text is not readable in a sealed carrier', async () => {
-  await withExploratoryV3EphemeralRecipientKey({ provider, consume: async (candidates, recipient) => {
-    const sealed = await prepareExploratoryV3Archive({ sourceBytes: source, provider, recipients: [recipient, recipient, recipient] });
+  const sealedProvider = await createExploratoryV3NodeRecoveryProvider();
+  await withExploratoryV3EphemeralRecipientKey({ provider: sealedProvider, consume: async (candidates, recipient) => {
+    const sealed = await prepareExploratoryV3Archive({ sourceBytes: source, provider: sealedProvider, recipients: [recipient, recipient, recipient] });
     for (const capsule of sealed.capsules) {
       assert.equal(classifyExploratoryV3Artifact({ bytes: capsule }).kind, 'sealed-capsule');
       assert.equal(Buffer.from(capsule).includes(Buffer.from('quantum-vault-inner-capsule-descriptor/v3')), false);
@@ -79,12 +97,23 @@ test('the independent pin still anchors a transparent recovery, and a sealed and
   const [a, b] = archive.capsules;
   const wrong = { expectedCohortRef: { ...archive.expectedCohortRef, digestValue: 'ab'.repeat(64) } };
   assert.deepEqual(await attempt([a, b], { intent: wrong }), { recovered: false, inputs: ['opened', 'opened'], error: 'unanchored' });
-  await withExploratoryV3EphemeralRecipientKey({ provider, consume: async (candidates, recipient) => {
-    const sealed = await prepareExploratoryV3Archive({ sourceBytes: source, provider, recipients: [recipient, recipient, recipient] });
+  const sealedProvider = await createExploratoryV3NodeRecoveryProvider();
+  await withExploratoryV3EphemeralRecipientKey({ provider: sealedProvider, consume: async (candidates, recipient) => {
+    const sealed = await prepareExploratoryV3Archive({ sourceBytes: source, provider: sealedProvider, recipients: [recipient, recipient, recipient] });
     for (const excludeUnopened of [true, false]) {
       assert.equal((await attempt([a, sealed.capsules[1]], { excludeUnopened })).error, 'mixed sealed and transparent capsules');
     }
+    assert.equal((await attempt([sealed.capsules[0], sealed.capsules[1]])).error, 'locked-or-corrupt');
   } });
+});
+
+test('a sealed provider cannot open QVCT as an implicit fallback', async () => {
+  const sealedProvider = await createExploratoryV3NodeRecoveryProvider();
+  const sink = createExploratoryV3SelfCheckPublication(source);
+  await assert.rejects(recoverExploratoryV3Kit({ provider: sealedProvider, candidates: [],
+    capsules: archive.capsules.slice(0, 2), recoveryIntent: pin, publication: sink.operations }),
+  (error) => error.code === 'locked-or-corrupt');
+  assert.equal(sink.complete, false);
 });
 
 test('a transparent archive takes no recipient, and an unknown disclosure is refused', async () => {

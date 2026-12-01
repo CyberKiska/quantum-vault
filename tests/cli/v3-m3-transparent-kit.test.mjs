@@ -5,12 +5,13 @@ import { createHash } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { canonicalizeJsonToBytes as canonical } from '../../src/core/crypto/manifest/jcs.js';
 import { createExploratoryV3NodeRecoveryProvider } from '../../src/core/cli/lib/v3-node-recovery-provider.js';
-import { createExploratoryV3TransparentKit } from '../../src/core/cli/lib/v3-node-kit-transaction.js';
+import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit,
+  createExploratoryV3TransparentKit } from '../../src/core/cli/lib/v3-node-kit-transaction.js';
 import { checkExploratoryV3PreservedReader } from '../../src/core/cli/lib/v3-offline-reader.js';
 import { loadExploratoryV3PosixAdapter } from '../../src/core/cli/lib/v3-node-file-transaction.js';
 import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
 
-// Platform suite: transparent mode, the explicit second choice. No key or secret exists anywhere in this file.
+// Platform suite: transparent mode needs no recipient opening key input. It still creates archive secrets.
 if (process.env.QV_M3_QUALIFY !== '1') {
   test('M3 platform qualification is explicitly invoked', { skip: 'set QV_M3_QUALIFY=1 with the exact offline toolchain' }, () => {});
 } else {
@@ -36,13 +37,14 @@ const options = (d, extra = {}) => ({ sourceBytes: source, provider, adapter, ca
   acknowledgeIndependentRetention: true, preservedReader, ...extra });
 
 before(async () => {
-  provider = await createExploratoryV3NodeRecoveryProvider();
+  provider = await createExploratoryV3NodeRecoveryProvider({ profile: 'transparent' });
+  assert.deepEqual(Object.keys(provider.carrierOperations), ['randomBytes']);
   adapter = loadExploratoryV3PosixAdapter(path.join(reader, 'v3-posix.node'));
-  preservedReader = await checkExploratoryV3PreservedReader(reader);
+  preservedReader = await checkExploratoryV3PreservedReader(reader, { profile: 'transparent' });
 });
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-test('transparent creation needs no key or secret, reports its disclosure, and every delivered pair is recovered', async () => {
+test('transparent creation needs no recipient key input, reports share disclosure, and every pair is recovered', async () => {
   const d = layout('created'), events = [];
   fs.writeFileSync(path.join(creator, 'source.bin'), source);
   const created = await cli(['create', '--custody', 'transparent'], writeConfig('create-transparent.json', { acknowledgeIndependentRetention: true,
@@ -50,8 +52,10 @@ test('transparent creation needs no key or secret, reports its disclosure, and e
   assert.equal(created.code, 0, JSON.stringify(created));
   const result = created.result;
   assert.equal(result.kitComplete, true);
-  assert.deepEqual([result.custodyMode, result.disclosure, result.openingKeyConcentration, result.privateMetadata],
-    ['transparent', 'complete-inner-capsule-public', 'none-no-key-exists', 'minimal-default']);
+  assert.deepEqual([result.custodyMode, result.disclosure, result.openingKeyConcentration,
+    result.thresholdShareDisclosure, result.privateMetadata],
+  ['transparent', 'complete-inner-capsule-public', 'none-no-recipient-private-key',
+    'one-unsealed-share-per-capsule-threshold-custody-required', 'minimal-default']);
   assert.deepEqual(result.outputs.map((o) => o.kind), ['capsule', 'capsule', 'capsule', 'cohort-pin', 'cohort-pin']);
   assert.ok(result.outputs.every((o) => o.visibility === 'committed' && o.durability === 'full-sync-confirmed'));
   assert.ok(result.outputs.slice(0, 3).every((o) => o.outputPath.endsWith('.qvct')));
@@ -71,7 +75,21 @@ test('transparent creation needs no key or secret, reports its disclosure, and e
   assert.equal(second.kitComplete, true); assert.deepEqual(events, ['0-1', '0-2', '1-2']);
 });
 
-test('any two transparent capsules recover in a cold process with no key and no secret; one does not', async () => {
+test('creator requires matching provider and preserved-reader profiles before publishing', async () => {
+  const d = layout('profile-mismatch');
+  await assert.rejects(createExploratoryV3ArchiveKit({ provider: { profile: 'sealed' }, preservedReader }),
+    /sealed provider and reader profiles/u);
+  await assert.rejects(createExploratoryV3CustodianKit({ provider: { profile: 'sealed' }, preservedReader }),
+    /sealed provider and reader profiles/u);
+  await assert.rejects(createExploratoryV3TransparentKit({ ...options(d), provider: { profile: 'sealed' } }),
+    /transparent provider and reader profiles/u);
+  const sealedReader = await checkExploratoryV3PreservedReader(reader);
+  await assert.rejects(createExploratoryV3TransparentKit({ ...options(d), preservedReader: sealedReader }),
+    /transparent provider and reader profiles/u);
+  assert.deepEqual(state(d), [0, 0, 0]);
+});
+
+test('any two transparent capsules recover cold without a recipient key; one does not', async () => {
   const empty = { keyBackup: [], keyRef: [] };
   for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
     const output = path.join(kit.r, 'restore', `pair-${a}${b}`);

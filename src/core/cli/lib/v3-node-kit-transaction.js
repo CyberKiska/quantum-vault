@@ -121,6 +121,9 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, ada
   recipientBackup, recipientRef, passphrase, capsuleDirectory, pinPaths, keyBackupPath,
   acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
+  if (provider?.profile !== 'sealed' || preservedReader.profile !== 'sealed') {
+    throw new Error('sealed kit requires sealed provider and reader profiles');
+  }
   if (exploratoryV3AdapterEnvironment(adapter) !== 'qualified') throw new Error('creation requires a qualified platform');
   requireUnsharedBytes(sourceBytes);
   if (sourceBytes.length > V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES) throw new Error('initial creation cap exceeded');
@@ -199,7 +202,8 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, ada
     if (checks.subsets.some((r) => !r.recovered) || checks.fullSet !== true) throw new Error('delivery readback mismatch');
     check(signal);
     testOnlyFault('complete');
-    const retainedReader = await checkExploratoryV3PreservedReader(preservedReader.directory);
+    const retainedReader = await checkExploratoryV3PreservedReader(preservedReader.directory,
+      { profile: preservedReader.profile });
     if (retainedReader.identity !== preservedReader.identity) throw new Error('reader changed during transaction');
     check(signal);
     kitComplete = true;
@@ -223,6 +227,9 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, ada
 export async function createExploratoryV3CustodianKit({ sourceBytes, provider, adapter, recipients, capsuleDirectory,
   pinPaths, acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
+  if (provider?.profile !== 'sealed' || preservedReader.profile !== 'sealed') {
+    throw new Error('sealed kit requires sealed provider and reader profiles');
+  }
   if (exploratoryV3AdapterEnvironment(adapter) !== 'qualified') throw new Error('creation requires a qualified platform');
   requireUnsharedBytes(sourceBytes);
   if (sourceBytes.length > V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES) throw new Error('initial creation cap exceeded');
@@ -268,7 +275,8 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, provider, a
     publishPins({ publish, adapter, pins, intentBytes, expectedCohortRef: archive.expectedCohortRef, signal });
     check(signal);
     testOnlyFault('complete');
-    const retainedReader = await checkExploratoryV3PreservedReader(preservedReader.directory);
+    const retainedReader = await checkExploratoryV3PreservedReader(preservedReader.directory,
+      { profile: preservedReader.profile });
     if (retainedReader.identity !== preservedReader.identity) throw new Error('reader changed during transaction');
     check(signal);
     kitComplete = true;
@@ -311,13 +319,17 @@ function validateCustodianRecipients({ recipients, provider }) {
   return custodians;
 }
 
-// Transparent mode, the explicit second choice: no key exists, so there is nothing to lose or to leak, and the
-// confidentiality of the archive rests on custody of the capsule files alone (any two of them recover it). The
-// capsules are public QVCT carriers by deliberate profile choice. Without a key the creator can check what it
+// Transparent mode has no recipient opening key. Confidentiality rests on custody of the capsule files:
+// any two of the initial three recover the archive. The
+// capsules are public QVCT carriers by deliberate profile choice. No recipient opening key is needed; the
+// archive still has a random DEK and recovery secret. The creator can check what it
 // delivers directly: a full recovery in memory first, then every delivered pair and the full set from the files.
 export async function createExploratoryV3TransparentKit({ sourceBytes, provider, adapter, capsuleDirectory, pinPaths,
   acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
+  if (provider?.profile !== 'transparent' || preservedReader.profile !== 'transparent') {
+    throw new Error('transparent kit requires transparent provider and reader profiles');
+  }
   if (exploratoryV3AdapterEnvironment(adapter) !== 'qualified') throw new Error('creation requires a qualified platform');
   requireUnsharedBytes(sourceBytes);
   if (sourceBytes.length > V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES) throw new Error('initial creation cap exceeded');
@@ -370,7 +382,8 @@ export async function createExploratoryV3TransparentKit({ sourceBytes, provider,
     if (checks.subsets.some((r) => !r.recovered) || checks.fullSet !== true) throw new Error('delivery readback mismatch');
     check(signal);
     testOnlyFault('complete');
-    const retainedReader = await checkExploratoryV3PreservedReader(preservedReader.directory);
+    const retainedReader = await checkExploratoryV3PreservedReader(preservedReader.directory,
+      { profile: preservedReader.profile });
     if (retainedReader.identity !== preservedReader.identity) throw new Error('reader changed during transaction');
     check(signal);
     kitComplete = true;
@@ -383,7 +396,9 @@ export async function createExploratoryV3TransparentKit({ sourceBytes, provider,
     productionEligible: false, releaseEligible: false, kitComplete, outputs: Object.freeze(outputs), errorCode,
     independentRetention: 'acknowledged-not-proven', durableCustody: 'not-established',
     deliveryCheck: subsetCheckResult(plan, checks), custodyMode: 'transparent', disclosure: 'complete-inner-capsule-public',
-    openingKeyConcentration: 'none-no-key-exists', privateMetadata: metadataChoice(privateMetadata),
+    openingKeyConcentration: 'none-no-recipient-private-key',
+    thresholdShareDisclosure: 'one-unsealed-share-per-capsule-threshold-custody-required',
+    privateMetadata: metadataChoice(privateMetadata),
     readback: Object.freeze({ ...readback, capsules: KIT_CAPSULES }),
     pinLoss: 'loss-of-all-copies-blocks-anchored-recovery', reader: preservedReader.identity });
 }

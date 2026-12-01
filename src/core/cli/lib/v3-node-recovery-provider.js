@@ -1,5 +1,5 @@
 import * as crypto from 'node:crypto';
-import { buildNodeV3ExploratoryPlan } from '../../crypto/v3/providers/node-v3-plan.js';
+import { buildNodeV3ExploratoryPlan, buildNodeV3SymmetricExploratoryPlan } from '../../crypto/v3/providers/node-v3-plan.js';
 import { createNodeNativeExploratoryDigestProvider, decapsulateNodeNativeV3MlKemSeed, expandNodeNativeV3MlKemSeed }
   from '../../crypto/v3/providers/node-native.js';
 import { runExploratoryV3QvcsRecoveryProviderPreflight } from '../../crypto/v3/m2/recovery-provider-preflight.js';
@@ -12,26 +12,18 @@ const SPKI = Buffer.from('30820632300b06096086480165030404030382062100', 'hex');
 const subtle = crypto.webcrypto.subtle;
 const aes = (key, name, usage, extractable = false) => subtle.importKey('raw', key, name, extractable, [usage]);
 
-export async function createExploratoryV3NodeRecoveryProvider({ signal } = {}) {
+export async function createExploratoryV3NodeRecoveryProvider({ profile = 'sealed', signal } = {}) {
+  if (!['sealed', 'transparent'].includes(profile)) throw new TypeError('unsupported V3 provider profile');
   if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
     throw new Error('V3 requires Node 26.13.0 / OpenSSL 3.5.9');
   }
-  const resolved = await buildNodeV3ExploratoryPlan({ cryptoModule: crypto,
+  const buildPlan = profile === 'transparent' ? buildNodeV3SymmetricExploratoryPlan : buildNodeV3ExploratoryPlan;
+  const resolved = await buildPlan({ cryptoModule: crypto,
     runtimeCrypto: crypto.webcrypto, signal });
   if (resolved.plan.status !== 'resolved-disabled') throw new Error('unsupported V3 provider plan');
   const digestProvider = createNodeNativeExploratoryDigestProvider({ cryptoModule: crypto, resolved });
   const operations = {
     randomBytes: ({ bytes, signal: s }) => { check(s); return crypto.randomFillSync(new Uint8Array(bytes)); },
-    seedExpand: ({ seed, signal: s }) => { check(s); return expandNodeNativeV3MlKemSeed({ cryptoModule: crypto, seed }); },
-    encapsulate: ({ publicKey, signal: s }) => {
-      check(s);
-      const key = crypto.createPublicKey({ key: Buffer.concat([SPKI, publicKey]), format: 'der', type: 'spki' });
-      const { ciphertext, sharedKey } = crypto.encapsulate(key);
-      try { return { ciphertext: Uint8Array.from(ciphertext), sharedSecret: Uint8Array.from(sharedKey) }; }
-      finally { sharedKey.fill(0); }
-    },
-    // The private key crosses this boundary only as the 64-byte seed (contract 10).
-    decapsulate: ({ ciphertext, seed, signal: s }) => { check(s); return decapsulateNodeNativeV3MlKemSeed({ cryptoModule: crypto, ciphertext, seed }); },
     kmac256: async ({ customization, input, key, outputBytes, signal: s }) => {
       check(s);
       if (![8, 32].includes(outputBytes)) throw new Error('unsupported KMAC length');
@@ -72,11 +64,27 @@ export async function createExploratoryV3NodeRecoveryProvider({ signal } = {}) {
         await aes(kek, 'AES-KW', 'wrapKey'), 'AES-KW'));
     },
   });
-  const carrierOperations = defineExploratoryV3QvcsOperations({ ...operations,
-    preflight: async ({ signal: s }) => (await runExploratoryV3QvcsRecoveryProviderPreflight({
-      digestProvider, operations: carrierOperations, signal: s })).retained,
-  });
+  let carrierOperations;
+  if (profile === 'transparent') {
+    carrierOperations = Object.freeze({ randomBytes: operations.randomBytes });
+  } else {
+    carrierOperations = defineExploratoryV3QvcsOperations({ ...operations,
+      seedExpand: ({ seed, signal: s }) => { check(s); return expandNodeNativeV3MlKemSeed({ cryptoModule: crypto, seed }); },
+      encapsulate: ({ publicKey, signal: s }) => {
+        check(s);
+        const key = crypto.createPublicKey({ key: Buffer.concat([SPKI, publicKey]), format: 'der', type: 'spki' });
+        const { ciphertext, sharedKey } = crypto.encapsulate(key);
+        try { return { ciphertext: Uint8Array.from(ciphertext), sharedSecret: Uint8Array.from(sharedKey) }; }
+        finally { sharedKey.fill(0); }
+      },
+      // The private key crosses this boundary only as the 64-byte seed (contract 10).
+      decapsulate: ({ ciphertext, seed, signal: s }) => { check(s); return decapsulateNodeNativeV3MlKemSeed({ cryptoModule: crypto, ciphertext, seed }); },
+      preflight: async ({ signal: s }) => (await runExploratoryV3QvcsRecoveryProviderPreflight({
+        digestProvider, operations: carrierOperations, signal: s })).retained,
+    });
+  }
   return Object.freeze({ digestProvider, payloadOperations, slotOperations, carrierOperations,
+    profile,
     spoolCryptography: Object.freeze({ encryptRecord: operations.encryptRecord,
       decryptRecord: operations.decryptRecord, randomBytes: operations.randomBytes }),
     status: 'exploratory-disabled', productionEligible: false, conformingBytesEnabled: false });
