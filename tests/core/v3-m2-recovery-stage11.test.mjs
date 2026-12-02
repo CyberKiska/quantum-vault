@@ -68,11 +68,22 @@ async function recover(capsules, overrides = {}) {
 test('stage 11 completes all nine orders and releases only authenticated QVRP bytes', async () => {
   const rsWork = {};
   const shamirWork = {};
+  let borrowedQvrp;
   const result = await recover(verified, {
+    authorizePlaintextRelease: ({ representation }) => {
+      assert.deepEqual(Object.keys(representation).sort(), ['metrics', 'representationReference']);
+      return true;
+    },
+    consume: (plaintext, context) => {
+      borrowedQvrp = context.qvrp;
+      return { entry: borrowedQvrp.entries[0], qvrpBytes: Uint8Array.from(plaintext),
+        stage11Complete: context.stage11Complete };
+    },
     testOnlyRsWorkCounter: rsWork,
     testOnlyShamirWorkCounter: shamirWork,
   });
   assert.deepEqual(result.entry, fixture.expectedEntry);
+  assert.ok(borrowedQvrp.entries[0].every((byte) => byte === 0));
   assert.equal(result.stage11Complete, true);
   assert.equal(result.qvrpBytes.subarray(0, 4).toString(), '81,86,82,80');
   assert.equal(rsWork.extraFragments, 1);

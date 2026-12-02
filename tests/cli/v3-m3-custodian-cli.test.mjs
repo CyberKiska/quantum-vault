@@ -54,7 +54,7 @@ test('three custodians provision their own keys; the creator needs only their pu
   for (const c of custodians) assert.equal(fs.readFileSync(c.publicKey).length, 1590);
   const d = layout('kit');
   fs.writeFileSync(path.join(creator, 'source.bin'), source);
-  const created = await cli('create-custodian', writeConfig('create-custodian.json', { acknowledgeIndependentRetention: true,
+  const created = await cli(['create', '--custody', 'distinct-custodian'], writeConfig('create-custodian.json', { acknowledgeIndependentRetention: true,
     capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs, publicKeys: custodians.slice(0, 3).map((c) => c.publicKey),
     source: path.join(creator, 'source.bin') }));
   assert.equal(created.code, 0, JSON.stringify(created));
@@ -77,7 +77,7 @@ test('three custodians provision their own keys; the creator needs only their pu
 test('any two custodians recover in a cold process with their own capsules, keys and secrets; one does not', async () => {
   for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
     const output = path.join(kit.r, 'restore', `pair-${a}${b}`);
-    const recovered = await cli('recover', writeConfig(`recover-${a}${b}.json`, { capsules: [kit.capsules[a], kit.capsules[b]],
+    const recovered = await cli('restore', writeConfig(`recover-${a}${b}.json`, { capsules: [kit.capsules[a], kit.capsules[b]],
       intent: pin, ...keys(a, b), output }), { cold: true, secret: secretsOf(a, b) });
     assert.equal(recovered.code, 0, JSON.stringify(recovered));
     assert.deepEqual(recovered.result.inputs, ['opened', 'opened']);
@@ -86,13 +86,13 @@ test('any two custodians recover in a cold process with their own capsules, keys
   }
   // With all three capsules but only two custodians present, the third reports locked and the rest recover.
   const output = path.join(kit.r, 'restore', 'all-capsules-two-keys');
-  const partial = await cli('recover', writeConfig('recover-partial.json', { capsules: kit.capsules, intent: pin, ...keys(0, 2), output }),
+  const partial = await cli('restore', writeConfig('recover-partial.json', { capsules: kit.capsules, intent: pin, ...keys(0, 2), output }),
     { cold: true, secret: secretsOf(0, 2) });
   assert.equal(partial.code, 0, JSON.stringify(partial));
   assert.deepEqual(partial.result.inputs, ['opened', 'locked-or-corrupt', 'opened']);
   // One custodian, with every capsule and the pin, is below the threshold.
   const single = path.join(kit.r, 'restore', 'one-custodian');
-  const alone = await cli('recover', writeConfig('recover-one.json', { capsules: kit.capsules, intent: pin, ...keys(1), output: single }),
+  const alone = await cli('restore', writeConfig('recover-one.json', { capsules: kit.capsules, intent: pin, ...keys(1), output: single }),
     { cold: true, secret: secretsOf(1) });
   assert.equal(alone.code, 1); assert.equal(alone.result.error, 'locked-or-incomplete');
   assert.deepEqual(alone.result.inputs, ['locked-or-corrupt', 'opened', 'locked-or-corrupt']);
@@ -119,13 +119,13 @@ test('each custodian confirms their own capsule through verify, with nothing els
 
 test('secrets are matched to keys by order, and the key lists are validated before any secret is read', async () => {
   const output = path.join(kit.r, 'restore', 'swapped');
-  const swapped = await cli('recover', writeConfig('recover-swapped.json', { capsules: [kit.capsules[0], kit.capsules[2]], intent: pin,
+  const swapped = await cli('restore', writeConfig('recover-swapped.json', { capsules: [kit.capsules[0], kit.capsules[2]], intent: pin,
     ...keys(0, 2), output }), { cold: true, secret: secretsOf(2, 0) });
   assert.equal(swapped.code, 1); assert.equal(swapped.result.error, 'locked-or-incomplete');
   assert.equal(fs.existsSync(output), false);
   // One secret line where two are needed, a malformed second secret, and a missing separator are secret-input faults.
   for (const secret of [secretsOf(0), Buffer.from(`${custodians[0].secret}\nnot a generated secret`), Buffer.from(`${custodians[0].secret}x${custodians[2].secret}`)]) {
-    const refused = await cli('recover', writeConfig('recover-secret.json', { capsules: [kit.capsules[0], kit.capsules[2]], intent: pin,
+    const refused = await cli('restore', writeConfig('recover-secret.json', { capsules: [kit.capsules[0], kit.capsules[2]], intent: pin,
       ...keys(0, 2), output }), { cold: true, secret });
     assert.equal(refused.result.error, 'secret-input-invalid'); assert.equal(fs.existsSync(output), false);
   }
@@ -137,7 +137,7 @@ test('secrets are matched to keys by order, and the key lists are validated befo
     ['empty', { keyBackup: [], keyRef: [] }, { error: 'locked-or-incomplete' }],
     ['repeated', { keyBackup: keys(0, 0).keyBackup, keyRef: keys(0, 0).keyRef }, { error: 'input-unusable', input: 'keyRef' }],
   ]) {
-    const refused = await cli('recover', writeConfig(`recover-${name}.json`, { ...base, ...extra }), { cold: true, secret: secretsOf(0, 2) });
+    const refused = await cli('restore', writeConfig(`recover-${name}.json`, { ...base, ...extra }), { cold: true, secret: secretsOf(0, 2) });
     const { error, input } = refused.result;
     assert.deepEqual(input === undefined ? { error } : { error, input }, expected, name);
     assert.equal(refused.code, 1); assert.equal(fs.existsSync(output), false);
@@ -188,7 +188,7 @@ test('a custodian rotates their capsule to a new key; old and new carriers both 
 
   const recoverWith = async (name, capsuleFiles, picked) => {
     const restored = path.join(kit.r, 'restore', `rotated-${name}`);
-    const run = await cli('recover', writeConfig(`recover-rotated-${name}.json`, { capsules: capsuleFiles, intent: pin,
+    const run = await cli('restore', writeConfig(`recover-rotated-${name}.json`, { capsules: capsuleFiles, intent: pin,
       keyBackup: picked.map((i) => custodians[i].backup), keyRef: picked.map((i) => custodians[i].ref), output: restored }),
     { cold: true, secret: secretsOf(...picked) });
     return { run, restored };
@@ -234,7 +234,7 @@ test('hand-over by reseal: two custodians reseal to a fresh key and its holder r
   }
   const recoverAlone = (name, capsules) => {
     const output = path.join(kit.r, 'restore', `handover-${name}`);
-    return cli('recover', writeConfig(`handover-recover-${name}.json`, { capsules, intent: pin, keyBackup: recoverer.backup,
+    return cli('restore', writeConfig(`handover-recover-${name}.json`, { capsules, intent: pin, keyBackup: recoverer.backup,
       keyRef: recoverer.ref, output }), { cold: true, secret: Buffer.from(recoverer.secret) }).then((run) => ({ run, output }));
   };
   // Two resealed capsules and one key recover; no custodian key or secret is involved.
@@ -260,7 +260,7 @@ test('private entry metadata is an explicit pair: chosen, validated before any w
     ['dotfile', { logicalName: '.hidden', mediaType: null }], ['space', { logicalName: 'a b', mediaType: null }],
     ['upper-media', { logicalName: 'ok', mediaType: 'Application/Pdf' }], ['number', { logicalName: 'ok', mediaType: 3 }]]) {
     const d = layout(`meta-${name}`);
-    const refused = await cli('create-custodian', writeConfig(`meta-${name}.json`, { ...base(d), ...extra }));
+    const refused = await cli(['create', '--custody', 'distinct-custodian'], writeConfig(`meta-${name}.json`, { ...base(d), ...extra }));
     assert.equal(refused.code, 1, name); assert.equal(refused.result.error, 'invalid-configuration', name);
     assert.deepEqual(state(d), [0, 0, 0], name);
   }
@@ -269,20 +269,20 @@ test('private entry metadata is an explicit pair: chosen, validated before any w
   assert.equal(recoverWithMeta.result.error, 'invalid-configuration');
   // The chosen pair, with an explicit absent media type, creates a complete kit that still recovers to the explicit output.
   const d = layout('meta-chosen');
-  const created = await cli('create-custodian', writeConfig('meta-chosen.json', { ...base(d), logicalName: 'tax/2025/return.pdf', mediaType: null }));
+  const created = await cli(['create', '--custody', 'distinct-custodian'], writeConfig('meta-chosen.json', { ...base(d), logicalName: 'tax/2025/return.pdf', mediaType: null }));
   assert.equal(created.code, 0, JSON.stringify(created));
   assert.deepEqual([created.result.kitDelivered, created.result.kitComplete, created.result.custodianConfirmation], [true, false, 'pending']);
   assert.equal(created.result.privateMetadata, 'operator-chosen');
   assert.equal(JSON.stringify(created.result).includes('return.pdf'), false, 'the chosen name is never reported');
   const files = created.result.outputs.slice(0, 3).map((o) => o.outputPath);
   const output = path.join(d.r, 'restore', 'chosen');
-  const recovered = await cli('recover', writeConfig('meta-recover.json', { capsules: [files[0], files[1]], intent: d.pinOutputs[0],
+  const recovered = await cli('restore', writeConfig('meta-recover.json', { capsules: [files[0], files[1]], intent: d.pinOutputs[0],
     ...keys(0, 1), output }), { cold: true, secret: secretsOf(0, 1) });
   assert.equal(recovered.code, 0, JSON.stringify(recovered)); assert.equal(sha(output), expectedDigest);
   assert.equal(JSON.stringify(recovered.result).includes('return.pdf'), false, 'recovery never reports the private name');
   // Without a choice the kit reports the minimal default.
   const plain = layout('meta-default');
-  const defaulted = await cli('create-custodian', writeConfig('meta-default.json', base(plain)));
+  const defaulted = await cli(['create', '--custody', 'distinct-custodian'], writeConfig('meta-default.json', base(plain)));
   assert.equal(defaulted.result.privateMetadata, 'minimal-default');
 });
 
@@ -295,16 +295,16 @@ test('sealed creation at exactly the lane cap recovers cold from two custodians,
   const d = layout('cap');
   const config = (file, extra = {}) => ({ acknowledgeIndependentRetention: true, capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs,
     publicKeys: custodians.slice(0, 3).map((c) => c.publicKey), source: path.join(root, 'creator-cap', file), ...extra });
-  const over = await cli('create-custodian', writeConfig('cap-over.json', config('over.bin')));
+  const over = await cli(['create', '--custody', 'distinct-custodian'], writeConfig('cap-over.json', config('over.bin')));
   assert.equal(over.code, 1); assert.deepEqual([over.result.error, over.result.input], ['input-unusable', 'source']);
   assert.deepEqual([d.capsuleDirectory, ...d.pinOutputs.map((p) => path.dirname(p))].map((p) => fs.readdirSync(p).length), [0, 0, 0]);
-  const created = await cli('create-custodian', writeConfig('cap.json', config('source.bin')));
+  const created = await cli(['create', '--custody', 'distinct-custodian'], writeConfig('cap.json', config('source.bin')));
   assert.equal(created.code, 0, JSON.stringify(created));
   assert.deepEqual([created.result.kitDelivered, created.result.kitComplete, created.result.custodianConfirmation], [true, false, 'pending']);
   const files = created.result.outputs.slice(0, 3).map((o) => o.outputPath);
   assert.deepEqual(files.map((f) => fs.statSync(f).size), [1_050_268, 1_050_268, 1_050_268]);
   const output = path.join(d.r, 'restore', 'cap');
-  const recovered = await cli('recover', writeConfig('cap-recover.json', { capsules: [files[0], files[2]], intent: d.pinOutputs[1],
+  const recovered = await cli('restore', writeConfig('cap-recover.json', { capsules: [files[0], files[2]], intent: d.pinOutputs[1],
     ...keys(0, 2), output }), { cold: true, secret: secretsOf(0, 2) });
   assert.equal(recovered.code, 0, JSON.stringify(recovered));
   assert.equal(sha(output), createHash('sha3-512').update(big).digest('hex'));
@@ -321,7 +321,7 @@ test('a repeated, truncated or non-canonical custodian public key is refused bef
   for (const [name, publicKeys] of [['repeated', [other[0], other[1], other[0]]], ['truncated', [other[0], truncated, other[2]]],
     ['noncanonical', [other[0], other[1], noncanonical]], ['wrapper', [other[0], other[1], foreignWrapper]]]) {
     const d = layout(`refused-${name}`);
-    const refused = await cli('create-custodian', writeConfig(`refused-${name}.json`, { acknowledgeIndependentRetention: true,
+    const refused = await cli(['create', '--custody', 'distinct-custodian'], writeConfig(`refused-${name}.json`, { acknowledgeIndependentRetention: true,
       capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs, publicKeys, source: path.join(root, 'creator-again', 'source.bin') }));
     assert.equal(refused.code, 1, name); assert.deepEqual([refused.result.error, refused.result.input], ['input-unusable', 'publicKeys'], name);
     assert.deepEqual([d.capsuleDirectory, ...d.pinOutputs.map((p) => path.dirname(p))].map((p) => fs.readdirSync(p).length), [0, 0, 0]);
@@ -329,7 +329,7 @@ test('a repeated, truncated or non-canonical custodian public key is refused bef
   // Two keys, or four, are a configuration error.
   const d = layout('refused-count');
   for (const publicKeys of [other.slice(0, 2), [...other, other[0]]]) {
-    const refused = await cli('create-custodian', writeConfig('refused-count.json', { acknowledgeIndependentRetention: true,
+    const refused = await cli(['create', '--custody', 'distinct-custodian'], writeConfig('refused-count.json', { acknowledgeIndependentRetention: true,
       capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs, publicKeys, source: path.join(root, 'creator-again', 'source.bin') }));
     assert.equal(refused.result.error, 'invalid-configuration');
   }

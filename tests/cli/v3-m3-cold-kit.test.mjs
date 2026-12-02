@@ -39,13 +39,13 @@ const dirs = (name) => {
 const options = (d) => ({ sourceBytes: source, provider, adapter, recipientBackup: backup,
   recipientRef, passphrase, ...d, acknowledgeIndependentRetention: true, preservedReader });
 const writeConfig = (name, value) => { const p = path.join(root, name); fs.writeFileSync(p, canonical(value)); return p; };
-async function cli(command, config, { cold = false, secret = passphrase, entry = path.join(reader, 'reader.mjs'), nodeArgs = [] } = {}) {
-  const args = [...nodeArgs, entry, command, config];
-  let exe = path.join(reader, 'node'), argv = args;
+async function cli(command, config, { cold = false, secret = passphrase, entry, nodeArgs = [] } = {}) {
+  const args = [...(Array.isArray(command) ? command : [command]), ...(command === 'probe' ? [] : [config])];
+  let exe = path.join(reader, entry ? 'node' : 'qv'), argv = entry ? [...nodeArgs, entry, ...args] : args;
   if (cold) {
     // Deny network and all reads of original installation/repository data. The
     // bundled reader has no test helper imports or retained original key seed.
-    exe = '/usr/bin/sandbox-exec'; argv = ['-p', coldPolicy, path.join(reader, 'node'), ...args];
+    argv = ['-p', coldPolicy, exe, ...argv]; exe = '/usr/bin/sandbox-exec';
   }
   const child = spawn(exe, argv, { cwd: root, env: { HOME: freshHome, PATH: '/usr/bin:/bin', OPENSSL_CONF: '/dev/null' },
     stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
@@ -106,7 +106,7 @@ test('CLI creates seven read-back outputs; fresh offline process recovers after 
   fs.rmSync(original, { recursive: true });
   restoreConfig = { capsules: capsules.slice(0, 2), intent: good.pinPaths[1], keyBackup: good.keyBackupPath,
     keyRef: `${good.keyBackupPath}.public-ref.json`, output: path.join(good.r, 'restore', 'recovered.bin') };
-  const recovered = await cli('recover', writeConfig('recover.json', restoreConfig), { cold: true });
+  const recovered = await cli('restore', writeConfig('recover.json', restoreConfig), { cold: true });
   assert.equal(recovered.code, 0, JSON.stringify(recovered));
   assert.equal(recovered.result.publication.visibility, 'committed');
   assert.deepEqual([recovered.result.environment, recovered.result.publication.durability, recovered.result.publication.pathConfirmed],
@@ -115,7 +115,7 @@ test('CLI creates seven read-back outputs; fresh offline process recovers after 
   assert.equal(createHash('sha3-512').update(fs.readFileSync(restoreConfig.output)).digest('hex'), expectedDigest);
   assert.equal(fs.existsSync(original), false);
   assert.deepEqual(fs.readdirSync(freshHome), []);
-  const retry = await cli('recover', writeConfig('retry.json', restoreConfig), { cold: true });
+  const retry = await cli('restore', writeConfig('retry.json', restoreConfig), { cold: true });
   assert.equal(retry.code, 1); assert.equal(retry.result.publication.visibility, 'not-committed');
   assert.equal(createHash('sha3-512').update(fs.readFileSync(restoreConfig.output)).digest('hex'), expectedDigest);
 });
@@ -145,7 +145,7 @@ test('cold key/pin loss, wrong reference, corrupt/noncanonical/duplicate/oversiz
   }
   for (const [index, [variant, expected]] of variants.entries()) {
     const output = path.join(good.r, 'restore', `negative-${index}`);
-    const result = await cli('recover', writeConfig(`negative-${index}.json`, { ...restoreConfig, ...variant, output }), { cold: true });
+    const result = await cli('restore', writeConfig(`negative-${index}.json`, { ...restoreConfig, ...variant, output }), { cold: true });
     assert.equal(result.code, 1, JSON.stringify(result)); assert.equal(fs.existsSync(output), false);
     const { error, input } = result.result;
     assert.deepEqual(input === undefined ? { error } : { error, input }, expected, JSON.stringify(result));
@@ -157,7 +157,7 @@ test('cold key/pin loss, wrong reference, corrupt/noncanonical/duplicate/oversiz
     [new TextEncoder().encode('F'.repeat(64)), 'secret-input-invalid'],
     [new TextEncoder().encode('f'.repeat(64)), 'locked-or-incomplete']]) {
     const output = path.join(good.r, 'restore', `secret-${error}-${secret.length}-${secret[0]}`);
-    const result = await cli('recover', writeConfig('secret.json', { ...restoreConfig, output }), { cold: true, secret });
+    const result = await cli('restore', writeConfig('secret.json', { ...restoreConfig, output }), { cold: true, secret });
     assert.equal(result.code, 1); assert.equal(result.result.error, error); assert.equal(fs.existsSync(output), false);
   }
   const unknown = await cli('restore', writeConfig('unknown-command.json', restoreConfig), { cold: true });
@@ -171,23 +171,23 @@ test('a damaged spare capsule is excluded by position; drill and inspection reve
   fs.writeFileSync(truncated, bytes.subarray(0, bytes.length - 1));
   bytes[bytes.length >> 1] ^= 1; fs.writeFileSync(damaged, bytes);
   const output = path.join(good.r, 'restore', 'with-damaged-spare');
-  const recovered = await cli('recover', writeConfig('damaged-spare.json',
+  const recovered = await cli('restore', writeConfig('damaged-spare.json',
     { ...restoreConfig, capsules: [capsules[0], damaged, capsules[1]], output }), { cold: true });
   assert.equal(recovered.code, 0, JSON.stringify(recovered));
   assert.deepEqual(recovered.result.inputs, ['opened', 'locked-or-corrupt', 'opened']);
   assert.equal(createHash('sha3-512').update(fs.readFileSync(output)).digest('hex'), expectedDigest);
   // A copy of a capsule is counted once: four inputs, up to twice the kit's three, are accepted.
   const copy = path.join(good.r, 'copy-of-first.qvcs'); fs.copyFileSync(capsules[0], copy);
-  const copied = await cli('recover', writeConfig('with-copy.json', { ...restoreConfig,
+  const copied = await cli('restore', writeConfig('with-copy.json', { ...restoreConfig,
     capsules: [capsules[0], copy, capsules[1], capsules[2]], output: path.join(good.r, 'restore', 'with-copy') }), { cold: true });
   assert.equal(copied.code, 0, JSON.stringify(copied));
   assert.deepEqual(copied.result.inputs, ['opened', 'duplicate', 'opened', 'opened']);
-  const onlyCopies = await cli('recover', writeConfig('only-copies.json', { ...restoreConfig,
+  const onlyCopies = await cli('restore', writeConfig('only-copies.json', { ...restoreConfig,
     capsules: [capsules[0], copy], output: path.join(good.r, 'restore', 'only-copies') }), { cold: true });
   assert.equal(onlyCopies.code, 1); assert.deepEqual(onlyCopies.result.inputs, ['opened', 'duplicate']);
   assert.equal(fs.existsSync(path.join(good.r, 'restore', 'only-copies')), false);
   // Exclusion never lowers the threshold: one intact capsule is still refused.
-  const below = await cli('recover', writeConfig('below-threshold.json', { ...restoreConfig,
+  const below = await cli('restore', writeConfig('below-threshold.json', { ...restoreConfig,
     capsules: [capsules[0], damaged, truncated], output: path.join(good.r, 'restore', 'below-threshold') }), { cold: true });
   assert.equal(below.code, 1);
   assert.deepEqual(below.result.inputs, ['opened', 'locked-or-corrupt', 'format-invalid']);
@@ -247,7 +247,7 @@ test('an unqualified OS build never creates, provisions or probes, and recovers 
     keyBackupOutput: path.join(root, 'never.p8'), keyRef: `${good.keyBackupPath}.public-ref.json`,
     pinOutputs: good.pinPaths, source: path.join(root, 'never-source.bin') });
   for (const [command, config] of [['probe', absent], ['provision-key', absent], ['create', absent], ['create', acknowledgedCreate],
-    ['create-custodian', absent], ['create-transparent', absent], ['rotate', absent]]) {
+    [['create', '--custody', 'distinct-custodian'], absent], [['create', '--custody', 'transparent'], absent], ['rotate', absent]]) {
     const refused = await cli(command, config, { entry });
     assert.equal(refused.code, 1, `${command}: ${JSON.stringify(refused)}`);
     assert.deepEqual(shape(refused), refusal, command);
@@ -255,7 +255,7 @@ test('an unqualified OS build never creates, provisions or probes, and recovers 
   assert.equal(fs.existsSync(path.join(root, 'never.p8')), false);
   // Recovery commands refuse without the acknowledgement, before any input or secret is read.
   const output = path.join(good.r, 'restore', 'unqualified-unacknowledged');
-  const configs = { recover: { ...restoreConfig, output }, verify: (({ output: _o, ...rest }) => rest)(restoreConfig),
+  const configs = { restore: { ...restoreConfig, output }, verify: (({ output: _o, ...rest }) => rest)(restoreConfig),
     inspect: { artifacts: restoreConfig.capsules } };
   for (const [command, config] of Object.entries(configs)) {
     for (const extra of [{}, { acknowledgeUnqualifiedEnvironment: false }]) {
@@ -266,11 +266,11 @@ test('an unqualified OS build never creates, provisions or probes, and recovers 
     }
   }
   assert.equal(fs.existsSync(output), false);
-  const malformed = await cli('recover', writeConfig('recover-bad-acknowledgement.json',
+  const malformed = await cli('restore', writeConfig('recover-bad-acknowledgement.json',
     { ...restoreConfig, output, acknowledgeUnqualifiedEnvironment: 'yes' }), { entry, cold: true });
   assert.deepEqual([malformed.code, malformed.result.error], [1, 'invalid-configuration']);
   // With the acknowledgement the same cryptographic path runs; only the claims differ.
-  const recovered = await cli('recover', writeConfig('recover-acknowledged.json',
+  const recovered = await cli('restore', writeConfig('recover-acknowledged.json',
     { ...restoreConfig, output, acknowledgeUnqualifiedEnvironment: true }), { entry, cold: true });
   assert.equal(recovered.code, 0, JSON.stringify(recovered));
   assert.equal(recovered.result.environment, 'unqualified');
@@ -289,11 +289,11 @@ test('an unqualified OS build never creates, provisions or probes, and recovers 
   assert.equal(inspected.result.environment, 'unqualified');
   assert.deepEqual(inspected.result.artifacts.map((a) => a.kind), ['sealed-capsule', 'sealed-capsule']);
   // A wrong secret is still refused as before, and an existing output is still never replaced.
-  const wrongSecret = await cli('recover', writeConfig('recover-acknowledged-wrong.json',
+  const wrongSecret = await cli('restore', writeConfig('recover-acknowledged-wrong.json',
     { ...restoreConfig, output: path.join(good.r, 'restore', 'unqualified-wrong'), acknowledgeUnqualifiedEnvironment: true }),
   { entry, cold: true, secret: new TextEncoder().encode('f'.repeat(64)) });
   assert.deepEqual([wrongSecret.code, wrongSecret.result.error, wrongSecret.result.environment], [1, 'locked-or-incomplete', 'unqualified']);
-  const again = await cli('recover', writeConfig('recover-acknowledged-again.json',
+  const again = await cli('restore', writeConfig('recover-acknowledged-again.json',
     { ...restoreConfig, output, acknowledgeUnqualifiedEnvironment: true }), { entry, cold: true });
   assert.equal(again.code, 1); assert.equal(again.result.publication.visibility, 'not-committed');
   // The acknowledgement is harmless where the build is qualified, and results say so.
@@ -325,7 +325,7 @@ test('an unsupported environment is named by component before configuration, inp
   fs.writeFileSync(spoof, "Object.defineProperty(process, 'version', { value: 'v24.20.1' });\n");
   for (const [entry, component, nodeArgs] of [[withoutAdapter, 'file-adapter', []],
     [path.join(reader, 'reader.mjs'), 'runtime', ['--require', spoof]]]) {
-    for (const command of ['probe', 'recover', 'inspect']) {
+    for (const command of ['probe', 'restore', 'inspect']) {
       const refused = await cli(command, path.join(root, 'absent-config.json'), { entry, nodeArgs });
       assert.equal(refused.code, 1, JSON.stringify(refused));
       assert.deepEqual([refused.result.error, refused.result.component], ['unsupported-environment', component]);
@@ -369,7 +369,7 @@ test('provisioned key: generated, protected and read back, then used to create a
   const capsules = created.result.outputs.filter((o) => o.kind === 'capsule').map((o) => o.outputPath);
   fs.rmSync(path.join(d.r, 'source.bin')); fs.rmSync(keyHome, { recursive: true });
   const output = path.join(d.r, 'restore', 'recovered.bin');
-  const recovered = await cli('recover', writeConfig('recover-provisioned.json', { capsules: capsules.slice(1),
+  const recovered = await cli('restore', writeConfig('recover-provisioned.json', { capsules: capsules.slice(1),
     intent: d.pinPaths[0], keyBackup: d.keyBackupPath, keyRef: `${d.keyBackupPath}.public-ref.json`, output }), { cold: true });
   assert.equal(recovered.code, 0, JSON.stringify(recovered));
   assert.equal(createHash('sha3-512').update(fs.readFileSync(output)).digest('hex'), expectedDigest);
@@ -466,11 +466,11 @@ test('replacement gets fresh files and pin; old kit remains usable and is never 
   assert.notDeepEqual(fs.readFileSync(replacement.pinPaths[0]), fs.readFileSync(good.pinPaths[0]));
   const capsules = next.outputs.filter((o) => o.kind === 'capsule').map((o) => o.outputPath);
   const output = path.join(replacement.r, 'restore', 'wrong-pin');
-  const failed = await cli('recover', writeConfig('wrong-distribution.json', { ...restoreConfig, capsules, output }), { cold: true });
+  const failed = await cli('restore', writeConfig('wrong-distribution.json', { ...restoreConfig, capsules, output }), { cold: true });
   assert.equal(failed.code, 1); assert.equal(fs.existsSync(output), false);
   // Every capsule opened; only the independently retained pin refuses them.
   assert.deepEqual([failed.result.error, failed.result.inputs], ['unanchored', ['opened', 'opened', 'opened']]);
-  const recovered = await cli('recover', writeConfig('old-kit-again.json', { ...restoreConfig,
+  const recovered = await cli('restore', writeConfig('old-kit-again.json', { ...restoreConfig,
     output: path.join(good.r, 'restore', 'old-still-works') }), { cold: true });
   assert.equal(recovered.code, 0, JSON.stringify(recovered));
 });
@@ -487,9 +487,9 @@ test('source mutation after call uses the initial snapshot; fake reader evidence
 
 test('the reader carries its own runtime and no configuration, external key tool or library', () => {
   assert.deepEqual(fs.readdirSync(reader).sort(),
-    ['RECOVERY.md', 'node', 'qv-reader', 'reader-manifest.json', 'reader.mjs', 'v3-posix.node']);
+    ['RECOVERY.md', 'node', 'qv', 'reader-manifest.json', 'reader.mjs', 'v3-posix.node']);
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(reader, 'reader-manifest.json'), 'utf8')).files),
-    ['RECOVERY.md', 'node', 'qv-reader', 'reader.mjs', 'v3-posix.node']);
+    ['RECOVERY.md', 'node', 'qv', 'reader.mjs', 'v3-posix.node']);
 });
 
 test('the launcher clears an inherited NODE_OPTIONS that a direct run would execute', () => {
@@ -497,7 +497,7 @@ test('the launcher clears an inherited NODE_OPTIONS that a direct run would exec
   const env = { PATH: '/usr/bin:/bin', HOME: freshHome, NODE_OPTIONS: `--require=${path.join(reader, 'absent-preload.cjs')}` };
   const direct = spawnSync(path.join(reader, 'node'), [path.join(reader, 'reader.mjs'), 'probe'], { env, encoding: 'utf8' });
   assert.notEqual(direct.status, 0);
-  const launched = spawnSync(path.join(reader, 'qv-reader'), ['probe'], { env, encoding: 'utf8' });
+  const launched = spawnSync(path.join(reader, 'qv'), ['probe'], { env, encoding: 'utf8' });
   assert.equal(launched.status, 0, launched.stderr);
   assert.equal(launched.stdout.trim(), 'qv-exploratory-offline-reader-ready');
 });
@@ -506,10 +506,10 @@ test('the launcher starts the reader without core files', () => {
   // A stub reader reports its own core-file limit. The wrapper raises nothing and lowers it to 1024 blocks first,
   // so only the launcher can bring the soft limit to zero.
   const dir = path.join(root, 'launcher-core'); fs.mkdirSync(dir, { mode: 0o700 });
-  fs.copyFileSync(path.join(reader, 'qv-reader'), path.join(dir, 'qv-reader')); fs.chmodSync(path.join(dir, 'qv-reader'), 0o700);
+  fs.copyFileSync(path.join(reader, 'qv'), path.join(dir, 'qv')); fs.chmodSync(path.join(dir, 'qv'), 0o700);
   fs.symlinkSync(path.join(reader, 'node'), path.join(dir, 'node'));
   fs.writeFileSync(path.join(dir, 'reader.mjs'), 'console.log(JSON.stringify(process.report.getReport().userLimits.core_file_size_blocks));\n');
-  const run = spawnSync('/bin/sh', ['-c', 'ulimit -c 1024; exec "$0"', path.join(dir, 'qv-reader')],
+  const run = spawnSync('/bin/sh', ['-c', 'ulimit -c 1024; exec "$0"', path.join(dir, 'qv')],
     { env: { PATH: '/usr/bin:/bin', HOME: freshHome }, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(JSON.parse(run.stdout.trim()).soft, 0);
@@ -518,7 +518,7 @@ test('the launcher starts the reader without core files', () => {
 test('the launcher passes arguments and the fd 3 secret through to the reader', async () => {
   const keyHome = path.join(root, 'launcher-key'); fs.mkdirSync(keyHome, { mode: 0o700 });
   const config = writeConfig('launcher-provision.json', { keyBackupOutput: path.join(keyHome, 'key.p8') });
-  const child = spawn(path.join(reader, 'qv-reader'), ['provision-key', config], { cwd: root,
+  const child = spawn(path.join(reader, 'qv'), ['provision-key', config], { cwd: root,
     env: { PATH: '/usr/bin:/bin', HOME: freshHome, NODE_OPTIONS: '--require=/nonexistent/preload.cjs' },
     stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
   let stdout = '';

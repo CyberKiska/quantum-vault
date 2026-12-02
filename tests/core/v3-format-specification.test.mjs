@@ -12,7 +12,6 @@ import {
   verifyV3FormatSpecification,
   verifyV3RecordedVectorDigests,
 } from '../../scripts/verify-v3-format-specification.mjs';
-import { privateHandoff } from '../helpers/private-handoff.mjs';
 
 const repository = path.resolve(import.meta.dirname, '..', '..');
 const blockOf = (id) => V3_FORMAT_SPECIFICATION_BLOCKS.find((definition) => definition.id === id);
@@ -133,8 +132,7 @@ test('a block definition naming a missing export or path is an error, not an emp
   await assert.rejects(renderV3FormatSpecificationBlock({ id: 'x', kind: 'nonsense' }, root), /unknown specification block kind/u);
 });
 
-// The private draft is ignored by Git and absent from a clean clone and from CI.
-test('the private specification verifies, names every format and states the algorithm-failure property', privateHandoff, async () => {
+test('the public specification verifies, names every format and states the algorithm-failure property', async () => {
   const specificationText = await readFile(path.join(repository, V3_FORMAT_SPECIFICATION_PATH), 'utf8');
   const result = await verifyV3FormatSpecification({ specificationText });
   assert.equal(result.blocks, V3_FORMAT_SPECIFICATION_BLOCKS.length);
@@ -145,7 +143,7 @@ test('the private specification verifies, names every format and states the algo
   assert.match(specificationText, /^### 7\.1 The protected key backup$/mu);
 });
 
-test('an edit of any constant inside the private specification is caught', privateHandoff, async () => {
+test('an edit of any constant inside the public specification is caught', async () => {
   const specificationText = await readFile(path.join(repository, V3_FORMAT_SPECIFICATION_PATH), 'utf8');
   for (const [from, to] of [
     ['`fixedBytes`: 41', '`fixedBytes`: 40'],

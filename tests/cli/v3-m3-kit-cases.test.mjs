@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -9,8 +11,11 @@ import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
 // Platform suite: the shared kit cases (created by tests/helpers/v3-kit-case-export.mjs and committed in the
 // companion) through the built reader. The companion's v3_kit_cases.rs asserts the same table on the same files;
 // every expectation comes from the contract, never from running either reader.
-if (process.env.QV_M3_QUALIFY !== '1') {
-  test('M3 platform qualification is explicitly invoked', { skip: 'set QV_M3_QUALIFY=1 with the exact offline toolchain' }, () => {});
+const qualify = process.env.QV_M3_QUALIFY === '1';
+const recoveryOnly = process.env.QV_M3_ACK_UNQUALIFIED_RECOVERY === '1';
+if (qualify && recoveryOnly) throw new Error('choose qualification or acknowledged recovery');
+if (!qualify && !recoveryOnly) {
+  test('shared kit recovery is explicitly invoked', { skip: 'set QV_M3_QUALIFY=1 or QV_M3_ACK_UNQUALIFIED_RECOVERY=1' }, () => {});
 } else {
 const reader = process.env.QV_M3_READER;
 if (!reader) throw new Error('QV_M3_READER must name a freshly built offline reader');
@@ -24,7 +29,11 @@ const home = path.join(root, 'fresh-home'); fs.mkdirSync(home, { mode: 0o700 });
 const cases = path.join(root, 'cases');
 const cli = createReaderCli({ reader, cwd: root, home, coldPolicy: '' });
 let serial = 0;
-const config = (value) => { const p = path.join(root, `config-${(serial += 1)}.json`); fs.writeFileSync(p, canonical(value)); return p; };
+const config = (value) => {
+  const p = path.join(root, `config-${(serial += 1)}.json`);
+  fs.writeFileSync(p, canonical(recoveryOnly ? { ...value, acknowledgeUnqualifiedEnvironment: true } : value));
+  return p;
+};
 const secretsFor = (count) => Buffer.from(Array.from({ length: count }, () => SECRET).join('\n'));
 const entry = Buffer.alloc(4096, 0x5a);
 fs.mkdirSync(path.join(root, 'restore'), { mode: 0o700 });
@@ -44,7 +53,7 @@ const verify = (kit, capsules, keys, pin = kit.pin) => cli('verify', config({ ca
   keyBackup: keys.map((i) => kit.keys[i]), keyRef: keys.map((i) => kit.refs[i]) }), { secret: secretsFor(keys.length) });
 const recover = async (kit, name, capsules, keys, pin = kit.pin) => {
   const output = path.join(root, 'restore', name);
-  const run = await cli('recover', config({ capsules, intent: pin, keyBackup: keys.map((i) => kit.keys[i]),
+  const run = await cli('restore', config({ capsules, intent: pin, keyBackup: keys.map((i) => kit.keys[i]),
     keyRef: keys.map((i) => kit.refs[i]), output }), { secret: secretsFor(keys.length) });
   return { run, output };
 };
@@ -57,6 +66,91 @@ const restoredEntry = async (kit, name, capsules, keys) => {
 
 before(() => { fs.cpSync(shared, cases, { recursive: true }); });
 after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+const packaged = (args, { directory = reader, fd = 'ignore', env = {} } = {}) => {
+  const run = spawnSync(path.join(directory, 'qv'), args, {
+    cwd: root, detached: true, env: { HOME: home, ...env }, encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe', fd], timeout: 30_000,
+  });
+  assert.ifError(run.error);
+  assert.ok(!run.stderr.includes(SECRET) && !run.stderr.includes('input hidden'));
+  assert.equal(run.stdout.trim().split('\n').length, 1);
+  return { code: run.status, result: JSON.parse(run.stdout) };
+};
+
+test('the launcher closes its command grammar and reports its independently hashed manifest', () => {
+  const help = packaged(['--help']);
+  assert.equal(help.code, 0);
+  assert.equal(help.result.custodyDefault, 'owner-key');
+  assert.deepEqual(Object.keys(help.result.requiredFields.create), ['owner-key', 'distinct-custodian', 'transparent']);
+  for (const args of [[], ['recover', '/config'], ['create-transparent', '/config'], ['keygen', '/config'],
+    ['verify', '--custody', 'transparent', '/config'], ['create', '--custody', 'public', '/config'],
+    ['create', '--custody', 'owner-key', '--custody', 'transparent', '/config'], ['create', 'relative'],
+    ['restore', '/one', '/two'], ['version', '/config'], ['version', '--unknown']]) {
+    const invalid = packaged(args);
+    assert.deepEqual([invalid.code, invalid.result.error], [1, 'invalid-configuration'], args.join(' '));
+  }
+  const version = packaged(['version'], { env: { NODE_OPTIONS: '--invalid-qv-test-option', OPENSSL_CONF: '/missing',
+    QV_SECRET_SOURCE: 'untrusted', PATH: '/missing' } });
+  assert.equal(version.code, 0);
+  const sha3 = createHash('sha3-512').update(fs.readFileSync(path.join(reader, 'reader-manifest.json'))).digest('hex');
+  assert.deepEqual([version.result.version, version.result.readerManifestSha3_512, version.result.productionEligible,
+    version.result.releaseEligible, version.result.conformingBytesEnabled], [
+    JSON.parse(fs.readFileSync(path.join(repository, 'package.json'))).version, sha3, false, false, false,
+  ]);
+  assert.deepEqual([version.result.node, version.result.openssl, version.result.platform, version.result.arch],
+    [process.version, process.versions.openssl, process.platform, process.arch]);
+  assert.match(version.result.osBuild, /^[0-9A-Za-z]+$/u);
+  const directory = path.join(root, 'tamper-copy');
+  fs.cpSync(reader, directory, { recursive: true });
+  const guide = path.join(directory, 'RECOVERY.md'), original = fs.readFileSync(guide);
+  fs.appendFileSync(guide, '\nchanged\n');
+  const changed = packaged(['version'], { directory });
+  assert.deepEqual([changed.code, changed.result.error, changed.result.component], [1, 'unsupported-environment', 'reader-manifest']);
+  fs.writeFileSync(guide, original);
+  assert.equal(packaged(['version'], { directory }).result.readerManifestSha3_512, sha3);
+});
+
+const ownerInputs = () => ({ capsules: kits.owner.capsules.slice(0, 2), intent: kits.owner.pin,
+  keyBackup: kits.owner.keys, keyRef: kits.owner.refs });
+
+test('secret sources, config shape and predecessor inputs fail closed', async () => {
+  const inputs = ownerInputs();
+  const output = path.join(root, 'restore', 'never-published');
+  const restore = config({ ...inputs, output });
+  const file = path.join(root, 'ordinary-file');
+  fs.writeFileSync(file, SECRET + '\n', { mode: 0o600 });
+  const fd = fs.openSync(file, 'r');
+  try {
+    for (const secretFd of [fd, 'ignore']) {
+      const refused = packaged(['restore', restore], { fd: secretFd });
+      assert.deepEqual([refused.code, refused.result.error], [1, 'secret-input-invalid']);
+    }
+    assert.equal(fs.existsSync(output), false);
+  } finally { fs.closeSync(fd); }
+  for (const invalid of [{ ...inputs, passphrase: 'forbidden' }, { ...inputs, keyRef: [] },
+    { ...inputs, keyBackup: Array(4).fill(file), keyRef: Array(4).fill(file) }]) {
+    const refused = packaged(['verify', config(invalid)]);
+    assert.deepEqual([refused.code, refused.result.error], [1, 'invalid-configuration']);
+  }
+  const old = path.join(root, 'old.qcont');
+  fs.writeFileSync(old, Buffer.from('QVqcont-7'));
+  const outer = packaged(['inspect', config({ artifacts: [old] })]);
+  assert.deepEqual([outer.code, outer.result.artifacts[0].kind], [0, 'unsupported']);
+  const obsolete = await cli('restore', config({ capsules: [old, old], keyBackup: [], keyRef: [],
+    intent: kits.transparent.pin, output }));
+  assert.equal(obsolete.code, 1);
+  assert.deepEqual(obsolete.result.inputs, ['unsupported', 'unsupported']);
+  assert.equal(fs.existsSync(output), false);
+});
+
+test('controlling terminal suppresses echo and restores it after success, refusal and signals',
+  { skip: process.env.QV_M3_TTY !== '1' && 'set QV_M3_TTY=1 with a usable PTY' }, () => {
+    const run = spawnSync('/usr/bin/python3', [path.join(repository, 'tests/helpers/v3-terminal-input.py'),
+      path.join(reader, 'qv'), 'verify', config(ownerInputs())], { encoding: 'utf8', timeout: 90_000 });
+    assert.ifError(run.error);
+    assert.equal(run.status, 0, run.stderr);
+  });
 
 test('the shared files are the documented kits', () => {
   assert.deepEqual(fs.readFileSync(file('entry.bin')), entry);
@@ -140,9 +234,22 @@ test('the pin of another kit is unanchored for every case', async () => {
     assert.equal(drill.code, 1, name);
     assert.deepEqual([drill.result.error, drill.result.inputs], ['unanchored', ['opened', 'opened']], name);
   }
-  const { run, output } = await recover(kits.owner, 'wrong-pin', [kits.owner.capsules[0], kits.owner.capsules[1]], [0], kits.custodian.pin);
-  assert.equal(run.code, 1); assert.equal(run.result.error, 'unanchored');
-  assert.equal(fs.existsSync(output), false);
+  const dir = fs.mkdtempSync(path.join(root, 'restore', 'wrong-pin-'));
+  const occupied = path.join(dir, 'occupied');
+  const sentinel = Buffer.from('keep the existing output');
+  fs.writeFileSync(occupied, sentinel, { flag: 'wx' });
+  // A stage created and removed during refusal would still update the directory.
+  fs.utimesSync(dir, 1_600_000_000, 1_600_000_000);
+  const directoryMtime = fs.statSync(dir, { bigint: true }).mtimeNs;
+  for (const name of ['absent', 'occupied']) {
+    const target = path.relative(path.join(root, 'restore'), path.join(dir, name));
+    const { run } = await recover(kits.owner, target, kits.owner.capsules.slice(0, 2), [0], kits.custodian.pin);
+    assert.equal(run.code, 1);
+    assert.equal(run.result.error, 'unanchored');
+    assert.deepEqual(fs.readdirSync(dir), ['occupied']);
+    assert.equal(fs.statSync(dir, { bigint: true }).mtimeNs, directoryMtime);
+    assert.deepEqual(fs.readFileSync(occupied), sentinel);
+  }
 });
 
 }

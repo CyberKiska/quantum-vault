@@ -122,10 +122,10 @@ function parseHeader(bytes, {
 function snapshotChunks(bytes) {
   const chunks = [];
   for (let offset = 0; offset < bytes.byteLength; offset += V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES) {
-    chunks.push(bytes.slice(
+    chunks.push(Uint8Array.from(bytes.subarray(
       offset,
       Math.min(bytes.byteLength, offset + V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES),
-    ));
+    )));
   }
   return chunks;
 }

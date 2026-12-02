@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile as execFileCallback } from 'node:child_process';
 import test from 'node:test';
-import { chmod, mkdtemp, mkdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -16,11 +16,13 @@ import {
   V3_GROUNDWORK_BASELINE_MAX_FILE_BYTES,
   buildV3GroundworkBaselineRecord,
   buildV3GroundworkProtectedTree,
+  buildV3ReviewProtectedTree,
   compareV3ProtectedTrees,
   serializeV3GroundworkBaselineRecord,
   verifyV3GroundworkBaselineAgainstCurrent,
   verifyV3GroundworkBaselineRecord,
 } from '../../scripts/lib/v3-groundwork-baseline.mjs';
+
 import {
   V3_GROUNDWORK_PROTECTED_PATHS,
   V3_M1_IMPLEMENTATION_ROOTS,
@@ -30,6 +32,27 @@ import {
 
 const EMPTY_SHA3_512 = 'a69f73cca23a9ac5c8b567dc185a756e97c982164fe25859e0d1dcc1475c80a615b2123af1f5f94c11e3e9402c3ac558f500199d95b6d3e301758586281dcd26';
 const execFile = promisify(execFileCallback);
+
+test('only the exploratory inventory records missing cutover roots', async (t) => {
+  const rootDir = await mkdtemp(join(tmpdir(), 'qv-protected-removals-'));
+  t.after(() => rm(rootDir, { recursive: true, force: true }));
+  const paths = ['bin', 'index.html', 'package.json', 'public', 'style.css'];
+  await writeFile(join(rootDir, 'package.json'), '{}');
+  const options = { rootDir, paths };
+  const inventory = await buildV3ReviewProtectedTree(options, 'm1-exploratory');
+  assert.deepEqual(inventory.removed, ['bin', 'index.html', 'public', 'style.css']);
+  assert.deepEqual(inventory.files.map(file => file.path), ['package.json']);
+  await assert.rejects(buildV3GroundworkProtectedTree(options), { code: 'ENOENT' });
+  for (const phase of ['g0-groundwork', 'g0-review', 'm1-implementation']) {
+    await assert.rejects(buildV3ReviewProtectedTree(options, phase), { code: 'ENOENT' });
+  }
+  await assert.rejects(buildV3ReviewProtectedTree({ rootDir, paths: ['src'] }, 'm1-exploratory'), { code: 'ENOENT' });
+  await assert.rejects(buildV3ReviewProtectedTree({
+    ...options, testing: { beforeFinalRevalidation: () => writeFile(join(rootDir, 'style.css'), '') },
+  }, 'm1-exploratory'), /reappeared/);
+  await symlink('missing', join(rootDir, 'bin'));
+  await assert.rejects(buildV3ReviewProtectedTree(options, 'm1-exploratory'), /symbolic link/);
+});
 
 async function fixtureRoot() {
   const root = await mkdtemp(join(tmpdir(), 'qv-v3-baseline-'));

@@ -5,6 +5,7 @@ import {
   V3M2Error,
 } from '../../src/core/crypto/v3/m2/common.js';
 import {
+  createExploratoryV3QvspStreamCollector,
   readExploratoryV3Qvsp,
   writeExploratoryV3Qvsp,
 } from '../../src/core/crypto/v3/m2/qvsp.js';
@@ -52,6 +53,19 @@ test('QVSP participant bindings survive a defensive round trip', () => {
   participantSetReferenceDigest.fill(0);
   assert.equal(parsed.participantBinding.participantId[0], 0x32);
   assert.equal(parsed.participantBinding.participantSetReferenceDigest[0], 0x64);
+  const wire = Buffer.from(written.bytes);
+  const collector = createExploratoryV3QvspStreamCollector({ totalBytes: wire.length });
+  collector.push(wire);
+  const collected = collector.finish();
+  const buffered = readExploratoryV3Qvsp({ bytes: wire });
+  for (const result of [parsed, collected, buffered]) {
+    assert.equal(result.innerCapsuleBytes[0], 0xa5);
+    result.dispose();
+    assert.ok(result.innerCapsuleBytes.every((byte) => byte === 0));
+  }
+  assert.deepEqual(wire, Buffer.from(written.bytes));
+  written.dispose();
+  assert.ok(written.bytes.every((byte) => byte === 0));
 });
 
 test('QVSP negatives pin first failure and release no inner bytes', () => {

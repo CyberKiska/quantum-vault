@@ -11,7 +11,10 @@ import {
 } from '../../src/core/crypto/v3/m2/qvcl.js';
 import { V3_M2_ERROR_CODES, V3M2Error } from '../../src/core/crypto/v3/m2/common.js';
 import {
+  disposeExploratoryV3VerifiedQvic,
+  isExploratoryV3VerifiedQvic,
   readExploratoryV3Qvic,
+  verifyExploratoryV3Qvic,
   writeExploratoryV3Qvic,
 } from '../../src/core/crypto/v3/m2/qvic.js';
 import {
@@ -50,6 +53,13 @@ test('personal QVCL and QVIC writers reparse, recompute, and reproduce exact byt
   });
   assert.equal(rewrittenCapsule.selfChecked, true);
   assert.deepEqual(rewrittenCapsule.bytes, fixture.capsules[0]);
+  rewrittenCapsule.dispose();
+  assert.ok(rewrittenCapsule.bytes.every((byte) => byte === 0));
+  assert.equal(isExploratoryV3VerifiedQvic(rewrittenCapsule.verified), false);
+  const callerBytes = Buffer.from(fixture.capsules[0]);
+  const verifiedCapsule = await verifyExploratoryV3Qvic({ bytes: callerBytes, digestProvider: fixture.digestProvider });
+  disposeExploratoryV3VerifiedQvic({ verifiedCapsule });
+  assert.deepEqual(callerBytes, Buffer.from(fixture.capsules[0]));
 });
 
 test('transparent carrier and personal archive package creation self-check every capsule', async () => {

@@ -7,7 +7,7 @@ import { runV3ReviewDispositionCheck, runV3ReviewProgressCheck } from './verify-
 import {
   V3_GROUNDWORK_BASELINE_MAX_RECORD_BYTES,
   V3_GROUNDWORK_BASELINE_PROFILE,
-  buildV3GroundworkProtectedTree,
+  buildV3ReviewProtectedTree,
   verifyV3GroundworkBaselineAgainstCurrent,
   verifyV3GroundworkBaselineRecord,
 } from './lib/v3-groundwork-baseline.mjs';
@@ -183,10 +183,11 @@ export async function runV3ReviewStateCheck({ rootDir } = {}) {
     record: initialBaseline.record,
     rootDir: resolvedRoot,
   });
-  const currentGroundworkManifest = await buildV3GroundworkProtectedTree({
+  const liveTree = () => buildV3ReviewProtectedTree({
     rootDir: resolvedRoot,
     paths: [...V3_GROUNDWORK_PROTECTED_PATHS],
-  });
+  }, phaseRecord.phase);
+  const currentGroundworkManifest = await liveTree();
   const detectedImplementationRoots = await detectV3M1ImplementationRoots(resolvedRoot);
   const phase = evaluateV3ReviewPhase({
     currentGroundworkManifest,
@@ -227,10 +228,7 @@ export async function runV3ReviewStateCheck({ rootDir } = {}) {
       rootDir: resolvedRoot,
       reference: phaseRecord.groundworkBaselineRef,
     }),
-    buildV3GroundworkProtectedTree({
-      rootDir: resolvedRoot,
-      paths: [...V3_GROUNDWORK_PROTECTED_PATHS],
-    }),
+    liveTree(),
     baselineSourceVerifier({
       record: initialBaseline.record,
       rootDir: resolvedRoot,
@@ -238,6 +236,8 @@ export async function runV3ReviewStateCheck({ rootDir } = {}) {
   ]);
   assert(Buffer.from(finalPhase.bytes).equals(Buffer.from(initialPhase.bytes)), 'review phase control changed during review-state verification');
   assert(Buffer.from(finalBaseline.bytes).equals(Buffer.from(initialBaseline.bytes)), 'groundwork baseline record changed during review-state verification');
+  assert(JSON.stringify(finalGroundworkManifest.removed) === JSON.stringify(currentGroundworkManifest.removed),
+    'removed protected roots changed during review-state verification');
   assert(finalSource.currentGitCommit === initialSource.currentGitCommit
     && finalSource.currentGitTree === initialSource.currentGitTree,
   'Git HEAD or tree changed during review-state verification');
@@ -250,7 +250,7 @@ export async function runV3ReviewStateCheck({ rootDir } = {}) {
     groundworkBaselineRecord: finalBaseline.record,
     phaseRecord: finalPhase.record,
   });
-  return phase;
+  return { ...phase, removedProtectedRoots: finalGroundworkManifest.removed ?? [] };
 }
 
 async function main() {
@@ -263,6 +263,7 @@ async function main() {
         ? 'exploratory disabled-state contract required'
         : 'blocked groundwork snapshot required';
   console.log(`V3 review state: VALID (${report.phase}; ${predicate}; ${report.detectedImplementationRoots.length} M1 roots present)`);
+  if (report.removedProtectedRoots.length) console.log(`Removed exploratory roots: ${report.removedProtectedRoots.join(', ')}`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

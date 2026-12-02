@@ -5,6 +5,10 @@ import { readJsonStrict } from './lib/strict-json.mjs';
 
 const REGISTRY_PATH = 'docs/schema/v3/registry/digest-boundaries.json';
 const REGISTRY_FORMAT = 'quantum-vault-v3-digest-boundary-registry/v1';
+const RETIRED_DIGEST_PATHS = [
+  'scripts/build.mjs', 'scripts/verify-build.mjs',
+  'src/core/crypto/auth/opentimestamps.js', 'src/core/crypto/auth/stellar-sig.js',
+];
 const EXPECTED_CLASS_STATUS = Object.freeze({
   'evidence-renewal-digest': 'reserved-disabled',
   'external-ots-sha256': 'verification-only',
@@ -257,6 +261,11 @@ function discoverSourceSurfaces(path, source, registry, surfaces, creationPath) 
 }
 
 export async function runV3DigestBoundaryCheck({ root = process.cwd() } = {}) {
+  for (const path of RETIRED_DIGEST_PATHS) {
+    try { await lstat(resolve(root, path)); }
+    catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+    throw new Error(`retired digest surface is present: ${path}`);
+  }
   const registry = validateV3DigestBoundaryRegistry(await readJsonStrict(
     containedPath(root, REGISTRY_PATH),
     { maxBytes: 1024 * 1024 },

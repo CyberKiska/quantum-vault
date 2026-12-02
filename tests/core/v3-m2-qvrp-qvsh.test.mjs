@@ -92,6 +92,12 @@ test('QVRP writes and reads one empty and two ordered entries with exact identit
     assert.equal(read.status, 'exploratory-disabled');
     assert.equal(read.conformingBytesEnabled, false);
     assert.equal(read.plaintextReleaseEnabled, false);
+    for (const result of [read, written]) {
+      result.dispose();
+      assert.ok(result.bytes.every((byte) => byte === 0));
+      assert.ok(result.manifestBytes.every((byte) => byte === 0));
+      assert.ok(result.entries.every((entry) => entry.every((byte) => byte === 0)));
+    }
   }
 });
 

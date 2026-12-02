@@ -38,6 +38,17 @@ test('ML-KEM seed, raw key, SPKI, expanded key, reference, and PCT KAT agree', a
   assert.match(report.publicKeyReference, /^[0-9a-f]{128}$/);
 });
 
+test('the key profile and provider operations agree on the seed-only private boundary', async () => {
+  const { profile } = await inputs();
+  const { operations } = JSON.parse(await readFile('docs/schema/v3/registry/provider-operations.json', 'utf8'));
+  const expand = operations.find(({ id }) => id === 'ml-kem-1024-seed-expand').semanticContract;
+  const decapsulate = operations.find(({ id }) => id === 'ml-kem-1024-decapsulate').semanticContract;
+  assert.equal(profile.normalization.privateKeyInput, expand.input);
+  assert.equal(profile.normalization.privateKeyInput, decapsulate.privateKeyInput);
+  assert.equal(profile.normalization.seedExpansionOutput, expand.outputAtomicity);
+  assert.equal(profile.normalization.decapsulationKey, expand.decapsulationKey);
+});
+
 test('strict DER profiles reject wrong OID, present parameters, choice changes, length drift, and trailing bytes', async () => {
   const { kat } = await inputs();
   const seedWrapper = Buffer.from(kat.expected.seedWrapperHex, 'hex');

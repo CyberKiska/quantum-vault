@@ -1105,7 +1105,7 @@ export async function createExploratoryV3Qvcs({
       if (signal?.aborted) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
       failV3M2(V3_M2_ERROR_CODES.PROVIDER_FAILURE);
     }
-    await verifyExploratoryV3Qvic({
+    const checkedInner = await verifyExploratoryV3Qvic({
       bytes: innerCapsuleBytes,
       carrierKind: 'qvcs',
       digestProvider,
@@ -1116,6 +1116,7 @@ export async function createExploratoryV3Qvcs({
       },
       signal,
     });
+    disposeExploratoryV3VerifiedQvic({ verifiedCapsule: checkedInner });
     const qvsp = writeExploratoryV3Qvsp({
       innerCapsuleBytes,
       participantBindingKind,
@@ -1124,7 +1125,7 @@ export async function createExploratoryV3Qvcs({
       recipientPublicKeyReferenceDigest: fromHex(publicReference.digestValue),
       signal,
     });
-    plaintext = qvsp.bytes;
+    try { plaintext = qvsp.bytes; } finally { qvsp.dispose(); }
     bump(testOnlyWorkCounter, 'randomBytesCalls');
     carrierSalt = await operations.randomBytes({ bytes: 32, signal });
     checkV3M2Cancellation(signal);
@@ -1270,6 +1271,7 @@ export async function createExploratoryV3Qvcs({
         }
       }
       for (const chunk of retained) chunk.fill(0);
+      selfCheckQvsp?.dispose();
       wipe(selfCheckInner);
       if (cleanupError) throw cleanupError;
     }
@@ -1481,6 +1483,7 @@ export async function openExploratoryV3Qvcs({
       verifiedCapsule,
     });
   } finally {
+    qvsp?.dispose();
     if (recoveryBatch === null) {
       for (const candidate of snapshots) candidate.privateKeyDer.fill(0);
       for (const candidate of normalized) candidate.seed.fill(0);
