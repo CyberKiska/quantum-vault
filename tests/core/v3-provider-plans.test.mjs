@@ -15,6 +15,7 @@ import {
   V3_NODE_API_PUBLIC_TEST_OPERATION_IDS,
   buildNodeV3ApiPublicTestPlan,
   buildNodeV3ExploratoryPlan,
+  buildNodeV3SymmetricExploratoryPlan,
   runNodeV3ApiPublicSelfTest,
   runNodeV3ExploratoryPublicSelfTest,
 } from '../../src/core/crypto/v3/providers/node-v3-plan.js';
@@ -54,6 +55,35 @@ test('complete Node V3 plan resolves only on the exact runtime with seed expansi
     assert.equal(report.status, 'unsupported');
     assert.equal(report.results.length, 0);
   }
+});
+
+test('symmetric Node plan resolves and tests without any lattice API', async (t) => {
+  if (process.version !== 'v26.13.0') return t.skip('exact Node v26.13.0 required');
+  let asymmetricTouches = 0;
+  const cryptoModule = new Proxy({ createHash: nodeCrypto.createHash }, {
+    get(target, name) {
+      if (['encapsulate', 'decapsulate', 'createPrivateKey', 'createPublicKey', 'sign', 'verify'].includes(name)) {
+        asymmetricTouches += 1;
+        throw new Error('asymmetric API disabled');
+      }
+      return target[name];
+    },
+  });
+  const resolved = await buildNodeV3SymmetricExploratoryPlan({
+    cryptoModule,
+    runtimeCrypto: nodeCrypto.webcrypto,
+  });
+  assert.equal(asymmetricTouches, 0);
+  assert.equal(resolved.plan.status, 'resolved-disabled');
+  assert.equal(resolved.plan.assignments.length, 9);
+  assert.equal(resolved.capabilityObservations.flatMap((observation) => observation.operationResults)
+    .some(({ operationId }) => operationId.startsWith('ml-kem-') || operationId.includes('dsa')), false);
+  const report = await executeExploratoryProviderPublicTestPlan({
+    adapters: resolved.adapters,
+    plan: resolved.plan,
+  });
+  assert.equal(report.status, 'passed-nonqualifying');
+  assert.equal(report.results.length, 9);
 });
 
 test('exact Node API KAT lane includes deterministic seed expansion without enablement', async (t) => {

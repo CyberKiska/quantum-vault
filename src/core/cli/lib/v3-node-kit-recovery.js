@@ -97,6 +97,10 @@ export async function recoverExploratoryV3Kit({ provider, candidates, capsules, 
     report.inputs = statuses;
     if (inputs.length === 0) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
   }
+  if (provider.profile !== (transparent ? 'transparent' : 'sealed')) {
+    if (excludeUnopened) positions.forEach((position) => { statuses[position] = 'locked-or-corrupt'; });
+    failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
+  }
   const transactionalSpoolOperations = createExploratoryV3KitMemorySpool(provider);
   const recoveryProviderPlan = createExploratoryV3RecoveryProviderPlan({ carrierKind: transparent ? 'qvct' : 'qvcs',
     carrierOperations, payloadOperations: provider.payloadOperations,

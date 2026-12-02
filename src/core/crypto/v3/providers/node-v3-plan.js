@@ -2,6 +2,7 @@ import { createNodeNativeExploratoryAdapter } from './node-native.js';
 import { createNodeWebCryptoExploratoryAdapter } from './node-webcrypto.js';
 import {
   V3_EXPLORATORY_REQUIRED_OPERATION_IDS,
+  V3_EXPLORATORY_SYMMETRIC_OPERATION_IDS,
   buildExploratoryV3ProviderPlan,
 } from './plan-builder.js';
 import { executeExploratoryProviderPublicTestPlan } from './public-test-plan.js';
@@ -25,6 +26,20 @@ export async function buildNodeV3ExploratoryPlan({
 } = {}) {
   return buildExploratoryV3ProviderPlan({
     adapters: nodeAdapters({ cryptoModule, runtimeCrypto, runtimeVersion }),
+    signal,
+  });
+}
+
+export async function buildNodeV3SymmetricExploratoryPlan({
+  cryptoModule,
+  runtimeCrypto,
+  runtimeVersion = globalThis.process?.version,
+  signal,
+} = {}) {
+  return buildExploratoryV3ProviderPlan({
+    adapters: nodeAdapters({ cryptoModule, runtimeCrypto, runtimeVersion }),
+    requiredOperationIds: V3_EXPLORATORY_SYMMETRIC_OPERATION_IDS,
+    probeOnlyRequiredOperations: true,
     signal,
   });
 }

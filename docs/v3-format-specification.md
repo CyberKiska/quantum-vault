@@ -3526,6 +3526,22 @@ Recovery always requires an independently retained pin and a compatible reader. 
 
 Transparent recovery uses Shamir sharing, AES-256-GCM, AES-256 key wrap, KMAC256 and SHA3-512. Sealing adds ML-KEM-1024 around individual capsules. A failure that allows decryption of those carriers exposes each affected inner capsule, including its share, fragment and closure. The personal profile still requires enough distinct shares to reconstruct the recovery secret and enough fragments to rebuild the encrypted payload. This assumes that the other primitives and their composition continue to hold. The independent pin authenticates the expected cohort subject to its provenance, preservation and the collision resistance of SHA3-512. The personal profile has no signature-based origin claim.
 
+### 8.1 Proposed lattice-independent Deep Archive
+
+The [Deep Archive ADR](adr/2026-12-01-lattice-failure-readiness.md) proposes a separate, **proposed-disabled** profile for symmetric-only confidentiality and recovery under the stress-test assumption that lattice cryptography fails. This is not a registered wire suite, permission to create conforming archives, provider qualification, or a production security claim. Its proposed access graph has one threshold slot and no ML-KEM recipient slot, QVCS carrier, raw DEK escrow, password bypass, or fallback access path. A new archive uses a fresh independent random 256-bit DEK and a separate fresh independent random 256-bit recovery secret. AES-256-GCM protects the payload, KMAC256 derives purpose-bound keys and authenticates the complete slot set, and AES-256-KW wraps the DEK under the recovery-secret-derived KEK. All existing canonical parsing, context binding, staged authentication, cohort pinning, and resource limits still apply. This profile must run when every lattice provider is disabled; an unavailable lattice provider must not be preflighted or substituted.
+
+QVCT discloses its complete QVIC, including the QVSH share and QVFR fragment. **Any `t` distinct valid, authenticated QVCT shares disclose the recovery secret**, regardless of whether `k` fragments have been gathered. `max(t, k)` intact QVCT files suffice for recovery when the other kit inputs are available; `t` such shares can suffice if a complete QVPL is available separately. The proposed profile therefore requires a documented, tested separation of physical and administrative custody, including copies and backups: no one compromise domain may collect `t` shares, and the `k`-fragment boundary must also be accounted for. Neither the independent pin nor software authorization preserves confidentiality after an adversary has the threshold material. The pin, retained reader and exact format evidence remain necessary for anchored offline recovery.
+
+### 8.2 Authentication and algorithm lifecycle
+
+The proposed lattice-independent public-authentication profile uses pure, hedged FIPS 205 SLH-DSA-SHA2-256s at Category 5, with the native context fixed to the empty octet string, purpose bound into the canonical SignatureInput, typed signer identity and independently pinned trust policy. A nonempty native context requires a distinct reviewed suite. Its 64-byte public key and 29,792-byte signature require explicit encoding and resource ceilings. The candidate QSIG readers recognize this exact disabled suite under explicit length limits; authoritative selection, signing and authorization remain disabled. A 32-byte SHA-256 digest used as a pre-hash would not preserve Category 5 collision strength. Signature verification must report mathematical validity separately from algorithm eligibility, historical time evidence, signer trust and authorization for the exact action. A mathematically valid signature under an algorithm now deemed compromised may remain historical evidence, but it must not authorize creation, recipient acceptance, governance, migration or retirement. Neither a package-selected policy nor an old timestamp asserted by the package can restore that eligibility.
+
+The development-only SLH-DSA suite is specified in `docs/schema/v3/auth/experimental-signature-suites.json`. It is not part of the transition-pinned authoritative algorithm registry and is ineligible for authorization or production use.
+
+### 8.3 Migration and salvage
+
+Under the stress-test scenario, a slot rewrap retains the old DEK and payload bytes and therefore cannot remove a compromised confidentiality path. Migration must preserve the exact source and its evidence, authorize controlled historical decoding, then transactionally re-encrypt authenticated plaintext into a successor with fresh DEK, recovery secret, payload-domain/nonce material, shares, fragments, envelope, state identities and independently eligible signatures. An independent offline reader must verify complete successor recovery with lattice providers disabled before activation or source retirement. A successor continuity record binds the transition but does not inherit predecessor approvals. If the source's authorship was already uncertain, a new signature or timestamp attests only to the later observation and cannot recreate the missing historical provenance.
+
 ## 9. Vectors and how to use them
 
 The committed vectors make the statements above executable. An independent reader should be built against them in this order: the typed digest frames (21 vectors, parsed and closed by the checker), the mathematics vectors (every Shamir and Reed-Solomon subset), the structural readers for each carrier, the sealed-carrier context vectors, the inner-capsule joins, the recovery pipeline and the sealed recovery corpus, and finally a kit-level restore with the key backup. A reader is conforming only to the extent that its bytes and its rejection classes equal the vectors'; passing them is evidence about the reader, not proof of the construction.
@@ -3558,6 +3574,11 @@ The committed vectors make the statements above executable. An independent reade
   - `format`: `quantum-vault-v3-qsig-vector/v1`
   - `path`: `docs/schema/corpus/v3/vectors/qsig/ml-dsa-87-node-24.20.0.json`
   - `sha3_512`: `e0a60330f853803e3518bbe4b60280116db5a928c11d3ceda10d99e240070deee3d2672ec1b93dae26226a11abc315f89ff5d2ad9aabc2143abc113b9b54dbab`
+  - `status`: `proposed-disabled-public-verification-vector`
+- `qsigSlhDsaCorpus`
+  - `format`: `quantum-vault-v3-qsig-vector/v1`
+  - `path`: `docs/schema/corpus/v3/vectors/qsig/slh-dsa-sha2-256s-noble-0.7.0.json`
+  - `sha3_512`: `ebd2e3a985f45e1374df1aad8f684bd4adb47a564b8f773672af03b3198610e4ed126ff27e24d88a2dd8b0437efb8a582507974c44031c8a2226e15b73883f17`
   - `status`: `proposed-disabled-public-verification-vector`
 - `formatDecoderCorpus`
   - `format`: `quantum-vault-v3-format-decoder-corpus/v1`

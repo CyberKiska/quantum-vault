@@ -31,7 +31,7 @@ const refKey = (r) => `${r.objectType}\0${r.digestAlgorithm}\0${r.digestValue}`;
 // owner-key mode; distinctness is the caller's custody policy). `selfCheckRecipient`, when given, also seals every
 // inner capsule to that throwaway key, for a recovery check that needs no custodian key; those carriers are never
 // delivered. `disclosure: 'transparent'` is the explicit second choice: the state commits the transparent audit
-// profile, each capsule is a public QVCT carrier of its inner capsule, and no key exists.
+// profile, each capsule is a public QVCT carrier of its inner capsule, and no recipient opening key exists.
 export const V3_INITIAL_CREATION_GEOMETRY = Object.freeze({ capsules: 3, threshold: 2, recoveryCount: 2 });
 const GEOMETRY = V3_INITIAL_CREATION_GEOMETRY;
 

@@ -12,6 +12,7 @@ if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
   test('lane sizes need the exact Node 26.13.0 / OpenSSL 3.5.9 provider', { skip: 'unqualified runtime' }, () => {});
 } else {
 const provider = await createExploratoryV3NodeRecoveryProvider();
+const transparentProvider = await createExploratoryV3NodeRecoveryProvider({ profile: 'transparent' });
 const entry = (length) => Uint8Array.from({ length }, (_, i) => (i * 131 + (i >> 8) * 7 + 3) & 0xff);
 // The longest private metadata the path profile permits: eight 127-byte segments and a 127-byte media type.
 const longest = { logicalName: Array.from({ length: 8 }, () => 'a'.repeat(127)).join('/'), mediaType: `a/${'b'.repeat(125)}` };
@@ -20,15 +21,16 @@ const sinkFor = (bytes) => createExploratoryV3SelfCheckPublication(bytes);
 test('the cap is creatable and recoverable with the longest metadata, in both disclosure modes, within the capsule bound', async () => {
   assert.equal(V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES, 2_000_000);
   const source = entry(V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES);
-  const recover = async (archive, candidates) => {
+  const recover = async (archive, candidates, recoveryProvider = provider) => {
     const sink = sinkFor(source);
-    await recoverExploratoryV3Kit({ provider, candidates, capsules: archive.capsules.slice(1), recoveryIntent: { expectedCohortRef: archive.expectedCohortRef },
+    await recoverExploratoryV3Kit({ provider: recoveryProvider, candidates, capsules: archive.capsules.slice(1), recoveryIntent: { expectedCohortRef: archive.expectedCohortRef },
       publication: sink.operations, excludeUnopened: true });
     assert.equal(sink.complete, true);
   };
-  const transparent = await prepareExploratoryV3Archive({ sourceBytes: source, provider, disclosure: 'transparent', privateMetadata: longest });
+  const transparent = await prepareExploratoryV3Archive({ sourceBytes: source, provider: transparentProvider,
+    disclosure: 'transparent', privateMetadata: longest });
   assert.ok(transparent.capsules.every((c) => c.length <= V3_KIT_CAPSULE_MAXIMUM_BYTES));
-  await recover(transparent, []);
+  await recover(transparent, [], transparentProvider);
   await withExploratoryV3EphemeralRecipientKey({ provider, consume: async (candidates, recipient) => {
     const sealed = await prepareExploratoryV3Archive({ sourceBytes: source, provider, privateMetadata: longest, recipients: [recipient, recipient, recipient] });
     // The bound is the sealed size in the 1 MiB padding class, and the cap leaves that class unchanged for any metadata.
@@ -39,7 +41,8 @@ test('the cap is creatable and recoverable with the longest metadata, in both di
 
 test('one byte over the cap is refused before anything is sealed', async () => {
   const over = entry(V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES + 1);
-  await assert.rejects(prepareExploratoryV3Archive({ sourceBytes: over, provider, disclosure: 'transparent' }), /creation entry cap exceeded/u);
+  await assert.rejects(prepareExploratoryV3Archive({ sourceBytes: over, provider: transparentProvider,
+    disclosure: 'transparent' }), /creation entry cap exceeded/u);
   await withExploratoryV3EphemeralRecipientKey({ provider, consume: async (candidates, recipient) => {
     await assert.rejects(prepareExploratoryV3Archive({ sourceBytes: over, provider, recipients: [recipient, recipient, recipient] }), /creation entry cap exceeded/u);
   } });

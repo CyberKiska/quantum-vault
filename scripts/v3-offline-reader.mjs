@@ -59,6 +59,9 @@ function invocation(args) {
     return { command: 'help' };
   }
   if (args.length === 1 && ['version', 'probe'].includes(verb)) return { command: verb };
+  if (args.length === 3 && verb === 'probe' && option === '--profile' && mode === 'transparent') {
+    return { command: 'probe', profile: 'transparent' };
+  }
   if (!verbs.includes(verb)) throw new Error();
   if (args.length === 2 && path.isAbsolute(option)) return { command: verb, configPath: option };
   if (verb === 'create' && args.length === 4 && option === '--custody' && Object.hasOwn(custodyModes, mode)
@@ -70,19 +73,17 @@ const complete = (o) => o.visibility === 'committed' && o.pathConfirmed
 let passphrase, passphrases = [], publication, capsuleStatus, environment;
 const keyContainers = [];
 async function run() {
-  const { command, configPath } = await stage('invalid-configuration', {}, () => invocation(process.argv.slice(2)));
+  const { command, configPath, profile } = await stage('invalid-configuration', {}, () => invocation(process.argv.slice(2)));
   if (command === 'help') {
     console.log(JSON.stringify({ ...DISABLED, commands: [...verbs, 'version', 'probe'], usage: [
       'qv provision-key|inspect|verify|restore|rotate /absolute/config.json',
       'qv create [--custody owner-key|distinct-custodian|transparent] /absolute/config.json',
-      'qv version', 'qv probe',
+      'qv version', 'qv probe [--profile transparent]',
     ], requiredFields: Object.fromEntries(verbs.map((verb) => [verb, verb === 'create'
       ? Object.fromEntries(Object.entries(custodyModes).map(([mode, id]) => [mode, FIELDS[id]])) : FIELDS[verb]])),
     custodyDefault: 'owner-key', secretInput: 'pipe on fd 3 or a hidden prompt on the controlling terminal' }));
     return;
   }
-  const provider = command === 'version' ? null : await stage('unsupported-environment', { component: 'runtime' },
-    () => createExploratoryV3NodeRecoveryProvider({ signal }));
   const adapter = await stage('unsupported-environment', { component: 'file-adapter' }, () => {
     const loaded = loadExploratoryV3PosixAdapter(path.join(root, 'v3-posix.node'));
     environment = exploratoryV3AdapterEnvironment(loaded);
@@ -104,6 +105,8 @@ async function run() {
     error: 'unsupported-environment', component: 'os-build', osBuild: adapter.osBuild } }); };
   if (environment === 'unqualified' && !['inspect', 'restore', 'verify'].includes(command)) refuseBuild();
   if (command === 'probe') {
+    await stage('unsupported-environment', { component: 'runtime' },
+      () => createExploratoryV3NodeRecoveryProvider({ profile, signal }));
     console.log('qv-exploratory-offline-reader-ready');
   } else {
     const config = await stage('invalid-configuration', {}, () => {
@@ -146,6 +149,11 @@ async function run() {
       }
       return value;
     });
+    const transparent = command === 'create-transparent'
+      || (['restore', 'verify'].includes(command)
+        && Array.isArray(config.keyBackup) && config.keyBackup.length === 0);
+    const provider = command === 'inspect' ? null : await stage('unsupported-environment', { component: 'runtime' },
+      () => createExploratoryV3NodeRecoveryProvider({ profile: transparent ? 'transparent' : 'sealed', signal }));
     if (environment === 'unqualified' && config.acknowledgeUnqualifiedEnvironment !== true) refuseBuild();
     const readInput = (filePath, name, maximum, parse = (bytes) => bytes) => stage('input-unusable', { input: name },
       () => parse(readExploratoryV3File({ adapter, filePath, maximum })));
@@ -223,13 +231,13 @@ async function run() {
         outputPath: config.output, signal }) };
       ok = result.rotated === true;
     } else if (command === 'create-transparent') {
-      // The explicit second choice: no key, no secret; custody of the capsule files is the only protection.
+      // No recipient opening key; custody of the public capsule files protects the recovery secret and DEK.
       const source = await input('source', V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES);
       try {
         result = await createExploratoryV3TransparentKit({ sourceBytes: source, provider, adapter, signal, privateMetadata,
           capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs,
           acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
-          preservedReader: await checkExploratoryV3PreservedReader(root) });
+          preservedReader: await checkExploratoryV3PreservedReader(root, { profile: 'transparent' }) });
       } finally { source.fill(0); }
       result = { ...result, environment };
       ok = result.kitComplete === true;

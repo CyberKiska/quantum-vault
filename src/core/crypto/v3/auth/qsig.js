@@ -7,19 +7,44 @@ import {
   deriveExploratoryV3MlDsa87PublicKeyReference,
   validateExploratoryV3MlDsa87RawPublicKey,
 } from './ml-dsa-87-key.js';
+import {
+  V3_SLH_DSA_SHA2_256S_PUBLIC_KEY_BYTES,
+  V3_SLH_DSA_SHA2_256S_SIGNATURE_SUITE_ID,
+  deriveExploratoryV3SlhDsaSha2_256sPublicKeyReference,
+  validateExploratoryV3SlhDsaSha2_256sRawPublicKey,
+} from './slh-dsa-sha2-256s-key.js';
 
 export const V3_QSIG_MAGIC = Object.freeze([0x51, 0x56, 0x53, 0x47]); // QVSG
 export const V3_QSIG_WRAPPER_VERSION = 1;
 export const V3_QSIG_FORMAT_GENERATION = 3;
 export const V3_QSIG_SUITE_CODE_ML_DSA_87_PURE = 1;
+export const V3_QSIG_SUITE_CODE_SLH_DSA_SHA2_256S_PURE = 2;
 export const V3_QSIG_HEADER_BYTES = 24;
 export const V3_QSIG_SIGNATURE_INPUT_MAXIMUM_BYTES = 16_384;
 export const V3_QSIG_ML_DSA_87_SIGNATURE_BYTES = 4_627;
+export const V3_QSIG_SLH_DSA_SHA2_256S_SIGNATURE_BYTES = 29_792;
 export const V3_QSIG_MAXIMUM_BYTES = V3_QSIG_HEADER_BYTES
   + V3_QSIG_SIGNATURE_INPUT_MAXIMUM_BYTES
-  + V3_QSIG_ML_DSA_87_SIGNATURE_BYTES
-  + V3_ML_DSA_87_PUBLIC_KEY_BYTES;
+  + V3_QSIG_SLH_DSA_SHA2_256S_SIGNATURE_BYTES
+  + V3_SLH_DSA_SHA2_256S_PUBLIC_KEY_BYTES;
 export const V3_QSIG_NATIVE_CONTEXT = Object.freeze([]);
+
+const SUITES = Object.freeze({
+  [V3_QSIG_SUITE_CODE_ML_DSA_87_PURE]: Object.freeze({
+    id: V3_ML_DSA_87_SIGNATURE_SUITE_ID,
+    publicKeyBytes: V3_ML_DSA_87_PUBLIC_KEY_BYTES,
+    signatureBytes: V3_QSIG_ML_DSA_87_SIGNATURE_BYTES,
+    validatePublicKey: validateExploratoryV3MlDsa87RawPublicKey,
+    derivePublicKeyReference: deriveExploratoryV3MlDsa87PublicKeyReference,
+  }),
+  [V3_QSIG_SUITE_CODE_SLH_DSA_SHA2_256S_PURE]: Object.freeze({
+    id: V3_SLH_DSA_SHA2_256S_SIGNATURE_SUITE_ID,
+    publicKeyBytes: V3_SLH_DSA_SHA2_256S_PUBLIC_KEY_BYTES,
+    signatureBytes: V3_QSIG_SLH_DSA_SHA2_256S_SIGNATURE_BYTES,
+    validatePublicKey: validateExploratoryV3SlhDsaSha2_256sRawPublicKey,
+    derivePublicKeyReference: deriveExploratoryV3SlhDsaSha2_256sPublicKeyReference,
+  }),
+});
 
 const FLAGS = Object.freeze({ EMBEDDED_RAW_PUBLIC_KEY: 1 });
 const KNOWN_FLAGS = FLAGS.EMBEDDED_RAW_PUBLIC_KEY;
@@ -81,9 +106,8 @@ function readHeader(bytes) {
   const flags = view.getUint16(8, false);
   if ((flags & ~KNOWN_FLAGS) !== 0) fail(V3_QSIG_ERROR_CODES.FORMAT_INVALID);
   const suiteCode = view.getUint16(10, false);
-  if (suiteCode !== V3_QSIG_SUITE_CODE_ML_DSA_87_PURE) {
-    fail(V3_QSIG_ERROR_CODES.UNSUPPORTED_SUITE);
-  }
+  const suite = SUITES[suiteCode];
+  if (!suite) fail(V3_QSIG_ERROR_CODES.UNSUPPORTED_SUITE);
   const signatureInputLength = view.getUint32(12, false);
   const signatureLength = view.getUint32(16, false);
   const publicKeyLength = view.getUint32(20, false);
@@ -92,10 +116,10 @@ function readHeader(bytes) {
     || signatureInputLength > V3_QSIG_SIGNATURE_INPUT_MAXIMUM_BYTES) {
     fail(V3_QSIG_ERROR_CODES.RESOURCE_LIMIT);
   }
-  if (signatureLength !== V3_QSIG_ML_DSA_87_SIGNATURE_BYTES) {
+  if (signatureLength !== suite.signatureBytes) {
     fail(V3_QSIG_ERROR_CODES.FORMAT_INVALID);
   }
-  if ((embeddedPublicKey && publicKeyLength !== V3_ML_DSA_87_PUBLIC_KEY_BYTES)
+  if ((embeddedPublicKey && publicKeyLength !== suite.publicKeyBytes)
     || (!embeddedPublicKey && publicKeyLength !== 0)) {
     fail(V3_QSIG_ERROR_CODES.FORMAT_INVALID);
   }
@@ -115,6 +139,7 @@ function readHeader(bytes) {
     publicKeyLength,
     signatureInputLength,
     signatureLength,
+    suite,
     suiteCode,
     wrapperVersion,
   });
@@ -154,12 +179,12 @@ export function inspectExploratoryV3Qsig({ bytes, digestProvider }) {
     }
     fail(V3_QSIG_ERROR_CODES.PURPOSE_CONTEXT_INVALID);
   }
-  if (signatureInput.value.signatureSuite !== V3_ML_DSA_87_SIGNATURE_SUITE_ID) {
+  if (signatureInput.value.signatureSuite !== header.suite.id) {
     fail(V3_QSIG_ERROR_CODES.UNSUPPORTED_SUITE);
   }
   let embeddedKeyReference = null;
   if (parsedSections.embeddedPublicKeyBytes !== null) {
-    const derived = deriveExploratoryV3MlDsa87PublicKeyReference({
+    const derived = header.suite.derivePublicKeyReference({
       digestProvider,
       publicKeyBytes: parsedSections.embeddedPublicKeyBytes,
     });
@@ -190,7 +215,7 @@ export function inspectExploratoryV3Qsig({ bytes, digestProvider }) {
     get signatureInputBytes() { return Uint8Array.from(inputSnapshot); },
     signatureMath: 'not-evaluated',
     get signatureBytes() { return Uint8Array.from(signatureSnapshot); },
-    signatureSuite: V3_ML_DSA_87_SIGNATURE_SUITE_ID,
+    signatureSuite: header.suite.id,
     status: 'exploratory-disabled',
     suiteAccepted: false,
     suiteCode: header.suiteCode,
@@ -232,13 +257,17 @@ export async function verifyExploratoryV3Qsig({
     }
     verificationKey = inspected.embeddedPublicKeyBytes;
   } else {
-    verificationKey = validateExploratoryV3MlDsa87RawPublicKey(publicKeyBytes);
+    try {
+      verificationKey = SUITES[inspected.suiteCode].validatePublicKey(publicKeyBytes);
+    } catch {
+      fail(V3_QSIG_ERROR_CODES.KEY_REFERENCE_MISMATCH);
+    }
     if (inspected.embeddedPublicKeyBytes !== null
       && !equalPublicKeys(verificationKey, inspected.embeddedPublicKeyBytes)) {
       fail(V3_QSIG_ERROR_CODES.KEY_REFERENCE_MISMATCH);
     }
   }
-  const derived = deriveExploratoryV3MlDsa87PublicKeyReference({
+  const derived = SUITES[inspected.suiteCode].derivePublicKeyReference({
     digestProvider,
     publicKeyBytes: verificationKey,
   });
@@ -252,7 +281,7 @@ export async function verifyExploratoryV3Qsig({
       message: inspected.signatureInputBytes,
       publicKey: Uint8Array.from(verificationKey),
       signature: inspected.signatureBytes,
-      suiteId: V3_ML_DSA_87_SIGNATURE_SUITE_ID,
+      suiteId: inspected.signatureSuite,
     });
   } catch {
     fail(V3_QSIG_ERROR_CODES.UNSUPPORTED_SUITE);
@@ -260,6 +289,8 @@ export async function verifyExploratoryV3Qsig({
   const signatureMath = verified === true ? 'valid' : 'invalid';
   return Object.freeze({
     authorization: inspected.authorization,
+    authorizationDecision: 'not-evaluated',
+    algorithmEligibility: 'not-evaluated',
     conformingBytesEnabled: false,
     evidenceTime: 'not-evaluated',
     mathematicalInspectionPerformed: true,
@@ -269,6 +300,7 @@ export async function verifyExploratoryV3Qsig({
     releaseEligible: false,
     signatureMath,
     signerIdentity: 'unanchored',
+    signerTrust: 'not-evaluated',
     status: 'exploratory-disabled',
     valid: signatureMath === 'valid',
     validSignatureCanAuthorize: false,
@@ -309,26 +341,29 @@ export function encodeExploratoryV3QsigVector({
   embeddedPublicKeyBytes = null,
   signatureBytes,
   signatureInputBytes,
+  suiteCode = V3_QSIG_SUITE_CODE_ML_DSA_87_PURE,
 }) {
+  const suite = SUITES[suiteCode];
+  if (!suite) fail(V3_QSIG_ERROR_CODES.UNSUPPORTED_SUITE);
   if (!(signatureInputBytes instanceof Uint8Array)
     || signatureInputBytes.byteLength < 1
     || signatureInputBytes.byteLength > V3_QSIG_SIGNATURE_INPUT_MAXIMUM_BYTES) {
     fail(V3_QSIG_ERROR_CODES.RESOURCE_LIMIT);
   }
   if (!(signatureBytes instanceof Uint8Array)
-    || signatureBytes.byteLength !== V3_QSIG_ML_DSA_87_SIGNATURE_BYTES) {
+    || signatureBytes.byteLength !== suite.signatureBytes) {
     fail(V3_QSIG_ERROR_CODES.FORMAT_INVALID);
   }
   const publicKey = embeddedPublicKeyBytes === null
     ? null
-    : validateExploratoryV3MlDsa87RawPublicKey(embeddedPublicKeyBytes);
+    : suite.validatePublicKey(embeddedPublicKeyBytes);
   const header = new Uint8Array(V3_QSIG_HEADER_BYTES);
   header.set(V3_QSIG_MAGIC, 0);
   const view = new DataView(header.buffer);
   view.setUint16(4, V3_QSIG_WRAPPER_VERSION, false);
   view.setUint16(6, V3_QSIG_FORMAT_GENERATION, false);
   view.setUint16(8, publicKey === null ? 0 : FLAGS.EMBEDDED_RAW_PUBLIC_KEY, false);
-  view.setUint16(10, V3_QSIG_SUITE_CODE_ML_DSA_87_PURE, false);
+  view.setUint16(10, suiteCode, false);
   view.setUint32(12, signatureInputBytes.byteLength, false);
   view.setUint32(16, signatureBytes.byteLength, false);
   view.setUint32(20, publicKey?.byteLength ?? 0, false);

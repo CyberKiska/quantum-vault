@@ -4,6 +4,7 @@
   "ownerAdr": "010",
   "standards": [
     "NIST-FIPS-204-final-2024-08-13",
+    "NIST-FIPS-205-final-2024-08-13",
     "RFC-8785-2020-06",
     "RFC-9881-2025-10"
   ],
@@ -26,28 +27,45 @@
     ],
     "bodyOrder": ["exactCanonicalSignatureInput", "exactRawSignature", "optionalExactRawPublicKey"],
     "flags": [
-      { "bit": 0, "id": "embedded-raw-public-key", "requiredPublicKeyBytes": 2592 }
+      { "bit": 0, "id": "embedded-raw-public-key", "requiredPublicKeyBytes": "exact-suite-public-key-length" }
     ],
     "unknownFlagsAllowed": false,
     "trailingBytesAllowed": false,
     "signatureInputMaximumBytes": 16384,
-    "carrierMaximumBytes": 23627
+    "carrierMaximumBytes": 46264
   },
-  "suite": {
-    "code": 1,
-    "id": "ML-DSA-87-FIPS204-PURE-v1",
-    "parameterSet": "ML-DSA-87",
-    "mode": "Pure-ML-DSA",
-    "nativeContextHex": "",
-    "nativeContextChoice": "deliberately-empty-and-bound-by-suite-id",
-    "publicKeyBytes": 2592,
-    "signatureBytes": 4627,
-    "canonicalPublicKeyEncodingId": "ML-DSA-87-RAW-PK-v1",
-    "productionSigningRandomization": "required-provider-owned-randomness",
-    "deterministicSigning": "test-vector-producer-only-never-production-api",
-    "prehashAllowed": false,
-    "alternateNativeContextAllowed": false
-  },
+  "suites": [
+    {
+      "code": 1,
+      "id": "ML-DSA-87-FIPS204-PURE-v1",
+      "parameterSet": "ML-DSA-87",
+      "mode": "Pure-ML-DSA",
+      "nativeContextHex": "",
+      "nativeContextChoice": "deliberately-empty-and-bound-by-suite-id",
+      "publicKeyBytes": 2592,
+      "signatureBytes": 4627,
+      "canonicalPublicKeyEncodingId": "ML-DSA-87-RAW-PK-v1",
+      "productionSigningRandomization": "required-provider-owned-randomness",
+      "deterministicSigning": "test-vector-producer-only-never-production-api",
+      "prehashAllowed": false,
+      "alternateNativeContextAllowed": false
+    },
+    {
+      "code": 2,
+      "id": "SLH-DSA-SHA2-256s-FIPS205-PURE-v1",
+      "parameterSet": "SLH-DSA-SHA2-256s",
+      "mode": "Pure-SLH-DSA",
+      "nativeContextHex": "",
+      "nativeContextChoice": "deliberately-empty-and-bound-by-suite-id",
+      "publicKeyBytes": 64,
+      "signatureBytes": 29792,
+      "canonicalPublicKeyEncodingId": "SLH-DSA-SHA2-256s-RAW-PK-v1",
+      "productionSigningRandomization": "required-provider-owned-hedged-randomness",
+      "deterministicSigning": "test-vector-producer-only-never-production-api",
+      "prehashAllowed": false,
+      "alternateNativeContextAllowed": false
+    }
+  ],
   "signedMessage": {
     "bytes": "exact-rfc-8785-canonical-signature-input",
     "requestMatchingDigestSignedInstead": false,
@@ -57,6 +75,7 @@
   },
   "quantumSignerProducerContract": {
     "id": "QV-QUANTUM-SIGNER-ML-DSA-87-v1",
+    "appliesOnlyToSuiteId": "ML-DSA-87-FIPS204-PURE-v1",
     "status": "proposed-disabled-golden-producer",
     "request": "exact-canonical-signature-input-bytes-plus-nonsigned-transport-metadata",
     "signatureOperation": "fips-204-pure-ml-dsa-87-randomized-empty-native-context",

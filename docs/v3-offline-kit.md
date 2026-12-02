@@ -110,13 +110,16 @@ opening key with its secret and reference are not. The mode is chosen explicitly
 | --- | --- | --- | --- |
 | Owner key | `create` | one key opens every capsule | Lost: every capsule is lost. Compromised: every capsule becomes readable at once |
 | Custodian keys | `create --custody distinct-custodian` | exactly one distinct key per capsule | Lost: one capsule. Compromised: one capsule; fewer than two capsules still reveal nothing |
-| Transparent | `create --custody transparent` | none | There is no key to lose or leak. Any two capsule files recover the archive, so protection is custody of the files alone |
+| Transparent | `create --custody transparent` | no recipient opening key | Each capsule exposes one recovery share. Any two capsule files recover the archive, so protection is custody of the files alone |
 
 Transparent mode is a deliberate disclosure choice, not a fallback: each capsule is a public
 QVCT carrier of its inner capsule, so everything except the encrypted payload (the descriptors,
 share and fragment) is readable, and the archive commits the transparent audit profile. Fewer
-than two capsules still reveal nothing about the recovery secret, but nobody needs a key or a
-secret to combine two of them. It uses no public-key algorithm, so a failure of ML-KEM cannot
+than two valid capsules do not provide enough shares to reconstruct the recovery secret;
+confidentiality also depends on the symmetric primitives and custody of other copies. Nobody
+needs a recipient key or an additional secret to combine two of them. The creator generates
+a random DEK and a separate random recovery secret; the latter is split across the capsules.
+This mode uses no public-key algorithm, so a failure of ML-KEM cannot
 affect it. Choose it only when the files are held by custodians you trust with exactly that, or
 when the aim is an auditable archive rather than a private one.
 
@@ -124,7 +127,8 @@ In custodian mode each custodian runs `provision-key` on their own machine and k
 protected key, its secret and its reference. They hand the creator only the **public**
 key, `<keyBackupOutput>.public-key.der`, a standard SubjectPublicKeyInfo of the
 ML-KEM-1024 key (RFC 9935, 1,590 bytes; `openssl pkey -pubout -outform DER` writes the
-same bytes). The creator holds no opening key and no secret. A repeated key is refused
+same bytes). The creator holds no custodian opening key or backup secret, though it temporarily handles
+the archive's DEK and recovery secret during creation. A repeated key is refused
 before anything is written, because it would let one custodian open two capsules.
 
 Two custodians recover together by supplying both keys and both secrets in one
@@ -329,7 +333,7 @@ only a kit that passes all of it is complete.
 
 `create --custody transparent` fields: `source`, `capsuleDirectory`, `pinOutputs`,
 `acknowledgeIndependentRetention` and the optional `logicalName` and `mediaType` pair, as for
-`create`, and nothing else: there is no key, reference or secret. The creator needs no key to
+`create`, and nothing else: no recipient key, key reference or backup secret is supplied. The creator needs no recipient key to
 check its work, so it recovers from the capsules in memory before writing anything, reads each
 written file back (a transparent capsule, byte-identical), and then recovers from every pair of
 the written files and from all three. The result reports `custodyMode: transparent`,

@@ -98,6 +98,7 @@ const M2_BINARY_CORPORA = Object.freeze([
   },
 ]);
 const QSIG_CORPUS_PATH = 'docs/schema/corpus/v3/vectors/qsig/ml-dsa-87-node-24.20.0.json';
+const QSIG_SLH_DSA_CORPUS_PATH = 'docs/schema/corpus/v3/vectors/qsig/slh-dsa-sha2-256s-noble-0.7.0.json';
 const RELEASE_EVIDENCE_INSTANCE_INDEX_PATH = 'docs/schema/corpus/v3/release-evidence/index.json';
 const RELEASE_EVIDENCE_POSITIVE_CARRIER_PATH = 'docs/schema/corpus/v3/release-evidence/positive.qvre';
 const PREIMAGE_VECTOR_PATH = /^docs\/schema\/corpus\/v3\/preimages\/[A-Za-z0-9._-]+\.(?:kat|source)\.json$/;
@@ -378,6 +379,15 @@ export function verifyV3CorpusManifest(index, reviewInvariantIds) {
     && SHA3_512_HEX.test(index.qsigCorpus.sha3_512)
     && index.qsigCorpus.status === 'proposed-disabled-public-verification-vector',
   'v3 QSIG corpus record mismatch');
+  assert(index.qsigSlhDsaCorpus && sameJson(
+    Object.keys(index.qsigSlhDsaCorpus).sort(compareText),
+    ['format', 'path', 'sha3_512', 'status'],
+  ), 'v3 SLH-DSA QSIG corpus record has an invalid member set');
+  assert(index.qsigSlhDsaCorpus.format === 'quantum-vault-v3-qsig-vector/v1'
+    && index.qsigSlhDsaCorpus.path === QSIG_SLH_DSA_CORPUS_PATH
+    && SHA3_512_HEX.test(index.qsigSlhDsaCorpus.sha3_512)
+    && index.qsigSlhDsaCorpus.status === 'proposed-disabled-public-verification-vector',
+  'v3 SLH-DSA QSIG corpus record mismatch');
   assert(index.releaseEvidenceInstances && sameJson(
     Object.keys(index.releaseEvidenceInstances).sort(compareText),
     ['carrierPath', 'carrierSha3_512', 'format', 'indexPath', 'indexSha3_512', 'status'],
@@ -822,6 +832,21 @@ export async function runV3CorpusManifestCheck({
     && qsigCorpus.claims?.conformingV3Bytes === false
     && qsigCorpus.claims?.privateKeyPersisted === false,
   'v3 QSIG corpus identity/status/claim limits mismatch');
+  const slhDsaCorpusBytes = await readFile(resolve(resolvedRoot, index.qsigSlhDsaCorpus.path));
+  assert(createHash('sha3-512').update(slhDsaCorpusBytes).digest('hex')
+    === index.qsigSlhDsaCorpus.sha3_512, 'v3 SLH-DSA QSIG corpus digest mismatch');
+  const slhDsaCorpus = parseJsonBytesStrict(slhDsaCorpusBytes, {
+    maxBytes: 128 * 1024,
+    maxDepth: 24,
+    source: index.qsigSlhDsaCorpus.path,
+  });
+  assert(slhDsaCorpus.format === index.qsigSlhDsaCorpus.format
+    && slhDsaCorpus.status === index.qsigSlhDsaCorpus.status
+    && slhDsaCorpus.vectorId === 'QSIG-SLH-DSA-SHA2-256S-NOBLE-0.7.0-NODE-26.13.0-OPENSSL-3.5.9-001'
+    && slhDsaCorpus.producer?.contractId === 'QV-QUANTUM-SIGNER-SLH-DSA-SHA2-256s-v1'
+    && slhDsaCorpus.claims?.conformingV3Bytes === false
+    && slhDsaCorpus.claims?.privateKeyPersisted === false,
+  'v3 SLH-DSA QSIG corpus identity/status/claim limits mismatch');
   const m2MathematicsKatBytes = await readFile(resolve(
     resolvedRoot,
     index.m2MathematicsKat.path,
@@ -941,6 +966,7 @@ export async function runV3CorpusManifestCheck({
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.m2ProviderPreflightKat.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.m2SealedCarrierContextKat.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.qsigCorpus.path)),
+    relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.qsigSlhDsaCorpus.path)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.preimageVectorIndexPath)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.releaseEvidenceInstances.indexPath)),
     relative(dirname(resolvedIndexPath), resolve(resolvedRoot, index.releaseEvidenceInstances.carrierPath)),
@@ -977,7 +1003,7 @@ export async function runV3CorpusManifestCheck({
     (total, entry) => total + entry.negatives,
     0,
   );
-  report.qsigVectors = 1;
+  report.qsigVectors = 2;
   report.releaseEvidenceInstances = 1;
   report.internalVerified = false;
   if (internalReviewBriefPath) {

@@ -20,6 +20,7 @@ import {
 export const V3_SIGNATURE_INPUT_SCHEMA = 'quantum-vault-signature-input/v3';
 export const V3_SIGNATURE_INPUT_VERSION = 3;
 export const V3_SIGNATURE_SUITE_ID = 'ML-DSA-87-FIPS204-PURE-v1';
+export const V3_SLH_DSA_SIGNATURE_SUITE_ID = 'SLH-DSA-SHA2-256s-FIPS205-PURE-v1';
 export const V3_SIGNATURE_REQUEST_PROFILE_ID = 'QV-SIGNATURE-REQUEST-v1';
 
 const REQUIRED_FIELDS = Object.freeze([
@@ -139,11 +140,10 @@ export function readExploratoryV3SignatureInput({ bytes, digestProvider }) {
     V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID,
   );
   requireV3AsciiId(input.purpose);
-  requireV3ExactValue(
-    input.signatureSuite,
-    V3_SIGNATURE_SUITE_ID,
-    V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_SUITE,
-  );
+  if (input.signatureSuite !== V3_SIGNATURE_SUITE_ID
+    && input.signatureSuite !== V3_SLH_DSA_SIGNATURE_SUITE_ID) {
+    failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_SUITE);
+  }
   requireV3TypedReference(input.signerKeyRef, 'public-key');
   requireV3TypedReference(input.target, input.target?.objectType);
   requireExactKeys(input.authorizationContext, AUTHORIZATION_CONTEXT_FIELDS);
