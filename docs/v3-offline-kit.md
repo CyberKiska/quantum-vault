@@ -382,8 +382,8 @@ new key is already used by another capsule of the kit stays the operator's respo
   (`"keyBackup": []`, `"keyRef": []`): nothing is read from fd 3, and sealed capsules supplied
   without a key are simply `locked-or-corrupt`.
 - `output`: one explicit new destination; authenticated entry names never select it.
-- `acknowledgeUnqualifiedEnvironment` (optional boolean, also accepted by `verify`
-  and `inspect`): `true` to run on an unqualified build for this invocation only.
+- `acknowledgeUnqualifiedEnvironment` (optional boolean, also accepted by `verify`,
+  `inspect` and `clean-orphan`): `true` to run on an unqualified build for this invocation only.
   Leave it out on a qualified machine, and do not copy it into examples or scripts.
 
 `verify` takes the `restore` fields without `output`, and accepts one to six capsules. It
