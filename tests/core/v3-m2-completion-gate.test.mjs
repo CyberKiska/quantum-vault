@@ -48,7 +48,7 @@ import {
 const load = async (path) => JSON.parse(await readFile(path, 'utf8'));
 const base = Object.freeze({
   implementationProfile: V3_M2_IMPLEMENTATION_PROFILE,
-  runtime: Object.freeze({ node: 'v26.13.0', openssl: '3.5.9' }),
+  runtime: Object.freeze({ node: 'v26.14.0', openssl: '3.5.9' }),
   sealed: await load('docs/schema/v3/m2/sealed-carrier-registry.json'),
   wire: await load('docs/schema/v3/m2/wire-profiles.json'),
 });
@@ -186,9 +186,9 @@ test('M2 completion command plan is closed, offline for Cargo, and physically me
 
 test('M2 maximum fixture runtime predicate is exact and shared', () => {
   assert.deepEqual(assertV3M2QualifiedFixtureRuntime({
-    node: 'v26.13.0',
+    node: 'v26.14.0',
     openssl: '3.5.9',
-  }), { node: 'v26.13.0', openssl: '3.5.9' });
+  }), { node: 'v26.14.0', openssl: '3.5.9' });
   assert.throws(() => assertV3M2QualifiedFixtureRuntime({
     node: 'v26.7.0',
     openssl: '3.6.3',

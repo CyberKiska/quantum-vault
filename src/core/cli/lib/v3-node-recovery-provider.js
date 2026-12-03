@@ -14,8 +14,8 @@ const aes = (key, name, usage, extractable = false) => subtle.importKey('raw', k
 
 export async function createExploratoryV3NodeRecoveryProvider({ profile = 'sealed', signal } = {}) {
   if (!['sealed', 'transparent'].includes(profile)) throw new TypeError('unsupported V3 provider profile');
-  if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
-    throw new Error('V3 requires Node 26.13.0 / OpenSSL 3.5.9');
+  if (process.version !== 'v26.14.0' || process.versions.openssl !== '3.5.9') {
+    throw new Error('V3 requires Node 26.14.0 / OpenSSL 3.5.9');
   }
   const buildPlan = profile === 'transparent' ? buildNodeV3SymmetricExploratoryPlan : buildNodeV3ExploratoryPlan;
   const resolved = await buildPlan({ cryptoModule: crypto,

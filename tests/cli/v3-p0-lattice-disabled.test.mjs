@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 
-const exactRuntime = process.version === 'v26.13.0' && process.versions.openssl === '3.5.9';
+const exactRuntime = process.version === 'v26.14.0' && process.versions.openssl === '3.5.9';
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const helper = fileURLToPath(new URL('../helpers/v3-disable-asymmetric.cjs', import.meta.url));
 const suite = fileURLToPath(new URL('v3-m3-transparent.test.mjs', import.meta.url));
@@ -17,7 +17,7 @@ const selected = '^(a transparent archive is three public carriers|every transpa
   + 'any two transparent capsules recover|a copy is a duplicate|a transparent archive takes no recipient)';
 
 test('QVCT creation, envelope inspection and recovery work with asymmetric APIs disabled',
-  { skip: !exactRuntime && 'exact Node 26.13.0 / OpenSSL 3.5.9 required' }, () => {
+  { skip: !exactRuntime && 'exact Node 26.14.0 / OpenSSL 3.5.9 required' }, () => {
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
     const child = spawnSync(process.execPath, [

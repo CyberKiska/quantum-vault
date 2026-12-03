@@ -6,7 +6,7 @@ The self-contained `qv` launcher creates one file per archive up to 2,000,000 by
 
 ## Build an offline kit
 
-Use the Node version in `.nvmrc` (26.13.0, OpenSSL 3.5.9) and a macOS arm64 C toolchain. In the source checkout, install the locked dependencies, then build into a new absolute path on local APFS.
+Use the Node version in `.nvmrc` (26.14.0, OpenSSL 3.5.9) and a macOS arm64 C toolchain. In the source checkout, install the locked dependencies, then build into a new absolute path on local APFS.
 
 ```sh
 npm ci

@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
-if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9'
+if (process.version !== 'v26.14.0' || process.versions.openssl !== '3.5.9'
   || process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('unqualified build tuple');
 const output = path.resolve(process.argv[2] ?? '/private/tmp/qv-v3-posix.node');
 mkdirSync(path.dirname(output), { recursive: true });

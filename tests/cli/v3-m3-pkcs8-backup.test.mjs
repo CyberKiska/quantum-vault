@@ -11,8 +11,8 @@ import { V3_EXTERNAL_BACKUP_BYTES } from '../../src/core/crypto/v3/recipient-key
 import { buildV3M3RecipientFixture } from '../helpers/v3-m3-recipient-fixture.mjs';
 import { V3_M3_BACKUP_VECTOR } from '../helpers/v3-m3-backup-vector.mjs';
 
-if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
-  test('key backup needs the exact Node 26.13.0 / OpenSSL 3.5.9 runtime', { skip: 'unqualified runtime' }, () => {});
+if (process.version !== 'v26.14.0' || process.versions.openssl !== '3.5.9') {
+  test('key backup needs the exact Node 26.14.0 / OpenSSL 3.5.9 runtime', { skip: 'unqualified runtime' }, () => {});
 } else {
 // Public synthetic value in the required generated-secret format; never a real secret.
 const secretText = V3_M3_BACKUP_VECTOR.secret;

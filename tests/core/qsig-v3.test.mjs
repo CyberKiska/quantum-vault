@@ -168,7 +168,7 @@ test('Node 26 native FIPS 204 verification checks exact canonical bytes with emp
     status: 'exploratory-disabled',
     valid: true,
     validSignatureCanAuthorize: false,
-    verifierId: 'node-native-26.13.0-ml-dsa-87-pure-empty-context',
+    verifierId: 'node-native-26.14.0-ml-dsa-87-pure-empty-context',
   });
 });
 

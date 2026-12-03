@@ -3,7 +3,7 @@ import {
   encodeExploratoryV3SlhDsaSha2_256sSpki,
 } from '../auth/slh-dsa-sha2-256s-key.js';
 
-export const V3_NODE_SLH_DSA_EXACT_RUNTIME = 'v26.13.0';
+export const V3_NODE_SLH_DSA_EXACT_RUNTIME = 'v26.14.0';
 export const V3_NODE_SLH_DSA_EXACT_OPENSSL = '3.5.9';
 
 export function createNodeNativeV3SlhDsaSha2_256sVerificationProvider({
@@ -18,7 +18,7 @@ export function createNodeNativeV3SlhDsaSha2_256sVerificationProvider({
     throw new Error('exact Node/OpenSSL SLH-DSA-SHA2-256s verification provider is unavailable');
   }
   return Object.freeze({
-    id: 'node-native-26.13.0-slh-dsa-sha2-256s-pure-empty-context',
+    id: 'node-native-26.14.0-slh-dsa-sha2-256s-pure-empty-context',
     networkKeyDiscovery: false,
     offline: true,
     status: 'exploratory-disabled',

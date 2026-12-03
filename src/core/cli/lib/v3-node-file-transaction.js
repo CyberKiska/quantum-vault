@@ -18,7 +18,7 @@ export const V3_FILE_TRANSACTION_PROFILE = Object.freeze({ status: 'exploratory-
   exclusion: 'compromised-process-or-private-namespace-contents; root; hostile-storage' });
 
 export function loadExploratoryV3PosixAdapter(nativePath) {
-  if (process.platform !== 'darwin' || process.arch !== 'arm64' || process.version !== 'v26.13.0'
+  if (process.platform !== 'darwin' || process.arch !== 'arm64' || process.version !== 'v26.14.0'
     || process.versions.openssl !== '3.5.9' || !path.isAbsolute(nativePath)) throw new Error('unsupported file adapter tuple');
   return require(nativePath);
 }

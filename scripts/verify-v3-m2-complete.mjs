@@ -65,7 +65,7 @@ function exactKeys(value, expected, label) {
 export function verifyV3M2CompletionState({ implementationProfile, runtime, sealed, wire }) {
   exactKeys(runtime, ['node', 'openssl'], 'runtime');
   assert(atLeast(parseVersion(runtime.node, 'Node.js'), REQUIRED_NODE),
-    'Node.js is below the frozen M2 implementation minimum 26.13.0');
+    'Node.js is below the frozen M2 implementation minimum 26.14.0');
   assert(atLeast(parseVersion(runtime.openssl, 'OpenSSL'), REQUIRED_OPENSSL),
     'OpenSSL is below the frozen M2 implementation minimum 3.5.0');
   assertV3M2QualifiedFixtureRuntime(runtime);
