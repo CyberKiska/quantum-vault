@@ -1,7 +1,7 @@
 // V3 product commands run from the self-contained launcher.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-node-recovery-provider.js';
+import { assertExploratoryV3NodeRuntime, createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-node-recovery-provider.js';
 import { loadExploratoryV3PosixAdapter, readExploratoryV3File, createExploratoryV3SingleEntryPublication,
   publishExploratoryV3File, inspectExploratoryV3FileOrphan } from '../src/core/cli/lib/v3-node-file-transaction.js';
 import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit,
@@ -86,6 +86,8 @@ async function run() {
     custodyDefault: 'owner-key', secretInput: 'pipe on fd 3 or a hidden prompt on the controlling terminal' }));
     return;
   }
+  // A runtime other than the exact Node/OpenSSL pair is named as such, before configuration, inputs or secret.
+  await stage('unsupported-environment', { component: 'runtime' }, assertExploratoryV3NodeRuntime);
   const adapter = await stage('unsupported-environment', { component: 'file-adapter' }, () => {
     const loaded = loadExploratoryV3PosixAdapter(path.join(root, 'v3-posix.node'));
     environment = exploratoryV3AdapterEnvironment(loaded);

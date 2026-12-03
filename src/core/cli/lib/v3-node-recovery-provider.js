@@ -12,11 +12,17 @@ const SPKI = Buffer.from('30820632300b06096086480165030404030382062100', 'hex');
 const subtle = crypto.webcrypto.subtle;
 const aes = (key, name, usage, extractable = false) => subtle.importKey('raw', key, name, extractable, [usage]);
 
-export async function createExploratoryV3NodeRecoveryProvider({ profile = 'sealed', signal } = {}) {
-  if (!['sealed', 'transparent'].includes(profile)) throw new TypeError('unsupported V3 provider profile');
+// The exact Node/OpenSSL pair every V3 Node path requires. The reader checks it before loading the file adapter,
+// which also refuses another runtime, so that a wrong runtime is reported as the runtime.
+export function assertExploratoryV3NodeRuntime() {
   if (process.version !== 'v26.14.0' || process.versions.openssl !== '3.5.9') {
     throw new Error('V3 requires Node 26.14.0 / OpenSSL 3.5.9');
   }
+}
+
+export async function createExploratoryV3NodeRecoveryProvider({ profile = 'sealed', signal } = {}) {
+  if (!['sealed', 'transparent'].includes(profile)) throw new TypeError('unsupported V3 provider profile');
+  assertExploratoryV3NodeRuntime();
   const buildPlan = profile === 'transparent' ? buildNodeV3SymmetricExploratoryPlan : buildNodeV3ExploratoryPlan;
   const resolved = await buildPlan({ cryptoModule: crypto,
     runtimeCrypto: crypto.webcrypto, signal });
