@@ -11,9 +11,7 @@
   },
   "classes": [
     { "id": "evidence-renewal-digest", "status": "reserved-disabled" },
-    { "id": "external-ots-sha256", "status": "verification-only" },
     { "id": "external-rfc3161-message-imprint", "status": "reserved-disabled" },
-    { "id": "external-stellar-protocol", "status": "verification-only" },
     { "id": "nonsecurity-checksum", "status": "nonsecurity-only" },
     { "id": "qv-core-creation-digest", "status": "proposed-disabled" },
     { "id": "qv-keyed-kmac256", "status": "proposed-disabled" },

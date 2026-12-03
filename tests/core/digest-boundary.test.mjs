@@ -38,7 +38,7 @@ test('digest boundary registry closes every implementation surface without enabl
     enabledCreationDigests: 0,
     fileCount: 75,
     format: 'quantum-vault-v3-digest-boundary-registry/v1',
-    registeredClasses: 12,
+    registeredClasses: 10,
     registeredSurfaces: 4,
     status: 'valid-proposed-disabled',
   });
@@ -46,8 +46,7 @@ test('digest boundary registry closes every implementation surface without enabl
 
 test('a retired digest implementation cannot return outside the scanned V3 tree', async () => {
   await withDigestBoundaryTree(async (root) => {
-    for (const file of ['scripts/build.mjs', 'scripts/verify-build.mjs',
-      'src/core/crypto/auth/opentimestamps.js', 'src/core/crypto/auth/stellar-sig.js']) {
+    for (const file of ['scripts/build.mjs', 'scripts/verify-build.mjs']) {
       const p = resolve(root, file);
       await mkdir(dirname(p), { recursive: true });
       await writeFile(p, '');
