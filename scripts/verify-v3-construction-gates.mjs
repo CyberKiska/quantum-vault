@@ -142,7 +142,7 @@ export function verifyV3ConstructionGates(
     assert(operationIndex.get(id)?.status === 'reserved-disabled', `${id} must remain reserved-disabled`);
   }
 
-  const bundledPq = providerCandidates.providers.find((entry) => entry.id === 'browser-noble-pq-0.7.0');
+  const bundledPq = providerCandidates.providers.find((entry) => entry.id === 'browser-noble-pq-0.7.1');
   assert(bundledPq?.qualification === 'fail', 'browser PQ provider must remain failed while its hard audit predicate is open');
   assert(bundledPq?.releaseDisposition === 'unsupported-for-release', 'browser PQ provider must remain unsupported for release');
 

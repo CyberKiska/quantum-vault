@@ -3,37 +3,37 @@
   "status": "proposed-disabled",
   "providers": [
     {
-      "id": "browser-noble-hashes-kmac-2.3.0",
+      "id": "browser-noble-hashes-kmac-2.4.0",
       "runtimeKind": "browser",
       "providerKind": "bundled-library",
       "role": "production-primary-candidate",
       "qualification": "fail",
       "releaseDisposition": "unsupported-for-release",
-      "package": "@noble/hashes@2.3.0",
+      "package": "@noble/hashes@2.4.0",
       "importedSubpaths": ["@noble/hashes/sha3-addons.js"],
       "operationIds": ["kmac256-l256", "kmac256-l64"],
-      "auditScopeId": "audit-browser-noble-hashes-kmac-2.3.0"
+      "auditScopeId": "audit-browser-noble-hashes-kmac-2.4.0"
     },
     {
-      "id": "browser-noble-hashes-sha3-2.3.0",
+      "id": "browser-noble-hashes-sha3-2.4.0",
       "runtimeKind": "browser",
       "providerKind": "bundled-library",
       "role": "production-primary-candidate",
       "qualification": "fail",
       "releaseDisposition": "unsupported-for-release",
-      "package": "@noble/hashes@2.3.0",
+      "package": "@noble/hashes@2.4.0",
       "importedSubpaths": ["@noble/hashes/sha3.js"],
       "operationIds": ["sha3-512-one-shot", "sha3-512-stream"],
-      "auditScopeId": "audit-browser-noble-hashes-sha3-2.3.0"
+      "auditScopeId": "audit-browser-noble-hashes-sha3-2.4.0"
     },
     {
-      "id": "browser-noble-pq-0.7.0",
+      "id": "browser-noble-pq-0.7.1",
       "runtimeKind": "browser",
       "providerKind": "bundled-library",
       "role": "production-primary-candidate",
       "qualification": "fail",
       "releaseDisposition": "unsupported-for-release",
-      "package": "@noble/post-quantum@0.7.0",
+      "package": "@noble/post-quantum@0.7.1",
       "importedSubpaths": [
         "@noble/post-quantum/ml-dsa.js",
         "@noble/post-quantum/ml-kem.js",
@@ -49,7 +49,7 @@
         "slh-dsa-sign",
         "slh-dsa-verify"
       ],
-      "auditScopeId": "audit-browser-noble-pq-0.7.0"
+      "auditScopeId": "audit-browser-noble-pq-0.7.1"
     },
     {
       "id": "browser-webcrypto",
