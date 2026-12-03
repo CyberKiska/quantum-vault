@@ -21,7 +21,7 @@ The builder copies the runtime, native adapter, JS entry point, launcher, recove
 
 | Operation | Supported route |
 | --- | --- |
-| Provision keys, create any of the three custody modes or rotate a sealed capsule | Bundled `qv` on macOS arm64 build 24G830 with local APFS |
+| Provision keys, create any of the three custody modes or rotate a sealed capsule | Bundled `qv` on macOS arm64 build 26B131 with local APFS |
 | Inspect, verify or restore | Bundled `qv` on that tuple. Other macOS arm64 builds on local APFS require the explicit per-invocation recovery acknowledgement |
 | Independently inspect, verify or restore | Unix Rust companion, `qvault-cli v3 inspect`, `verify` and `restore` |
 | Recover a predecessor archive | Preserve its original evidence and use the pinned historical tools below |

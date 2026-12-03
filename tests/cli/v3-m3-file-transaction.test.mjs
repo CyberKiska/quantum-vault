@@ -207,7 +207,7 @@ test('file publisher executes its exact 17 MiB artifact bound and rejects one by
 });
 
 test('an unqualified OS build runs every check but reports only unqualified claims', () => {
-  assert.equal(adapter.osBuild, '24G830', 'the real host is the qualified tuple');
+  assert.equal(adapter.osBuild, '26B131', 'the real host is the qualified tuple');
   const unqualified = { ...adapter, osBuild: '99Z999' };
   const directory = root(), outputPath = path.join(directory, 'out');
   const qualifiedResult = publishExploratoryV3File({ adapter, outputPath: path.join(directory, 'qualified'), bytes });

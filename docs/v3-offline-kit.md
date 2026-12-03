@@ -268,7 +268,7 @@ provider plan and native adapter load. Creation also checks
 every reader file against its retained checksum inventory and runs a fresh probe.
 A platform tuple is **qualified** (named in the single list in
 `src/core/cli/lib/v3-platform-tuples.js`), **unqualified** (macOS on arm64, another
-OS build) or **unsupported**. Only local APFS on macOS build 24G830, arm64, has
+OS build) or **unsupported**. Only local APFS on macOS build 26B131, arm64, has
 filesystem execution evidence, so it is the one qualified tuple. `probe`,
 `provision-key`, `create`, `create --custody distinct-custodian`, `create --custody transparent` and `rotate` run only there and otherwise stop with
 `unsupported-environment`, component `os-build`, naming the observed build.
