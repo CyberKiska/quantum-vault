@@ -652,7 +652,7 @@ test('M2 completion refuses a companion with uncommitted changes before any step
 
 test('the gate selects every M2 test and fails when a test file it names is missing', async () => {
   const selected = await discoverJavaScriptTests();
-  assert.equal(selected.length, 31);
+  assert.equal(selected.length, 32);
   assert.ok(selected.every((path) => !path.includes('shamir')));
   const directory = await mkdtemp(join(tmpdir(), 'qv-m2-gate-'));
   try {
