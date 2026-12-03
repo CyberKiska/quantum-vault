@@ -5,7 +5,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 if (process.version !== 'v26.14.0' || process.versions.openssl !== '3.5.9'
   || process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('unqualified build tuple');
-// Compiler identities (first line of `cc --version`) the adapter may be built with.
+// Compiler identities (first line of `cc --version`) the adapter may be built with. An identity is added only
+// in a platform requalification that ran on it, never because Xcode was updated.
 export const ALLOWED_COMPILERS = Object.freeze(['Apple clang version 21.0.0 (clang-2100.4.1.1)']);
 const CC = '/usr/bin/cc';
 // `run` is injectable so tests can supply an identity without a second compiler.
