@@ -6,12 +6,12 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 
-const exactRuntime = process.version === 'v26.13.0' && process.versions.openssl === '3.5.9';
+const exactRuntime = process.version === 'v26.14.0' && process.versions.openssl === '3.5.9';
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const transactionModule = new URL('../../src/core/cli/lib/v3-node-file-transaction.js', import.meta.url).href;
 
 test('clean-orphan removes the stage of an interrupted publication and refuses everything else',
-  { skip: !exactRuntime && 'exact Node 26.13.0 / OpenSSL 3.5.9 required' }, async () => {
+  { skip: !exactRuntime && 'exact Node 26.14.0 / OpenSSL 3.5.9 required' }, async () => {
     const scratch = fs.mkdtempSync('/private/tmp/qv-clean-orphan-');
     const reader = path.join(scratch, 'reader');
     const home = path.join(scratch, 'home');

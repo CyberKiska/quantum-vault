@@ -5,9 +5,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const exactRuntime = process.version === 'v26.13.0' && process.versions.openssl === '3.5.9';
+const exactRuntime = process.version === 'v26.14.0' && process.versions.openssl === '3.5.9';
 const repository = fileURLToPath(new URL('../../', import.meta.url));
-const skip = !exactRuntime && 'exact Node 26.13.0 / OpenSSL 3.5.9 required';
+const skip = !exactRuntime && 'exact Node 26.14.0 / OpenSSL 3.5.9 required';
 const { ALLOWED_COMPILERS, readToolchain } = skip ? {}
   : await import('../../scripts/build-v3-posix-adapter.mjs');
 const fake = (outputs) => (exe, args) => {

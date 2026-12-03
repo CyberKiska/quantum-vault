@@ -6,7 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 
-const exactRuntime = process.version === 'v26.13.0' && process.versions.openssl === '3.5.9';
+const exactRuntime = process.version === 'v26.14.0' && process.versions.openssl === '3.5.9';
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const shared = path.join(process.env.QV_M2_RUST_ROOT ?? path.resolve(repository, '../qv-rs'),
   'crates/qvault-cli/tests/data/v3-kit-cases/transparent');
