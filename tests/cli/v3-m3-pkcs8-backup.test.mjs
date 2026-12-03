@@ -135,6 +135,18 @@ test('a valid container for another ML-KEM parameter set is refused after decryp
     'Node 26 exports a key whose seed it holds as the 86-byte seed-only form, in every process');
 });
 
+test('a classical private key is refused on readback and on export', async () => {
+  for (const name of ['ed25519', 'x25519']) {
+    const { privateKey } = generateKeyPairSync(name);
+    const backup = Uint8Array.from(privateKey.export({ format: 'der', type: 'pkcs8', cipher: 'aes-256-cbc',
+      passphrase: Buffer.from(secretText) }));
+    await assert.rejects(withExploratoryV3ExternalRecipientKey(keyOptions({ backup })), name);
+    const privateKeyDer = Uint8Array.from(privateKey.export({ format: 'der', type: 'pkcs8' }));
+    await assert.rejects(exportExploratoryV3ExternalRecipientKey({ provider, passphrase,
+      recipient: { ...fixture.candidate, privateKeyDer } }), name);
+  }
+});
+
 test('the export writes the closed 198-byte profile and refuses malformed wrappers and secrets', async () => {
   const recipient = fixture.candidate;
   assert.equal((await exportExploratoryV3ExternalRecipientKey({ provider, recipient, passphrase })).length,

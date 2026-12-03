@@ -73,6 +73,7 @@ export async function createExploratoryV3NodeRecoveryProvider({ profile = 'seale
       encapsulate: ({ publicKey, signal: s }) => {
         check(s);
         const key = crypto.createPublicKey({ key: Buffer.concat([SPKI, publicKey]), format: 'der', type: 'spki' });
+        if (key.asymmetricKeyType !== 'ml-kem-1024') throw new Error('provider imported the wrong KEM key type');
         const { ciphertext, sharedKey } = crypto.encapsulate(key);
         try { return { ciphertext: Uint8Array.from(ciphertext), sharedSecret: Uint8Array.from(sharedKey) }; }
         finally { sharedKey.fill(0); }

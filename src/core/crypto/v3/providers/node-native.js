@@ -105,8 +105,11 @@ function seedKeyObject(cryptoModule, seed) {
     throw new Error('unsupported ML-KEM seed tuple');
   }
   const seedWrapper = concatBytes(ML_KEM_SEED_PREFIX, seed);
-  try { return cryptoModule.createPrivateKey({ key: seedWrapper, format: 'der', type: 'pkcs8' }); }
-  finally { wipeProviderTestBytes(seedWrapper); }
+  try {
+    const key = cryptoModule.createPrivateKey({ key: seedWrapper, format: 'der', type: 'pkcs8' });
+    if (key.asymmetricKeyType !== 'ml-kem-1024') throw new Error('provider imported the wrong KEM key type');
+    return key;
+  } finally { wipeProviderTestBytes(seedWrapper); }
 }
 
 export function expandNodeNativeV3MlKemSeed({ cryptoModule, seed }) {
