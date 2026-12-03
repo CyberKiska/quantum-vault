@@ -165,7 +165,7 @@ who cannot run the reader.
 
 Reseal needs a qualified platform. `provision-key` on the recovering side and `rotate` on
 each custodian's side both refuse on an OS build outside the qualified tuple, even with
-`acknowledgeUnqualifiedEnvironment`, which only `restore`, `verify` and `inspect` honour. After an
+`acknowledgeUnqualifiedEnvironment`, which only `restore`, `verify`, `inspect` and `clean-orphan` honour. After an
 OS update to an unqualified build, only acknowledged recovery from material that already
 exists is available (the custodians' key backups and secrets in one `restore`, or capsules
 already resealed) until the tuple is requalified; keep an already resealed capsule set and a
@@ -272,7 +272,7 @@ OS build) or **unsupported**. Only local APFS on macOS build 24G830, arm64, has
 filesystem execution evidence, so it is the one qualified tuple. `probe`,
 `provision-key`, `create`, `create --custody distinct-custodian`, `create --custody transparent` and `rotate` run only there and otherwise stop with
 `unsupported-environment`, component `os-build`, naming the observed build.
-`restore`, `verify` and `inspect` also run on an unqualified macOS arm64 build, but
+`restore`, `verify`, `inspect` and `clean-orphan` also run on an unqualified macOS arm64 build, but
 only when that invocation's configuration contains
 `"acknowledgeUnqualifiedEnvironment": true`; without it they refuse the same way,
 before any input or secret is read. The acknowledgement is never defaulted,
@@ -302,6 +302,7 @@ not rewrite directory permissions. Output files must not exist.
 | --- | --- | --- |
 | `version`, `probe` | no | nothing |
 | `inspect` | no | nothing |
+| `clean-orphan` | no | nothing; removes one crashed publication's staging |
 | `provision-key` | yes | protected key, its public reference and its public key |
 | `create` | yes | three capsules, protected key, reference, two pins |
 | `create --custody distinct-custodian` | no | three capsules, two pins |
@@ -427,6 +428,7 @@ A refusal names its cause only when the cause is not secret:
 | --- | --- |
 | `unsupported-environment` | `component` is `runtime`, `file-adapter` (the native adapter cannot load or the platform is unsupported) or `os-build` (an unqualified OS build, with `osBuild` naming it) |
 | `invalid-configuration` | unknown command, malformed configuration or wrong field set |
+| `orphan-refused` | `clean-orphan` found the namespace locked by an active transaction, a symbolic link, or not a private staging namespace |
 | `input-unusable` | `input` names the missing or malformed explicit input by role |
 | `secret-input-invalid` | The selected pipe or terminal did not supply one valid backup-secret record per key |
 | `unanchored` | every counted capsule opened, but the selected pin does not match them |
@@ -453,11 +455,17 @@ a failed full sync reports `unconfirmed`. Power-loss durability is still not
 established: no power-loss test was run and the drive's own behaviour is outside this claim. Never retry by replacing a visible destination. A partial kit leaves
 its visible files intact and is reported incomplete.
 
-After a crash, inspect the explicitly chosen output and private
-`.qv-v3-transaction-<uuid>` namespace. `inspectExploratoryV3FileOrphan` takes an
-explicit directory/namespace, refuses a live locked transaction, deletes only
-owned staging, and never resumes or publishes. A surviving extra link is reported
-as committed-or-linked-elsewhere; the final file is preserved. No journal is
+After a crash, inspect the explicitly chosen output and look in its directory for a
+private `.qv-v3-transaction-<uuid>` namespace. A restore that died before its commit
+can leave `.qv-v3-transaction-<uuid>/output`, mode 0600, holding recovered plaintext.
+`/absolute/reader/qv clean-orphan /absolute/config.json` removes it. The configuration
+has exactly `directory` (the absolute output directory, mode 0700) and `namespace` (the
+`.qv-v3-transaction-<uuid>` name, not a path), plus the optional per-invocation
+`acknowledgeUnqualifiedEnvironment` like the other recovery commands. The command
+refuses a transaction that is still active (locked), a name outside that pattern and a
+symbolic link; it deletes only that staging, and never resumes or publishes. A
+surviving extra link is reported as committed-or-linked-elsewhere; the final file is
+preserved. No journal is
 needed to restore. Removing filesystem names or wiping JS buffers does not prove
 physical erasure; provider-managed objects remain subject to runtime lifetime.
 
