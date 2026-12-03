@@ -163,6 +163,14 @@ same inner capsule, so the originals stay valid. Bringing two custodians' key ba
 secrets into one `restore` invocation also works, but only as the fallback for a custodian
 who cannot run the reader.
 
+Reseal needs a qualified platform. `provision-key` on the recovering side and `rotate` on
+each custodian's side both refuse on an OS build outside the qualified tuple, even with
+`acknowledgeUnqualifiedEnvironment`, which only `restore`, `verify`, `inspect` and `clean-orphan` honour. After an
+OS update to an unqualified build, only acknowledged recovery from material that already
+exists is available (the custodians' key backups and secrets in one `restore`, or capsules
+already resealed) until the tuple is requalified; keep an already resealed capsule set and a
+provisioned key from before the update if hand-over might be needed.
+
 ## Private entry metadata
 
 The archive stores the recovered file's name and media type inside the encrypted payload,
@@ -181,7 +189,7 @@ name you were prepared to hand to a custodian who opens the archive.
 
 ## Protected-key path
 
-The backup is produced and read by the reader's own Node 26.13.0 / OpenSSL 3.5.9;
+The backup is produced and read by the reader's own Node 26.14.0 / OpenSSL 3.5.9;
 no other tool is needed. It is a standard RFC 5958 EncryptedPrivateKeyInfo with
 RFC 8018 PBES2: PBKDF2-HMAC-SHA256 (16-byte salt, 2,048 iterations) and AES-256-CBC
 over the seed-only RFC 9935 private-key choice. The encoding is exactly 198 bytes
@@ -230,7 +238,7 @@ These standards and tests do not prove composition security or FIPS module valid
 
 ## Build and use without a network
 
-Use the exact Node 26.13.0 / OpenSSL 3.5.9 executable. With existing locked build
+Use the exact Node 26.14.0 / OpenSSL 3.5.9 executable. With existing locked build
 dependencies, run `node scripts/build-v3-offline-reader.mjs /absolute/new-reader`.
 The macOS arm64 builder copies Node and builds the reader and the native file adapter;
 it needs no OpenSSL files from the host. No download
@@ -251,18 +259,21 @@ and `--custody transparent`.
 architecture, OS build and environment classification. It verifies the listed files
 and reports the lowercase SHA3-512 of the exact canonical `reader-manifest.json`
 bytes in `readerManifestSha3_512`. Compare that digest with an independently
-retained copy. The same manifest can be checked on an unqualified macOS arm64 build.
+retained copy. The manifest also records the compiler identity, target and SDK that built
+`v3-posix.node`; the build refuses a compiler outside the allowlist in
+`scripts/build-v3-posix-adapter.mjs`. A compiler joins that list only through a platform
+requalification that ran on it; an Xcode update alone does not add one. The same manifest can be checked on an unqualified macOS arm64 build.
 
 `/absolute/reader/qv probe` checks the exact runtime,
 provider plan and native adapter load. Creation also checks
 every reader file against its retained checksum inventory and runs a fresh probe.
 A platform tuple is **qualified** (named in the single list in
 `src/core/cli/lib/v3-platform-tuples.js`), **unqualified** (macOS on arm64, another
-OS build) or **unsupported**. Only local APFS on macOS build 24G830, arm64, has
+OS build) or **unsupported**. Only local APFS on macOS build 26B131, arm64, has
 filesystem execution evidence, so it is the one qualified tuple. `probe`,
 `provision-key`, `create`, `create --custody distinct-custodian`, `create --custody transparent` and `rotate` run only there and otherwise stop with
 `unsupported-environment`, component `os-build`, naming the observed build.
-`restore`, `verify` and `inspect` also run on an unqualified macOS arm64 build, but
+`restore`, `verify`, `inspect` and `clean-orphan` also run on an unqualified macOS arm64 build, but
 only when that invocation's configuration contains
 `"acknowledgeUnqualifiedEnvironment": true`; without it they refuse the same way,
 before any input or secret is read. The acknowledgement is never defaulted,
@@ -292,6 +303,7 @@ not rewrite directory permissions. Output files must not exist.
 | --- | --- | --- |
 | `version`, `probe` | no | nothing |
 | `inspect` | no | nothing |
+| `clean-orphan` | no | nothing; removes one crashed publication's staging |
 | `provision-key` | yes | protected key, its public reference and its public key |
 | `create` | yes | three capsules, protected key, reference, two pins |
 | `create --custody distinct-custodian` | no | three capsules, two pins |
@@ -371,8 +383,8 @@ new key is already used by another capsule of the kit stays the operator's respo
   (`"keyBackup": []`, `"keyRef": []`): nothing is read from fd 3, and sealed capsules supplied
   without a key are simply `locked-or-corrupt`.
 - `output`: one explicit new destination; authenticated entry names never select it.
-- `acknowledgeUnqualifiedEnvironment` (optional boolean, also accepted by `verify`
-  and `inspect`): `true` to run on an unqualified build for this invocation only.
+- `acknowledgeUnqualifiedEnvironment` (optional boolean, also accepted by `verify`,
+  `inspect` and `clean-orphan`): `true` to run on an unqualified build for this invocation only.
   Leave it out on a qualified machine, and do not copy it into examples or scripts.
 
 `verify` takes the `restore` fields without `output`, and accepts one to six capsules. It
@@ -417,6 +429,7 @@ A refusal names its cause only when the cause is not secret:
 | --- | --- |
 | `unsupported-environment` | `component` is `runtime`, `file-adapter` (the native adapter cannot load or the platform is unsupported) or `os-build` (an unqualified OS build, with `osBuild` naming it) |
 | `invalid-configuration` | unknown command, malformed configuration or wrong field set |
+| `orphan-refused` | `clean-orphan` found the namespace locked by an active transaction, a symbolic link, or not a private staging namespace |
 | `input-unusable` | `input` names the missing or malformed explicit input by role |
 | `secret-input-invalid` | The selected pipe or terminal did not supply one valid backup-secret record per key |
 | `unanchored` | every counted capsule opened, but the selected pin does not match them |
@@ -443,11 +456,17 @@ a failed full sync reports `unconfirmed`. Power-loss durability is still not
 established: no power-loss test was run and the drive's own behaviour is outside this claim. Never retry by replacing a visible destination. A partial kit leaves
 its visible files intact and is reported incomplete.
 
-After a crash, inspect the explicitly chosen output and private
-`.qv-v3-transaction-<uuid>` namespace. `inspectExploratoryV3FileOrphan` takes an
-explicit directory/namespace, refuses a live locked transaction, deletes only
-owned staging, and never resumes or publishes. A surviving extra link is reported
-as committed-or-linked-elsewhere; the final file is preserved. No journal is
+After a crash, inspect the explicitly chosen output and look in its directory for a
+private `.qv-v3-transaction-<uuid>` namespace. A restore that died before its commit
+can leave `.qv-v3-transaction-<uuid>/output`, mode 0600, holding recovered plaintext.
+`/absolute/reader/qv clean-orphan /absolute/config.json` removes it. The configuration
+has exactly `directory` (the absolute output directory, mode 0700) and `namespace` (the
+`.qv-v3-transaction-<uuid>` name, not a path), plus the optional per-invocation
+`acknowledgeUnqualifiedEnvironment` like the other recovery commands. The command
+refuses a transaction that is still active (locked), a name outside that pattern and a
+symbolic link; it deletes only that staging, and never resumes or publishes. A
+surviving extra link is reported as committed-or-linked-elsewhere; the final file is
+preserved. No journal is
 needed to restore. Removing filesystem names or wiping JS buffers does not prove
 physical erasure; provider-managed objects remain subject to runtime lifetime.
 

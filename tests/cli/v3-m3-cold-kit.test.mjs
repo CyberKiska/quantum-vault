@@ -160,7 +160,8 @@ test('cold key/pin loss, wrong reference, corrupt/noncanonical/duplicate/oversiz
     const result = await cli('restore', writeConfig('secret.json', { ...restoreConfig, output }), { cold: true, secret });
     assert.equal(result.code, 1); assert.equal(result.result.error, error); assert.equal(fs.existsSync(output), false);
   }
-  const unknown = await cli('restore', writeConfig('unknown-command.json', restoreConfig), { cold: true });
+  // The retired command name is unknown to the V3-only reader.
+  const unknown = await cli('recover', writeConfig('unknown-command.json', restoreConfig), { cold: true });
   assert.equal(unknown.code, 1); assert.equal(unknown.result.error, 'invalid-configuration');
 });
 

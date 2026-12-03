@@ -81,7 +81,7 @@ test('live v3 release-evidence state is valid for the declared review phase', as
       schemas: 13,
       profiles: 11,
       resultLanes: 14,
-      lockfileEntries: 35,
+      lockfileEntries: 34,
       preservedArchives: 0,
       rebuildsPlanned: 2,
     });
@@ -545,7 +545,7 @@ test('release-evidence schemas reject contradictory success claims', async () =>
       exportedByDefault: false,
       persistedByDefault: false,
     },
-    runtime: { kind: 'node', name: 'node', version: '26.13.0' },
+    runtime: { kind: 'node', name: 'node', version: '26.14.0' },
     status: 'complete',
   };
   const capabilityUri = inputs.schemas['local-capability-report.schema.json'].$id;

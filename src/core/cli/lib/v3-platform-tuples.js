@@ -3,7 +3,7 @@
 // unsupported (no implementation). Qualification makes creation and publication
 // claims true; recovery may also run unqualified, by explicit acknowledgement.
 export const V3_QUALIFIED_PLATFORM_TUPLES = Object.freeze([
-  Object.freeze({ platform: 'darwin', arch: 'arm64', osBuild: '24G830', filesystem: 'local-apfs' }),
+  Object.freeze({ platform: 'darwin', arch: 'arm64', osBuild: '26B131', filesystem: 'local-apfs' }),
 ]);
 
 export function classifyExploratoryV3Platform({ platform, arch, osBuild }) {

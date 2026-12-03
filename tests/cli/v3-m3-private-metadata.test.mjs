@@ -9,8 +9,8 @@ import { defineExploratoryV3Stage12QvrpPublicationOperations } from '../../src/c
 
 // The entry's private name and media type exist only inside the encrypted payload; this reads them back through
 // recovery's own entry callback. Exact runtime only: no adapter or reader.
-if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
-  test('private metadata needs the exact Node 26.13.0 / OpenSSL 3.5.9 provider', { skip: 'unqualified runtime' }, () => {});
+if (process.version !== 'v26.14.0' || process.versions.openssl !== '3.5.9') {
+  test('private metadata needs the exact Node 26.14.0 / OpenSSL 3.5.9 provider', { skip: 'unqualified runtime' }, () => {});
 } else {
 const provider = await createExploratoryV3NodeRecoveryProvider();
 const source = new Uint8Array(4096).fill(0x42);

@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": "^26.13.0",
-    "npm": ">=11.20.0"
+    "node": "^26.14.0",
+    "npm": ">=11.21.3"
   },
-  "packageManager": "npm@11.20.0",
+  "packageManager": "npm@11.21.3",
   "files": [
     "src/",
     "scripts/build-v3-offline-reader.mjs",
@@ -81,9 +81,9 @@
     "v3:browser-provider-test": "playwright test"
   },
   "devDependencies": {
-    "@noble/hashes": "2.3.0",
-    "@noble/post-quantum": "0.7.0",
-    "@playwright/test": "^1.62.1",
-    "esbuild": "0.28.1"
+    "@noble/hashes": "2.4.0",
+    "@noble/post-quantum": "0.7.1",
+    "@playwright/test": "^1.65.2",
+    "esbuild": "0.28.2"
   }
 }

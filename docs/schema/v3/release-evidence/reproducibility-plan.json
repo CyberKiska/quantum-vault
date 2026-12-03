@@ -3,8 +3,8 @@
   "status": "planned-no-builds",
   "ownerAdr": "015",
   "targetTuple": {
-    "nodeCandidate": "v26.13.0",
-    "npmCandidate": "11.20.0",
+    "nodeCandidate": "v26.14.0",
+    "npmCandidate": "11.21.3",
     "target": "unselected",
     "toolchainArchiveStatus": "not-established"
   },

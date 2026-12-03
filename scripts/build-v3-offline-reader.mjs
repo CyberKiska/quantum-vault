@@ -4,12 +4,14 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { readToolchain } from './build-v3-posix-adapter.mjs';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = process.argv[2];
-if (!output || !path.isAbsolute(output) || process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
+if (!output || !path.isAbsolute(output) || process.version !== 'v26.14.0' || process.versions.openssl !== '3.5.9') {
   throw new Error('exact runtime and new absolute output directory required');
 }
+const toolchain = readToolchain(); // Refuses an unlisted or unreadable compiler before anything is built.
 await fs.mkdir(output, { mode: 0o700 }); // Existing readers/working kits are never replaced.
 function run(exe, args) { const r = spawnSync(exe, args, { stdio: 'inherit' }); if (r.status !== 0) throw new Error('offline build operation failed'); }
 run(process.execPath, [path.join(root, 'scripts/build-v3-posix-adapter.mjs'), path.join(output, 'v3-posix.node')]);
@@ -34,6 +36,6 @@ for (const name of (await fs.readdir(output)).sort()) {
   files[name] = createHash('sha3-512').update(await fs.readFile(path.join(output, name))).digest('hex');
 }
 await fs.writeFile(path.join(output, 'reader-manifest.json'), canonicalizeJsonToBytes({ files,
-  format: 'qv-exploratory-offline-reader/v1' }), { flag: 'wx', mode: 0o600 });
+  format: 'qv-exploratory-offline-reader/v1', toolchain }), { flag: 'wx', mode: 0o600 });
 console.log(JSON.stringify({ status: 'exploratory-disabled', directory: output, files: Object.keys(files),
   conformingBytesEnabled: false, productionEligible: false }));

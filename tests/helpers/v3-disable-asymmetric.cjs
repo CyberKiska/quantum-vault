@@ -1,5 +1,5 @@
-if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
-  throw new Error('the lattice-disabled drill requires Node 26.13.0 / OpenSSL 3.5.9');
+if (process.version !== 'v26.14.0' || process.versions.openssl !== '3.5.9') {
+  throw new Error('the lattice-disabled drill requires Node 26.14.0 / OpenSSL 3.5.9');
 }
 
 const crypto = require('node:crypto');

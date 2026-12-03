@@ -49,8 +49,8 @@ const AUTHORITATIVE_OPERATION_SEMANTIC_CONTRACT_SHA3_512 = Object.freeze({
   'sha3-512-stream': '9e0b4ffc508235d36cf06e2e85797c30c0e57a5e07a8c7a2f15cd92e6a1bb82dc764ef05d5c98560f12360fa110b73a48ba64b74dd8e0a64552541615e20688b',
 });
 const AUTHORITATIVE_PROVIDER_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
-  audit: '9619c1ec73c81b71f6cf3c64cc542bdf1a18f97ebb51a4e3aac4956b5f51b6a3047a02dd0307d861b3d21bfbb015858e99dcc02150b6169d54886474deea336d',
-  candidates: '89d50f8a7f65fd392c4e6fd2b074f244188ef32b4599d92b88a25b41331b81d6918bc2190747fc81eeb11a2a1a788b42a0f5748c834b47574dd02fd96819087f',
+  audit: '21f9b1fc4400c17b51dd4356b0bb7f6dbc8bc7ada69a2fe4b1ef20d3221f582bf6d2e06624d09102c59725c71f2b36031a87ccdd3546e1a0e34bf4b6c3e9433d',
+  candidates: '77f1662cf23005185dc8177a64db1c8cce995e0e76927087745c3d79bf53bc96b9cd2bc1d96ca5d77f180a8171df29cf5746e32ed957ad806aa685aad71e1a29',
   operations: '0e88a2d1afd0ccac9b45c3db64a79286ca3d6018c2b320820c039bb365a55891dd4016b2b656ff7b35bcd9146792eed5b5a86b037d4112b038d4664e9be86886',
   probes: '73f38fa8b4b64285d9f157f8e14b6ead007c0956cab88b8735da80f4be67030502c8ab592607ddc383ac9ea220c0381fb9a33e5ca037652f331d4fa25a332109',
 });
@@ -644,7 +644,7 @@ export function verifyV3ProviderMatrix(
     for (const operationId of provider.operationIds) assert(operationIds.has(operationId), `${provider.id} references unknown operation ${operationId}`);
     assert(provider.qualification !== 'qualified', `${provider.id} must not claim qualification in groundwork`);
     assert(provider.releaseDisposition === 'unsupported-for-release', `${provider.id} must remain unsupported for release`);
-    if (provider.exactRuntime) assert(provider.exactRuntime === 'v26.13.0', `${provider.id} uses an unexpected Node qualification runtime`);
+    if (provider.exactRuntime) assert(provider.exactRuntime === 'v26.14.0', `${provider.id} uses an unexpected Node qualification runtime`);
     if (provider.importedSubpaths) assertSortedUnique(provider.importedSubpaths, `${provider.id}.importedSubpaths`);
   }
   for (const runtimeKind of ['browser', 'node']) {
@@ -723,8 +723,8 @@ export async function runV3ProviderMatrixCheck({ registryDir, rootDir, phase } =
   );
 
   const expectedPackages = new Map([
-    ['@noble/hashes', '2.3.0'],
-    ['@noble/post-quantum', '0.7.0'],
+    ['@noble/hashes', '2.4.0'],
+    ['@noble/post-quantum', '0.7.1'],
   ]);
   for (const [packageName, version] of expectedPackages) {
     const lockEntry = lockfile.packages?.[`node_modules/${packageName}`];

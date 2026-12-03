@@ -3,8 +3,8 @@
   "status": "proposed-blocker-ledger",
   "records": [
     {
-      "id": "audit-browser-noble-hashes-kmac-2.3.0",
-      "providerId": "browser-noble-hashes-kmac-2.3.0",
+      "id": "audit-browser-noble-hashes-kmac-2.4.0",
+      "providerId": "browser-noble-hashes-kmac-2.4.0",
       "hardPredicateApplies": true,
       "independentAuditStatus": "fail-out-of-scope",
       "coveredSubpaths": [],
@@ -14,8 +14,8 @@
       "releaseDisposition": "unsupported-for-release"
     },
     {
-      "id": "audit-browser-noble-hashes-sha3-2.3.0",
-      "providerId": "browser-noble-hashes-sha3-2.3.0",
+      "id": "audit-browser-noble-hashes-sha3-2.4.0",
+      "providerId": "browser-noble-hashes-sha3-2.4.0",
       "hardPredicateApplies": true,
       "independentAuditStatus": "base-revision-covered",
       "coveredSubpaths": ["@noble/hashes/sha3.js"],
@@ -25,8 +25,8 @@
       "releaseDisposition": "unsupported-for-release"
     },
     {
-      "id": "audit-browser-noble-pq-0.7.0",
-      "providerId": "browser-noble-pq-0.7.0",
+      "id": "audit-browser-noble-pq-0.7.1",
+      "providerId": "browser-noble-pq-0.7.1",
       "hardPredicateApplies": true,
       "independentAuditStatus": "fail-no-independent-audit",
       "coveredSubpaths": [],
@@ -51,8 +51,8 @@
       "releaseDisposition": "unsupported-for-release"
     },
     {
-      "id": "audit-node-native-26.13.0",
-      "providerId": "node-native-26.13.0",
+      "id": "audit-node-native-26.14.0",
+      "providerId": "node-native-26.14.0",
       "hardPredicateApplies": false,
       "independentAuditStatus": "not-applicable-platform-api",
       "coveredSubpaths": [],
@@ -62,8 +62,8 @@
       "releaseDisposition": "unsupported-for-release"
     },
     {
-      "id": "audit-node-webcrypto-26.13.0",
-      "providerId": "node-webcrypto-26.13.0",
+      "id": "audit-node-webcrypto-26.14.0",
+      "providerId": "node-webcrypto-26.14.0",
       "hardPredicateApplies": false,
       "independentAuditStatus": "not-applicable-platform-api",
       "coveredSubpaths": [],

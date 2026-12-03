@@ -11,8 +11,8 @@ import { V3_EXTERNAL_BACKUP_BYTES } from '../../src/core/crypto/v3/recipient-key
 import { buildV3M3RecipientFixture } from '../helpers/v3-m3-recipient-fixture.mjs';
 import { V3_M3_BACKUP_VECTOR } from '../helpers/v3-m3-backup-vector.mjs';
 
-if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9') {
-  test('key backup needs the exact Node 26.13.0 / OpenSSL 3.5.9 runtime', { skip: 'unqualified runtime' }, () => {});
+if (process.version !== 'v26.14.0' || process.versions.openssl !== '3.5.9') {
+  test('key backup needs the exact Node 26.14.0 / OpenSSL 3.5.9 runtime', { skip: 'unqualified runtime' }, () => {});
 } else {
 // Public synthetic value in the required generated-secret format; never a real secret.
 const secretText = V3_M3_BACKUP_VECTOR.secret;
@@ -133,6 +133,18 @@ test('a valid container for another ML-KEM parameter set is refused after decryp
   const { privateKey } = generateKeyPairSync('ml-kem-1024');
   assert.equal(privateKey.export({ format: 'der', type: 'pkcs8' }).length, 86,
     'Node 26 exports a key whose seed it holds as the 86-byte seed-only form, in every process');
+});
+
+test('a classical private key is refused on readback and on export', async () => {
+  for (const name of ['ed25519', 'x25519']) {
+    const { privateKey } = generateKeyPairSync(name);
+    const backup = Uint8Array.from(privateKey.export({ format: 'der', type: 'pkcs8', cipher: 'aes-256-cbc',
+      passphrase: Buffer.from(secretText) }));
+    await assert.rejects(withExploratoryV3ExternalRecipientKey(keyOptions({ backup })), name);
+    const privateKeyDer = Uint8Array.from(privateKey.export({ format: 'der', type: 'pkcs8' }));
+    await assert.rejects(exportExploratoryV3ExternalRecipientKey({ provider, passphrase,
+      recipient: { ...fixture.candidate, privateKeyDer } }), name);
+  }
 });
 
 test('the export writes the closed 198-byte profile and refuses malformed wrappers and secrets', async () => {

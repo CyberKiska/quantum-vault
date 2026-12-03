@@ -1,9 +1,9 @@
 // V3 product commands run from the self-contained launcher.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-node-recovery-provider.js';
+import { assertExploratoryV3NodeRuntime, createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-node-recovery-provider.js';
 import { loadExploratoryV3PosixAdapter, readExploratoryV3File, createExploratoryV3SingleEntryPublication,
-  publishExploratoryV3File } from '../src/core/cli/lib/v3-node-file-transaction.js';
+  publishExploratoryV3File, inspectExploratoryV3FileOrphan } from '../src/core/cli/lib/v3-node-file-transaction.js';
 import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit,
   createExploratoryV3TransparentKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
 import { exploratoryV3AdapterEnvironment } from '../src/core/cli/lib/v3-platform-tuples.js';
@@ -35,6 +35,7 @@ for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGTSTP']) proces
 const signal = controller.signal;
 const DISABLED = { status: 'exploratory-disabled', conformingBytesEnabled: false, productionEligible: false };
 const FIELDS = {
+  'clean-orphan': ['directory', 'namespace'],
   create: ['acknowledgeIndependentRetention', 'capsuleDirectory', 'keyBackup', 'keyBackupOutput', 'keyRef', 'pinOutputs', 'source'],
   'create-custodian': ['acknowledgeIndependentRetention', 'capsuleDirectory', 'pinOutputs', 'publicKeys', 'source'],
   'create-transparent': ['acknowledgeIndependentRetention', 'capsuleDirectory', 'pinOutputs', 'source'],
@@ -51,7 +52,8 @@ const stage = async (error, detail, work) => {
   try { return await work(); } catch { throw Object.assign(new Error(error), { reader: { error, ...detail } }); }
 };
 const custodyModes = { 'owner-key': 'create', 'distinct-custodian': 'create-custodian', transparent: 'create-transparent' };
-const verbs = ['provision-key', 'create', 'inspect', 'verify', 'restore', 'rotate'];
+const verbs = ['provision-key', 'create', 'inspect', 'verify', 'restore', 'rotate', 'clean-orphan'];
+const ORPHAN_NAMESPACE = /^\.qv-v3-transaction-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function invocation(args) {
   const [verb, option, mode, config] = args;
   if ((args.length === 1 && verb === '--help')
@@ -76,7 +78,7 @@ async function run() {
   const { command, configPath, profile } = await stage('invalid-configuration', {}, () => invocation(process.argv.slice(2)));
   if (command === 'help') {
     console.log(JSON.stringify({ ...DISABLED, commands: [...verbs, 'version', 'probe'], usage: [
-      'qv provision-key|inspect|verify|restore|rotate /absolute/config.json',
+      'qv provision-key|inspect|verify|restore|rotate|clean-orphan /absolute/config.json',
       'qv create [--custody owner-key|distinct-custodian|transparent] /absolute/config.json',
       'qv version', 'qv probe [--profile transparent]',
     ], requiredFields: Object.fromEntries(verbs.map((verb) => [verb, verb === 'create'
@@ -84,6 +86,8 @@ async function run() {
     custodyDefault: 'owner-key', secretInput: 'pipe on fd 3 or a hidden prompt on the controlling terminal' }));
     return;
   }
+  // A runtime other than the exact Node/OpenSSL pair is named as such, before configuration, inputs or secret.
+  await stage('unsupported-environment', { component: 'runtime' }, assertExploratoryV3NodeRuntime);
   const adapter = await stage('unsupported-environment', { component: 'file-adapter' }, () => {
     const loaded = loadExploratoryV3PosixAdapter(path.join(root, 'v3-posix.node'));
     environment = exploratoryV3AdapterEnvironment(loaded);
@@ -103,7 +107,7 @@ async function run() {
   // unqualified one, and only when the invocation's own configuration acknowledges it.
   const refuseBuild = () => { throw Object.assign(new Error('os-build'), { reader: {
     error: 'unsupported-environment', component: 'os-build', osBuild: adapter.osBuild } }); };
-  if (environment === 'unqualified' && !['inspect', 'restore', 'verify'].includes(command)) refuseBuild();
+  if (environment === 'unqualified' && !['inspect', 'restore', 'verify', 'clean-orphan'].includes(command)) refuseBuild();
   if (command === 'probe') {
     await stage('unsupported-environment', { component: 'runtime' },
       () => createExploratoryV3NodeRecoveryProvider({ profile, signal }));
@@ -119,7 +123,7 @@ async function run() {
       // Optional members, never defaulted: recovery commands may carry the per-invocation acknowledgement, and creation
       // may carry the private entry name and media type, which must then be given together.
       const creating = ['create', 'create-custodian', 'create-transparent'].includes(command);
-      const optional = new Set(bounds ? ['acknowledgeUnqualifiedEnvironment'] : creating ? ['logicalName', 'mediaType'] : []);
+      const optional = new Set(bounds || command === 'clean-orphan' ? ['acknowledgeUnqualifiedEnvironment'] : creating ? ['logicalName', 'mediaType'] : []);
       const present = Object.keys(value).filter((key) => optional.has(key));
       if (Object.hasOwn(value, 'acknowledgeUnqualifiedEnvironment') && optional.has('acknowledgeUnqualifiedEnvironment')
         && typeof value.acknowledgeUnqualifiedEnvironment !== 'boolean') throw new Error();
@@ -136,6 +140,8 @@ async function run() {
       for (const key of FIELDS[command]) {
         if (key === 'acknowledgeIndependentRetention') {
           if (value[key] !== true) throw new Error();
+        } else if (key === 'namespace') {
+          if (typeof value[key] !== 'string' || !ORPHAN_NAMESPACE.test(value[key])) throw new Error();
         } else if (['artifacts', 'capsules', 'pinOutputs', 'publicKeys'].includes(key)) {
           if (!paths(value[key])) throw new Error();
         } else if (['keyBackup', 'keyRef'].includes(key) && (command === 'verify' || command === 'restore')) {
@@ -152,7 +158,7 @@ async function run() {
     const transparent = command === 'create-transparent'
       || (['restore', 'verify'].includes(command)
         && Array.isArray(config.keyBackup) && config.keyBackup.length === 0);
-    const provider = command === 'inspect' ? null : await stage('unsupported-environment', { component: 'runtime' },
+    const provider = ['inspect', 'clean-orphan'].includes(command) ? null : await stage('unsupported-environment', { component: 'runtime' },
       () => createExploratoryV3NodeRecoveryProvider({ profile: transparent ? 'transparent' : 'sealed', signal }));
     if (environment === 'unqualified' && config.acknowledgeUnqualifiedEnvironment !== true) refuseBuild();
     const readInput = (filePath, name, maximum, parse = (bytes) => bytes) => stage('input-unusable', { input: name },
@@ -182,6 +188,11 @@ async function run() {
           return facts;
         } catch { return { kind: 'unreadable' }; }
       }) };
+    } else if (command === 'clean-orphan') {
+      // Removes the staging namespace a crashed publication left behind, which may hold recovered plaintext. It never
+      // resumes or publishes, and refuses a locked (active) transaction, a symbolic link and any other name.
+      result = { ...DISABLED, environment, ...await stage('orphan-refused', {}, () => inspectExploratoryV3FileOrphan({
+        adapter, directoryPath: config.directory, namespace: config.namespace })) };
     } else if (command === 'provision-key') {
       passphrase = await stage('secret-input-invalid', {}, readSecret);
       const { backup, publicKeyRef, publicKeySpki } = await provisionExploratoryV3ExternalRecipientKey({

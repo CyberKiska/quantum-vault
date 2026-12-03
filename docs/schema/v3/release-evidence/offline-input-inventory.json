@@ -5,7 +5,7 @@
   "lockfileClosure": {
     "path": "package-lock.json",
     "selection": "every-non-root-package-entry",
-    "expectedEntryCount": 35,
+    "expectedEntryCount": 34,
     "integrityRequired": true,
     "preservedArchiveCount": 0,
     "preservationStatus": "not-established"

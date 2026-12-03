@@ -27,7 +27,7 @@ import {
   wipeProviderTestBytes,
 } from './provider-test-helpers.js';
 
-export const V3_NODE_NATIVE_PROVIDER_ID = 'node-native-26.13.0';
+export const V3_NODE_NATIVE_PROVIDER_ID = 'node-native-26.14.0';
 
 const OPERATION_IDS = Object.freeze([
   'ml-dsa-sign',
@@ -100,13 +100,16 @@ function validateMlKemRawPublicKey(rawPublicKey) {
 // (FIPS 203 ML-KEM.KeyGen_internal) inside its key object, so the expanded decapsulation key never crosses the
 // provider boundary. Artifact imports still use the closed seed wrapper.
 function seedKeyObject(cryptoModule, seed) {
-  if (process.version !== 'v26.13.0' || process.versions.openssl !== '3.5.9'
+  if (process.version !== 'v26.14.0' || process.versions.openssl !== '3.5.9'
     || !(seed instanceof Uint8Array) || seed.byteLength !== 64) {
     throw new Error('unsupported ML-KEM seed tuple');
   }
   const seedWrapper = concatBytes(ML_KEM_SEED_PREFIX, seed);
-  try { return cryptoModule.createPrivateKey({ key: seedWrapper, format: 'der', type: 'pkcs8' }); }
-  finally { wipeProviderTestBytes(seedWrapper); }
+  try {
+    const key = cryptoModule.createPrivateKey({ key: seedWrapper, format: 'der', type: 'pkcs8' });
+    if (key.asymmetricKeyType !== 'ml-kem-1024') throw new Error('provider imported the wrong KEM key type');
+    return key;
+  } finally { wipeProviderTestBytes(seedWrapper); }
 }
 
 export function expandNodeNativeV3MlKemSeed({ cryptoModule, seed }) {
