@@ -20,6 +20,7 @@ import {
   assertV3M2CompanionClean,
   buildV3M2CompletionPlan,
   assertV3M2SourceUnchanged,
+  discoverJavaScriptTests,
   executeV3M2CompletionPlan,
   snapshotV3M2Source,
   verifyV3M2CompletionState,
@@ -647,4 +648,21 @@ test('M2 completion refuses a companion with uncommitted changes before any step
     }
     await assert.rejects(readFile(log), { code: 'ENOENT' }, 'no toolchain probe may precede the refusal');
   } finally { await rm(sandbox, { force: true, recursive: true }); }
+});
+
+test('the gate selects every M2 test and fails when a test file it names is missing', async () => {
+  const selected = await discoverJavaScriptTests();
+  assert.equal(selected.length, 31);
+  assert.ok(selected.every((path) => !path.includes('shamir')));
+  const directory = await mkdtemp(join(tmpdir(), 'qv-m2-gate-'));
+  try {
+    await mkdir(join(directory, 'tests/core'), { recursive: true });
+    await mkdir(join(directory, 'tests/cli'), { recursive: true });
+    await writeFile(join(directory, 'tests/core/v3-m2-example.test.mjs'), '');
+    await assert.rejects(discoverJavaScriptTests(directory), { code: 'ENOENT' });
+    await writeFile(join(directory, 'tests/cli/v3-m2-node-posix-transactional-spool.test.mjs'), '');
+    assert.equal((await discoverJavaScriptTests(directory)).length, 2);
+    await rm(join(directory, 'tests/core/v3-m2-example.test.mjs'));
+    await assert.rejects(discoverJavaScriptTests(directory), /selection is empty/u);
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });

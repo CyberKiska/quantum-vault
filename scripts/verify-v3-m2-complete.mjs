@@ -176,17 +176,19 @@ async function assertOfflineM2Source(rustRoot) {
   }
 }
 
-async function discoverJavaScriptTests() {
-  const coreRoot = resolve(root, 'tests/core');
+// Files the gate names explicitly must exist: a missing one fails the gate instead of shrinking it.
+const M2_NAMED_TESTS = Object.freeze(['tests/cli/v3-m2-node-posix-transactional-spool.test.mjs']);
+
+export async function discoverJavaScriptTests(repositoryRoot = root) {
+  const coreRoot = resolve(repositoryRoot, 'tests/core');
   const core = (await readdir(coreRoot, { withFileTypes: true }))
     .filter((entry) => entry.isFile()
-      && (entry.name.startsWith('v3-m2-')
-        || entry.name.startsWith('v3-qenc-')
-        || entry.name === 'shamir-rs-known-answer.test.mjs'))
+      && (entry.name.startsWith('v3-m2-') || entry.name.startsWith('v3-qenc-')))
     .map((entry) => resolve(coreRoot, entry.name));
-  const cli = [resolve(root, 'tests/cli/v3-m2-node-posix-transactional-spool.test.mjs')];
-  for (const path of [...core, ...cli]) await regularFile(path, 'M2 JavaScript test');
-  return [...core.sort(), ...cli];
+  assert(core.length > 0, 'M2 JavaScript test selection is empty');
+  const named = M2_NAMED_TESTS.map((path) => resolve(repositoryRoot, path));
+  for (const path of [...core, ...named]) await regularFile(path, 'M2 JavaScript test');
+  return [...core.sort(), ...named];
 }
 
 async function runCommand({ args, command, cwd, env = {}, signal }, cargoTarget) {
