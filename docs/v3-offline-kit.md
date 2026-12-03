@@ -163,6 +163,14 @@ same inner capsule, so the originals stay valid. Bringing two custodians' key ba
 secrets into one `restore` invocation also works, but only as the fallback for a custodian
 who cannot run the reader.
 
+Reseal needs a qualified platform. `provision-key` on the recovering side and `rotate` on
+each custodian's side both refuse on an OS build outside the qualified tuple, even with
+`acknowledgeUnqualifiedEnvironment`, which only `restore`, `verify` and `inspect` honour. After an
+OS update to an unqualified build, only acknowledged recovery from material that already
+exists is available (the custodians' key backups and secrets in one `restore`, or capsules
+already resealed) until the tuple is requalified; keep an already resealed capsule set and a
+provisioned key from before the update if hand-over might be needed.
+
 ## Private entry metadata
 
 The archive stores the recovered file's name and media type inside the encrypted payload,
