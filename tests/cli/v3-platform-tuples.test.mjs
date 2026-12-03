@@ -8,7 +8,7 @@ test('a platform tuple is qualified, unqualified or unsupported, and only the li
     [['darwin', 'arm64', '26B131']]);
   const darwin = { platform: 'darwin', arch: 'arm64' };
   assert.equal(classifyExploratoryV3Platform({ ...darwin, osBuild: '26B131' }), 'qualified');
-  for (const osBuild of ['24G831', '24G829', '25A354', '24g830', 'A', '0']) {
+  for (const osBuild of ['26B130', '26B132', '26b131', '24G830', '25A354', 'A', '0']) {
     assert.equal(classifyExploratoryV3Platform({ ...darwin, osBuild }), 'unqualified', osBuild);
   }
   for (const tuple of [{ platform: 'darwin', arch: 'x64', osBuild: '26B131' }, { platform: 'linux', arch: 'arm64', osBuild: '26B131' },
