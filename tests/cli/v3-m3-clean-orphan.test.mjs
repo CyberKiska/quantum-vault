@@ -11,7 +11,8 @@ const repository = fileURLToPath(new URL('../../', import.meta.url));
 const transactionModule = new URL('../../src/core/cli/lib/v3-node-file-transaction.js', import.meta.url).href;
 
 test('clean-orphan removes the stage of an interrupted publication and refuses everything else',
-  { skip: !exactRuntime && 'exact Node 26.14.0 / OpenSSL 3.5.9 required' }, async () => {
+  { skip: (!exactRuntime || process.env.QV_M3_QUALIFY !== '1')
+    && 'set QV_M3_QUALIFY=1 with the exact offline toolchain' }, async () => {
     const scratch = fs.mkdtempSync('/private/tmp/qv-clean-orphan-');
     const reader = path.join(scratch, 'reader');
     const home = path.join(scratch, 'home');

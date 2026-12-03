@@ -7,7 +7,11 @@ import { fileURLToPath } from 'node:url';
 
 const exactRuntime = process.version === 'v26.14.0' && process.versions.openssl === '3.5.9';
 const repository = fileURLToPath(new URL('../../', import.meta.url));
-const skip = !exactRuntime && 'exact Node 26.14.0 / OpenSSL 3.5.9 required';
+// The adapter builder loads only on the exact runtime on darwin arm64; building a reader also needs a listed
+// compiler, so that test runs with the opt-in platform suite.
+const skip = !(exactRuntime && process.platform === 'darwin' && process.arch === 'arm64')
+  && 'exact Node 26.14.0 / OpenSSL 3.5.9 on darwin arm64 required';
+const buildSkip = skip || (process.env.QV_M3_QUALIFY !== '1' && 'set QV_M3_QUALIFY=1 with the exact offline toolchain');
 const { ALLOWED_COMPILERS, readToolchain } = skip ? {}
   : await import('../../scripts/build-v3-posix-adapter.mjs');
 const fake = (outputs) => (exe, args) => {
@@ -33,7 +37,7 @@ test('an unlisted, empty or unreadable compiler identity is refused', { skip }, 
   assert.throws(() => readToolchain(() => ({ error: new Error('x'), status: null })), /unreadable/u);
 });
 
-test('the reader manifest records the compiler and SDK that built the adapter', { skip }, () => {
+test('the reader manifest records the compiler and SDK that built the adapter', { skip: buildSkip }, () => {
   const scratch = fs.mkdtempSync('/private/tmp/qv-reader-toolchain-');
   const reader = path.join(scratch, 'reader');
   try {
