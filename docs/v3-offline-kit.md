@@ -251,7 +251,9 @@ and `--custody transparent`.
 architecture, OS build and environment classification. It verifies the listed files
 and reports the lowercase SHA3-512 of the exact canonical `reader-manifest.json`
 bytes in `readerManifestSha3_512`. Compare that digest with an independently
-retained copy. The same manifest can be checked on an unqualified macOS arm64 build.
+retained copy. The manifest also records the compiler identity, target and SDK that built
+`v3-posix.node`; the build refuses a compiler outside the allowlist in
+`scripts/build-v3-posix-adapter.mjs`. The same manifest can be checked on an unqualified macOS arm64 build.
 
 `/absolute/reader/qv probe` checks the exact runtime,
 provider plan and native adapter load. Creation also checks

@@ -6,6 +6,9 @@ import { loadExploratoryV3PosixAdapter, readExploratoryV3File } from './v3-node-
 import { decodeV3CanonicalJson } from '../../crypto/v3/format/canonical-json.js';
 const READERS = new WeakSet();
 const FILES = ['RECOVERY.md', 'node', 'qv', 'reader.mjs', 'v3-posix.node'];
+const TOOLCHAIN_KEYS = ['compiler', 'sdkBuild', 'sdkVersion', 'target'];
+const isToolchain = (t) => t !== null && typeof t === 'object' && Object.keys(t).join() === TOOLCHAIN_KEYS.join()
+  && TOOLCHAIN_KEYS.every((k) => typeof t[k] === 'string' && t[k].length > 0 && t[k].length < 256);
 export function assertExploratoryV3PreservedReader(reader) {
   if (!READERS.has(reader)) throw new Error('live offline-reader check required');
 }
@@ -16,8 +19,8 @@ export async function verifyV3ReaderInventory(directory) {
   const adapter = loadExploratoryV3PosixAdapter(path.join(root, 'v3-posix.node'));
   const manifestBytes = readExploratoryV3File({ adapter, filePath: path.join(root, 'reader-manifest.json'), maximum: 16384 });
   const { value } = decodeV3CanonicalJson(manifestBytes, { maximumBytes: 16384 });
-  if (Object.keys(value).length !== 2 || value.format !== 'qv-exploratory-offline-reader/v1'
-    || !value.files || Object.keys(value.files).length !== FILES.length
+  if (Object.keys(value).length !== 3 || value.format !== 'qv-exploratory-offline-reader/v1'
+    || !isToolchain(value.toolchain) || !value.files || Object.keys(value.files).length !== FILES.length
     || !FILES.every((name) => Object.hasOwn(value.files, name))) throw new Error('invalid offline reader inventory');
   for (const name of FILES) {
     const file = path.join(root, name), stat = await fs.lstat(file);
