@@ -81,7 +81,7 @@ test('live v3 release-evidence state is valid for the declared review phase', as
       schemas: 13,
       profiles: 11,
       resultLanes: 14,
-      lockfileEntries: 35,
+      lockfileEntries: 34,
       preservedArchives: 0,
       rebuildsPlanned: 2,
     });

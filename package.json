@@ -83,7 +83,7 @@
   "devDependencies": {
     "@noble/hashes": "2.4.0",
     "@noble/post-quantum": "0.7.1",
-    "@playwright/test": "^1.62.1",
+    "@playwright/test": "^1.65.2",
     "esbuild": "0.28.1"
   }
 }
