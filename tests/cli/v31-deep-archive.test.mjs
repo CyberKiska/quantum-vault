@@ -53,6 +53,11 @@ test('packaged Deep Archive recovery binds the pin, every carrier and the entire
       fs.unlinkSync(output);
     }
     const missing = path.join(dir, 'missing');
+    fs.writeFileSync(config, canonicalizeJsonToBytes({ capsule: valid[0], intent: pin, keyBackup: missing,
+      keyRef: missing, newPublicKey: missing, output }));
+    const rotated = await cli('rotate', config);
+    assert.deepEqual([rotated.code, rotated.result.error], [1, 'locked-or-incomplete']);
+    assert.equal(fs.existsSync(output), false);
     const sealed = path.join(legacy, 'owner/capsule-1.qvcs');
     const generic = [1, 2].map((n) => path.join(legacy, 'transparent/capsule-' + n + '.qvct'));
     const forged = path.join(dir, 'upgrade.json');

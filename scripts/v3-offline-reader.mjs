@@ -160,7 +160,7 @@ async function run() {
         && Array.isArray(config.keyBackup) && config.keyBackup.length === 0);
     if (environment === 'unqualified' && config.acknowledgeUnqualifiedEnvironment !== true) refuseBuild();
     const recovery = command === 'restore' || command === 'verify';
-    const recoveryPin = recovery ? await stage('input-unusable', { input: 'intent' }, () =>
+    const recoveryPin = (recovery || command === 'rotate') ? await stage('input-unusable', { input: 'intent' }, () =>
       importExploratoryV3RecoveryIntent(readExploratoryV3File({ adapter, filePath: config.intent, maximum: 4096 }), { signal })) : null;
     const deep = recoveryPin?.expectedArchiveStateProfileId !== undefined;
     if (deep && !transparent) throw new Error('Deep Archive requires transparent inputs');
@@ -230,8 +230,7 @@ async function run() {
     } else if (command === 'rotate') {
       // The capsule's own custodian reseals it to a new key. The pin anchors the capsule first; the old carrier is
       // only read, and the new one is a no-replace file.
-      const intent = await input('intent', 4096, (bytes) => importExploratoryV3RecoveryIntent(bytes, { signal }));
-      if (intent.expectedArchiveStateProfileId !== undefined) throw new Error('Deep Archive forbids rotation');
+      const intent = recoveryPin;
       const backup = await input('keyBackup', V3_EXTERNAL_BACKUP_BYTES, (bytes) => { validateExploratoryV3ExternalBackup(bytes); return bytes; });
       keyContainers.push(backup);
       const keyRef = await input('keyRef', 4096, reference);
