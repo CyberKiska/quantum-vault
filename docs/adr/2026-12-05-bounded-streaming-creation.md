@@ -15,8 +15,8 @@ packaged readers can recover in each supported custody mode.
    current AES-GCM nonce schedule, transcript ordering and provider checks.
 3. Generate fragment symbols in fixed stripes. Preserve the existing
    commitments, which must precede construction of the cohort and carriers.
-   Read authenticated ciphertext again as needed. Use the existing qualified
-   encrypted transactional spool for transient intermediates with a bounded
+   Read authenticated ciphertext again as needed. Use the existing encrypted
+   transactional spool record format with a qualified storage adapter, a bounded
    disk budget and a fresh, memory-only spool key. Never spool the source,
    decrypted representation, naked shares, or a complete transparent inner
    capsule in plaintext. Publish only to explicitly selected destinations.
@@ -40,3 +40,48 @@ create and verify on a synthetic small entry and at the current cap with
 separate process peak-RSS observations; check refusal at cap plus one and the
 existing fragment writer's allocation edge. Record the observed host, exact
 toolchain, custody modes, byte counts and which boundaries ran.
+
+## Baseline result
+
+Measurements on 2026-12-05 used the reader built from JS `896e9d2`, Node
+26.14.0/OpenSSL 3.5.9, macOS arm64 26B131 and local APFS. Each operation ran
+in a fresh process through the packaged launcher. The parent collected peak
+RSS from Darwin `wait4`. Each cell is one observation in MiB, including the
+runtime and native allocations. The synthetic entries used the longest
+permitted private metadata and independent random protected-key passwords on
+descriptor 3.
+
+| Custody | Entry bytes | Create | Verify | Restore |
+| --- | ---: | ---: | ---: | ---: |
+| Transparent | 65,536 | 238.0 | 77.8 | 77.5 |
+| Transparent | 2,000,000 | 384.8 | 153.9 | 147.8 |
+| Owner key | 65,536 | 247.8 | 80.3 | 80.3 |
+| Owner key | 2,000,000 | 372.0 | 162.8 | 172.8 |
+| Distinct custodians | 65,536 | 386.8 | 80.2 | 80.4 |
+| Distinct custodians | 2,000,000 | 378.7 | 162.6 | 161.2 |
+
+All six kits verified from the first pair and restored identical SHA3-512
+entry digests. Distinct custody reported delivered with confirmation pending.
+All three modes refused a 2,000,001-byte entry before publishing a kit file.
+The largest sealed capsule at the cap was 1,050,268 bytes. No transaction
+namespace remained after these runs. The three existing core lane-size cases
+also passed, including rejection of a 2,088,961-byte payload frame by the
+fragment set writer.
+
+For an 8,388,608-byte encoded representation, the genuine M2 maximum fixture
+contained one 8,388,062-byte entry and three 16,779,268-byte sealed capsules.
+The fresh JS command refused all three during input admission in both verify
+and restore, with no output. The Rust executable built from `1c8b702`
+restored the entry with the expected SHA3-512 digest using the same three
+capsules, protected opening key and independently selected pin.
+
+The creation limit stays at 2,000,000 bytes. The packaged JS reader requires
+bounded capsule sources and an authenticated encrypted spool for larger kits.
+Its current file adapter materializes each capsule, and its recovery spool
+retains up to 2 MiB in memory. The existing POSIX spool prototype excludes
+concurrent same-user path replacement and records descriptor-relative
+publication and orphan recovery as qualification blockers. Qualify that
+storage boundary and recover the maximum fixture with the packaged JS reader
+before extending the writer. Larger creation still needs segmented fragment
+and carrier emission, source revalidation, live-secret accounting, and
+cancellation and crash drills for all three custody modes.

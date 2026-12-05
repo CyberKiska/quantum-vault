@@ -92,14 +92,13 @@ configuration files and shell history.
 
 ## Size limit
 
-The lane creates and recovers one file of at most 2,000,000 bytes (a file one byte larger is
-`input-unusable` for `source`, before any work). This is the creation cap of V3.0. The 8 MiB figure in the format
-profile is a *recovery* maximum, which both readers exercise in the gate; no creator produces
-an archive that large: the creator
-holds each fragment in one allocation of at most 1 MiB, which bounds a two-of-three payload to
-2,088,960 bytes, and a larger creation needs a chunked creator that does not exist yet. At the cap
-a sealed capsule file is 1,050,268 bytes, creation and recovery take a few seconds, and the
-process stays within a few hundred MiB of memory.
+The creator accepts a single entry of up to 2,000,000 bytes in each custody
+mode. At 2,000,001 bytes it reports `input-unusable` for `source` before
+publishing any kit files. The packaged JS reader admits capsule files of up
+to 1,050,268 bytes each. The M2 core and Rust reader exercise an 8 MiB
+encoded representation. Its sealed capsules exceed the packaged JS reader's
+input limit. Use the Rust reader for that synthetic maximum case.
+[Measurement and streaming design](adr/2026-12-05-bounded-streaming-creation.md)
 
 ## Custody modes
 
