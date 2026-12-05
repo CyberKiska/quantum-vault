@@ -26,6 +26,7 @@ import {
 } from '../qcont/cohort-merkle.js';
 import {
   V3_M2_ERROR_CODES,
+  V3M2Error,
   checkV3M2Cancellation,
   disabledV3M2Result,
   failV3M2,
@@ -313,12 +314,12 @@ function parseHeader(bytes, {
   });
 }
 
-// Recovery may exclude one transparent carrier whose own public control
-// header exceeds its fixed per-capsule limit. Batch, provider and staging
-// resource failures never receive this classification.
-const OVERSIZED_SOURCE_CONTROLS = new WeakSet();
-export function isExploratoryV3OversizedQvicControl(error) {
-  return OVERSIZED_SOURCE_CONTROLS.has(error);
+// Only a directly observed public header or policy refusal may be attributed
+// to an individual source. Nested digest, storage and Merkle errors can share
+// its public error code and must still abort the complete selection.
+const PUBLIC_SOURCE_REFUSALS = new WeakSet();
+export function isExploratoryV3PublicQvicSourceRefusal(error) {
+  return PUBLIC_SOURCE_REFUSALS.has(error);
 }
 
 async function readSourceRange({ length, offset, signal, source }) {
@@ -427,7 +428,7 @@ export async function readExploratoryV3QvicSource({ source, digestProvider, sign
       header = parseHeader(headerBytes, { enforceLocalMaximum: false, totalBytes: source.byteLength });
       if (header.closureCarrierLength > V3_QVCL_LOCAL_MAXIMUM_BYTES) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
     } catch (error) {
-      if (error?.code === V3_M2_ERROR_CODES.RESOURCE_LIMIT) OVERSIZED_SOURCE_CONTROLS.add(error);
+      if (error instanceof V3M2Error) PUBLIC_SOURCE_REFUSALS.add(error);
       throw error;
     }
     let offset = BigInt(V3_QVIC_HEADER_BYTES);
@@ -807,7 +808,11 @@ function sameReference(left, right) {
 }
 
 function requireJoin(condition, code = V3_M2_ERROR_CODES.CONTEXT_MISMATCH) {
-  if (!condition) failV3M2(code);
+  if (condition) return;
+  const error = new V3M2Error(code);
+  // Stage 9, join 12.3 inspects the clear carrier kind and the slot count.
+  if (code === V3_M2_ERROR_CODES.POLICY_INELIGIBLE) PUBLIC_SOURCE_REFUSALS.add(error);
+  throw error;
 }
 
 function recordFor(verifiedClosure, reference) {

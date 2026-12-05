@@ -237,8 +237,12 @@ async function sourceFragmentCommitment(source, parsed, digestProvider, signal) 
     });
   } catch (error) {
     if (error instanceof V3DigestProfileError) {
-      failV3M2(error.code === V3_DIGEST_ERROR_CODES.RESOURCE_LIMIT
-        ? V3_M2_ERROR_CODES.RESOURCE_LIMIT : V3_M2_ERROR_CODES.FORMAT_INVALID);
+      // The frame schema and exact chunk lengths were fixed by this reader
+      // after validating the QVFR header. A rejected iterator read here is a
+      // failed storage transaction, not evidence of malformed capsule bytes.
+      if (error.code === V3_DIGEST_ERROR_CODES.CANCELLED) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+      if (error.code === V3_DIGEST_ERROR_CODES.RESOURCE_LIMIT) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+      failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
     }
     throw error;
   }

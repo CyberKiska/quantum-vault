@@ -14,7 +14,7 @@ import {
   disposeExploratoryV3VerifiedQvic,
   exploratoryV3VerifiedQvicIdentity,
   isExploratoryV3VerifiedQvic,
-  isExploratoryV3OversizedQvicControl,
+  isExploratoryV3PublicQvicSourceRefusal,
   verifyExploratoryV3Qvic,
   verifyExploratoryV3QvicSource,
 } from './qvic.js';
@@ -596,12 +596,7 @@ export async function withExploratoryV3QvctSourceRecoveryBatch({
           digestProvider: stableDigestProvider, signal, source,
         }));
       } catch (error) {
-        const inputFailure = isExploratoryV3OversizedQvicControl(error) || [
-          V3_M2_ERROR_CODES.FORMAT_INVALID, V3_M2_ERROR_CODES.FIXITY_FAILED,
-          V3_M2_ERROR_CODES.CONTEXT_MISMATCH, V3_M2_ERROR_CODES.POLICY_INELIGIBLE,
-          V3_M2_ERROR_CODES.UNSUPPORTED_GENERATION, V3_M2_ERROR_CODES.UNSUPPORTED_SUITE,
-        ].includes(error?.code);
-        if (!excludeUnopened || signal?.aborted || !inputFailure) throw error;
+        if (!excludeUnopened || signal?.aborted || !isExploratoryV3PublicQvicSourceRefusal(error)) throw error;
         statuses[position] = error.code;
         continue;
       }
