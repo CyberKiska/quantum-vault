@@ -185,6 +185,12 @@ test('Deep Archive pins select the exact state profile and refuse ambiguity', as
   }
   const capsule = await verified((await readFile(prefix + 'positive-0.qvct')).subarray(16));
   assert.deepEqual(capsule.orderedJoinTrace.filter((value) => value.startsWith('12.')), ['12.1', '12.2', '12.3']);
+  const index = JSON.parse(await readFile(prefix + 'index.json', 'utf8'));
+  const attemptsThroughRefusal = capsule.orderedJoinTrace.indexOf('12.3') + 1;
+  for (const negative of index.vectors.filter((vector) => vector.outcome === 'negative')) {
+    assert.equal(negative.workCountUnit, 'stage-9-join-attempts-through-first-refusal');
+    assert.equal(negative.expectedWorkCount, attemptsThroughRefusal);
+  }
   const legacy = { expectedCohortRef: deep.expectedCohortRef };
   assert.equal(admit({ capsules: [capsule], recoveryIntent: deep }).eligibleCapsuleCount, 1);
   assert.throws(() => admit({ capsules: [capsule], recoveryIntent: legacy }), errorIs('unanchored'));

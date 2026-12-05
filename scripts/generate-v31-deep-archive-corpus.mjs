@@ -15,7 +15,7 @@ async function save(name, bytes) {
   const negative = name.startsWith('extra-slot-') && name.endsWith('.qvct');
   vectors.push({ file: name, sha3_512: digest(bytes), outcome: negative ? 'negative' : 'positive',
     ...(negative ? { firstFailingStage: 9, publicErrorClass: 'policy-ineligible', expectedSecretProviderCallCount: 0,
-      expectedWorkCount: 0, allocationCeilingBytes: 1_050_268, expectedPlaintextCallbackCount: 0 } : {}) });
+      expectedWorkCount: 17, workCountUnit: 'stage-9-join-attempts-through-first-refusal', allocationCeilingBytes: 1_050_268, expectedPlaintextCallbackCount: 0 } : {}) });
 }
 await mkdir(directory, { recursive: true });
 for (const kind of ['positive', 'extra-slot']) {
