@@ -158,11 +158,11 @@ export async function recoverExploratoryV3Kit({ provider, candidates, sourceCaps
 
 // Recovery drill: the core authenticates every lane and digest-checks every
 // entry before commit. This sink keeps nothing, so no plaintext is written.
-export function createExploratoryV3DiscardPublication() {
+export function createExploratoryV3DiscardPublication(validateDirectory) {
   let complete = false;
   return { get complete() { return complete; },
     operations: defineExploratoryV3Stage12QvrpPublicationOperations({
-      begin: () => ({}), beginEntry: () => ({}), writeEntry: () => true, finishEntry: () => true,
+      begin: ({ entries }) => { validateDirectory?.(entries); return {}; }, beginEntry: () => ({}), writeEntry: () => true, finishEntry: () => true,
       finish: () => true, commit: () => { complete = true; return true; },
       rollback: () => { complete = false; return true; },
     }) };

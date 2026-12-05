@@ -28,7 +28,7 @@ import { fingerprintExploratoryV3PublicKeyReference } from '../src/core/cli/lib/
 import { captureV3KitCreationSource, captureV3KitCreationSources } from '../src/core/cli/lib/v3-node-creator-source.js';
 import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/v3/archive-objects/archive-state.js';
 import { personalThresholdGeometry } from '../src/core/crypto/v3/create-archive.js';
-import { createV3DirectoryPublication, inspectV3DirectoryOrphan, V3_TREE_NAMESPACE } from '../src/core/cli/lib/v3-node-directory-publication.js';
+import { planV3PrivateDirectory, createV3DirectoryPublication, inspectV3DirectoryOrphan, V3_TREE_NAMESPACE } from '../src/core/cli/lib/v3-node-directory-publication.js';
 import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../src/core/crypto/v3/recipient-keys/external-backup.js';
 import { decodeExploratoryV3RecipientPublicKeySpki, V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES } from '../src/core/crypto/v3/recipient-keys/public-key-wrapper.js';
 
@@ -366,7 +366,7 @@ async function run() {
           });
           publication = command === 'restore'
             ? (config.outputMode === 'directory' ? createV3DirectoryPublication : createExploratoryV3SingleEntryPublication)({ adapter, outputPath: config.output })
-            : createExploratoryV3DiscardPublication();
+            : createExploratoryV3DiscardPublication(recoveryPin.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID ? planV3PrivateDirectory : undefined);
           // No keys is the transparent case: nothing to read on fd 3, and sealed capsules then simply report locked.
           passphrases = backups.length === 0 ? [] : await stage('secret-input-invalid', {}, () => readSecrets(backups.length));
           const transactionalSpoolOperations = selection.sourceCapsules ? createExploratoryV3FileSpoolOperations({

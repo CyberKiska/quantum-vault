@@ -39,7 +39,7 @@ function writeAll(fd, bytes) {
     position += count;
   }
 }
-function makePlan(entries) {
+export function planV3PrivateDirectory(entries) {
   requireTrue(Array.isArray(entries) && entries.length > 0 && entries.length <= 128);
   const tree = new Map(), indexed = [];
   let directories = 1, total = 0, previous = '';
@@ -155,7 +155,7 @@ function cleanHeldTree(adapter, parent, ns, namespace) {
         const record = readPlan(adapter, ns);
         requireTrue(record.version === 1 && record.namespace === namespace
           && record.parent === identity(stat(parent)) && record.stage === identity(stat(ns)) && record.root === identity(stat(tree)));
-        const plan = makePlan(record.entries);
+        const plan = planV3PrivateDirectory(record.entries);
         readInodes(adapter, ns, plan.indexed);
         inspectTree(adapter, tree, plan.tree, 'check');
         inspectTree(adapter, tree, plan.tree, 'remove');
@@ -285,7 +285,7 @@ export function createV3DirectoryPublication({ adapter, outputPath, testOnlyFaul
     begin({ aggregateEntryBytes, entryCount, entries: manifest, signal }) {
       check(signal);
       requireTrue(!entries && !terminal);
-      const plan = makePlan(manifest);
+      const plan = planV3PrivateDirectory(manifest);
       requireTrue(plan.total === Number(aggregateEntryBytes) && manifest.length === entryCount);
       nodes = plan.tree;
       entries = manifest.map(({ logicalName, length }) => ({ logicalName, length }));
