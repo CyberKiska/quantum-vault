@@ -11,7 +11,7 @@ import { importExploratoryV3RecoveryIntent } from '../../src/core/crypto/v3/m2/r
 test('signed continuity binds both independently pinned authentic cohorts and their exact immutable archive records', async () => {
   const fixture = path.resolve(import.meta.dirname, '../../docs/schema/corpus/v3/m2/personal-reshare');
   const read = (name) => fs.readFileSync(path.join(fixture, name));
-  const ownerPublicKey = read('owner.der'), receiptBytes = read('receipt.json');
+  const ownerPublicKey = Buffer.from(JSON.parse(read('owner-spki.json')).spkiDerHex, 'hex'), receiptBytes = read('receipt.json');
   const predecessorIntent = importExploratoryV3RecoveryIntent(read('old.json'));
   const successorIntent = importExploratoryV3RecoveryIntent(read('new.json'));
   const options = { ownerPublicKey, receiptBytes, predecessorIntent, successorIntent };
