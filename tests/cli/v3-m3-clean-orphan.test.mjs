@@ -49,6 +49,15 @@ test('clean-orphan removes the stage of an interrupted publication and refuses e
         ['not-committed', 'complete', namespace]);
       assert.deepEqual(fs.readdirSync(crashed), []);
 
+      const visible = fresh('after-link');
+      assert.equal(spawnSync(process.execPath, ['--input-type=module', '-e',
+        code.replace(crashed, visible).replace('before-link', 'visible')]).signal, 'SIGKILL');
+      const [linked] = stages(visible);
+      assert.equal(fs.statSync(path.join(visible, 'out')).nlink, 2);
+      assert.equal(clean(visible, linked).result.cleanup, 'complete');
+      assert.deepEqual(fs.readdirSync(visible), ['out']);
+      assert.deepEqual(fs.readFileSync(path.join(visible, 'out')), Buffer.from([1,2,3]));
+
       // Malformed names, traversal and unknown fields never reach the filesystem.
       const guarded = fresh('guarded');
       for (const name of ['out', '.qv-v3-transaction-x', `${namespace}/..`, '../.qv-v3-transaction-' + namespace.slice(19),

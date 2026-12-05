@@ -414,7 +414,7 @@ export function inspectExploratoryV3FileOrphan({ adapter, directoryPath, namespa
     ns = adapter.openAt(directory.fd, namespace, 2);
     adapter.lock(ns);
     adapter.assertPrivate(ns, 0o700);
-    const names = adapter.listAt(ns, 1);
+    const names = adapter.listAt(ns, 1, 1);
     const checkNamespace = () => {
       if (!same(fs.fstatSync(ns), namedIdentity(adapter, directory.fd, namespace, 2))) throw new Error('stage changed');
     };

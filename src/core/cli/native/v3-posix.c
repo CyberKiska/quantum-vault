@@ -160,10 +160,12 @@ static napi_value rename_exclusive_at(napi_env e, napi_callback_info info) {
 }
 // Reopen "." for an independent directory cursor. Reject over-budget listings.
 static napi_value list_at(napi_env e, napi_callback_info info) {
-  size_t n = 2; napi_value a[2], result, name;
+  size_t n = 3; napi_value a[3], result, name;
   napi_get_cb_info(e, info, &n, a, NULL, NULL);
-  if (n != 2) { errno = EINVAL; return fail(e); }
+  if (n != 2 && n != 3) { errno = EINVAL; return fail(e); }
   int fd = integer(e, a[0]), limit = integer(e, a[1]);
+  int published_file = n == 3 && integer(e, a[2]) == 1 && limit == 1;
+  if (n == 3 && !published_file) { errno = EINVAL; return fail(e); }
   if (fd < 0 || limit < 0) return NULL;
   if (limit > 640) { errno = EINVAL; return fail(e); }
   int copy = openat(fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
@@ -180,7 +182,8 @@ static napi_value list_at(napi_env e, napi_callback_info info) {
     if (count == limit) { error = E2BIG; break; }
     struct stat st;
     if (fstatat(dirfd(dir), entry->d_name, &st, AT_SYMLINK_NOFOLLOW)) { error = errno; break; }
-    if (!S_ISDIR(st.st_mode) && !(S_ISREG(st.st_mode) && st.st_nlink == 1)) { error = EINVAL; break; }
+    if (!S_ISDIR(st.st_mode) && !(S_ISREG(st.st_mode) && (st.st_nlink == 1 ||
+        (published_file && st.st_nlink == 2 && !strcmp(entry->d_name, "output"))))) { error = EINVAL; break; }
     if (napi_create_string_utf8(e, entry->d_name, NAPI_AUTO_LENGTH, &name) != napi_ok ||
       napi_set_element(e, result, (uint32_t)count++, name) != napi_ok) error = ENOMEM;
   }
