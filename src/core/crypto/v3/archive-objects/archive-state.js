@@ -19,6 +19,11 @@ import {
   requireV3TypedReference,
 } from './common.js';
 
+export const V3_DEEP_ARCHIVE_PROFILE_ID = 'QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1';
+export const V3_PERSONAL_THRESHOLD_PROFILE_ID = 'QV-PERSONAL-TRANSPARENT-THRESHOLD-v1';
+export const V3_PERSONAL_MULTI_ENTRY_PROFILE_ID = 'QV-PERSONAL-MULTI-ENTRY-v1';
+export const V3_PINNED_TRANSPARENT_PROFILES = Object.freeze([V3_DEEP_ARCHIVE_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID]);
+export const V3_PINNED_ARCHIVE_PROFILES = Object.freeze([...V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID]);
 export const V3_ARCHIVE_STATE_SCHEMA = 'quantum-vault-archive-state/v3';
 export const V3_ARCHIVE_STATE_VERSION = 3;
 export const V3_ARCHIVE_STATE_PROFILE_ID = 'QV-ARCHIVE-STATE-v1';
@@ -53,9 +58,9 @@ const DISCLOSURE_PROFILE_IDS = Object.freeze(Object.values(V3_DISCLOSURE_PROFILE
 const OPERATING_PROFILE_IDS = Object.freeze(Object.values(V3_OPERATING_PROFILE_IDS));
 
 function validateProfiles(state) {
-  requireV3ExactValue(
+  requireV3Member(
     state.archiveStateProfileId,
-    V3_ARCHIVE_STATE_PROFILE_ID,
+    [V3_ARCHIVE_STATE_PROFILE_ID, ...V3_PINNED_ARCHIVE_PROFILES],
     V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE,
   );
   requireV3ExactValue(
@@ -78,6 +83,15 @@ function validateProfiles(state) {
     V3_ARCHIVE_STATE_REPRESENTATION_PROFILE_ID,
     V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE,
   );
+  if (state.archiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID && (state.operatingProfileId !== V3_OPERATING_PROFILE_IDS.personalBackup
+    || ![V3_DISCLOSURE_PROFILE_IDS.transparentAudit, V3_DISCLOSURE_PROFILE_IDS.sealedMetadataMinimized].includes(state.minimumDisclosureProfileId))) {
+    failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE);
+  }
+  if (V3_PINNED_TRANSPARENT_PROFILES.includes(state.archiveStateProfileId)
+    && (state.minimumDisclosureProfileId !== V3_DISCLOSURE_PROFILE_IDS.transparentAudit
+      || state.operatingProfileId !== V3_OPERATING_PROFILE_IDS.personalBackup)) {
+    failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE);
+  }
   requireV3Member(
     state.minimumDisclosureProfileId,
     DISCLOSURE_PROFILE_IDS,

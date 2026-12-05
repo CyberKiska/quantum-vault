@@ -1,7 +1,7 @@
-# V3 offline kit and single-file recovery
+# V3 offline kit and recovery
 
 The self-contained `qv` launcher operates on V3 archives. Its validation uses
-synthetic data. Production, conforming bytes and provider release remain disabled. Initial creation
+synthetic data. Production, conforming bytes and provider release remain disabled. Default creation
 supports one file of at most 2,000,000 bytes, with two shares and two fragments required
 out of three capsules, sealed either to one explicitly supplied owner ML-KEM-1024 key,
 to one distinct custodian key per capsule, or, as the explicit second choice, not sealed
@@ -15,8 +15,7 @@ at all (see [Custody modes](#custody-modes)).
 | Inspect, verify or restore a V3 kit | Built `qv inspect`, `verify` or `restore`; another macOS arm64 build requires explicit acknowledgement | Unix `qvault-cli v3 inspect`, `verify` or `restore` |
 | Restore a predecessor QVqcont-7 archive | Historical `qv restore` | Historical `qvault-cli restore` |
 
-Both experimental V3 readers recover one file and use the independently retained
-cohort pin. Use the separately preserved tools below for predecessor archives.
+Both experimental readers use the independently retained cohort pin. Default kits restore one file. Named multi-entry kits restore the complete authenticated tree into a new directory. Use the separately preserved tools below for predecessor archives.
 
 ### Recovering a historical archive
 
@@ -32,7 +31,9 @@ state that was signed. Creating a fresh V3 kit produces a new cohort and pin.
 
 ## What recovery depends on
 
-To restore, retain two intact capsules, an independently held copy of the canonical
+For a named threshold profile, retain at least the threshold recorded for that cohort, its exact independent profile and cohort pin, and a compatible reader. A 3-of-4 kit needs three distinct capsules. Preserve independent backup domains for each coordinate.
+
+For a default 2-of-3 kit, retain at least two intact capsules, an independently held copy of the canonical
 `RecoveryIntent` (the cohort pin), and a reader on a supported machine. Creation
 exports two pin copies. An owner-key kit also needs the owner's encrypted PKCS#8
 key backup, its backup secret and the public key reference written beside it.
@@ -50,7 +51,7 @@ and losing one key costs one capsule.
 
 Keep the following independently of the original machine and its catalog:
 
-- At least two intact capsules from this distribution; retaining all three adds redundancy.
+- At least the cohort threshold of distinct intact capsules from this distribution. Retaining every issued capsule adds redundancy. A 3-of-4 cohort needs three distinct coordinates.
 - Two separately held copies of the exported canonical `RecoveryIntent`. Losing
   every copy blocks this anchored route even when enough capsules survive.
 - For sealed kits, the encrypted PKCS#8 key backup, the public key reference supplied at
@@ -63,11 +64,12 @@ Do not send the common pin, key backup, inventory, or reader identity beside eac
 recipient's sealed capsule. Fresh UUID filenames reveal no private source name.
 Readback and acknowledgement establish local observations; they do not prove
 separate media, durable custody, recipient delivery, anonymity, or future survival.
-After publication, creation reads the delivered capsule files again and recovers
-from each pair of them, then from all three, into a sink that keeps nothing. The
-`deliveryCheck` result lists every pair with its outcome; one failure makes the
-kit incomplete while every published file stays visible. This shows that the
-bytes written recover at the time of creation, not that they survive later.
+For owner-key and transparent creation, the creator reopens the delivered
+capsules and checks every minimum quorum and the complete set with a discard
+sink. Consult `deliveryCheck` for the individual results. In distinct-custodian
+mode the creator checks reconstruction with throwaway-key copies, then verifies
+the framing and bytes of the delivered capsules. Each custodian must confirm
+their own opening key. Until then the result reports a pending custodian confirmation. A later cold restore tests the actual retained media and keys.
 Preserve the old kit until the replacement passes readback and cold recovery.
 Select the new pin explicitly. Adoption does not revoke an old valid kit.
 
@@ -92,19 +94,38 @@ configuration files and shell history.
 
 ## Size limit
 
-The lane creates and recovers one file of at most 2,000,000 bytes (a file one byte larger is
-`input-unusable` for `source`, before any work). This is the creation cap of V3.0. The 8 MiB figure in the format
-profile is a *recovery* maximum, which both readers exercise in the gate; no creator produces
-an archive that large: the creator
-holds each fragment in one allocation of at most 1 MiB, which bounds a two-of-three payload to
-2,088,960 bytes, and a larger creation needs a chunked creator that does not exist yet. At the cap
-a sealed capsule file is 1,050,268 bytes, creation and recovery take a few seconds, and the
-process stays within a few hundred MiB of memory.
+Default creation accepts a single entry of up to 2,000,000 bytes in each custody
+mode. At 2,000,001 bytes it reports `input-unusable` for `source` before
+publishing any kit files.
+
+For a single-entry restore or verify, the packaged JS reader admits up to six
+capsule paths, at most 17 MiB per input and 64 MiB in total. The encoded
+representation limit is 8 MiB, including the manifest and framing. The
+genuine maximum-size test has an 8,388,062-byte entry and 16,779,268-byte
+sealed capsules. A pair suffices with the matching backup, secret and pin.
+
+If any admitted file exceeds 1,050,268 bytes, the reader holds the input
+descriptors and checks the SHA3-512 of each block it rereads. During
+reconstruction it stores authenticated ciphertext in private temporary files.
+It unlinks each one before writing ciphertext; the spool key lives in the
+process. Restore places scratch beside the destination. Verify uses the
+macOS per-user temporary directory. Both require space for encrypted scratch,
+bounded to 64 MiB per operation, plus space for the final entry on restore.
+The existing small-kit path keeps its rollback storage in memory.
+For the file-backed path, an ambiguous error from the pinned provider while
+decrypting a record stops the current selection. Select an intact pair and
+run the command again. A publicly malformed spare or an unmatched recipient
+key can still be excluded individually in ordinary recovery.
+
+The launcher gives restore and verify a 64 MiB V8 old-generation limit and
+2 MiB semi-spaces. The OS also counts native crypto, file I/O and other
+allocations in the process peak RSS.
+
+[Measurement and streaming design](adr/2026-12-05-bounded-streaming-creation.md)
 
 ## Custody modes
 
-Capsules are always covered by the two-of-three threshold; the pin, the reader and each
-opening key with its secret and reference are not. The mode is chosen explicitly:
+The default kits in this table use a two-of-three threshold. Keep the pin, reader and any opening key, secret and reference separately. Select the custody mode explicitly.
 
 | Mode | Command | Opening keys | If a key is lost or compromised |
 | --- | --- | --- | --- |
@@ -343,6 +364,40 @@ capsule back and requires a sealed capsule byte-identical to what it produced. T
 result reports `custodyMode: custodian-keys`, `reconstructionCheck` and `readback`;
 only a kit that passes all of it is complete.
 
+For several files, use `qv create --profile QV-PERSONAL-MULTI-ENTRY-v1
+--custody MODE /absolute/config.json` (one line, with `MODE` set to
+`owner-key`, `distinct-custodian` or `transparent`). Omitting `--custody MODE`
+selects owner-key custody. Start from that custody mode's configuration.
+Replace `source` with `sources`, an array of 2–16 objects each containing
+exactly `source` (an absolute regular-file path), `logicalName` and `mediaType`.
+Use `null` if the media type is private or unknown. For example:
+
+```json
+[{"logicalName":"documents/note.txt","mediaType":"text/plain","source":"/private/archive/note.txt"},{"logicalName":"empty.bin","mediaType":null,"source":"/private/archive/empty.bin"}]
+```
+
+The aggregate source limit is 2,000,000 bytes. The creator sorts the private
+logical names and rejects duplicate sources, ambiguous names and directory
+aliases. Explicit paths must use the existing portable ASCII grammar. Send
+the whole archive through the normal recovery commands with the independent
+pin and the keys needed for its custody mode. To restore the tree set
+`outputMode` to `directory` and supply a new directory pathname as `output`.
+Only file contents, names and the selected media types enter the private
+manifest. Timestamps, owner/group, xattrs and ACLs from the inputs are omitted.
+
+For a four-capsule personal transparent archive, run
+`qv create --profile QV-PERSONAL-TRANSPARENT-THRESHOLD-v1 /absolute/config.json`.
+Supply the canonical fields `source`, `capsuleDirectories` (four distinct
+existing private directories), `threshold` (2 or 3), `pinOutputs` (two paths in
+separate directories) and `acknowledgeIndependentRetention: true`. The same
+optional private entry name and media type apply. Do not supply keys or a
+shared capsule directory. Keep each share and its backups in custody that
+prevents any single compromise from obtaining the threshold. The pin names
+the exact profile and cohort. Select distinct QVCT inputs; any two out of four
+for threshold 2, or any three out of four for threshold 3, restore via the
+ordinary verify and restore commands. A prior reader that does not recognize
+this profile will refuse its pin. Retain the appropriate reader with the kit.
+
 `create --custody transparent` fields: `source`, `capsuleDirectory`, `pinOutputs`,
 `acknowledgeIndependentRetention` and the optional `logicalName` and `mediaType` pair, as for
 `create`, and nothing else: no recipient key, key reference or backup secret is supplied. The creator needs no recipient key to
@@ -410,18 +465,20 @@ must produce the expected output digest. No alternate route is ever tried.
 | `opened` | the supplied key opened and authenticated it |
 | `locked-or-corrupt` | it did not open; a wrong key and damage are deliberately not distinguished |
 | `format-invalid`, `unsupported`, `resource-limit` | its outer framing is not a usable sealed capsule |
-| `duplicate` | an earlier input already supplied this capsule (byte-identical, or the same authenticated capsule sealed again); counted once |
+| `duplicate` | An earlier input already supplied this authenticated coordinate. Default kits count it once. Named personal threshold and multi-entry kits refuse the selection. |
 | `unreadable` | the file could not be read |
 | `fixity-failed`, `format-invalid`, `context-mismatch` and the other public classes | a transparent capsule that does not verify; unlike a sealed one it needs no key, so its failure is named |
 
-A sealed and a transparent capsule are never recovered together: such a set is `input-unusable`
-for `capsules`. A capsule that does not open contributes nothing and no longer blocks recovery
-when two others open. This never lowers the threshold. Capsules that do open are
-never searched or dropped: any inconsistency among them still refuses the whole
-attempt, and a different capsule is never treated as a copy because it claims the
-same position. Identity for counting is the opened, authenticated capsule, never the
-carrier bytes: two copies of one capsule count once, and only an earlier input that
-opened can make a later one a duplicate.
+Choose carriers of a single kind. Mixing sealed and transparent capsules yields
+`input-unusable`. For a default 2-of-3 kit, an unopenable or duplicate input can
+be excluded if two distinct authenticated coordinates remain. A conflicting
+authenticated coordinate or ambiguous record decryption refuses the selection.
+
+For named personal threshold and multi-entry kits, select distinct intact
+coordinates from the exact pinned distribution. Every selected capsule must
+authenticate. After a refusal, retry with a verified quorum for that cohort and
+a fresh destination. A 3-of-4 kit requires three different coordinates even
+when a fourth input is a copy.
 
 A refusal names its cause only when the cause is not secret:
 
@@ -458,8 +515,11 @@ its visible files intact and is reported incomplete.
 
 After a crash, inspect the explicitly chosen output and look in its directory for a
 private `.qv-v3-transaction-<uuid>` namespace. A restore that died before its commit
-can leave `.qv-v3-transaction-<uuid>/output`, mode 0600, holding recovered plaintext.
-`/absolute/reader/qv clean-orphan /absolute/config.json` removes it. The configuration
+can leave empty scratch namespaces. A crash while writing the final publication
+can also leave `.qv-v3-transaction-<uuid>/output`, mode 0600, holding recovered plaintext.
+`/absolute/reader/qv clean-orphan /absolute/config.json` removes it. Run cleanup after the writer exits. A cleaner racing a new writer
+between directory creation and lock acquisition can remove its empty stage and
+cause the writer to fail before publication. The configuration
 has exactly `directory` (the absolute output directory, mode 0700) and `namespace` (the
 `.qv-v3-transaction-<uuid>` name, not a path), plus the optional per-invocation
 `acknowledgeUnqualifiedEnvironment` like the other recovery commands. The command
@@ -493,3 +553,53 @@ cohort pin. Add `QV_M3_TTY=1` on a machine with a usable controlling terminal an
 Python 3 to exercise hidden input and terminal restoration after success, invalid
 input and interruption.
 Creator qualification still requires the recorded platform tuple.
+
+A publisher owns a staging namespace only after its exclusive directory creation
+succeeds. If that call fails, it must leave any existing entry at the selected
+name intact. Cleanup locks the staging directory as well as checking the staged
+file's lock, including when the staged file has already been unlinked.
+
+### Directory extraction
+
+On the supported local APFS adapter, add `"outputMode":"directory"` to the
+restore config and set `output` to the absolute path of a **new** directory.
+The authenticated logical names determine the paths inside this directory.
+The default file output still takes its complete name from `output`.
+Directory output supports up to 128 regular entries, 512 directories including
+the root, and the current representation limit. Every component must obey
+the portable ASCII path grammar. Case aliases including `Notes/a` and
+`notes/b` are refused before staging even on case-sensitive filesystems.
+
+Output directories are new and private (0700), and files are new and private
+(0600). Source ownership, times, extended attributes and ACLs are discarded.
+The complete tree is published with one exclusive rename. An existing file,
+directory or symlink at the destination is preserved. Power-loss durability
+has not been established. An uncatchable kill before rename can leave private
+entry names, a private cleanup plan and partial plaintext in a
+`.qv-v3-tree-<uuid>` namespace under the chosen parent. The ordinary
+`clean-orphan` command accepts that namespace after the writer exits. It
+refuses unexpected nodes and keeps any committed destination.
+
+### Change the threshold of a personal transparent cohort
+
+Run `qv reshare /absolute/config.json` with an independently retained old intent and a pre-established personal owner ML-DSA-87 key. Supply the unencrypted PKCS#8 DER signing key through a private pipe on descriptor 3, with no newline. Keep the independent public key in exact DER SubjectPublicKeyInfo format. The operation accepts an epoch-zero `QV-PERSONAL-TRANSPARENT-THRESHOLD-v1` source, with two to four distinct input capsules meeting its current threshold and a reconstructed encrypted payload frame of at most 1,048,576 bytes. Pick a different geometry from 2-of-3, 2-of-4 and 3-of-4. The output epoch is one.
+
+The canonical JSON config has `capsules` (explicit input paths), `intent`, `ownerPublicKey`, `threshold`, `capsuleDirectories` (one existing private directory for each new share), `pinOutputs` (two new files in separate private directories), `receiptOutput` (a new file in another private directory), and `acknowledgeIndependentRetention: true`. Use absolute paths. Keep old copies available until you have checked the new set. The per-file commit report identifies files made visible if publication stops.
+
+Verify the signed handoff on the receiving machine with `qv check-reshare /absolute/config.json`. Provide the independently retained old `intent` and `ownerPublicKey`, the candidate `successorIntent` and the detached `receipt`. Verify the new capsules with that successor pin and retain independent copies. The new threshold, Shamir shares and cohort pin change. The same encrypted payload, recovery route and DEK remain in use. An old quorum still recovers the original data. Removing that confidentiality path requires re-encryption.
+
+### What the carrier size discloses
+
+The encrypted representation contains each logical name and media type. A sealed capsule discloses its padded size class, its outer suite and its record framing. A transparent capsule exposes the inner capsule and a recovery share. Holders of a threshold quorum can recover the private representation. Local extraction can leave authorized names and bytes in a private stage until cleanup.
+
+The following byte counts were measured by passing synthetic inner byte strings through the pinned QVSP encoder. Each row includes the 184-byte prelude. Outer encrypted record headers and tags are additional.
+
+| Inner bytes | Padded plaintext bytes | Zero padding bytes |
+| ---: | ---: | ---: |
+| 1,024 | 65,536 | 64,328 |
+| 65,352 | 65,536 | 0 |
+| 65,353 | 262,144 | 196,607 |
+| 262,143 | 1,048,576 | 786,249 |
+| 1,000,000 | 1,048,576 | 48,392 |
+
+The current QVRP binds exact lengths and rejects trailing bytes. Finer representation-level size hiding would require a separate authenticated framing profile, its own admission bounds and cross-reader vectors. Existing sealed buckets remain the available size-hiding mechanism.

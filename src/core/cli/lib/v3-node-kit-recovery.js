@@ -1,11 +1,13 @@
+import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../../crypto/v3/archive-objects/archive-state.js';
 import { createHash } from 'node:crypto';
-import { withExploratoryV3QvcsRecoveryBatch } from '../../crypto/v3/m2/qvcs.js';
-import { defineExploratoryV3QvctRecoveryOperations, withExploratoryV3QvctRecoveryBatch } from '../../crypto/v3/m2/qvct.js';
+import { withExploratoryV3QvcsRecoveryBatch, withExploratoryV3QvcsSourceRecoveryBatch } from '../../crypto/v3/m2/qvcs.js';
+import { defineExploratoryV3QvctRecoveryOperations, withExploratoryV3QvctRecoveryBatch, withExploratoryV3QvctSourceRecoveryBatch } from '../../crypto/v3/m2/qvct.js';
 import { aggregateExploratoryV3RecoveryCapsules, reconstructExploratoryV3ArchiveToTransactionalPublication } from '../../crypto/v3/m2/recovery.js';
 import { createExploratoryV3RecoveryProviderPlan } from '../../crypto/v3/m2/recovery-provider-preflight.js';
 import { defineExploratoryV3TransactionalSpoolOperations,
   defineExploratoryV3Stage12QvrpPublicationOperations } from '../../crypto/v3/m2/transactional-spool.js';
 import { checkV3M2Cancellation as check, failV3M2, V3_M2_ERROR_CODES } from '../../crypto/v3/m2/common.js';
+import { V3_QVRP_LOCAL_MAXIMUM_BYTES } from '../../crypto/v3/m2/qvrp.js';
 import { classifyExploratoryV3Artifact } from '../../crypto/v3/artifact-classification.js';
 
 // The initial CLI has a small explicit cap, so encrypted rollback storage stays
@@ -43,23 +45,46 @@ export function createExploratoryV3KitMemorySpool(provider) {
 }
 
 // The lane's cohort has three capsules (create-archive.js). Recovery accepts twice that, so original and
-// resealed copies can be presented together; creation checks exactly the delivered three.
+// resealed copies can be presented together. Named personal threshold creation checks four.
 const KIT_COHORT_CAPSULES = 3;
 export const V3_KIT_RECOVERY_MAXIMUM_INPUTS = 2 * KIT_COHORT_CAPSULES;
 // The largest capsule file the lane produces: a sealed carrier in the 1 MiB padding class (1,668-byte header,
 // 1,048,576 padded bytes and one 24-byte record frame), which a transparent carrier never reaches.
 export const V3_KIT_CAPSULE_MAXIMUM_BYTES = 1_050_268;
 
-export async function recoverExploratoryV3Kit({ provider, candidates, capsules, recoveryIntent,
+export async function withV3KitCapsuleSnapshots(paths, read, consume) {
+  const capsules = [], readable = [];
+  try {
+    for (const path of paths) {
+      try { capsules.push(await read(path)); readable.push(true); }
+      catch { readable.push(false); }
+    }
+    return await consume(capsules, readable);
+  } finally {
+    for (const bytes of capsules) bytes.fill(0);
+  }
+}
+
+export async function recoverExploratoryV3Kit({ provider, candidates, sourceCapsules, capsules = sourceCapsules, closeInputs, recoveryIntent,
+  transactionalSpoolOperations = createExploratoryV3KitMemorySpool(provider),
   publication, signal, excludeUnopened = false, report = {} }) {
   // The recovery lane takes one input too: a custodian confirms that their own key opens their own capsule.
   if (!Array.isArray(capsules) || capsules.length < (excludeUnopened ? 1 : 2)
-    || capsules.length > (excludeUnopened ? V3_KIT_RECOVERY_MAXIMUM_INPUTS : KIT_COHORT_CAPSULES)
-    || capsules.some((b) => !(b instanceof Uint8Array) || b.length > V3_KIT_CAPSULE_MAXIMUM_BYTES)) {
+    || capsules.length > (excludeUnopened || recoveryIntent?.expectedArchiveStateProfileId === V3_PERSONAL_THRESHOLD_PROFILE_ID
+      ? V3_KIT_RECOVERY_MAXIMUM_INPUTS : KIT_COHORT_CAPSULES)
+    || (!sourceCapsules && capsules.some((b) => !(b instanceof Uint8Array) || b.length > V3_KIT_CAPSULE_MAXIMUM_BYTES))) {
     throw new Error('initial kit capsule bounds exceeded');
   }
   // A recovery attempt is wholly sealed or wholly transparent; a mixed set is refused, never partly counted.
-  const carrierKinds = new Set(capsules.map((bytes) => classifyExploratoryV3Artifact({ bytes, signal }).carrier).filter(Boolean));
+  const facts = (item) => sourceCapsules ? item.facts : classifyExploratoryV3Artifact({ bytes: item, signal });
+  const pinnedProfile = recoveryIntent?.expectedArchiveStateProfileId !== undefined;
+  if (V3_PINNED_TRANSPARENT_PROFILES.includes(recoveryIntent?.expectedArchiveStateProfileId)
+    && (candidates?.length || capsules.some((item) => facts(item).kind !== 'transparent-capsule'))) {
+    failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+  }
+  if (recoveryIntent?.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID
+    && capsules.some((item) => !facts(item).carrier)) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+  const carrierKinds = new Set(capsules.map((item) => facts(item).carrier).filter(Boolean));
   if (carrierKinds.size > 1) throw new Error('mixed sealed and transparent capsules');
   const transparent = carrierKinds.has('qvct');
   // A transparent carrier needs no key; the same payload, slot and spool operations apply.
@@ -67,11 +92,17 @@ export async function recoverExploratoryV3Kit({ provider, candidates, capsules, 
     decryptRecord: provider.payloadOperations.decryptRecord, encryptRecord: provider.payloadOperations.encryptRecord,
     kmac256: provider.payloadOperations.kmac256, randomBytes: provider.carrierOperations.randomBytes,
     unwrapDek: provider.slotOperations.unwrapDek }) : provider.carrierOperations;
-  const open = (carriers, consume, recoveryProviderPlan, batchReport) => (transparent
-    ? withExploratoryV3QvctRecoveryBatch({ authorizeSecretWork: async () => true, carriers, excludeUnopened, report: batchReport,
-      digestProvider: provider.digestProvider, operations: carrierOperations, recoveryProviderPlan, signal, consume })
-    : withExploratoryV3QvcsRecoveryBatch({ authorizeSecretWork: async () => true, candidates, carriers, excludeUnopened,
-      report: batchReport, digestProvider: provider.digestProvider, operations: carrierOperations, recoveryProviderPlan, signal, consume }));
+  const open = (items, consume, recoveryProviderPlan, report) => {
+    const args = { authorizeSecretWork: async () => true, consume, digestProvider: provider.digestProvider,
+      operations: carrierOperations, recoveryProviderPlan, report, signal, excludeUnopened: excludeUnopened && !pinnedProfile };
+    if (sourceCapsules) {
+      const sources = items.map((item) => item.source);
+      return transparent ? withExploratoryV3QvctSourceRecoveryBatch({ ...args, sources })
+        : withExploratoryV3QvcsSourceRecoveryBatch({ ...args, candidates, sources, spoolOperations: transactionalSpoolOperations });
+    }
+    return transparent ? withExploratoryV3QvctRecoveryBatch({ ...args, carriers: items })
+      : withExploratoryV3QvcsRecoveryBatch({ ...args, candidates, carriers: items });
+  };
   // Recovery only; creation keeps the all-or-nothing self-check. An input that is not authenticated material (bad
   // framing, a byte-identical copy, a carrier no supplied key opens, or a second carrier of an inner capsule already
   // opened) contributes nothing and is reported by the caller's own position. A byte-identical carrier is skipped
@@ -85,13 +116,16 @@ export async function recoverExploratoryV3Kit({ provider, candidates, capsules, 
     inputs = [];
     positions = [];
     const seen = new Set();
-    for (const [position, bytes] of capsules.entries()) {
+    for (const [position, item] of capsules.entries()) {
       check(signal);
-      const { kind, reason } = classifyExploratoryV3Artifact({ bytes, signal });
+      const { kind, reason } = facts(item);
       let status = kind === (transparent ? 'transparent-capsule' : 'sealed-capsule') ? 'opened' : reason ?? kind;
-      const digest = createHash('sha3-512').update(bytes).digest('hex');
-      if (status === 'opened' && seen.has(digest)) status = 'duplicate';
-      if (status === 'opened') { seen.add(digest); inputs.push(bytes); positions.push(position); }
+      const digest = sourceCapsules ? item.sha3_512 : createHash('sha3-512').update(item).digest('hex');
+      if (status === 'opened' && seen.has(digest)) {
+        if ([V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID].includes(recoveryIntent.expectedArchiveStateProfileId)) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+        status = 'duplicate';
+      }
+      if (status === 'opened') { seen.add(digest); inputs.push(item); positions.push(position); }
       statuses[position] = status;
     }
     report.inputs = statuses;
@@ -101,7 +135,6 @@ export async function recoverExploratoryV3Kit({ provider, candidates, capsules, 
     if (excludeUnopened) positions.forEach((position) => { statuses[position] = 'locked-or-corrupt'; });
     failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
   }
-  const transactionalSpoolOperations = createExploratoryV3KitMemorySpool(provider);
   const recoveryProviderPlan = createExploratoryV3RecoveryProviderPlan({ carrierKind: transparent ? 'qvct' : 'qvcs',
     carrierOperations, payloadOperations: provider.payloadOperations,
     slotOperations: provider.slotOperations, transactionalSpoolOperations });
@@ -109,7 +142,14 @@ export async function recoverExploratoryV3Kit({ provider, candidates, capsules, 
     return await open(inputs, async (verified) => {
       const stage10 = aggregateExploratoryV3RecoveryCapsules({ capsules: verified, recoveryIntent, signal });
       return reconstructExploratoryV3ArchiveToTransactionalPublication({ ...provider, stage10,
-        authorizeSecretWork: async () => true, authorizePlaintextRelease: async () => true,
+        maximumRepresentationBytes: V3_QVRP_LOCAL_MAXIMUM_BYTES,
+        authorizeSecretWork: async () => true, authorizePlaintextRelease: async ({ entryCount }) => {
+          const multiple = recoveryIntent.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID;
+          if (multiple ? entryCount < 2 || entryCount > 128 : entryCount !== 1) return false;
+          // All source fragments have been consumed before plaintext publication.
+          closeInputs?.();
+          return true;
+        },
         stage12PublicationOperations: publication, transactionalSpoolOperations, signal });
     }, recoveryProviderPlan, batchReport);
   } finally {
@@ -120,29 +160,36 @@ export async function recoverExploratoryV3Kit({ provider, candidates, capsules, 
 
 // Recovery drill: the core authenticates every lane and digest-checks every
 // entry before commit. This sink keeps nothing, so no plaintext is written.
-export function createExploratoryV3DiscardPublication() {
+export function createExploratoryV3DiscardPublication(validateDirectory) {
   let complete = false;
   return { get complete() { return complete; },
     operations: defineExploratoryV3Stage12QvrpPublicationOperations({
-      begin: () => ({}), beginEntry: () => ({}), writeEntry: () => true, finishEntry: () => true,
+      begin: ({ entries }) => { validateDirectory?.(entries); return {}; }, beginEntry: () => ({}), writeEntry: () => true, finishEntry: () => true,
       finish: () => true, commit: () => { complete = true; return true; },
       rollback: () => { complete = false; return true; },
     }) };
 }
 
-export function createExploratoryV3SelfCheckPublication(expectedBytes) {
+export function createExploratoryV3SelfCheckPublication(expectedBytes, layout) {
+  const expectedLength = expectedBytes.length;
   const expectedDigest = createHash('sha3-512').update(expectedBytes).digest('hex');
-  let hash, length = 0, complete = false;
+  let hash, entryIndex = 0, length = 0, complete = false;
   return { get complete() { return complete; },
     operations: defineExploratoryV3Stage12QvrpPublicationOperations({
       begin: ({ entryCount, aggregateEntryBytes }) => {
-        if (entryCount !== 1 || Number(aggregateEntryBytes) !== expectedBytes.length) throw new Error('self-check length mismatch');
+        if (entryCount !== (layout?.length ?? 1) || Number(aggregateEntryBytes) !== expectedLength) throw new Error('self-check length mismatch');
         hash = createHash('sha3-512'); return {};
       },
-      beginEntry: () => ({}),
+      beginEntry: ({ index, expectedByteLength, logicalName, mediaType }) => {
+        const expected = layout?.[index];
+        if (index !== entryIndex || (layout && (!expected || expected.logicalName !== logicalName || expected.mediaType !== mediaType
+          || expected.length !== Number(expectedByteLength)))) throw new Error('self-check entry mismatch');
+        entryIndex++;
+        return {};
+      },
       writeEntry: ({ bytes }) => { hash.update(bytes); length += bytes.length; return true; },
       finishEntry: () => true, finish: () => true,
-      commit: () => { complete = length === expectedBytes.length && hash.digest('hex') === expectedDigest; return complete; },
+      commit: () => { complete = entryIndex === (layout?.length ?? 1) && length === expectedLength && hash.digest('hex') === expectedDigest; return complete; },
       rollback: () => { complete = false; return true; },
     }) };
 }

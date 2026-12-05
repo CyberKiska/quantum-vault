@@ -1,3 +1,5 @@
+import { V3_DISCLOSURE_PROFILE_IDS } from '../disclosure/profiles.js';
+import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID } from '../archive-objects/archive-state.js';
 import { fromHex, timingSafeEqual } from '../../bytes.js';
 import {
   V3_DIGEST_ERROR_CODES,
@@ -25,6 +27,7 @@ import {
 } from '../qcont/cohort-merkle.js';
 import {
   V3_M2_ERROR_CODES,
+  V3M2Error,
   checkV3M2Cancellation,
   disabledV3M2Result,
   failV3M2,
@@ -255,7 +258,7 @@ function parseDescriptor(bytes) {
   const descriptor = decoded.value;
   if (descriptor.schema !== 'quantum-vault-inner-capsule-descriptor/v3'
     || descriptor.version !== 3
-    || descriptor.profileId !== 'QV-INNER-CAPSULE-v1'
+    || !['QV-INNER-CAPSULE-v1', 'QV-PERSONAL-RESHARED-CAPSULE-v1'].includes(descriptor.profileId)
     || descriptor.shareProfileId !== V3_QVSH_PROFILE_ID
     || descriptor.fragmentProfileId !== V3_QVFR_PROFILE_ID
     || !Number.isSafeInteger(descriptor.capsuleIndex)
@@ -310,6 +313,14 @@ function parseHeader(bytes, {
     descriptorLength,
     fragmentLength: Number(fragmentLength),
   });
+}
+
+// Only a directly observed public header or policy refusal may be attributed
+// to an individual source. Nested digest, storage and Merkle errors can share
+// its public error code and must still abort the complete selection.
+const PUBLIC_SOURCE_REFUSALS = new WeakSet();
+export function isExploratoryV3PublicQvicSourceRefusal(error) {
+  return PUBLIC_SOURCE_REFUSALS.has(error);
 }
 
 async function readSourceRange({ length, offset, signal, source }) {
@@ -413,12 +424,13 @@ export async function readExploratoryV3QvicSource({ source, digestProvider, sign
   let share;
   let shareBytes;
   try {
-    const header = parseHeader(headerBytes, {
-      enforceLocalMaximum: false,
-      totalBytes: source.byteLength,
-    });
-    if (header.closureCarrierLength > V3_QVCL_LOCAL_MAXIMUM_BYTES) {
-      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    let header;
+    try {
+      header = parseHeader(headerBytes, { enforceLocalMaximum: false, totalBytes: source.byteLength });
+      if (header.closureCarrierLength > V3_QVCL_LOCAL_MAXIMUM_BYTES) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    } catch (error) {
+      if (error instanceof V3M2Error) PUBLIC_SOURCE_REFUSALS.add(error);
+      throw error;
     }
     let offset = BigInt(V3_QVIC_HEADER_BYTES);
     descriptorBytes = await readSourceRange({
@@ -797,7 +809,11 @@ function sameReference(left, right) {
 }
 
 function requireJoin(condition, code = V3_M2_ERROR_CODES.CONTEXT_MISMATCH) {
-  if (!condition) failV3M2(code);
+  if (condition) return;
+  const error = new V3M2Error(code);
+  // Stage 9, join 12.3 inspects the clear carrier kind and the slot count.
+  if (code === V3_M2_ERROR_CODES.POLICY_INELIGIBLE) PUBLIC_SOURCE_REFUSALS.add(error);
+  throw error;
 }
 
 function recordFor(verifiedClosure, reference) {
@@ -894,6 +910,20 @@ async function verifyParsedQvic({
   ));
   checked(12, 1, matchingSlots.length === 1);
   checked(12, 2, route.thresholdSlotSuiteId === matchingSlots[0].slotSuiteId);
+  const reshared = descriptor.profileId === 'QV-PERSONAL-RESHARED-CAPSULE-v1';
+  if (V3_PINNED_TRANSPARENT_PROFILES.includes(state.archiveStateProfileId) || reshared) {
+    checked(12, 3, carrierKind === 'qvct' && envelope.manifest.slots.length === 1
+      && (state.archiveStateProfileId !== V3_PERSONAL_THRESHOLD_PROFILE_ID || cohort.shareThreshold === cohort.fragmentRecoveryCount)
+      && (!reshared || (state.archiveStateProfileId === V3_PERSONAL_THRESHOLD_PROFILE_ID
+        && cohort.participantSetRef === null && cohort.ceremonyResultRef === null
+        && [3, 4].includes(cohort.shareCount) && cohort.shareThreshold >= 2 && cohort.shareThreshold < cohort.shareCount)),
+    V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+  }
+  if (state.archiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID) {
+    const transparent = state.minimumDisclosureProfileId === V3_DISCLOSURE_PROFILE_IDS.transparentAudit;
+    checked(12, 3, carrierKind === (transparent ? 'qvct' : 'qvcs') && envelope.manifest.slots.length === 1
+      && cohort.shareThreshold === cohort.fragmentRecoveryCount, V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+  }
   checked(13, 1, cohort.distributionNonce === descriptor.merkleLeaf.distributionNonce);
   checked(13, 2, cohort.rootDescriptor.leafCount === cohort.shareCount
     && cohort.shareCount === cohort.fragmentCount
@@ -917,7 +947,7 @@ async function verifyParsedQvic({
       && descriptor.merkleLeaf.participantSetRef === null
       && descriptor.merkleLeaf.participantId === null
       && descriptor.merkleLeaf.participantAuthenticationKeyRef === null);
-    checked(14, 3, cohort.shareEpoch === 0);
+    checked(14, 3, cohort.shareEpoch === (reshared ? 1 : 0));
     if (carrierKind === 'qvcs') {
       checked(14, 4, participantBinding?.participantBindingKind === 0
         && participantBinding.participantSetReferenceDigest.every((byte) => byte === 0)

@@ -1,3 +1,4 @@
+import { V3_ARCHIVE_STATE_PROFILE_ID } from '../archive-objects/archive-state.js';
 import { fromHex, timingSafeEqual, toHex } from '../../bytes.js';
 import {
   V3_DIGEST_PURPOSES,
@@ -15,6 +16,7 @@ import {
 import {
   V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES,
   V3_M2_ERROR_CODES,
+  V3M2Error,
   checkV3M2Cancellation,
   disabledV3M2Result,
   failV3M2,
@@ -537,6 +539,16 @@ function recoveryBatchContext(batch, digestProvider, candidateOperations) {
   return retained;
 }
 
+// Only a completed key trial with zero matches may exclude a sealed source.
+// The pinned GCM provider cannot distinguish a damaged tag from an internal
+// decryption failure. Either aborts the selection before publication.
+const UNOPENED_SOURCES = new WeakSet();
+function failUnopenedSource() {
+  const error = new V3M2Error(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
+  UNOPENED_SOURCES.add(error);
+  throw error;
+}
+
 async function selectCandidate({ normalized, operations, signal, structure, workCounter }) {
   let failure = false;
   let matches = 0;
@@ -594,6 +606,7 @@ async function selectCandidate({ normalized, operations, signal, structure, work
   }
   if (failure || matches !== 1 || selected === null) {
     wipe(selected?.sharedSecret);
+    if (!failure && matches === 0) failUnopenedSource();
     failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
   }
   return selected;
@@ -627,6 +640,9 @@ async function deriveCarrierKeys({ keyContextBytes, operations, sharedSecret, si
     noncePrefix = await kmac({ customization: 'QV-v3 sealed carrier nonce prefix',
       input: keyContextBytes, key: ivKey, operations, outputBytes: 8, signal, workCounter });
     return { noncePrefix, recordRootKey };
+  } catch (error) {
+    wipe(recordRootKey, noncePrefix);
+    throw error;
   } finally {
     wipe(ivKey);
   }
@@ -761,12 +777,7 @@ async function* decryptSourceRecords({
       bump(workCounter, 'gcmDecryptCalls');
       recordKeyInput = Uint8Array.from(recordKey);
       plaintext = await operations.decryptRecord({
-        aad,
-        ciphertext,
-        key: recordKeyInput,
-        nonce: recordNonce,
-        signal,
-        tag,
+        aad, ciphertext, key: recordKeyInput, nonce: recordNonce, signal, tag,
       });
       checkV3M2Cancellation(signal);
       requireUnsharedBytes(plaintext, record.ciphertextLength);
@@ -1530,6 +1541,8 @@ export async function resealExploratoryV3Qvcs({
         if (!compareV3TypedReferences(expected, verifiedCapsule.capsule.descriptor.cohortRef)) {
           failV3M2(V3_M2_ERROR_CODES.UNANCHORED);
         }
+        const state = verifiedCapsule.closure.records.find(({ reference }) => reference.objectType === 'archive-state');
+        if (state?.value.archiveStateProfileId !== V3_ARCHIVE_STATE_PROFILE_ID) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
         let target;
         try { target = validateV3TypedReference(recipientPublicKeyRef); } catch { failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID); }
         if (timingSafeEqual(fromHex(target.digestValue), participantBinding.recipientPublicKeyReferenceDigest)) {
@@ -2018,6 +2031,14 @@ export async function openExploratoryV3QvcsSource({
       wipe(pass1.identity, pass2.fragmentDigest, pass2.identity);
     }
   } finally {
+    if (recoveryBatch === null) {
+      for (const candidate of snapshots) candidate.privateKeyDer.fill(0);
+      for (const candidate of normalized) candidate.seed.fill(0);
+    }
+    wipe(preflight?.ciphertext, preflight?.seed, preflight?.publicKey,
+      preflight?.sharedSecret, selected?.sharedSecret, selected?.keyContext,
+      keys?.noncePrefix, keys?.recordRootKey, pass1?.identity,
+      pass2?.fragmentDigest, pass2?.identity);
     if (!success) {
       let cleanupError;
       try {
@@ -2034,14 +2055,6 @@ export async function openExploratoryV3QvcsSource({
       }
       if (cleanupError) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
     }
-    if (recoveryBatch === null) {
-      for (const candidate of snapshots) candidate.privateKeyDer.fill(0);
-      for (const candidate of normalized) candidate.seed.fill(0);
-    }
-    wipe(preflight?.ciphertext, preflight?.seed, preflight?.publicKey,
-      preflight?.sharedSecret, selected?.sharedSecret, selected?.keyContext,
-      keys?.noncePrefix, keys?.recordRootKey, pass1?.identity,
-      pass2?.fragmentDigest, pass2?.identity);
   }
 }
 
@@ -2221,9 +2234,11 @@ export async function withExploratoryV3QvcsSourceRecoveryBatch({
   candidates,
   consume,
   digestProvider,
+  excludeUnopened = false,
   maximumAuthenticatedQvfrBytes,
   operations,
   recoveryProviderPlan,
+  report,
   signal,
   sources,
   spoolOperations,
@@ -2243,7 +2258,7 @@ export async function withExploratoryV3QvcsSourceRecoveryBatch({
     if (source.byteLength > BigInt(V3_QVCS_LOCAL_MAXIMUM_BYTES)) {
       failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
     }
-    if (!isExploratoryV3StableSnapshotByteSource(source)) {
+    if (!isExploratoryV3StableSnapshotByteSource(source, digestProvider)) {
       failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
     }
     aggregateBytes += source.byteLength;
@@ -2279,6 +2294,12 @@ export async function withExploratoryV3QvcsSourceRecoveryBatch({
   let batch;
   let providerPreflightReceipt;
   const openings = [];
+  const statuses = [];
+  const seenIdentities = new Set();
+  if (report !== undefined) report.carrierStatuses = statuses;
+  if (excludeUnopened && Array.isArray(candidates) && candidates.length === 0) {
+    for (let i = 0; i < sourceSnapshot.length; i++) statuses[i] = 'locked-or-corrupt';
+  }
   try {
     batch = await createRecoveryBatch({
       candidates,
@@ -2301,18 +2322,19 @@ export async function withExploratoryV3QvcsSourceRecoveryBatch({
     } catch {
       failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
     }
-    for (const source of sourceSnapshot) {
+    for (const [position, source] of sourceSnapshot.entries()) {
       checkV3M2Cancellation(signal);
-      const opening = await openExploratoryV3QvcsSource({
-        _recoveryBatch: batch,
-        digestProvider,
-        maximumAuthenticatedQvfrBytes,
-        operations,
-        signal,
-        source,
-        spoolOperations: stableSpoolOperations,
-        testOnlyWorkCounter,
-      });
+      let opening;
+      try {
+        opening = await openExploratoryV3QvcsSource({
+          _recoveryBatch: batch, digestProvider, maximumAuthenticatedQvfrBytes,
+          operations, signal, source, spoolOperations: stableSpoolOperations, testOnlyWorkCounter,
+        });
+      } catch (error) {
+        if (!excludeUnopened || signal?.aborted || !UNOPENED_SOURCES.has(error)) throw error;
+        statuses[position] = 'locked-or-corrupt';
+        continue;
+      }
       openings.push(opening);
       try {
         bindExploratoryV3RecoveryProviderPreflightReceipt({
@@ -2323,7 +2345,19 @@ export async function withExploratoryV3QvcsSourceRecoveryBatch({
       } catch {
         failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
       }
+      if (excludeUnopened) {
+        const identity = exploratoryV3VerifiedQvicIdentity(opening.verifiedCapsule);
+        if (seenIdentities.has(identity)) {
+          await rollbackExploratoryV3SourceBackedQvcsCapsule({ verifiedCapsule: opening.verifiedCapsule });
+          openings.pop();
+          statuses[position] = 'duplicate';
+          continue;
+        }
+        seenIdentities.add(identity);
+      }
+      statuses[position] = 'opened';
     }
+    if (!openings.length) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
     disposeRecoveryBatch(batch);
     batch = undefined;
     return await consume(Object.freeze(openings.map(({ verifiedCapsule }) => verifiedCapsule)),

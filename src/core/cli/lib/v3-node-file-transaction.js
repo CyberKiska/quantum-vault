@@ -2,8 +2,10 @@ import fs from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { setImmediate as yieldToSignal } from 'node:timers/promises';
 import { checkV3M2Cancellation as check } from '../../crypto/v3/m2/common.js';
-import { defineExploratoryV3Stage12QvrpPublicationOperations } from '../../crypto/v3/m2/transactional-spool.js';
+import { defineExploratoryV3TransactionalSpoolOperations, defineExploratoryV3Stage12QvrpPublicationOperations,
+  V3_TRANSACTIONAL_SPOOL_RECORD_BYTES } from '../../crypto/v3/m2/transactional-spool.js';
 import { V3_QUALIFIED_PLATFORM_TUPLES, exploratoryV3AdapterEnvironment } from './v3-platform-tuples.js';
 
 const require = createRequire(import.meta.url);
@@ -25,16 +27,152 @@ export function loadExploratoryV3PosixAdapter(nativePath) {
 function parent(adapter, outputPath) {
   if (!path.isAbsolute(outputPath) || path.normalize(outputPath) !== outputPath
     || path.basename(outputPath).startsWith(PREFIX)) throw new Error('invalid output path');
-  const fd = adapter.openDirectory(path.dirname(outputPath));
+  return privateDirectory(adapter, path.dirname(outputPath));
+}
+function privateDirectory(adapter, directoryPath) {
+  if (!path.isAbsolute(directoryPath) || path.normalize(directoryPath) !== directoryPath) {
+    throw new Error('invalid private directory');
+  }
+  const fd = adapter.openDirectory(directoryPath);
   try {
     adapter.assertPrivate(fd, 0o700);
     const identity = fs.fstatSync(fd);
     return { fd, identity };
   } catch (error) { fs.closeSync(fd); throw error; }
 }
-function namedIdentity(adapter, directory, name) {
-  const fd = adapter.openAt(directory, name, 1);
+function namedIdentity(adapter, directory, name, mode = 1) {
+  const fd = adapter.openAt(directory, name, mode);
   try { return fs.fstatSync(fd); } finally { fs.closeSync(fd); }
+}
+
+// Recovery scratch uses the core's authenticated record format and ephemeral keys.
+// Unlink the empty 0600 file before the first ciphertext write. The kernel
+// releases the inode on last close, including SIGKILL. Keep the empty 0700
+// namespace locked until cleanup so the operator can recognize an interrupted
+// operation. At any earlier interruption only an empty stage can be named.
+export function createExploratoryV3FileSpoolOperations({ adapter, cryptographicOperations, directoryPath, report = {} }) {
+  exploratoryV3AdapterEnvironment(adapter);
+  const stores = new Set();
+  let allocated = 0;
+  Object.assign(report, { storesCreated: 0, storesClosed: 0, peakCiphertextBytes: 0,
+    maximumReadBytes: 0, maximumWriteBytes: 0 });
+
+  function close(store) {
+    let cleaned = true;
+    try {
+      if (store.linked) {
+        if (!same(fs.fstatSync(store.fileFd), namedIdentity(adapter, store.nsFd, 'output'))) {
+          throw new Error('spool stage identity changed');
+        }
+        adapter.unlinkAt(store.nsFd, 'output', 0);
+      }
+      if (store.created) {
+        if (store.nsFd === undefined || !same(fs.fstatSync(store.nsFd),
+          namedIdentity(adapter, store.parentFd, store.name, 2))) throw new Error('spool namespace changed');
+        adapter.fullSync(store.nsFd);
+        adapter.unlinkAt(store.parentFd, store.name, 1);
+        adapter.fullSync(store.parentFd);
+      }
+    } catch { cleaned = false; }
+    for (const fd of [store.fileFd, store.nsFd, store.parentFd]) {
+      if (fd !== undefined) try { fs.closeSync(fd); } catch { cleaned = false; }
+    }
+    if (stores.delete(store)) {
+      allocated -= store.size;
+      report.storesClosed++;
+    }
+    return cleaned;
+  }
+
+  function assertFile(store) {
+    if (!stores.has(store)) throw new Error('unknown spool');
+    const stat = fs.fstatSync(store.fileFd);
+    if (stat.nlink !== 0 || stat.size !== store.size) throw new Error('spool file changed');
+  }
+
+  return defineExploratoryV3TransactionalSpoolOperations({ ...cryptographicOperations,
+    createStore: ({ signal }) => {
+      check(signal);
+      if (stores.size >= 8) throw new Error('too many recovery spools');
+      const dir = directoryPath ?? adapter.userTemporaryDirectory();
+      const { fd: parentFd } = privateDirectory(adapter, dir);
+      const store = { parentFd, name: PREFIX + randomUUID(), size: 0, finished: false };
+      try {
+        adapter.mkdirAt(parentFd, store.name);
+        store.created = true;
+        store.nsFd = adapter.openAt(parentFd, store.name, 2);
+        adapter.lock(store.nsFd);
+        adapter.assertPrivate(store.nsFd, 0o700);
+        store.fileFd = adapter.openAt(store.nsFd, 'output', 0);
+        store.linked = true;
+        adapter.assertPrivate(store.fileFd, 0o600);
+        const stat = fs.fstatSync(store.fileFd);
+        if (stat.nlink !== 1 || stat.size !== 0 ||
+          !same(stat, namedIdentity(adapter, store.nsFd, 'output'))) throw new Error('invalid new spool');
+        adapter.unlinkAt(store.nsFd, 'output', 0);
+        store.linked = false;
+        if (fs.fstatSync(store.fileFd).nlink !== 0) throw new Error('spool remains linked');
+        adapter.fullSync(store.nsFd);
+        adapter.fullSync(parentFd);
+        check(signal);
+        stores.add(store);
+        report.storesCreated++;
+        return store;
+      } catch (error) {
+        if (!close(store)) throw new Error('spool setup cleanup incomplete', { cause: error });
+        throw error;
+      }
+    },
+    writeStore: async ({ bytes, signal, store }) => {
+      await yieldToSignal();
+      check(signal);
+      assertFile(store);
+      if (store.finished || !(bytes instanceof Uint8Array) || bytes.length > V3_TRANSACTIONAL_SPOOL_RECORD_BYTES
+        || bytes.length > MAXIMUM - store.size || bytes.length > 64 * 1024 * 1024 - allocated) return false;
+      report.maximumWriteBytes = Math.max(report.maximumWriteBytes, bytes.length);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const n = fs.writeSync(store.fileFd, bytes, offset, bytes.length - offset, store.size);
+        if (n < 1 || n > bytes.length - offset) throw new Error('invalid spool write');
+        offset += n;
+        store.size += n;
+        allocated += n;
+        report.peakCiphertextBytes = Math.max(report.peakCiphertextBytes, allocated);
+        check(signal);
+      }
+      return true;
+    },
+    finishStore: ({ expectedByteLength, signal, store }) => {
+      check(signal);
+      assertFile(store);
+      if (store.finished || expectedByteLength !== BigInt(store.size)) return false;
+      adapter.fullSync(store.fileFd);
+      store.finished = true;
+      return true;
+    },
+    readStore: async ({ length, offset, signal, store }) => {
+      await yieldToSignal();
+      check(signal);
+      assertFile(store);
+      const position = Number(offset);
+      if (!store.finished || !Number.isSafeInteger(position) || position < 0 || position > store.size
+        || !Number.isSafeInteger(length) || length < 0 || length > V3_TRANSACTIONAL_SPOOL_RECORD_BYTES) {
+        throw new Error('invalid spool read');
+      }
+      report.maximumReadBytes = Math.max(report.maximumReadBytes, length);
+      const out = new Uint8Array(Math.min(length, store.size - position));
+      let cursor = 0;
+      while (cursor < out.length) {
+        const n = fs.readSync(store.fileFd, out, cursor, out.length - cursor, position + cursor);
+        if (n < 1 || n > out.length - cursor) throw new Error('invalid spool read');
+        cursor += n;
+        check(signal);
+      }
+      return out;
+    },
+    removeStore: ({ store }) => stores.has(store) && close(store),
+    quarantineStore: () => false,
+  });
 }
 
 // A private namespace is trusted against content modification. Ancestor renames
@@ -55,6 +193,7 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
   const namespace = `${PREFIX}${randomUUID()}`;
   const outcome = { outputPath, namespace, environment, visibility: 'not-committed', durability: 'not-requested',
     cleanup: 'pending', pathConfirmed: false, parentIdentity: { dev: directory.identity.dev, ino: directory.identity.ino } };
+  let namespaceCreated = false, committing = false;
   let namespaceFd, fileFd, fileIdentity, offset = 0, terminal = false, closed = false;
   const writtenHash = createHash('sha3-512');
   const close = () => {
@@ -91,7 +230,9 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
   };
   try {
     adapter.mkdirAt(directory.fd, namespace);
+    namespaceCreated = true;
     namespaceFd = adapter.openAt(directory.fd, namespace, 2);
+    adapter.lock(namespaceFd);
     adapter.assertPrivate(namespaceFd, 0o700);
     fileFd = adapter.openAt(namespaceFd, 'output', 0);
     fileIdentity = fs.fstatSync(fileFd);
@@ -104,6 +245,7 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
     check(signal);
   } catch (error) {
     if (fileFd !== undefined) rollback();
+    else if (!namespaceCreated) { outcome.cleanup = 'not-needed'; close(); }
     else {
       try { adapter.unlinkAt(directory.fd, namespace, 1); outcome.cleanup = 'complete'; }
       catch { outcome.cleanup = 'incomplete'; }
@@ -112,10 +254,79 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
     error.publication = Object.freeze({ ...outcome });
     throw error;
   }
+  // Both publication callers drive the same no-replace commit. The packaged
+  // restore yields to OS signals between readback blocks and after full sync.
+  function* commitSteps({ signal: s = signal } = {}) {
+    if (terminal || committing) return outcome.visibility === 'committed';
+    committing = true;
+    try {
+      check(s);
+      if (offset !== expectedByteLength || fs.fstatSync(fileFd).size !== expectedByteLength) return false;
+      identity();
+      const beforeReadback = fs.fstatSync(fileFd, { bigint: true });
+      if (beforeReadback.nlink !== 1n) throw new Error('unexpected stage link');
+      const expected = writtenHash.digest('hex');
+      const readHash = createHash('sha3-512'), buffer = new Uint8Array(65536);
+      try {
+        let position = 0;
+        while (position < expectedByteLength) {
+          testOnlyFault('readback');
+          yield;
+          if (terminal) return false;
+          check(s);
+          const count = fs.readSync(fileFd, buffer, 0, Math.min(buffer.length, expectedByteLength - position), position);
+          if (!count) throw new Error('stage truncated');
+          readHash.update(buffer.subarray(0, count)); position += count;
+        }
+        if (readHash.digest('hex') !== expected || fs.fstatSync(fileFd).size !== expectedByteLength) {
+          throw new Error('staged output readback mismatch');
+        }
+      } finally { buffer.fill(0); }
+      identity();
+      testOnlyFault('before-file-sync');
+      adapter.fullSync(fileFd);
+      testOnlyFault('before-link');
+      yield;
+      if (terminal) return false;
+      check(s);
+      privateStage();
+      identity();
+      const currentStage = fs.fstatSync(fileFd, { bigint: true });
+      if (currentStage.size !== beforeReadback.size || currentStage.nlink !== 1n
+        || currentStage.mtimeNs !== beforeReadback.mtimeNs || currentStage.ctimeNs !== beforeReadback.ctimeNs) {
+        throw new Error('staged output changed during readback');
+      }
+      // Recheck the name before commitment; the held descriptor is authoritative
+      // even if an ancestor moves in the remaining window.
+      const current = parent(adapter, outputPath);
+      try { if (!same(current.identity, directory.identity)) throw new Error('output parent moved'); }
+      finally { fs.closeSync(current.fd); }
+      adapter.linkAt(namespaceFd, 'output', directory.fd, path.basename(outputPath));
+      outcome.visibility = 'committed';
+      outcome.durability = 'unconfirmed';
+      terminal = true;
+    } catch { return false; }
+    finally { committing = false; }
+    // Never throw or report rollback after successful linkat, including cancellation.
+    try {
+      testOnlyFault('visible');
+      const current = parent(adapter, outputPath);
+      try { outcome.pathConfirmed = same(current.identity, directory.identity)
+        && same(namedIdentity(adapter, current.fd, path.basename(outputPath)), fileIdentity)
+        && assured(true); }
+      finally { fs.closeSync(current.fd); }
+      testOnlyFault('directory-sync');
+      adapter.fullSync(directory.fd);
+      outcome.durability = assured('full-sync-confirmed');
+      cleanup();
+    } catch { outcome.cleanup = 'incomplete'; }
+    finally { close(); }
+    return true;
+  }
   return Object.freeze({
     outcome: () => Object.freeze({ ...outcome }),
     write: ({ bytes, signal: s = signal }) => {
-      if (terminal || !(bytes instanceof Uint8Array) || bytes.length > expectedByteLength - offset) return false;
+      if (terminal || committing || !(bytes instanceof Uint8Array) || bytes.length > expectedByteLength - offset) return false;
       check(s);
       privateStage();
       identity();
@@ -132,58 +343,20 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
       }
       return true;
     },
-    commit: ({ signal: s = signal } = {}) => {
-      if (terminal) return outcome.visibility === 'committed';
-      try {
-        check(s);
-        if (offset !== expectedByteLength || fs.fstatSync(fileFd).size !== expectedByteLength) return false;
-        identity();
-        if (fs.fstatSync(fileFd).nlink !== 1) throw new Error('unexpected stage link');
-        const expected = writtenHash.digest('hex');
-        const readHash = createHash('sha3-512'), buffer = new Uint8Array(65536);
-        try {
-          let position = 0;
-          while (position < expectedByteLength) {
-            testOnlyFault('readback'); check(s);
-            const count = fs.readSync(fileFd, buffer, 0, Math.min(buffer.length, expectedByteLength - position), position);
-            if (!count) throw new Error('stage truncated');
-            readHash.update(buffer.subarray(0, count)); position += count;
-          }
-          if (readHash.digest('hex') !== expected || fs.fstatSync(fileFd).size !== expectedByteLength) {
-            throw new Error('staged output readback mismatch');
-          }
-        } finally { buffer.fill(0); }
-        identity();
-        testOnlyFault('before-file-sync');
-        adapter.fullSync(fileFd);
-        testOnlyFault('before-link');
-        check(s);
-        privateStage();
-        // Recheck the name before commitment; the held descriptor is authoritative
-        // even if an ancestor moves in the remaining window.
-        const current = parent(adapter, outputPath);
-        try { if (!same(current.identity, directory.identity)) throw new Error('output parent moved'); }
-        finally { fs.closeSync(current.fd); }
-        adapter.linkAt(namespaceFd, 'output', directory.fd, path.basename(outputPath));
-        outcome.visibility = 'committed';
-        outcome.durability = 'unconfirmed';
-        terminal = true;
-      } catch { return false; }
-      // Never throw or report rollback after successful linkat, including cancellation.
-      try {
-        testOnlyFault('visible');
-        const current = parent(adapter, outputPath);
-        try { outcome.pathConfirmed = same(current.identity, directory.identity)
-          && same(namedIdentity(adapter, current.fd, path.basename(outputPath)), fileIdentity)
-          && assured(true); }
-        finally { fs.closeSync(current.fd); }
-        testOnlyFault('directory-sync');
-        adapter.fullSync(directory.fd);
-        outcome.durability = assured('full-sync-confirmed');
-        cleanup();
-      } catch { outcome.cleanup = 'incomplete'; }
-      finally { close(); }
-      return true;
+    commit: (options) => {
+      const steps = commitSteps(options);
+      let step = steps.next();
+      while (!step.done) step = steps.next();
+      return step.value;
+    },
+    commitCooperatively: async (options) => {
+      const steps = commitSteps(options);
+      let step = steps.next();
+      while (!step.done) {
+        await yieldToSignal();
+        step = steps.next();
+      }
+      return step.value;
     },
     rollback,
   });
@@ -216,10 +389,14 @@ export function createExploratoryV3SingleEntryPublication({ adapter, outputPath,
       return transaction;
     },
     beginEntry: () => ({}),
-    writeEntry: ({ bytes, signal }) => transaction.write({ bytes, signal }),
+    writeEntry: async ({ bytes, signal }) => {
+      if (!(bytes instanceof Uint8Array) || bytes.length > V3_TRANSACTIONAL_SPOOL_RECORD_BYTES) return false;
+      await yieldToSignal();
+      return transaction.write({ bytes, signal });
+    },
     finishEntry: () => true,
     finish: () => true,
-    commit: ({ signal }) => transaction.commit({ signal }),
+    commit: ({ signal }) => transaction.commitCooperatively({ signal }),
     rollback: () => transaction.rollback(),
   });
   return { operations, outcome: () => transaction?.outcome() ?? initialFailure ?? { outputPath, visibility: 'not-committed',
@@ -228,25 +405,37 @@ export function createExploratoryV3SingleEntryPublication({ adapter, outputPath,
 
 // Explicit orphan inspection never resumes publication. Active transactions hold
 // an advisory lock. A surviving public hard link is retained even after cleanup.
+export const V3_FILE_NAMESPACE = /^\.qv-v3-transaction-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export function inspectExploratoryV3FileOrphan({ adapter, directoryPath, namespace }) {
-  if (!/^\.qv-v3-transaction-[0-9a-f-]{36}$/.test(namespace)) throw new Error('invalid transaction namespace');
+  if (!V3_FILE_NAMESPACE.test(namespace)) throw new Error('invalid transaction namespace');
   const directory = parent(adapter, path.join(directoryPath, 'inspection-only'));
   let ns, staged;
   try {
     ns = adapter.openAt(directory.fd, namespace, 2);
+    adapter.lock(ns);
     adapter.assertPrivate(ns, 0o700);
-    try { staged = adapter.openAt(ns, 'output', 1); } catch (error) {
-      if (error.errno !== 2) throw error;
+    const names = adapter.listAt(ns, 1, 1);
+    const checkNamespace = () => {
+      if (!same(fs.fstatSync(ns), namedIdentity(adapter, directory.fd, namespace, 2))) throw new Error('stage changed');
+    };
+    checkNamespace();
+    if (!names.length) {
       adapter.unlinkAt(directory.fd, namespace, 1);
       adapter.fullSync(directory.fd);
       return { visibility: 'unknown-inspect-destination', durability: 'unknown-after-crash', cleanup: 'complete', namespace };
     }
+    if (names[0] !== 'output') throw new Error('unexpected stage content');
+    staged = adapter.openAt(ns, 'output', 1);
     adapter.lock(staged);
     adapter.assertPrivate(staged, 0o600);
     const identity = fs.fstatSync(staged);
+    if (identity.nlink < 1 || identity.nlink > 2 || !same(identity, namedIdentity(adapter, ns, 'output'))) {
+      throw new Error('staged output changed');
+    }
     const visibility = identity.nlink === 1 ? 'not-committed' : 'committed-or-linked-elsewhere';
     adapter.unlinkAt(ns, 'output', 0);
     adapter.fullSync(ns);
+    checkNamespace();
     adapter.unlinkAt(directory.fd, namespace, 1);
     adapter.fullSync(directory.fd);
     return { visibility, durability: 'unknown-after-crash', cleanup: 'complete', namespace };

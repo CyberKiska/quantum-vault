@@ -1,0 +1,232 @@
+# Bounded creation of a single personal archive entry
+
+Status: proposed measurement and implementation boundary. The current creator
+admits 2,000,000 entry bytes. An enlarged writer must produce a kit that both
+packaged readers can recover in each supported custody mode.
+
+1. Open a seekable regular source once with the qualified directory-relative
+   adapter. Fix its identity and length before any read. Hash the exact entry
+   using bounded reads. Re-read from that handle for encoding and compare the
+   full entry identity before permitting publication. Reject a changed source.
+2. Keep the existing QVRP, QVPL, QVFR, QVIC and QVCT/QVCS bytes. Feed the
+   representation prefix, private manifest and entry ranges through the
+   existing payload record encryption and identity framing. The manifest
+   precedes the entry, so its entry digest must be available first. Use the
+   current AES-GCM nonce schedule, transcript ordering and provider checks.
+3. Generate fragment symbols in fixed stripes. Preserve the existing
+   commitments, which must precede construction of the cohort and carriers.
+   Read authenticated ciphertext again as needed. Use the existing encrypted
+   transactional spool record format with a qualified storage adapter, a bounded
+   disk budget and a fresh, memory-only spool key. Never spool the source,
+   decrypted representation, naked shares, or a complete transparent inner
+   capsule in plaintext. Publish only to explicitly selected destinations.
+4. Bound every streaming allocation, provider input, read, and cancellation
+   interval to 1,048,576 bytes. Yield within 4,194,304 bytes. Account for
+   simultaneous source, crypto, RS, transcript, spool and self-check buffers
+   and enforce the 9,437,184-byte live-secret budget before allocation.
+   Measure process peak RSS separately. Size, work, ciphertext spool capacity
+   and record-count checks precede their first read or provider operation.
+5. Before raising the source cap, prove recovery through the packaged JS and
+   Rust commands at the proposed encoded maximum. Preserve every prepublication
+   self-check, every delivered-pair check and per-output no-replace durability
+   result. Custodian self-check carriers use a throwaway key. Close handles
+   and abort outstanding transactions on errors and cancellation. A crash may
+   leave only encrypted scratch and previously committed outputs. Exercise
+   termination during spool writes and publication, and verify the existing
+   orphan cleanup using the original directory identity.
+
+Baseline procedure: on the pinned Node/OpenSSL pair, build a fresh reader; run
+create and verify on a synthetic small entry and at the current cap with
+separate process peak-RSS observations; check refusal at cap plus one and the
+existing fragment writer's allocation edge. Record the observed host, exact
+toolchain, custody modes, byte counts and which boundaries ran.
+
+## Baseline result
+
+Measurements on 2026-12-05 used the reader built from measurement commit
+`896e9d2a73c2d3c0b0f2429f4e56ba789847155a`. The reachable public baseline
+`45236e8847c0f4c882ac64227950c7bccf972dc7` has identical reader sources,
+launcher, build scripts, package locks, offline guide and runtime pin. The
+following observations describe that baseline reader. Toolchain and host: Node
+26.14.0/OpenSSL 3.5.9, macOS arm64 26B131 and local APFS. Each operation ran
+in a fresh process through the packaged launcher. The parent collected peak
+RSS from Darwin `wait4`. Each cell is one observation in MiB, including the
+runtime and native allocations. The synthetic entries used the longest
+permitted private metadata and independent random protected-key passwords on
+descriptor 3.
+
+| Custody | Entry bytes | Create | Verify | Restore |
+| --- | ---: | ---: | ---: | ---: |
+| Transparent | 65,536 | 238.0 | 77.8 | 77.5 |
+| Transparent | 2,000,000 | 384.8 | 153.9 | 147.8 |
+| Owner key | 65,536 | 247.8 | 80.3 | 80.3 |
+| Owner key | 2,000,000 | 372.0 | 162.8 | 172.8 |
+| Distinct custodians | 65,536 | 386.8 | 80.2 | 80.4 |
+| Distinct custodians | 2,000,000 | 378.7 | 162.6 | 161.2 |
+
+All six kits verified from the first pair and restored identical SHA3-512
+entry digests. Distinct custody reported delivered with confirmation pending.
+All three modes refused a 2,000,001-byte entry before publishing a kit file.
+The largest sealed capsule at the cap was 1,050,268 bytes. No transaction
+namespace remained after these runs. The three existing core lane-size cases
+also passed, including rejection of a 2,088,961-byte payload frame by the
+fragment set writer.
+
+For an 8,388,608-byte encoded representation, the genuine M2 maximum fixture
+contained one 8,388,062-byte entry and three 16,779,268-byte sealed capsules.
+The fresh JS command refused all three during input admission in both verify
+and restore, with no output. The Rust executable built from `1c8b702`
+restored the entry with the expected SHA3-512 digest using the same three
+capsules, protected opening key and independently selected pin.
+
+The original candidate retained the 2,000,000-byte creation limit. Its
+packaged JS reader materialized each capsule and kept up to 2 MiB of encrypted
+rollback storage in memory.
+
+## Packaged recovery follow-up
+
+The JS reader now restores this corpus through held descriptors, 64 KiB
+input block commitments, and descriptor-relative, unlinked encrypted scratch.
+On the pinned arm64 machine, fresh network-isolated processes restored each
+sealed pair and a transparent pair. The test measures child peak RSS against
+a 256 MiB regression ceiling. Scratch remains encrypted until released by
+the kernel. The separate publication stage can contain the final entry after
+a process crash and before explicit orphan cleanup. The platform test covers
+both phases, real process signals and retry after cleanup.
+
+The creator still requires segmented fragment and carrier emission, source
+revalidation, live-secret accounting and cancellation and crash drills for
+all three custody modes before a larger creation limit can be considered.
+
+## Held input and the 1 GiB target
+
+The product creator must open the normalized absolute source path through the
+same no-follow, regular-file-only adapter as recovery. Keep the descriptor
+open through the creator's self-check. Record its device, inode, size and
+nanosecond change/modification times at admission. Both the initial capture and
+the final reread must compare the held file and its current pathname to this
+identity, including the identity of the directory. Reject a changed binding,
+length, timestamp, read error, premature EOF, mismatching SHA3-512 or
+cancellation before creating the first output. This defines a checked point
+in time. Subsequent edits to a live source remain possible.
+
+Use the same fixed-size reusable read buffer for every pass. The current kit
+encoder still takes its bounded, private in-memory snapshot. The size probe
+at admission must precede allocation. The revalidation pass takes no second
+entry-sized allocation. Hashes, entry paths, and entry length stay private.
+A measurement driver may scan a 1 GiB deterministic synthetic file through
+this interface without handing it to the in-memory encoder.
+
+The 16 GiB QVRP wire grammar and the 4,096-entry manifest permit a larger
+archive, but the existing implementation profile stops at 8 MiB of encoded
+QVRP in both languages. The writer needs incremental QVRP/QVPL emission,
+bounded RS fragment generation and a streamed carrier with authenticated
+scratch and verified readback. The readers need a distinct, explicitly
+selected resource profile covering candidate admission, RS work, encrypted
+rollback storage, and output staging. Carrier limits and work admission apply
+before reading payload or deriving a key. Test the creator and both readers in
+all three custody modes before exposing a larger product capacity.
+
+The current JS and Rust publication adapters admit a single output file. A
+multi-entry creator depends on a complete multi-entry sink in both readers.
+First validate every manifest name and collision before staging an entry. The
+existing portable ASCII grammar excludes non-ASCII normalization collisions,
+dot segments, absolute and device names; check every case-folded segment and
+ancestor, including directory aliases. Publish a private directory containing
+only regular files through a descriptor-relative atomic no-replace operation.
+Retain no timestamps, ownership, ACLs or xattrs from the source. A one-file
+publication loop cannot commit the directory as a unit. Include real failures
+and cancellation before and after the directory commit and test orphan cleanup.
+
+### Source measurement
+
+On the pinned Node 26.14.0/OpenSSL 3.5.9 on arm64 APFS build 26B131, a
+baseline producer wrote and synced a 1,073,741,824-byte synthetic file in
+3.548 s. It read and hashed it twice in 2.162 s and 2.084 s. Its combined peak
+RSS including generation was 216,875,008 bytes, and the file occupied
+1,073,741,824 allocated bytes. Each 1 MiB block is SHAKE256 of the ASCII
+string `QV-V31-SOURCE-BENCH-v1`, a zero byte and the big-endian 32-bit block
+index, beginning at zero. The complete SHA3-512 is
+`a15a4290e628c008b631ac9ae1f2737ccb1539debb08ab2caf338e84336c0f60d49c6a3f3686ced30b130f54f9ec13801659e90bf934382f7d41dc37906e1767`.
+
+The retained implementation uses 64 KiB source reads and yields between reads.
+Run `node scripts/benchmark-v31-creator-source.mjs /absolute/path/to/v3-posix.node`
+with the pinned toolchain and a freshly built reader. In one run, the separate
+scanner process took 2.418 s and 2.263 s, with peak RSS of 73,678,848 bytes,
+including the runtime. The generated input occupied 1,076,887,552 bytes on
+disk. It was deleted after the measurement. Neither pass emitted a capsule;
+this measures the creator's source stage only. The product entry limit remains
+2,000,000 bytes.
+
+The payload writer must validate its provider, header and memory limit before
+copying the DEK. Every subsequent allocation, including the private input
+snapshot, belongs inside the same cleanup boundary as key derivation.
+
+### Incremental payload encryption boundary
+
+Both the bounded product encoder and a development-only producer can emit
+the existing QVPL prefix, canonical header and encrypted records, in order.
+Use the same KMAC derivation, AES-GCM operation, AAD, nonce schedule, size
+checks and 16-byte tag as the buffered writer. Consume one owned copy of at
+most 1 MiB of plaintext at a time and wipe it on every exit. Keep the wire
+profile unchanged. A stream source supplies its exact length and a previously
+retained SHA3-512 identity; verify the identity while encoding and reject a
+changed source. A staging sink may receive tentative ciphertext before the
+last source check. It must never publish those bytes. Return the framed
+payload commitment only after complete input and successful writes. Read back
+staged bytes against that commitment before building the cohort. Abort the
+transaction on a sink, source or provider failure. A new archive attempt must
+generate a fresh DEK and payload domain. The developer probe may measure this
+primitive on synthetic source bytes; it does not create or release an archive.
+
+The optional `--with-payload` benchmark checks each input chunk against the
+public generator before using a fixed test-only key and domain. On the same
+tuple it emitted a 1,073,767,146-byte QVPL frame in 8.406 s, including the file
+sync. The parser reread the complete frame in 6.155 s and independently
+calculated the pinned framed payload reference
+`c3ea7b5db61a6f52a394cbf2362a2ac0a046ce8eaf603abe212f6fcc3e756b87362586a52bc4e76a24fcc1c16da58ead125cdc142d63446df2403c4bee84ba01`.
+The producer/readback process peaked at 171,720,704 RSS bytes. Its unlinked
+0600 ciphertext file used 1,089,474,560 allocated bytes and the public input
+used 1,083,179,008 bytes. This is a primitive measurement with a public vector.
+No QVRP, carrier, closure, recipient, reconstruction or archive release took
+place. Full product recovery continues to use its existing representation cap.
+
+### Striped QVFR creation boundary
+
+The developer writer accepts a completely parsed QVPL and its independently
+selected payload reference. Bound this probe to six outputs, 1 GiB + 1 MiB
+of QVPL, 2 GiB total QVFR storage and 4 Gi conservative RS work units before
+opening any store. Use the existing systematic matrix and polynomial
+multiplication, 4,096-byte symbols and zero virtual tail. Process one output
+fragment per pass over the same held QVPL. Recompute the entire input digest
+on every pass, including bytes that do not contribute to a systematic column.
+Only public generator coefficients may short-circuit arithmetic. Verify every
+staged fragment against the bytes just emitted and retain a bounded 64 KiB
+block-hash index for subsequent reads inside the transaction. Any mismatch,
+short read/write, cancellation or failed cleanup fails the set. Keep every
+store private and tentative; the product carrier assembly remains separate.
+
+On this tuple the `--with-fragments` probe encoded and read back all three
+536,887,332-byte QVFRs for the same 1,073,767,146-byte QVPL in 43.359 s.
+Peak RSS of the process that performed QVPL creation and striped verification
+was 178,716,672 bytes. The three unlinked scratch files occupied 540,020,736,
+540,676,096 and 537,268,224 bytes on APFS. The benchmark pins each full
+fragment commitment; small 2-of-3 and 3-of-5 sets also matched the existing
+writer byte-for-byte. Every store is removed on exit. The optional
+`--with-fragment-recovery` extends the probe by reconstructing the ciphertext
+through the existing JS decoder for all three pairs and comparing the full
+SHA3-512. Its higher work budget applies only to the developer measurement.
+
+The remaining route from these primitives to a 1 GiB product starts with a
+streamed private representation and carrier encoder. QVIC and QVCT/QVCS must
+consume the verified fragment ranges without materializing a full inner
+capsule, then check each actual delivery. At 2-of-3 the fragment is already
+larger than the 512 MiB QVCS padding bucket. It needs the 1 GiB bucket plus
+1,668 clear header bytes and 24 bytes per encrypted record. Today's packaged
+readers admit at most 17 MiB per carrier; the JS input batch allows 64 MiB.
+Rust source recovery additionally limits QVPL to 17 MiB and its CLI spools
+share a 512 MiB memory budget. Both readers enforce the 8 MiB encoded QVRP
+and 64 Mi-unit RS budgets. A successor profile must admit all coexisting
+inputs and disk spools, authenticate rereads, enforce total work before
+secret handling and publish the full output transactionally. Measure every
+custody mode through both packaged readers before enabling creation.

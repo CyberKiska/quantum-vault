@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { execFile as execFileCallback, spawn } from 'node:child_process';
 import { constants as fsConstants } from 'node:fs';
 import { lstat, mkdir, open, realpath } from 'node:fs/promises';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -13,11 +13,13 @@ import {
   assertV3PortableBaselinePath,
   buildV3GroundworkBaselineRecord,
   buildV3GroundworkProtectedTree,
+  buildV3ReviewProtectedTree,
   compareV3ProtectedTrees,
   serializeV3GroundworkBaselineRecord,
   verifyV3GroundworkBaselineRecord,
 } from './lib/v3-groundwork-baseline.mjs';
 import {
+  V3_GROUNDWORK_PROTECTED_PATHS,
   V3_REVIEW_PHASE_MAX_BYTES,
   V3_REVIEW_PHASE_PATH,
   assertV3ReviewPhaseRecord,
@@ -184,6 +186,37 @@ async function assertGitAncestor(rootDir, ancestor, descendant) {
     }
     throw error;
   }
+}
+
+// The intake identifies Git objects, not a runtime or release qualification.
+export async function captureV3CandidateGitRevision(rootDir, requiredBase) {
+  assert(GIT_OBJECT_ID.test(requiredBase), 'candidate base must be a full Git object ID');
+  await assertExpectedGitRepository(rootDir);
+  const revision = await readGitHeadAndTree(rootDir, 'during candidate intake');
+  await assertGitAncestor(rootDir, requiredBase, revision.gitCommit);
+  const status = await gitText(rootDir, ['status', '--porcelain=v1', '--untracked-files=all', '--ignore-submodules=none']);
+  assert(status === '', 'candidate checkout has pending changes');
+  return revision;
+}
+
+export async function captureV3ExploratoryIntakeTree(rootDir, gitTree, reviewFiles, reviewDispositionsFile) {
+  const paths = V3_GROUNDWORK_PROTECTED_PATHS;
+  const live = await buildV3ReviewProtectedTree({ rootDir, paths }, 'm1-exploratory');
+  const pinned = await buildPinnedGitManifest(rootDir, gitTree, paths);
+  assert(isDeepStrictEqual(live.files, pinned.files),
+    'exploratory protected files differ from the pinned Git tree');
+  // The live collector supplies the closed inventory, including the private
+  // handoff. Anchor all public packet bytes in the selected Git commit too.
+  const publicFiles = reviewFiles.filter(({ path }) => !path.startsWith('docs/internal/'));
+  // G0 reads the dispositions outside the packet. Bind the exact observation
+  // used by the diagnostic even if the live file has since been restored.
+  publicFiles.push(reviewDispositionsFile);
+  publicFiles.sort((left, right) => compareText(left.path, right.path));
+  const bundled = await buildPinnedGitManifest(rootDir, gitTree, publicFiles.map(({ path }) => path));
+  const publicGitFiles = bundled.files.map(({ byteLength, path, sha3_512 }) => ({ byteLength, path, sha3_512 }));
+  assert(isDeepStrictEqual(publicGitFiles, publicFiles),
+    'public review inputs differ from the pinned Git tree');
+  return live;
 }
 
 async function assertProtectedGitStatus(rootDir, protectedPaths, stage) {

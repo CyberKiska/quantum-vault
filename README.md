@@ -1,8 +1,10 @@
 # Quantum Vault V3
 
-Quantum Vault stores a file in three independently held capsules. Any two intact capsules can recover it with the archive's independently retained cohort pin. The default mode seals all three capsules to one owner key. Distinct-custodian mode seals each capsule to a different key. Transparent mode allows anyone with two capsule files to reconstruct the content. Retain the protected key backups, their references and secrets when using either sealed mode.
+By default, Quantum Vault stores a file in three independently held capsules. Any two intact capsules can recover it with the archive's independently retained cohort pin. The default mode seals all three capsules to one owner key. Distinct-custodian mode seals each capsule to a different key. Transparent mode allows anyone with two capsule files to reconstruct the content. Retain the protected key backups, their references and secrets when using either sealed mode.
 
-The self-contained `qv` launcher creates one file per archive up to 2,000,000 bytes. Its operations and format are experimental and validated with synthetic data. Formal acceptance, provider qualification and release approval are pending. Power-loss durability has not been established.
+An explicit personal transparent profile can instead write four shares with a threshold of two or three. The launcher checks each minimum subset before and after publishing to distinct directories.
+
+The self-contained `qv` launcher accepts one source file by default. With the named personal multi-entry profile it accepts 2–16 files totalling up to 2,000,000 bytes. Its operations and format are experimental and validated with synthetic data. Formal acceptance, provider qualification and release approval are pending. Power-loss durability has not been established.
 
 ## Build an offline kit
 

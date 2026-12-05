@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile as execFileCallback } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { chmod, mkdtemp, mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,11 +8,14 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 import {
+  captureV3CandidateGitRevision,
+  captureV3ExploratoryIntakeTree,
   captureV3GroundworkBaseline,
   verifyV3GroundworkBaselineHistoryAgainstRepository,
   verifyV3GroundworkBaselineSourceAgainstRepository,
   writeV3GroundworkBaselineRecord,
 } from '../../scripts/capture-v3-groundwork-baseline.mjs';
+import { assertExploratoryIntakePhase, readPinnedIntakeManifest } from '../../scripts/verify-v3-candidate-intake.mjs';
 import {
   V3_GROUNDWORK_BASELINE_MAX_FILE_BYTES,
   buildV3GroundworkBaselineRecord,
@@ -133,6 +137,68 @@ function source() {
     protectedPathsClean: true,
   };
 }
+
+test('candidate intake anchors local review sources to the clean candidate commit', async (t) => {
+  const root = await gitFixtureRoot();
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dispositionPath = 'docs/schema/v3/registry/review-dispositions.json';
+  const committedBytes = Buffer.from('{"synthetic":true}\n');
+  await writeFile(join(root, dispositionPath), committedBytes);
+  await git(root, 'add', dispositionPath);
+  await git(root, 'commit', '--quiet', '-m', 'Add a synthetic disposition fixture');
+  const dispositionFile = (bytes) => ({
+    byteLength: bytes.length, path: dispositionPath, sha3_512: createHash('sha3-512').update(bytes).digest('hex'),
+  });
+  const pinnedDisposition = dispositionFile(committedBytes);
+  const head = (await git(root, 'rev-parse', 'HEAD')).stdout.trim();
+  const { gitCommit, gitTree } = await captureV3CandidateGitRevision(root, head);
+  assert.equal(gitCommit, head);
+  const bytes = await readFile(join(root, 'unprotected.txt'));
+  const publicFile = {
+    byteLength: bytes.length, path: 'unprotected.txt', sha3_512: createHash('sha3-512').update(bytes).digest('hex'),
+  };
+  const tree = await captureV3ExploratoryIntakeTree(root, gitTree, [publicFile], pinnedDisposition);
+  assert.equal(tree.format, 'quantum-vault-v3-exploratory-protected-tree/v1');
+  await assert.rejects(captureV3ExploratoryIntakeTree(root, gitTree, [{ ...publicFile, sha3_512: '0'.repeat(128) }], pinnedDisposition),
+    /public review inputs differ/);
+  await git(root, 'update-index', '--assume-unchanged', dispositionPath);
+  await writeFile(join(root, dispositionPath), '{"synthetic":true}  ');
+  await captureV3CandidateGitRevision(root, head);
+  const observedDisposition = dispositionFile(await readFile(join(root, dispositionPath)));
+  await writeFile(join(root, dispositionPath), committedBytes);
+  await assert.rejects(captureV3ExploratoryIntakeTree(root, gitTree, [publicFile], observedDisposition),
+    /public review inputs differ/);
+  await writeFile(join(root, 'src/core.js'), 'changed protected bytes');
+  await assert.rejects(captureV3CandidateGitRevision(root, head), /pending changes/);
+  await assert.rejects(captureV3ExploratoryIntakeTree(root, gitTree, [publicFile], pinnedDisposition), /protected files differ/);
+});
+
+test('candidate intake requires a verified packet-bound exploratory phase', () => {
+  const phase = { status: 'verified-packet-live-non-review-phase', phaseRecord: { phase: 'm1-exploratory' } };
+  assert.doesNotThrow(() => assertExploratoryIntakePhase(phase, 'blocked'));
+  for (const status of ['invalid-closed-phase-record', 'packet-live-phase-divergence',
+    'packet-missing-phase-baseline-record', 'packet-external-baseline-divergence', 'live-directory-diagnostic']) {
+    assert.throws(() => assertExploratoryIntakePhase({ ...phase, status }, 'blocked'));
+  }
+  assert.throws(() => assertExploratoryIntakePhase({ ...phase, phaseRecord: { phase: 'g0-review' } }, 'blocked'));
+  assert.throws(() => assertExploratoryIntakePhase(phase, 'ready'));
+});
+
+test('intake manifest pin covers exact bounded bytes and rejects linked input', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'qv-v3-intake-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, 'intake.json');
+  const bytes = Buffer.from('{"synthetic":true}');
+  const digest = createHash('sha3-512').update(bytes).digest('hex');
+  await writeFile(path, bytes);
+  assert.deepEqual(await readPinnedIntakeManifest(path, digest), bytes);
+  await symlink(path, join(root, 'linked'));
+  await assert.rejects(readPinnedIntakeManifest(join(root, 'linked'), digest), /real file/);
+  await writeFile(path, Buffer.concat([bytes, Buffer.from('\n')]));
+  await assert.rejects(readPinnedIntakeManifest(path, digest), /digest mismatch/);
+  await writeFile(path, Buffer.alloc(64 * 1024 + 1));
+  await assert.rejects(readPinnedIntakeManifest(path, digest), /exceeds/);
+});
 
 test('groundwork baseline preserves a complete per-file manifest and source provenance', async () => {
   const root = await fixtureRoot();

@@ -198,6 +198,40 @@ test('QVFR set writer classifies the local source ceiling as a resource limit', 
   }), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
 });
 
+test('a failed or cancelled set wipes the completed and in-progress digest inputs', async () => {
+  for (const interruption of ['abort', 'provider-failure']) {
+    const controller = new AbortController();
+    const retainedFrames = [];
+    const source = new Uint8Array(8_192).fill(0x53);
+    const provider = {
+      ...digestProvider,
+      createStream(options) {
+        const stream = digestProvider.createStream(options);
+        return {
+          ...stream,
+          update(bytes) {
+            if (bytes.byteLength === 36 + 4_096) {
+              assert.equal(Buffer.from(bytes.subarray(0, 4)).toString('ascii'), 'QVFR');
+              retainedFrames.push(bytes);
+              if (retainedFrames.length === 2) {
+                if (interruption === 'abort') controller.abort();
+                else throw new Error('interrupted fragment commitment');
+              }
+            }
+            stream.update(bytes);
+          },
+        };
+      },
+    };
+    await assert.rejects(writeExploratoryV3QvfrSet({
+      digestProvider: provider, fragmentCount: 3, recoveryCount: 2, signal: controller.signal, source,
+    }));
+    assert.equal(retainedFrames.length, 2);
+    assert(retainedFrames.every((view) => view.every((byte) => byte === 0)));
+    assert(source.every((byte) => byte === 0x53));
+  }
+});
+
 test('QVFR immutable-style header negatives pin stage, work, allocation, and zero callbacks', async () => {
   const source = fromHex(mathematics.erasure.qvfrCases[0].fragments[0].frameHex);
   const mutate = (offset, value) => {

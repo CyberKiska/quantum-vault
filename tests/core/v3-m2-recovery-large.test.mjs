@@ -178,6 +178,7 @@ function spoolHarness({
 async function recoverBoundaryFixture(boundaryFixture, {
   authorizePlaintextRelease = async () => true,
   controller,
+  maximumRepresentationBytes,
   publication: suppliedPublication,
   spool: suppliedSpool,
   spoolOptions,
@@ -201,6 +202,7 @@ async function recoverBoundaryFixture(boundaryFixture, {
   });
   spool.armAfterPreflight();
   const result = await reconstructExploratoryV3ArchiveToTransactionalPublication({
+    maximumRepresentationBytes,
     authorizePlaintextRelease,
     authorizeSecretWork: async () => true,
     digestProvider: boundaryFixture.digestProvider,
@@ -325,6 +327,18 @@ function assertSecretScratchWiped(spool) {
   assert.ok(spool.keyInputs.every((bytes) => bytes.every((byte) => byte === 0)));
   assert.ok(spool.plaintextInputs.every((bytes) => bytes.every((byte) => byte === 0)));
 }
+
+test('a product representation ceiling rejects cap plus one before any plaintext publication', async () => {
+  const small = await buildV3M2RecoveryFixture();
+  const eventLog = [];
+  const publication = publicationHarness({ events: eventLog, markCommitted() {} });
+  await assert.rejects(recoverBoundaryFixture(small, {
+    maximumRepresentationBytes: small.qvrpByteLength - 1, publication,
+  }), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
+  assert.deepEqual(eventLog, []);
+  const { result } = await recoverBoundaryFixture(small, { maximumRepresentationBytes: small.qvrpByteLength });
+  assert.equal(result.committed, true);
+});
 
 test('bounded private-buffer trackers are branded and enforce live-zero completion', () => {
   assert.equal(isExploratoryV3BoundedPrivateBufferTracker(Object.freeze({

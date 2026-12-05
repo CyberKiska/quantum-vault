@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Experimental local governed-state approval checkpoint",
+  "type": "object",
+  "properties": {
+    "profile": {
+      "const": "QV-LOCAL-GOVERNED-APPROVAL-EXPERIMENT-v1"
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "governanceRootRef": {
+      "type": "object",
+      "properties": {
+        "objectType": {
+          "const": "governance-root"
+        },
+        "digestAlgorithm": {
+          "const": "QV-DIGEST-SHA3-512-v1"
+        },
+        "digestValue": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{128}$"
+        }
+      },
+      "required": [
+        "objectType",
+        "digestAlgorithm",
+        "digestValue"
+      ],
+      "additionalProperties": false
+    },
+    "mode": {
+      "enum": [
+        "integrity-only",
+        "any-eligible",
+        "required-families"
+      ]
+    },
+    "requiredFamilies": {
+      "enum": [
+        [],
+        [
+          "ML-DSA"
+        ],
+        [
+          "SLH-DSA"
+        ],
+        [
+          "ML-DSA",
+          "SLH-DSA"
+        ]
+      ]
+    },
+    "signers": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "family": {
+                "const": "ML-DSA"
+              },
+              "publicKeyHex": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{5184}$"
+              },
+              "eligible": {
+                "type": "boolean"
+              },
+              "authorized": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "family",
+              "publicKeyHex",
+              "eligible",
+              "authorized"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "family": {
+                "const": "SLH-DSA"
+              },
+              "publicKeyHex": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{128}$"
+              },
+              "eligible": {
+                "type": "boolean"
+              },
+              "authorized": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "family",
+              "publicKeyHex",
+              "eligible",
+              "authorized"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "oneOf": [
+        {
+          "maxItems": 1
+        },
+        {
+          "prefixItems": [
+            {
+              "properties": {
+                "family": {
+                  "const": "ML-DSA"
+                }
+              }
+            },
+            {
+              "properties": {
+                "family": {
+                  "const": "SLH-DSA"
+                }
+              }
+            }
+          ],
+          "minItems": 2
+        }
+      ]
+    }
+  },
+  "required": [
+    "profile",
+    "epoch",
+    "governanceRootRef",
+    "mode",
+    "requiredFamilies",
+    "signers"
+  ],
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": {
+        "mode": {
+          "const": "integrity-only"
+        },
+        "signers": {
+          "minItems": 0,
+          "maxItems": 0
+        },
+        "requiredFamilies": {
+          "minItems": 0,
+          "maxItems": 0
+        }
+      }
+    },
+    {
+      "properties": {
+        "mode": {
+          "const": "any-eligible"
+        },
+        "signers": {
+          "minItems": 1,
+          "maxItems": 2
+        },
+        "requiredFamilies": {
+          "minItems": 0,
+          "maxItems": 0
+        }
+      }
+    },
+    {
+      "properties": {
+        "mode": {
+          "const": "required-families"
+        },
+        "signers": {
+          "minItems": 1,
+          "maxItems": 2
+        },
+        "requiredFamilies": {
+          "minItems": 1,
+          "maxItems": 2
+        }
+      }
+    }
+  ]
+}

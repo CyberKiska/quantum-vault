@@ -29,7 +29,12 @@ dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 ulimit -c 0
 # Node opens internal descriptors at startup. Check the caller's fd 3 before exec.
 if (: <&3) 2>/dev/null; then source=fd3; else source=tty; fi
-exec /usr/bin/env -i PATH=/usr/bin:/bin HOME="\${HOME:-/}" QV_SECRET_SOURCE="$source" "$dir/node" "$dir/reader.mjs" "$@"
+# Bound the recovery heap while leaving the creator on its independently measured runtime settings.
+case "\${1:-}" in
+  restore|verify) set -- --max-old-space-size=64 --max-semi-space-size=2 "$dir/reader.mjs" "$@" ;;
+  *) set -- "$dir/reader.mjs" "$@" ;;
+esac
+exec /usr/bin/env -i PATH=/usr/bin:/bin HOME="\${HOME:-/}" QV_SECRET_SOURCE="$source" "$dir/node" "$@"
 `, { flag: 'wx', mode: 0o700 });
 const files = {};
 for (const name of (await fs.readdir(output)).sort()) {

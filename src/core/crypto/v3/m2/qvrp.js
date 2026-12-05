@@ -131,6 +131,23 @@ export function assertExploratoryV3PrivateEntryMetadata(metadata) {
   return Object.freeze({ logicalName: metadata.logicalName, mediaType: metadata.mediaType });
 }
 
+// The bounded product creator accepts a portable, case-unambiguous directory tree on APFS.
+export function validateV3MultiEntryNames(entries) {
+  if (!Array.isArray(entries) || entries.length < 2 || entries.length > 16) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  const exactPaths = pathTrie(), foldedPaths = pathTrie(), directories = new Map();
+  for (const { logicalName, mediaType } of entries) {
+    assertExploratoryV3PrivateEntryMetadata({ logicalName, mediaType });
+    validatePath(logicalName, exactPaths, foldedPaths);
+    let prefix = '';
+    for (const segment of logicalName.split('/').slice(0, -1)) {
+      prefix += segment + '/';
+      const folded = prefix.toLowerCase();
+      if (directories.has(folded) && directories.get(folded) !== prefix) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+      directories.set(folded, prefix);
+    }
+  }
+}
+
 function validateManifest(manifest, manifestBytes) {
   exactKeys(manifest, MANIFEST_FIELDS);
   if (manifest.schema !== 'quantum-vault-private-representation-manifest/v3'
@@ -168,7 +185,7 @@ function validateManifest(manifest, manifestBytes) {
   }
 }
 
-function entryReference(bytes, digestProvider, signal) {
+export function exploratoryV3EntryReference(bytes, digestProvider, signal) {
   checkV3M2Cancellation(signal);
   let digest;
   try {
@@ -954,7 +971,7 @@ function readOwnedQvrp(input, digestProvider, signal) {
       const end = offset + Number(length);
       const entryBytes = input.subarray(offset, end);
       entries.push(entryBytes);
-      const computed = entryReference(entryBytes, digestProvider, signal);
+      const computed = exploratoryV3EntryReference(entryBytes, digestProvider, signal);
       if (!compareV3TypedReferences(computed, decoded.value.entries[index].digest)) {
         failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
       }
@@ -1005,7 +1022,7 @@ export function writeExploratoryV3Qvrp({ digestProvider, entries, manifest, sign
       const entry = snapshots[index];
       if (entry.byteLength !== manifest.entries[index].length
         || !compareV3TypedReferences(
-          entryReference(entry, digestProvider, signal), manifest.entries[index].digest,
+          exploratoryV3EntryReference(entry, digestProvider, signal), manifest.entries[index].digest,
         )) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
       aggregate += entry.byteLength;
     }

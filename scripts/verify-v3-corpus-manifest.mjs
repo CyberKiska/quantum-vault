@@ -37,6 +37,34 @@ const M2_PROVIDER_PREFLIGHT_KAT_PATH = 'docs/schema/corpus/v3/m2/provider-prefli
 const M2_SEALED_CONTEXT_KAT_PATH = 'docs/schema/corpus/v3/m2/sealed-carrier-contexts.kat.json';
 const M2_BINARY_CORPORA = Object.freeze([
   {
+    count: 12,
+    format: 'quantum-vault-v31-personal-reshare-corpus/v1',
+    member: 'personalReshareCorpus',
+    path: 'docs/schema/corpus/v3/m2/personal-reshare/index.json',
+    status: 'exploratory-disabled',
+  },
+  {
+    count: 15,
+    format: 'quantum-vault-v31-multi-entry-corpus/v1',
+    member: 'multiEntryCorpus',
+    path: 'docs/schema/corpus/v3/m2/multi-entry/index.json',
+    status: 'exploratory-disabled',
+  },
+  {
+    count: 15,
+    format: 'quantum-vault-v31-personal-threshold-corpus/v1',
+    member: 'personalThresholdCorpus',
+    path: 'docs/schema/corpus/v3/m2/personal-threshold/index.json',
+    status: 'exploratory-disabled',
+  },
+  {
+    count: 8,
+    format: 'quantum-vault-v31-deep-archive-corpus/v1',
+    member: 'deepArchiveCorpus',
+    path: 'docs/schema/corpus/v3/m2/deep-archive/index.json',
+    status: 'exploratory-disabled',
+  },
+  {
     count: 22,
     format: 'quantum-vault-v3-m2-recovery-intent/v1',
     member: 'm2RecoveryIntentCorpus',

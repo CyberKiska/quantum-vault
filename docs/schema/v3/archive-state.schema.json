@@ -4,6 +4,19 @@
   "title": "Quantum Vault v3 candidate ArchiveState",
   "type": "object",
   "additionalProperties": false,
+  "oneOf": [
+    { "properties": { "archiveStateProfileId": { "const": "QV-ARCHIVE-STATE-v1" } } },
+    { "properties": {
+      "archiveStateProfileId": { "const": "QV-PERSONAL-MULTI-ENTRY-v1" },
+      "minimumDisclosureProfileId": { "enum": ["QV-DISCLOSURE-TRANSPARENT-AUDIT-v1", "QV-DISCLOSURE-SEALED-METADATA-MINIMIZED-v1"] },
+      "operatingProfileId": { "const": "QV-OPERATING-PERSONAL-BACKUP-v1" }
+    } },
+    { "properties": {
+      "archiveStateProfileId": { "enum": ["QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1", "QV-PERSONAL-TRANSPARENT-THRESHOLD-v1"] },
+      "minimumDisclosureProfileId": { "const": "QV-DISCLOSURE-TRANSPARENT-AUDIT-v1" },
+      "operatingProfileId": { "const": "QV-OPERATING-PERSONAL-BACKUP-v1" }
+    } }
+  ],
   "allOf": [
     {
       "oneOf": [
@@ -58,7 +71,7 @@
       ]
     },
     "archiveId": { "$ref": "common-types.schema.json#/$defs/hex32" },
-    "archiveStateProfileId": { "const": "QV-ARCHIVE-STATE-v1" },
+    "archiveStateProfileId": { "enum": ["QV-ARCHIVE-STATE-v1", "QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1", "QV-PERSONAL-TRANSPARENT-THRESHOLD-v1", "QV-PERSONAL-MULTI-ENTRY-v1"] },
     "canonicalizationProfileId": { "const": "QV-JSON-RFC8785-v1" },
     "cryptoSuiteId": { "$ref": "common-types.schema.json#/$defs/asciiId" },
     "disclosurePolicyId": { "const": "QV-DISCLOSURE-FLOOR-SUCCESSOR-ONLY-EXPLICIT-EXPORT-v1" },

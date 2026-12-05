@@ -9,16 +9,16 @@ import { buildV3M2SealedCarrierContextKats } from './generate-v3-m2-sealed-conte
 import { readJsonStrict } from './lib/strict-json.mjs';
 
 const PROFILE_SHA3_512 =
-  '77e473dd84202966545344700fe30db8a4e2c6692b1f2b61655d34c28926f188740fc3b148cfc25f31e89b48d26a126d6a491346de8b9a848c80a22053dcd7aa';
+  '22cda4ad0cae66cafa52b631a322795999ebde5b4bdff8d95fe0b3ce1ec71e5b8d4b219ba3aacf2ec1f7fde38215651307fee5fc355c1e5269df86a367bb083a';
 const QVCL_RECORD_READERS_SHA3_512 =
-  '019864645c71f97088b72dc60eaf17949e9bb3909dfa81d2a3e60cc39a064eefffbf27d6e6cb781c31b6166b7f411bc0048d8840f91dc4358f03b7e0415371b9';
+  'b4d75b5936e503c3262f441ab5838e137e0ad37fc8142f28eb0a1171028cf7ab810b1172660ba3f3916fd3ba19338abda9bb5e47e059e5add4da4e46b42b0947';
 const QVCL_TRAVERSAL_SHA3_512 =
   'f0d2a517d5fefcc93dae4d16204259a0b00f2bb97d4f8deb9e702aaff4a64c2d140ea1eb4dc0d0eed8af7485cd3846e24165d62e2e7355e5f6ea5c6304d18d9e';
 const REPRESENTATION_PATH_PROFILE_SHA3_512 = 'b5d847a54c35c860e08007836234c7cefbc5d9927a9b31ef6fb4ca0799870a4b122d1e4fb8feafe11eaa9cfab0ec7cfb7338df8914db90e46157bbfbd409ab3d';
 const QVFR_STANDALONE_VALIDATION_SHA3_512 = 'ec24db961327159be4662b02a2c3a91497e106bac926630e641683b2de4daeb62bfab55e286a6b14e07fa078d2d17a127c8b7333231973c2c0ae576ebac08dce';
 const QVIC_STAGE9_FAILURE_PRECEDENCE_SHA3_512 = 'f4bec02fb7b8f3814050466d334b87582e16d8be9fb0707d6833493366f867d88ace504d1c81fc243c017b07323f54f6e5c72765bbb0b3c48998526cad3f4b0e';
 const QVIC_STAGE9_JOIN_ORDER_SHA3_512 =
-  'd6c2dc4f931f07fd5b544684780f6eca03cd5ae88f18ff36c43cb4156d9c78f1db48a3393ce1553cfd589618c2c18d8a36cca9e36c277f37a04cc2b5d0771546';
+  '4beac5401092ef536396877bdcd978e1c21006c72cd592eaa71aee84afea0cbf464ba415bcfd75d7870400b3b6aa75a9442d5f6e181b813b86479d22f064fd30';
 const RECOVERY_EXECUTION_SHA3_512 = 'a5d19a438c7d4c24484fc1019dd01c406b2b609b25bd0384cc56b7105b93803a69aa7a458756c477fb4b873c4a2e75396a90a8d9a46bcc46bf6467a17a63726d';
 const QVCS_KEY_TRIAL_SHA3_512 =
   '802b27ab0141948a77701e58b50f3356c0ee7fa941ab5aa72fb2b8993c8b09e7387a7d4ae98ab7241818b7a719da2038aa848844d3babee4a659a173d186d0c5';
@@ -28,7 +28,7 @@ const RESULT_TAXONOMY_SHA3_512 =
   'a320d2b0f82d2ed75ba5ce57d3b907465c23828fc107227bd50b6779a50a532650b23efb6d45dab2c8ddad975c803421c163cc466433b404339550ae719a36f9';
 const FAILURE_ORDER_SHA3_512 =
   '77c6669dc1e7c632da48bec79ea79434ff77e4a7720a414d08f2f0e5d29a8fbe11347bcf54a33e86e1ff96435c225b3c48b332d85f867ac92eb4d98068dec220';
-const RECOVERY_INTENT_SCHEMA_SHA3_512 = '007e30c9b2d5b1f7a91bbfe3d9f64344a1fd34adb73fe099ac7ad414a13f833803a0853ba1ffa242b10c93199e2a97bfcc7feb5705465341c57d3fd6279f3910';
+const RECOVERY_INTENT_SCHEMA_SHA3_512 = 'da4388e5e8624ccbaa6bf1ffc627ecbf182f65a04a70ce2d66bbf1a6f89c1be03b94ac85e7d5a4842dc1ad7aacf7960a2e3b6a0ac3fad17bfa7660f2a48eed12';
 const MIB = 1_048_576;
 const MAX_PAYLOAD_FRAME = 17_181_311_000;
 const QVCL_RECORD_READER_ORDER = Object.freeze([
@@ -151,7 +151,7 @@ const QVIC_STAGE9_SUBCHECK_RESULTS = Object.freeze([
   ['context-mismatch'],
   ['context-mismatch'],
   ['context-mismatch'],
-  ['context-mismatch', 'context-mismatch'],
+  ['context-mismatch', 'context-mismatch', 'policy-ineligible'],
   Array(6).fill('context-mismatch'),
   Array(4).fill('context-mismatch'),
   Array(3).fill('context-mismatch'),
@@ -733,7 +733,7 @@ function verifyClosureAndCapsule(profile, descriptorSchema, merkleLeafSchema, pr
   assert(capsule.descriptorSchemaPath === 'docs/schema/v3/m2/inner-capsule-descriptor.schema.json',
     'QVIC descriptor schema path mismatch');
   assert(descriptorSchema.properties.schema.const === capsule.descriptorSchema
-    && descriptorSchema.properties.profileId.const === capsule.profileId,
+    && sameJson(descriptorSchema.properties.profileId.enum, [capsule.profileId, 'QV-PERSONAL-RESHARED-CAPSULE-v1']),
   'QVIC descriptor profile mismatch');
   assert(/^[0-9a-f]{128}$/.test(capsule.descriptorSchemaSha3_512)
     && sha3_512(canonicalizeJsonToBytes(descriptorSchema)) === capsule.descriptorSchemaSha3_512,

@@ -956,7 +956,7 @@ The registered purposes and their field grammars:
         - `type`: `CANONICAL_JCS`
     - `sourceContract`
       - `bundlePath`: `docs/schema/v3/preimage-sources/registry.json`
-      - `entrySha3_512`: `00c584bd47541f2439ad499561a9390905435ce535e253ceb17be66510190e27303a6aef3a594dfdd581870e7a34d194d672c7b3790689f9ca11b7113ceb7ae7`
+      - `entrySha3_512`: `769c500de63027a5845446971a1c9efaeb670c9c635238eb9ee1885f041763eb8dac3c5d91111a6f7c6d514a0ba6325aeca4faf9603c729ed5d6d9922ab77762`
       - `format`: `quantum-vault-v3-preimage-source-registry/v1`
       - `preimageId`: `stateId`
     - `conformanceVector`
@@ -1719,7 +1719,7 @@ The closure carries the canonical recovery closure, the canonical package snapsh
         - `registryPath`: `docs/schema/v3/preimage-sources/registry.json`
         - `preimageId`: `stateId`
         - `semanticValidatorId`: `none`
-        - `entrySha3_512`: `00c584bd47541f2439ad499561a9390905435ce535e253ceb17be66510190e27303a6aef3a594dfdd581870e7a34d194d672c7b3790689f9ca11b7113ceb7ae7`
+        - `entrySha3_512`: `769c500de63027a5845446971a1c9efaeb670c9c635238eb9ee1885f041763eb8dac3c5d91111a6f7c6d514a0ba6325aeca4faf9603c729ed5d6d9922ab77762`
       - `identityPurposeId`: `archive-state-id/v1`
       - `preimageId`: `stateId`
       - `referencePaths`
@@ -1856,7 +1856,7 @@ The inner capsule joins the descriptor, one share, the closure and one fragment.
 - `profileId`: `QV-INNER-CAPSULE-v1`
 - `descriptorSchemaPath`: `docs/schema/v3/m2/inner-capsule-descriptor.schema.json`
 - `descriptorSchema`: `quantum-vault-inner-capsule-descriptor/v3`
-- `descriptorSchemaSha3_512`: `9c362cf6be2d5aaa7ca88d9f6bb1b282429a9003647a1f4eeb750725e6d057fbc997d89e5f6b7ffde97a1680f785092548abb939b9c5d449a3df723fc172c5b3`
+- `descriptorSchemaSha3_512`: `270fd41d22e0ab87e3eadfdbb02dd020a894c8843c789882c2366e99f2b464b13311ec28afa9aa492b7dfe0bd18011c69c00e0bc70da8df46cd9254ee17b1daa`
 - `header`
   - `fixedBytes`: 32
   - `fields`
@@ -2003,6 +2003,7 @@ The inner capsule joins the descriptor, one share, the closure and one fragment.
       | --- | --- | --- | --- |
       | 1 | `authenticated-semantic-equality` | `context-mismatch` | `after standalone QVEN parsing has already rejected duplicate route slots, require exactly one threshold-recovery slot whose recoveryRouteRef equals descriptor.recoveryRouteRef` |
       | 2 | `authenticated-semantic-equality` | `context-mismatch` | `require recoveryRoute.thresholdSlotSuiteId = the unique threshold-recovery slot.slotSuiteId` |
+      | 3 | `authenticated-semantic-equality` | `policy-ineligible` | `require a QVCT carrier and a sole threshold slot for independently pinnable Deep Archive and personal threshold states; also require equal thresholds for the personal threshold state; for the multi-entry state require a sole threshold slot, equal thresholds and the carrier selected by its disclosure floor; the personal reshared descriptor additionally requires personal holders, a personal threshold state and 2-of-3, 2-of-4 or 3-of-4 geometry` |
 
   - [12]
     - `order`: 13
@@ -2025,7 +2026,7 @@ The inner capsule joins the descriptor, one share, the closure and one fragment.
       | --- | --- | --- | --- |
       | 1 | `authenticated-semantic-equality` | `context-mismatch` | `for the personal branch require cohort.participantSetRef=null and cohort.ceremonyResultRef=null` |
       | 2 | `authenticated-semantic-equality` | `context-mismatch` | `for the personal branch require leaf.holderKind=personal and leaf.participantSetRef leaf.participantId leaf.participantAuthenticationKeyRef all null` |
-      | 3 | `profile-eligibility` | `context-mismatch` | `for the personal branch require cohort.shareEpoch=0; later state-rebind and refresh epochs are not admitted by this M2 profile` |
+      | 3 | `profile-eligibility` | `context-mismatch` | `for personal QV-INNER-CAPSULE-v1 require cohort.shareEpoch=0; QV-PERSONAL-RESHARED-CAPSULE-v1 requires epoch 1 and the personal transparent threshold state with personal holders, equal thresholds and 2-of-3, 2-of-4 or 3-of-4 geometry` |
       | 4 | `carrier-conditional-authenticated-equality` | `context-mismatch` | `for QVCS only require the already authenticated QVSP participantBindingKind=0 and participantSetReferenceDigest and participantId all zero; QVCT has no QVSP and this subcheck is skipped without synthesizing zero bytes` |
 
   - [14]
@@ -2148,7 +2149,10 @@ The descriptor schema (JSON Schema, committed in the repository):
       "$ref": "#/$defs/packageSnapshotRef"
     },
     "profileId": {
-      "const": "QV-INNER-CAPSULE-v1"
+      "enum": [
+        "QV-INNER-CAPSULE-v1",
+        "QV-PERSONAL-RESHARED-CAPSULE-v1"
+      ]
     },
     "recoveryRouteRef": {
       "$ref": "#/$defs/recoveryRouteRef"
@@ -3020,6 +3024,25 @@ An ML-KEM-1024 opening key crosses the provider boundary as the 64-byte seed `d 
 
 ## 6. Recovery
 
+### Deep Archive candidate recovery
+
+The disabled `QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1` profile uses the existing
+ArchiveState grammar. Its exact ID occupies `archiveStateProfileId` in the
+state committed by the cohort. It requires the personal operating profile and
+transparent-audit disclosure floor. An independently retained canonical JCS
+RecoveryIntent contains exactly `expectedArchiveStateProfileId` (this ID) and
+`expectedCohortRef` (the existing typed cohort reference). The 4,096-byte
+limit applies before parsing. A legacy pin selects only the legacy state
+profile. A mismatch in either direction refuses recovery.
+
+Before opening carriers, a Deep Archive reader requires every selected input
+to be a readable QVCT and the key list to be empty. The authenticated envelope
+must contain exactly one threshold-recovery slot matching the committed route.
+A sealed substitution, an additional route or a profile mismatch refuses the
+attempt before output. No product creator emits this profile. Independent
+physical custody, absence of retained copies and long-term public authentication
+require separate evidence.
+
 ### 6.1 Inputs and the anchor
 
 Recovery takes explicit capsule files, an opening key for each sealed capsule, and the **recovery intent**, a non-artifact local input holding exactly one expected cohort reference obtained independently of the capsules. No capsule can select, supply or override it. Without it, or with a mismatch, the result is `unanchored` and no capsule is counted.
@@ -3037,6 +3060,13 @@ Recovery takes explicit capsule files, an opening key for each sealed capsule, a
     "expectedCohortRef"
   ],
   "properties": {
+    "expectedArchiveStateProfileId": {
+      "enum": [
+        "QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1",
+        "QV-PERSONAL-TRANSPARENT-THRESHOLD-v1",
+        "QV-PERSONAL-MULTI-ENTRY-v1"
+      ]
+    },
     "expectedCohortRef": {
       "type": "object",
       "additionalProperties": false,
@@ -3532,6 +3562,47 @@ The [Deep Archive ADR](adr/2026-12-01-lattice-failure-readiness.md) proposes a s
 
 QVCT discloses its complete QVIC, including the QVSH share and QVFR fragment. **Any `t` distinct valid, authenticated QVCT shares disclose the recovery secret**, regardless of whether `k` fragments have been gathered. `max(t, k)` intact QVCT files suffice for recovery when the other kit inputs are available; `t` such shares can suffice if a complete QVPL is available separately. The proposed profile therefore requires a documented, tested separation of physical and administrative custody, including copies and backups: no one compromise domain may collect `t` shares, and the `k`-fragment boundary must also be accounted for. Neither the independent pin nor software authorization preserves confidentiality after an adversary has the threshold material. The pin, retained reader and exact format evidence remain necessary for anchored offline recovery.
 
+### Personal multi-entry creation
+
+The proposed-disabled `QV-PERSONAL-MULTI-ENTRY-v1` state uses the unchanged
+QVRP private manifest and entry digest grammar. The personal-backup state
+declares sealed metadata-minimized or transparent audit disclosure. Authenticate
+the independently retained cohort and exact profile. Stage 9 requires one
+matching threshold slot, equal share/fragment thresholds and exactly the
+declared carrier kind. A missing or substituted profile fails the pin join.
+Each new state carries fresh keys, domains and randomness. Never infer names
+from filesystem metadata; only the explicitly selected logical names and media
+types enter the encrypted manifest. Timestamps, ownership, ACLs and xattrs
+are omitted. Private names use the existing portable ASCII path profile.
+
+The experimental product creator accepts 2–16 source entries totalling at
+most 2,000,000 bytes. Take an independent, held regular-file snapshot of every
+input. Validate all names, the aggregate length and each path before reading
+source data. Compare all input hashes and bindings again before publishing
+and verify entry order, boundaries, private metadata and exact content during
+creator recovery. The reader uses existing authenticated QVRP limits; always
+select a new private output directory for multi-entry restoration.
+
+### Personal transparent thresholds
+
+The proposed-disabled `QV-PERSONAL-TRANSPARENT-THRESHOLD-v1` archive state
+uses the existing personal backup, transparent disclosure and single threshold
+slot. All selected carriers must be QVCT. The independently retained intent
+names this exact state profile and the cohort. Reject a missing, foreign or
+substituted profile. The stage-9 join requires the share and fragment
+thresholds to agree. A duplicate in the selected inputs is a refusal, even
+with a complete quorum. The existing ordinary state's recovery policy remains
+available for its own pins.
+
+The experimental creator accepts an explicit profile option and writes one
+transparent share per distinct selected output directory. Any threshold of
+shares reveals the recovery secret. The operator must also separate copies
+and backups. Directory identity detects two paths to the same directory;
+physical and administrative custody needs independent evidence. Each output
+uses the existing no-replace, per-file publication. An interruption can leave
+complete, individually published files. This local personal mode makes no
+Deep Archive custody or atomic multi-volume delivery claim.
+
 ### 8.2 Authentication and algorithm lifecycle
 
 The proposed lattice-independent public-authentication profile uses pure, hedged FIPS 205 SLH-DSA-SHA2-256s at Category 5, with the native context fixed to the empty octet string, purpose bound into the canonical SignatureInput, typed signer identity and independently pinned trust policy. A nonempty native context requires a distinct reviewed suite. Its 64-byte public key and 29,792-byte signature require explicit encoding and resource ceilings. The candidate QSIG readers recognize this exact disabled suite under explicit length limits; authoritative selection, signing and authorization remain disabled. A 32-byte SHA-256 digest used as a pre-hash would not preserve Category 5 collision strength. Signature verification must report mathematical validity separately from algorithm eligibility, historical time evidence, signer trust and authorization for the exact action. A mathematically valid signature under an algorithm now deemed compromised may remain historical evidence, but it must not authorize creation, recipient acceptance, governance, migration or retirement. Neither a package-selected policy nor an old timestamp asserted by the package can restore that eligibility.
@@ -3547,6 +3618,26 @@ Under the stress-test scenario, a slot rewrap retains the old DEK and payload by
 The committed vectors make the statements above executable. An independent reader should be built against them in this order: the typed digest frames (21 vectors, parsed and closed by the checker), the mathematics vectors (every Shamir and Reed-Solomon subset), the structural readers for each carrier, the sealed-carrier context vectors, the inner-capsule joins, the recovery pipeline and the sealed recovery corpus, and finally a kit-level restore with the key backup. A reader is conforming only to the extent that its bytes and its rejection classes equal the vectors'; passing them is evidence about the reader, not proof of the construction.
 
 <!-- qv-block id=vector-index -->
+- `personalReshareCorpus`
+  - `format`: `quantum-vault-v31-personal-reshare-corpus/v1`
+  - `path`: `docs/schema/corpus/v3/m2/personal-reshare/index.json`
+  - `sha3_512`: `0fe2061b42d7fec3f74fb47e41dc2768509bdf0eacf09e7796c55b349620ef3d78924617828e74f76f4142a0fed7e20cfcc71a55d21d14565c91c0135d404fb0`
+  - `status`: `exploratory-disabled`
+- `multiEntryCorpus`
+  - `format`: `quantum-vault-v31-multi-entry-corpus/v1`
+  - `path`: `docs/schema/corpus/v3/m2/multi-entry/index.json`
+  - `sha3_512`: `48968fc36318b7d59e8dd062810d719318b0a81629ef4cb98656dc8cd5f126787d8bbc9ee1b127816c60c330e319921a0378130445102d4fb0457748dfce5ef3`
+  - `status`: `exploratory-disabled`
+- `personalThresholdCorpus`
+  - `format`: `quantum-vault-v31-personal-threshold-corpus/v1`
+  - `path`: `docs/schema/corpus/v3/m2/personal-threshold/index.json`
+  - `sha3_512`: `24b80ae5ac0b4b4f83409091a76ef05a1f18618263a6f50ba762988af1c2a5ea5bcaeee326b782010b941dc79fac3baa8bd3ebd1db3fc6e1f09f10005064aa74`
+  - `status`: `exploratory-disabled`
+- `deepArchiveCorpus`
+  - `format`: `quantum-vault-v31-deep-archive-corpus/v1`
+  - `path`: `docs/schema/corpus/v3/m2/deep-archive/index.json`
+  - `sha3_512`: `66d39e061302ec3d5e9d2348af20979cefaded86dc4ba6eb8e2f46d394647a0a4daa6fc7ccde3de71d1bb845514e31287a6a6da32939ef2ff661095f8d7b8b76`
+  - `status`: `exploratory-disabled`
 - `m2RecoveryIntentCorpus`
   - `format`: `quantum-vault-v3-m2-recovery-intent/v1`
   - `path`: `docs/schema/corpus/v3/m2/recovery-intent/index.json`

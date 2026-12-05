@@ -1,7 +1,8 @@
-import { timingSafeEqual } from '../../bytes.js';
+import { timingSafeEqual, toHex } from '../../bytes.js';
 import {
   V3_DIGEST_ERROR_CODES,
   V3_DIGEST_PURPOSES,
+  compareV3TypedReferences,
   V3DigestProfileError,
   createExploratoryV3TypedReference,
   digestExploratoryV3HashFrameStreaming,
@@ -20,7 +21,10 @@ import {
   defineExploratoryV3ImmutableByteSource,
   isExploratoryV3SeekableImmutableByteSource,
   readExploratoryV3ByteSource,
+  verifyExploratoryV3CreatorFragmentSource,
 } from './byte-source.js';
+
+import { readExploratoryV3PayloadFrameSource } from '../qenc/framing.js';
 
 export const V3_QVFR_HEADER_BYTES = 36;
 export const V3_QVFR_SYMBOL_BYTES = 4_096;
@@ -237,8 +241,12 @@ async function sourceFragmentCommitment(source, parsed, digestProvider, signal) 
     });
   } catch (error) {
     if (error instanceof V3DigestProfileError) {
-      failV3M2(error.code === V3_DIGEST_ERROR_CODES.RESOURCE_LIMIT
-        ? V3_M2_ERROR_CODES.RESOURCE_LIMIT : V3_M2_ERROR_CODES.FORMAT_INVALID);
+      // The frame schema and exact chunk lengths were fixed by this reader
+      // after validating the QVFR header. A rejected iterator read here is a
+      // failed storage transaction, not evidence of malformed capsule bytes.
+      if (error.code === V3_DIGEST_ERROR_CODES.CANCELLED) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
+      if (error.code === V3_DIGEST_ERROR_CODES.RESOURCE_LIMIT) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+      failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
     }
     throw error;
   }
@@ -324,8 +332,13 @@ export async function readExploratoryV3Qvfr({ bytes, digestProvider, signal }) {
     source,
     totalBytes: bytes.byteLength,
   });
-  const fragmentReference = digestProvider
-    ? await fragmentCommitment(internal, parsed, digestProvider, signal) : null;
+  let fragmentReference = null;
+  try {
+    if (digestProvider) fragmentReference = await fragmentCommitment(internal, parsed, digestProvider, signal);
+  } catch (error) {
+    wipeFragmentStorage(internal);
+    throw error;
+  }
   const result = disabledV3M2Result({
     ...parsed,
     get bodyChunks() {
@@ -351,13 +364,31 @@ export async function readExploratoryV3Qvfr({ bytes, digestProvider, signal }) {
   return result;
 }
 
+function wipeFragmentStorage(internal) {
+  internal.headerBytes.fill(0);
+  for (const chunk of internal.chunks ?? []) chunk.fill(0);
+}
+
 export function disposeExploratoryV3Qvfr({ fragment }) {
   const internal = INTERNALS.get(fragment);
   if (!internal) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  internal.headerBytes.fill(0);
-  for (const chunk of internal.chunks ?? []) chunk.fill(0);
+  wipeFragmentStorage(internal);
   INTERNALS.delete(fragment);
   return true;
+}
+
+function writeHeader(output, { blockCount, fragmentCount, fragmentIndex, originalLength, recoveryCount }) {
+  const view = new DataView(output.buffer);
+  output.set(MAGIC);
+  view.setUint16(4, 1, false);
+  view.setUint16(8, 1, false);
+  view.setUint8(10, fragmentIndex);
+  view.setUint8(11, recoveryCount);
+  view.setUint8(12, fragmentCount);
+  view.setUint8(13, 8);
+  view.setUint32(16, V3_QVFR_SYMBOL_BYTES, false);
+  view.setBigUint64(20, BigInt(originalLength), false);
+  view.setBigUint64(28, BigInt(blockCount), false);
 }
 
 export async function writeExploratoryV3Qvfr({
@@ -379,19 +410,13 @@ export async function writeExploratoryV3Qvfr({
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
   const output = new Uint8Array(total);
-  const view = new DataView(output.buffer);
-  output.set(MAGIC);
-  view.setUint16(4, 1, false);
-  view.setUint16(8, 1, false);
-  view.setUint8(10, fragmentIndex);
-  view.setUint8(11, recoveryCount);
-  view.setUint8(12, fragmentCount);
-  view.setUint8(13, 8);
-  view.setUint32(16, V3_QVFR_SYMBOL_BYTES, false);
-  view.setBigUint64(20, BigInt(originalLength), false);
-  view.setBigUint64(28, BigInt(blockCount), false);
+  writeHeader(output, { blockCount, fragmentCount, fragmentIndex, originalLength, recoveryCount });
   output.set(body, V3_QVFR_HEADER_BYTES);
-  return readExploratoryV3Qvfr({ bytes: output, digestProvider, signal });
+  try {
+    return await readExploratoryV3Qvfr({ bytes: output, digestProvider, signal });
+  } finally {
+    output.fill(0);
+  }
 }
 
 export async function writeExploratoryV3QvfrSet({
@@ -426,23 +451,23 @@ export async function writeExploratoryV3QvfrSet({
   try {
     for (let fragmentIndex = 0; fragmentIndex < fragmentCount; fragmentIndex += 1) {
       const body = new Uint8Array(bodyBytes);
-      for (let block = 0; block < blockCount; block += 1) {
-        for (let offset = 0; offset < V3_QVFR_SYMBOL_BYTES; offset += 1) {
-          let value = 0;
-          for (let symbol = 0; symbol < recoveryCount; symbol += 1) {
-            tracker.tick();
-            const sourceOffset = (block * recoveryCount * V3_QVFR_SYMBOL_BYTES)
-              + (symbol * V3_QVFR_SYMBOL_BYTES) + offset;
-            value ^= multiply(
-              sourceOffset < source.byteLength ? source[sourceOffset] : 0,
-              generator[symbol][fragmentIndex],
-            );
-          }
-          body[(block * V3_QVFR_SYMBOL_BYTES) + offset] = value;
-          if (tracker.needsYield) await tracker.yield();
-        }
-      }
       try {
+        for (let block = 0; block < blockCount; block += 1) {
+          for (let offset = 0; offset < V3_QVFR_SYMBOL_BYTES; offset += 1) {
+            let value = 0;
+            for (let symbol = 0; symbol < recoveryCount; symbol += 1) {
+              tracker.tick();
+              const sourceOffset = (block * recoveryCount * V3_QVFR_SYMBOL_BYTES)
+                + (symbol * V3_QVFR_SYMBOL_BYTES) + offset;
+              value ^= multiply(
+                sourceOffset < source.byteLength ? source[sourceOffset] : 0,
+                generator[symbol][fragmentIndex],
+              );
+            }
+            body[(block * V3_QVFR_SYMBOL_BYTES) + offset] = value;
+            if (tracker.needsYield) await tracker.yield();
+          }
+        }
         fragments.push(await writeExploratoryV3Qvfr({
           blockCount,
           body,
@@ -459,10 +484,117 @@ export async function writeExploratoryV3QvfrSet({
     }
     return Object.freeze(fragments);
   } catch (error) {
-    for (const fragment of fragments) {
-      for (const chunk of fragment.frameChunks) chunk.fill(0);
-    }
+    for (const fragment of fragments) disposeExploratoryV3Qvfr({ fragment });
     throw error;
+  }
+}
+
+// This writer is a private staging primitive. It verifies each fragment's
+// readback and removes all temporary stores after the consumer returns.
+export async function withExploratoryV3EncodedQvfrSet({ source, expectedPayloadRef, digestProvider,
+  fragmentCount: n, recoveryCount: k, openTemporaryFragment, consume, signal }) {
+  checkV3M2Cancellation(signal);
+  if (!isExploratoryV3SeekableImmutableByteSource(source)
+    || !Number.isSafeInteger(n) || !Number.isSafeInteger(k) || k < 2 || k >= n || n > 255
+    || typeof openTemporaryFragment !== 'function' || typeof consume !== 'function') failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const sourceBlockBytes = k * V3_QVFR_SYMBOL_BYTES;
+  const blocks = (source.byteLength + BigInt(sourceBlockBytes) - 1n) / BigInt(sourceBlockBytes);
+  const fragmentBytes = BigInt(V3_QVFR_HEADER_BYTES) + blocks * BigInt(V3_QVFR_SYMBOL_BYTES);
+  const work = blocks * BigInt(V3_QVFR_SYMBOL_BYTES * k * n) + BigInt(2 * k ** 3 + k * k * n);
+  if (n > 6 || source.byteLength > 1025n * 1024n ** 2n
+    || fragmentBytes * BigInt(n) > 2n ** 31n || work > 2n ** 32n) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  const parsedPayload = await readExploratoryV3PayloadFrameSource({ source, digestProvider, signal });
+  if (!compareV3TypedReferences(parsedPayload.reference, expectedPayloadRef)) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+  const matrix = generatorMatrix(k, n, createTracker(signal));
+  const stripeBlocks = Math.floor((256 * 1024) / sourceBlockBytes);
+  const sourceDigest = parsedPayload.sourceSha3_512;
+  const stores = [], fragments = [], releases = [];
+  try {
+    for (let index = 0; index < n; index++) {
+      checkV3M2Cancellation(signal);
+      const store = await openTemporaryFragment({ index, byteLength: Number(fragmentBytes), signal });
+      stores.push(store);
+      const header = new Uint8Array(V3_QVFR_HEADER_BYTES);
+      writeHeader(header, { originalLength: Number(source.byteLength), blockCount: Number(blocks),
+        fragmentCount: n, recoveryCount: k, fragmentIndex: index });
+      const written = digestProvider.createStream({ signal }), reread = digestProvider.createStream({ signal });
+      async function emit(bytes) {
+        checkV3M2Cancellation(signal);
+        written.update(bytes);
+        const copy = Uint8Array.from(bytes);
+        try {
+          if (await store.write(copy) !== true || !timingSafeEqual(copy, bytes)) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+        } finally { copy.fill(0); }
+      }
+      await emit(header);
+      let sinceYield = 0;
+      for (let block = 0; block < Number(blocks); block += stripeBlocks) {
+        checkV3M2Cancellation(signal);
+        const count = Math.min(stripeBlocks, Number(blocks) - block);
+        const offset = block * sourceBlockBytes;
+        const length = Math.min(count * sourceBlockBytes, Number(source.byteLength) - offset);
+        const input = await readExploratoryV3ByteSource({ length, offset: BigInt(offset), source, signal });
+        let output;
+        try {
+          reread.update(input);
+          output = new Uint8Array(count * V3_QVFR_SYMBOL_BYTES);
+          for (let row = 0; row < count; row++) {
+            const dest = output.subarray(row * V3_QVFR_SYMBOL_BYTES, (row + 1) * V3_QVFR_SYMBOL_BYTES);
+            if (index < k) {
+              const start = row * sourceBlockBytes + index * V3_QVFR_SYMBOL_BYTES;
+              dest.set(input.subarray(start, start + V3_QVFR_SYMBOL_BYTES));
+            } else {
+              for (let i = 0; i < k; i++) {
+                const coefficient = matrix[i][index];
+                const start = row * sourceBlockBytes + i * V3_QVFR_SYMBOL_BYTES;
+                const used = Math.min(V3_QVFR_SYMBOL_BYTES, input.length - start);
+                for (let j = 0; j < used; j++) dest[j] ^= multiply(input[start + j], coefficient);
+              }
+            }
+          }
+          await emit(output);
+        } finally { input.fill(0); output?.fill(0); }
+        sinceYield += count * sourceBlockBytes;
+        if (sinceYield >= 1048576) {
+          sinceYield = 0;
+          await new Promise(resolve => setTimeout(resolve, 0));
+          checkV3M2Cancellation(signal);
+        }
+      }
+      const initialDigest = requireUnsharedBytes(reread.finalize(), 64);
+      if (!timingSafeEqual(initialDigest, sourceDigest)) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+      checkV3M2Cancellation(signal);
+      const stored = await store.finish();
+      if (stored?.byteLength !== fragmentBytes) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+      const snapshot = await verifyExploratoryV3CreatorFragmentSource({ source: stored, digestProvider, signal });
+      if (snapshot.sha3_512 !== toHex(requireUnsharedBytes(written.finalize(), 64))) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+      // Readers may use the verified range source only while the caller's
+      // private stores are still live.
+      let verifiedSource = snapshot.source;
+      releases.push(() => { verifiedSource = undefined; });
+      const checked = defineExploratoryV3ImmutableByteSource({ byteLength: fragmentBytes, async read(args) {
+        if (!verifiedSource) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+        const bytes = await readExploratoryV3ByteSource({ ...args, source: verifiedSource });
+        if (!verifiedSource) { bytes.fill(0); failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED); }
+        return bytes;
+      } });
+      const fragment = await readExploratoryV3QvfrSource({ source: checked, digestProvider, signal });
+      if (fragment.fragmentIndex !== index || fragment.recoveryCount !== k || fragment.fragmentCount !== n
+        || fragment.originalLength !== Number(source.byteLength)) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+      fragments.push(Object.freeze({ source: checked, fragmentReference: fragment.fragmentReference,
+        totalBytes: fragment.totalBytes, index }));
+    }
+    checkV3M2Cancellation(signal);
+    const result = await consume(Object.freeze(fragments));
+    checkV3M2Cancellation(signal);
+    return result;
+  } finally {
+    for (const release of releases) release();
+    let removed = true;
+    for (const store of stores.reverse()) {
+      try { if (await store.remove() !== true) removed = false; } catch { removed = false; }
+    }
+    if (!removed) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
   }
 }
 

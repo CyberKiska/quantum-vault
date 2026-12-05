@@ -14,6 +14,7 @@ import {
   disposeExploratoryV3VerifiedQvic,
   exploratoryV3VerifiedQvicIdentity,
   isExploratoryV3VerifiedQvic,
+  isExploratoryV3PublicQvicSourceRefusal,
   verifyExploratoryV3Qvic,
   verifyExploratoryV3QvicSource,
 } from './qvic.js';
@@ -190,11 +191,11 @@ function requireOperationalQvctSource(source) {
   }
 }
 
-function requireOperationalQvctSourceBatch(sources) {
+function requireOperationalQvctSourceBatch(sources, digestProvider) {
   let aggregateBytes = 0n;
   for (const source of sources) {
     requireOperationalQvctSource(source);
-    if (!isExploratoryV3StableSnapshotByteSource(source)) {
+    if (!isExploratoryV3StableSnapshotByteSource(source, digestProvider)) {
       failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
     }
     aggregateBytes += source.byteLength;
@@ -550,8 +551,10 @@ export async function withExploratoryV3QvctSourceRecoveryBatch({
   authorizeSecretWork,
   consume,
   digestProvider,
+  excludeUnopened = false,
   operations: candidateOperations,
   recoveryProviderPlan,
+  report,
   signal,
   sources,
   testOnlyWorkCounter,
@@ -560,7 +563,7 @@ export async function withExploratoryV3QvctSourceRecoveryBatch({
     sources, authorizeSecretWork, consume, testOnlyWorkCounter,
   );
   const structures = [];
-  requireOperationalQvctSourceBatch(snapshot);
+  requireOperationalQvctSourceBatch(snapshot, digestProvider);
   checkV3M2Cancellation(signal);
   for (const source of snapshot) {
     structures.push(await readExploratoryV3QvctStructureSource({ source, signal }));
@@ -581,14 +584,22 @@ export async function withExploratoryV3QvctSourceRecoveryBatch({
     failV3M2(V3_M2_ERROR_CODES.PROVIDER_FAILURE);
   }
   const opened = [];
+  const statuses = [];
+  const seenIdentities = new Set();
+  if (report !== undefined) report.carrierStatuses = statuses;
   try {
-    for (const source of snapshot) {
+    for (const [position, source] of snapshot.entries()) {
       checkV3M2Cancellation(signal);
-      const verifiedCapsule = (await openExploratoryV3QvctSource({
-        digestProvider: stableDigestProvider,
-        signal,
-        source,
-      })).verifiedCapsule;
+      let verifiedCapsule;
+      try {
+        ({ verifiedCapsule } = await openExploratoryV3QvctSource({
+          digestProvider: stableDigestProvider, signal, source,
+        }));
+      } catch (error) {
+        if (!excludeUnopened || signal?.aborted || !isExploratoryV3PublicQvicSourceRefusal(error)) throw error;
+        statuses[position] = error.code;
+        continue;
+      }
       opened.push(verifiedCapsule);
       try {
         bindExploratoryV3RecoveryProviderPreflightReceipt({
@@ -599,7 +610,19 @@ export async function withExploratoryV3QvctSourceRecoveryBatch({
       } catch {
         failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
       }
+      if (excludeUnopened) {
+        const identity = exploratoryV3VerifiedQvicIdentity(verifiedCapsule);
+        if (seenIdentities.has(identity)) {
+          disposeExploratoryV3VerifiedQvic({ verifiedCapsule });
+          opened.pop();
+          statuses[position] = 'duplicate';
+          continue;
+        }
+        seenIdentities.add(identity);
+      }
+      statuses[position] = 'opened';
     }
+    if (!opened.length) failV3M2(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT);
   } catch (error) {
     disposeVerifiedBatch(opened);
     throw error;

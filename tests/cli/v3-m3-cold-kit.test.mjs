@@ -1,3 +1,4 @@
+import { captureV3KitCreationSource } from '../../src/core/cli/lib/v3-node-creator-source.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -66,6 +67,25 @@ before(async () => {
   } finally { fixture.dispose(); }
 });
 after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+test('source replacement after self-check prevents the first archive kit output', async () => {
+  const d = dirs('source-changed');
+  const filePath = path.join(d.r, 'entry.bin');
+  fs.writeFileSync(filePath, source);
+  const capture = await captureV3KitCreationSource({ adapter, filePath });
+  try {
+    const result = await createExploratoryV3ArchiveKit({ ...options(d), sourceBytes: capture.bytes,
+      revalidateSource: capture.revalidate, testOnlyFault(at) {
+        if (at === 'self-checked') {
+          fs.renameSync(filePath, filePath + '.initial');
+          fs.writeFileSync(filePath, source);
+        }
+      } });
+    assert.equal(result.errorCode, 'kit-incomplete');
+    assert.deepEqual(result.outputs, []);
+    assert.deepEqual(fs.readdirSync(d.capsuleDirectory), []);
+  } finally { capture.close(); }
+});
 
 test('cold sandbox rejects original-runtime reads and loopback networking', async () => {
   const code = `import fs from 'node:fs'; import net from 'node:net';

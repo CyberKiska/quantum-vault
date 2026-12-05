@@ -505,14 +505,26 @@ export async function readExploratoryV3PayloadFrameSource({
   }
 }
 
+export function encodeExploratoryV3PayloadFramePrefix(header) {
+  validatePayloadHeader(header);
+  const headerBytes = canonicalizeJsonToBytes(header);
+  if (headerBytes.byteLength > CONTROL_MAXIMUM_BYTES) fail(V3_QENC_ERROR_CODES.RESOURCE_LIMIT);
+  const prefix = new Uint8Array(PAYLOAD_PREFIX_BYTES);
+  const view = new DataView(prefix.buffer);
+  prefix.set(PAYLOAD_MAGIC);
+  writeUnsigned(view, 4, 2, 1);
+  writeUnsigned(view, 8, 4, headerBytes.byteLength);
+  writeUnsigned(view, 12, 4, header.chunkCount);
+  writeUnsigned(view, 16, 8, header.plaintextLength);
+  return { prefix, headerBytes };
+}
+
 export function encodeExploratoryV3PayloadFrame({ header, records, signal }) {
   checkCancelled(signal);
-  validatePayloadHeader(header);
+  const { prefix, headerBytes } = encodeExploratoryV3PayloadFramePrefix(header);
   if (!Array.isArray(records) || records.length !== header.chunkCount) {
     fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
   }
-  const headerBytes = canonicalizeJsonToBytes(header);
-  if (headerBytes.byteLength > CONTROL_MAXIMUM_BYTES) fail(V3_QENC_ERROR_CODES.RESOURCE_LIMIT);
   let total = PAYLOAD_PREFIX_BYTES + headerBytes.byteLength;
   let aggregate = 0;
   const normalized = records.map((record, index) => {
@@ -535,12 +547,7 @@ export function encodeExploratoryV3PayloadFrame({ header, records, signal }) {
   checkCancelled(signal);
   const output = new Uint8Array(total);
   const view = new DataView(output.buffer);
-  output.set(PAYLOAD_MAGIC, 0);
-  writeUnsigned(view, 4, 2, 1);
-  writeUnsigned(view, 6, 2, 0);
-  writeUnsigned(view, 8, 4, headerBytes.byteLength);
-  writeUnsigned(view, 12, 4, records.length);
-  writeUnsigned(view, 16, 8, header.plaintextLength);
+  output.set(prefix);
   output.set(headerBytes, PAYLOAD_PREFIX_BYTES);
   let offset = PAYLOAD_PREFIX_BYTES + headerBytes.byteLength;
   for (let index = 0; index < normalized.length; index += 1) {

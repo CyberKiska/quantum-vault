@@ -466,9 +466,12 @@ function cryptoOperations(workCounter) {
 }
 
 export async function buildV3M2RecoveryFixture({
+  archiveStateProfileId = 'QV-ARCHIVE-STATE-v1',
+  extraThresholdRoute = false,
   distributionNonce = '66'.repeat(32),
   entryByteLength,
   entryText = 'authenticated recovery output\n',
+  multiEntry = false,
   largeEntry = false,
   largeParityTamper = false,
   manifestCommitmentTamper,
@@ -477,6 +480,7 @@ export async function buildV3M2RecoveryFixture({
   qvrpEntryTamper = false,
   shareCount = 3,
   shareThreshold = 2,
+  fragmentRecoveryCount = 2,
   signal,
   slotTagTamper = false,
 } = {}) {
@@ -532,6 +536,8 @@ export async function buildV3M2RecoveryFixture({
       schema: 'quantum-vault-private-representation-manifest/v3',
       version: 3,
     };
+    if (multiEntry) manifest.entries.unshift({ digest: entryReference(new Uint8Array(0), digestProvider), length: 0,
+      logicalName: 'empty.bin', mediaType: null });
     manifestBytes = canonicalizeJsonToBytes(manifest);
     if (qvrpByteLength === undefined) break;
     const exactEntryLength = qvrpByteLength - 32 - manifestBytes.byteLength;
@@ -554,7 +560,7 @@ export async function buildV3M2RecoveryFixture({
       ]),
       manifestBytes,
     }
-    : writeExploratoryV3Qvrp({ digestProvider, entries: [entry], manifest });
+    : writeExploratoryV3Qvrp({ digestProvider, entries: multiEntry ? [new Uint8Array(0), entry] : [entry], manifest });
   if (qvrpByteLength !== undefined && qvrp.bytes.byteLength !== qvrpByteLength) {
     throw new Error('failed to construct exact-length QVRP fixture');
   }
@@ -605,6 +611,8 @@ export async function buildV3M2RecoveryFixture({
   };
   const routeBytes = canonicalizeJsonToBytes(routeValue);
   const route = readExploratoryV3RecoveryRoute({ bytes: routeBytes, digestProvider });
+  const extraRouteBytes = extraThresholdRoute ? canonicalizeJsonToBytes({ ...routeValue, routeNonce: '34'.repeat(32) }) : null;
+  const extraRoute = extraRouteBytes && readExploratoryV3RecoveryRoute({ bytes: extraRouteBytes, digestProvider });
   const builtEnvelope = await buildExploratoryV3Envelope({
     archiveId,
     dek,
@@ -616,7 +624,8 @@ export async function buildV3M2RecoveryFixture({
       slotId: '55'.repeat(32),
       slotKind: 'threshold-recovery',
       slotSecret: recoverySecret,
-    }],
+    }, ...(extraRoute ? [{ recoveryRouteRef: extraRoute.reference, slotId: '56'.repeat(32),
+      slotKind: 'threshold-recovery', slotSecret: new Uint8Array(32).fill(0x75) }] : [])],
   });
   let envelopeFrameBytes = builtEnvelope.frameBytes;
   if (slotTagTamper) {
@@ -634,7 +643,7 @@ export async function buildV3M2RecoveryFixture({
   const stateValue = {
     archiveApprovalPolicyRef: null,
     archiveId,
-    archiveStateProfileId: 'QV-ARCHIVE-STATE-v1',
+    archiveStateProfileId,
     canonicalizationProfileId: 'QV-JSON-RFC8785-v1',
     cryptoSuiteId: 'QV-ARCHIVE-CRYPTO-SUITE-v3-candidate-1',
     disclosurePolicyId: 'QV-DISCLOSURE-FLOOR-SUCCESSOR-ONLY-EXPLICIT-EXPORT-v1',
@@ -670,7 +679,7 @@ export async function buildV3M2RecoveryFixture({
     : await writeExploratoryV3QvfrSet({
       digestProvider,
       fragmentCount: shareCount,
-      recoveryCount: 2,
+      recoveryCount: fragmentRecoveryCount,
       source: payloadFrameBytes,
     });
   const leaves = shares.map((share, index) => ({
@@ -700,7 +709,7 @@ export async function buildV3M2RecoveryFixture({
     distributionNonce,
     fragmentCount: shareCount,
     fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
-    fragmentRecoveryCount: 2,
+    fragmentRecoveryCount,
     indexProfileId: 'QV-CONTIGUOUS-CAPSULE-INDEX-v1',
     outputCardinality: shareCount,
     participantSetRef: null,
@@ -722,6 +731,7 @@ export async function buildV3M2RecoveryFixture({
     { bytes: cohortBytes, reference: cohort.reference },
     { bytes: envelopeFrameBytes, reference: envelope.reference },
     { bytes: routeBytes, reference: route.reference },
+    ...(extraRoute ? [{ bytes: extraRouteBytes, reference: extraRoute.reference }] : []),
   ].sort((left, right) => referenceKey(left.reference) < referenceKey(right.reference) ? -1 : 1);
   const inventory = records.map(({ reference }) => reference);
   const roots = [
