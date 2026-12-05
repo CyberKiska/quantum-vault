@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preservation/large-build-artifact.schema.json",
+  "title": "Detached large build artifact fixity candidate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["byteLength", "chunkBytes", "chunksSha3_512", "profile", "sha256", "sha3_512"],
+  "properties": {
+    "byteLength": { "type": "integer", "minimum": 1, "maximum": 1073741824 },
+    "chunkBytes": { "const": 1048576 },
+    "chunksSha3_512": {
+      "type": "array", "minItems": 1, "maxItems": 1024,
+      "items": { "$ref": "#/$defs/sha3" }
+    },
+    "profile": { "const": "QV-LARGE-BUILD-ARTIFACT-FIXITY-v1" },
+    "sha256": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$" },
+    "sha3_512": { "$ref": "#/$defs/sha3" }
+  },
+  "$defs": {
+    "sha3": { "type": "string", "minLength": 128, "maxLength": 128, "pattern": "^[0-9a-f]{128}$" }
+  }
+}
