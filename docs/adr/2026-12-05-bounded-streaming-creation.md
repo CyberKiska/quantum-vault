@@ -43,7 +43,11 @@ toolchain, custody modes, byte counts and which boundaries ran.
 
 ## Baseline result
 
-Measurements on 2026-12-05 used the reader built from JS `896e9d2`, Node
+Measurements on 2026-12-05 used the reader built from measurement commit
+`896e9d2a73c2d3c0b0f2429f4e56ba789847155a`. The reachable public baseline
+`45236e8847c0f4c882ac64227950c7bccf972dc7` has identical reader sources,
+launcher, build scripts, package locks, offline guide and runtime pin. The
+following observations describe that baseline reader. Toolchain and host: Node
 26.14.0/OpenSSL 3.5.9, macOS arm64 26B131 and local APFS. Each operation ran
 in a fresh process through the packaged launcher. The parent collected peak
 RSS from Darwin `wait4`. Each cell is one observation in MiB, including the

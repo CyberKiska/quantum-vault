@@ -458,7 +458,9 @@ its visible files intact and is reported incomplete.
 After a crash, inspect the explicitly chosen output and look in its directory for a
 private `.qv-v3-transaction-<uuid>` namespace. A restore that died before its commit
 can leave `.qv-v3-transaction-<uuid>/output`, mode 0600, holding recovered plaintext.
-`/absolute/reader/qv clean-orphan /absolute/config.json` removes it. The configuration
+`/absolute/reader/qv clean-orphan /absolute/config.json` removes it. Run cleanup after the writer exits. A cleaner racing a new writer
+between directory creation and lock acquisition can remove its empty stage and
+cause the writer to fail before publication. The configuration
 has exactly `directory` (the absolute output directory, mode 0700) and `namespace` (the
 `.qv-v3-transaction-<uuid>` name, not a path), plus the optional per-invocation
 `acknowledgeUnqualifiedEnvironment` like the other recovery commands. The command
