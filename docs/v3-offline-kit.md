@@ -557,3 +557,24 @@ A publisher owns a staging namespace only after its exclusive directory creation
 succeeds. If that call fails, it must leave any existing entry at the selected
 name intact. Cleanup locks the staging directory as well as checking the staged
 file's lock, including when the staged file has already been unlinked.
+
+### Directory extraction
+
+On the supported local APFS adapter, add `"outputMode":"directory"` to the
+restore config and set `output` to the absolute path of a **new** directory.
+The authenticated logical names determine the paths inside this directory.
+The default file output still takes its complete name from `output`.
+Directory output supports up to 128 regular entries, 512 directories including
+the root, and the current representation limit. Every component must obey
+the portable ASCII path grammar. Case aliases including `Notes/a` and
+`notes/b` are refused before staging even on case-sensitive filesystems.
+
+Output directories are new and private (0700), and files are new and private
+(0600). Source ownership, times, extended attributes and ACLs are discarded.
+The complete tree is published with one exclusive rename. An existing file,
+directory or symlink at the destination is preserved. Power-loss durability
+has not been established. An uncatchable kill before rename can leave private
+entry names, a private cleanup plan and partial plaintext in a
+`.qv-v3-tree-<uuid>` namespace under the chosen parent. The ordinary
+`clean-orphan` command accepts that namespace after the writer exits. It
+refuses unexpected nodes and keeps any committed destination.

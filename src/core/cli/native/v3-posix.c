@@ -9,6 +9,7 @@
 #include <sys/un.h>
 #include <termios.h>
 #include <fcntl.h>
+#include <dirent.h>
 #include <unistd.h>
 #include <errno.h>
 #include <string.h>
@@ -148,6 +149,45 @@ static napi_value link_at(napi_env e, napi_callback_info info) {
   if (linkat(oldfd, from, newfd, to, 0)) return fail(e);
   return ok(e);
 }
+static napi_value rename_exclusive_at(napi_env e, napi_callback_info info) {
+  size_t n = 4; napi_value a[4]; char from[MAX_PATH], to[MAX_PATH];
+  napi_get_cb_info(e, info, &n, a, NULL, NULL);
+  if (n != 4) { errno = EINVAL; return fail(e); }
+  int oldfd = integer(e, a[0]), newfd = integer(e, a[2]);
+  if (oldfd < 0 || newfd < 0 || string(e, a[1], from, 1) || string(e, a[3], to, 1)) return NULL;
+  if (renameatx_np(oldfd, from, newfd, to, RENAME_EXCL)) return fail(e);
+  return ok(e);
+}
+// Reopen "." for an independent directory cursor. Reject over-budget listings.
+static napi_value list_at(napi_env e, napi_callback_info info) {
+  size_t n = 2; napi_value a[2], result, name;
+  napi_get_cb_info(e, info, &n, a, NULL, NULL);
+  if (n != 2) { errno = EINVAL; return fail(e); }
+  int fd = integer(e, a[0]), limit = integer(e, a[1]);
+  if (fd < 0 || limit < 0) return NULL;
+  if (limit > 640) { errno = EINVAL; return fail(e); }
+  int copy = openat(fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+  if (copy < 0) return fail(e);
+  DIR *dir = fdopendir(copy);
+  if (!dir) { int saved = errno; close(copy); errno = saved; return fail(e); }
+  int count = 0, error = 0;
+  if (napi_create_array(e, &result) != napi_ok) error = ENOMEM;
+  while (!error) {
+    errno = 0;
+    struct dirent *entry = readdir(dir);
+    if (!entry) { error = errno; break; }
+    if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+    if (count == limit) { error = E2BIG; break; }
+    struct stat st;
+    if (fstatat(dirfd(dir), entry->d_name, &st, AT_SYMLINK_NOFOLLOW)) { error = errno; break; }
+    if (!S_ISDIR(st.st_mode) && !(S_ISREG(st.st_mode) && st.st_nlink == 1)) { error = EINVAL; break; }
+    if (napi_create_string_utf8(e, entry->d_name, NAPI_AUTO_LENGTH, &name) != napi_ok ||
+      napi_set_element(e, result, (uint32_t)count++, name) != napi_ok) error = ENOMEM;
+  }
+  if (closedir(dir) && !error) error = errno;
+  if (error) { errno = error; return fail(e); }
+  return result;
+}
 static napi_value unlink_at(napi_env e, napi_callback_info info) {
   size_t n = 3; napi_value a[3]; char name[MAX_PATH];
   napi_get_cb_info(e, info, &n, a, NULL, NULL);
@@ -217,7 +257,7 @@ static napi_value init(napi_env e, napi_value exports) {
   }
   struct { const char *name; napi_callback fn; } f[] = {
     {"userTemporaryDirectory", user_temporary_directory}, {"openDirectory", open_directory}, {"openAt", open_at}, {"mkdirAt", mkdir_at},
-    {"linkAt", link_at}, {"unlinkAt", unlink_at}, {"lock", lock}, {"assertPrivate", assert_private},
+    {"renameExclusiveAt", rename_exclusive_at}, {"listAt", list_at}, {"linkAt", link_at}, {"unlinkAt", unlink_at}, {"lock", lock}, {"assertPrivate", assert_private},
     {"fullSync", full_sync}, {"assertSecretPipe", assert_secret_pipe}, {"exchangeTerminalEcho", exchange_terminal_echo}
   };
   for (size_t i = 0; i < sizeof(f)/sizeof(f[0]); i++) {

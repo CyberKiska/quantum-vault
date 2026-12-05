@@ -1858,6 +1858,7 @@ export async function publishExploratoryV3ValidatedQvrpChunks({
     if (authorized !== true) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
     const acquiredTransaction = await acquireStaging(() => operations.begin({
       aggregateEntryBytes: expected.aggregateEntryBytes,
+      entries: expected.entries,
       entryCount: expected.entries.length,
       representationReference: expected.representationReference,
       signal,
@@ -2005,6 +2006,7 @@ export async function publishExploratoryV3ValidatedQvrpSpool({
     await authorizeStage12Publication({ authorizePublication, expected, signal, state });
     const acquiredTransaction = await acquireStaging(() => operations.begin({
       aggregateEntryBytes: expected.aggregateEntryBytes,
+      entries: expected.entries,
       entryCount: expected.entries.length,
       representationReference: expected.representationReference,
       signal,

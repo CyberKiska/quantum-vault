@@ -28,6 +28,7 @@ import { fingerprintExploratoryV3PublicKeyReference } from '../src/core/cli/lib/
 import { captureV3KitCreationSource, captureV3KitCreationSources } from '../src/core/cli/lib/v3-node-creator-source.js';
 import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/v3/archive-objects/archive-state.js';
 import { personalThresholdGeometry } from '../src/core/crypto/v3/create-archive.js';
+import { createV3DirectoryPublication, inspectV3DirectoryOrphan, V3_TREE_NAMESPACE } from '../src/core/cli/lib/v3-node-directory-publication.js';
 import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../src/core/crypto/v3/recipient-keys/external-backup.js';
 import { decodeExploratoryV3RecipientPublicKeySpki, V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES } from '../src/core/crypto/v3/recipient-keys/public-key-wrapper.js';
 
@@ -141,6 +142,8 @@ async function run() {
       const multiple = profile === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID;
       const fields = multiple ? FIELDS[command].map((name) => name === 'source' ? 'sources' : name) : FIELDS[command];
       const optional = new Set(bounds || command === 'clean-orphan' ? ['acknowledgeUnqualifiedEnvironment'] : creating && !multiple ? ['logicalName', 'mediaType'] : []);
+      if (command === 'restore') optional.add('outputMode');
+      if (Object.hasOwn(value, 'outputMode') && value.outputMode !== 'directory') throw new Error();
       const present = Object.keys(value).filter((key) => optional.has(key));
       if (Object.hasOwn(value, 'acknowledgeUnqualifiedEnvironment') && optional.has('acknowledgeUnqualifiedEnvironment')
         && typeof value.acknowledgeUnqualifiedEnvironment !== 'boolean') throw new Error();
@@ -169,7 +172,7 @@ async function run() {
         } else if (command === 'create-threshold' && key === 'threshold') {
           continue;
         } else if (key === 'namespace') {
-          if (typeof value[key] !== 'string' || !ORPHAN_NAMESPACE.test(value[key])) throw new Error();
+          if (typeof value[key] !== 'string' || !(ORPHAN_NAMESPACE.test(value[key]) || V3_TREE_NAMESPACE.test(value[key]))) throw new Error();
         } else if (['artifacts', 'capsules', 'capsuleDirectories', 'pinOutputs', 'publicKeys'].includes(key)) {
           if (!paths(value[key])) throw new Error();
         } else if (['keyBackup', 'keyRef'].includes(key) && (command === 'verify' || command === 'restore')) {
@@ -229,7 +232,8 @@ async function run() {
     } else if (command === 'clean-orphan') {
       // Removes the staging namespace a crashed publication left behind, which may hold recovered plaintext. It never
       // resumes or publishes, and refuses a locked (active) transaction, a symbolic link and any other name.
-      result = { ...DISABLED, environment, ...await stage('orphan-refused', {}, () => inspectExploratoryV3FileOrphan({
+      const clean = V3_TREE_NAMESPACE.test(config.namespace) ? inspectV3DirectoryOrphan : inspectExploratoryV3FileOrphan;
+      result = { ...DISABLED, environment, ...await stage('orphan-refused', {}, () => clean({
         adapter, directoryPath: config.directory, namespace: config.namespace })) };
     } else if (command === 'provision-key') {
       passphrase = await stage('secret-input-invalid', {}, readSecret);
@@ -362,7 +366,7 @@ async function run() {
             if (new Set(carriers.filter(Boolean)).size > 1) throw new Error();
           });
           publication = command === 'restore'
-            ? createExploratoryV3SingleEntryPublication({ adapter, outputPath: config.output })
+            ? (config.outputMode === 'directory' ? createV3DirectoryPublication : createExploratoryV3SingleEntryPublication)({ adapter, outputPath: config.output })
             : createExploratoryV3DiscardPublication();
           // No keys is the transparent case: nothing to read on fd 3, and sealed capsules then simply report locked.
           passphrases = backups.length === 0 ? [] : await stage('secret-input-invalid', {}, () => readSecrets(backups.length));
