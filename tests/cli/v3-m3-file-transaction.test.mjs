@@ -32,6 +32,35 @@ test('real no-replace file, exclusive collision, symlink target and symlink ance
   assert.throws(() => publishExploratoryV3File({ adapter, outputPath: path.join(directory, 'parent-alias', 'out'), bytes }));
 });
 
+test('a refused mkdir leaves the existing namespace alone', () => {
+  const directory = root();
+  let collision;
+  const collidingAdapter = { ...adapter, mkdirAt(fd, name) {
+    collision = name;
+    adapter.mkdirAt(fd, name);
+    return adapter.mkdirAt(fd, name);
+  } };
+  assert.throws(() => createExploratoryV3FileTransaction({ adapter: collidingAdapter,
+    outputPath: path.join(directory, 'out'), expectedByteLength: 1 }),
+  (error) => error.publication?.cleanup === 'not-needed');
+  assert.deepEqual(fs.readdirSync(directory), [collision]);
+});
+
+test('a live publisher retains its namespace lock after unlinking its stage', () => {
+  const directory = root();
+  let checked = false;
+  const result = publishExploratoryV3File({ adapter, outputPath: path.join(directory, 'out'), bytes,
+    testOnlyFault(event) {
+      if (event !== 'stage-unlinked') return;
+      const namespace = fs.readdirSync(directory).find((name) => name.startsWith('.qv-v3-transaction-'));
+      assert.throws(() => inspectExploratoryV3FileOrphan({ adapter, directoryPath: directory, namespace }));
+      checked = true;
+    } });
+  assert.equal(checked, true);
+  assert.equal(result.cleanup, 'complete');
+  assert.deepEqual(fs.readdirSync(directory), ['out']);
+});
+
 test('disk errors, zero/short writes, cancellation and required rollback cleanup', () => {
   for (const event of ['write', 'readback', 'before-file-sync', 'before-link']) {
     const directory = root(), outputPath = path.join(directory, 'out');

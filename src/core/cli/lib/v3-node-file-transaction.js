@@ -55,6 +55,7 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
   const namespace = `${PREFIX}${randomUUID()}`;
   const outcome = { outputPath, namespace, environment, visibility: 'not-committed', durability: 'not-requested',
     cleanup: 'pending', pathConfirmed: false, parentIdentity: { dev: directory.identity.dev, ino: directory.identity.ino } };
+  let namespaceCreated = false;
   let namespaceFd, fileFd, fileIdentity, offset = 0, terminal = false, closed = false;
   const writtenHash = createHash('sha3-512');
   const close = () => {
@@ -91,7 +92,9 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
   };
   try {
     adapter.mkdirAt(directory.fd, namespace);
+    namespaceCreated = true;
     namespaceFd = adapter.openAt(directory.fd, namespace, 2);
+    adapter.lock(namespaceFd);
     adapter.assertPrivate(namespaceFd, 0o700);
     fileFd = adapter.openAt(namespaceFd, 'output', 0);
     fileIdentity = fs.fstatSync(fileFd);
@@ -104,6 +107,7 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
     check(signal);
   } catch (error) {
     if (fileFd !== undefined) rollback();
+    else if (!namespaceCreated) { outcome.cleanup = 'not-needed'; close(); }
     else {
       try { adapter.unlinkAt(directory.fd, namespace, 1); outcome.cleanup = 'complete'; }
       catch { outcome.cleanup = 'incomplete'; }
@@ -234,6 +238,7 @@ export function inspectExploratoryV3FileOrphan({ adapter, directoryPath, namespa
   let ns, staged;
   try {
     ns = adapter.openAt(directory.fd, namespace, 2);
+    adapter.lock(ns);
     adapter.assertPrivate(ns, 0o700);
     try { staged = adapter.openAt(ns, 'output', 1); } catch (error) {
       if (error.errno !== 2) throw error;

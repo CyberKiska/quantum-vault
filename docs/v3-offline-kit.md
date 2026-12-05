@@ -493,3 +493,8 @@ cohort pin. Add `QV_M3_TTY=1` on a machine with a usable controlling terminal an
 Python 3 to exercise hidden input and terminal restoration after success, invalid
 input and interruption.
 Creator qualification still requires the recorded platform tuple.
+
+A publisher owns a staging namespace only after its exclusive directory creation
+succeeds. If that call fails, it must leave any existing entry at the selected
+name intact. Cleanup locks the staging directory as well as checking the staged
+file's lock, including when the staged file has already been unlinked.
