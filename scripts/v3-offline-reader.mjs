@@ -25,7 +25,7 @@ import { deriveExploratoryV3RecipientPublicKeyReference, V3_QVCS_LOCAL_MAXIMUM_B
 import { importExploratoryV3RecoveryIntent } from '../src/core/crypto/v3/m2/recovery-intent.js';
 import { assertExploratoryV3PrivateEntryMetadata } from '../src/core/crypto/v3/m2/qvrp.js';
 import { fingerprintExploratoryV3PublicKeyReference } from '../src/core/cli/lib/v3-key-fingerprint.js';
-import { V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES } from '../src/core/crypto/v3/create-archive.js';
+import { captureV3KitCreationSource } from '../src/core/cli/lib/v3-node-creator-source.js';
 import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../src/core/crypto/v3/recipient-keys/external-backup.js';
 import { decodeExploratoryV3RecipientPublicKeySpki, V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES } from '../src/core/crypto/v3/recipient-keys/public-key-wrapper.js';
 
@@ -170,6 +170,8 @@ async function run() {
     const readInput = (filePath, name, maximum, parse = (bytes) => bytes) => stage('input-unusable', { input: name },
       () => parse(readExploratoryV3File({ adapter, filePath, maximum })));
     const input = (name, maximum, parse) => readInput(config[name], name, maximum, parse);
+    const captureSource = () => stage('input-unusable', { input: 'source' },
+      () => captureV3KitCreationSource({ adapter, filePath: config.source, signal }));
     const reference = (bytes) => {
       const value = validateV3TypedReference(decodeV3CanonicalJson(bytes, { maximumBytes: 4096 }).value);
       if (value.objectType !== 'public-key') throw new Error();
@@ -249,18 +251,18 @@ async function run() {
       ok = result.rotated === true;
     } else if (command === 'create-transparent') {
       // No recipient opening key; custody of the public capsule files protects the recovery secret and DEK.
-      const source = await input('source', V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES);
+      const source = await captureSource();
       try {
-        result = await createExploratoryV3TransparentKit({ sourceBytes: source, provider, adapter, signal, privateMetadata,
+        result = await createExploratoryV3TransparentKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate, provider, adapter, signal, privateMetadata,
           capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs,
           acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
           preservedReader: await checkExploratoryV3PreservedReader(root, { profile: 'transparent' }) });
-      } finally { source.fill(0); }
+      } finally { source.close(); }
       result = { ...result, environment };
       ok = result.kitComplete === true;
     } else if (command === 'create-custodian') {
       // The creator holds no opening key: it takes each custodian's public key and no secret.
-      const source = await input('source', V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES);
+      const source = await captureSource();
       try {
         const recipients = [];
         for (const filePath of config.publicKeys) {
@@ -273,11 +275,11 @@ async function run() {
         await stage('input-unusable', { input: 'publicKeys' }, () => {
           if (new Set(recipients.map(({ publicKeyRef }) => publicKeyRef.digestValue)).size !== recipients.length) throw new Error();
         });
-        result = await createExploratoryV3CustodianKit({ sourceBytes: source, recipients, provider, adapter, signal, privateMetadata,
+        result = await createExploratoryV3CustodianKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate, recipients, provider, adapter, signal, privateMetadata,
           capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs,
           acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
           preservedReader: await checkExploratoryV3PreservedReader(root) });
-      } finally { source.fill(0); }
+      } finally { source.close(); }
       result = { ...result, environment };
       ok = result.kitDelivered === true;
     } else {
@@ -297,15 +299,15 @@ async function run() {
         if (new Set(keyRefs.map((ref) => ref.digestValue)).size !== keyRefs.length) throw new Error();
       });
       if (command === 'create') {
-        const source = await input('source', V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES);
+        const source = await captureSource();
         try {
           passphrase = await stage('secret-input-invalid', {}, readSecret);
-          result = await createExploratoryV3ArchiveKit({ sourceBytes: source, recipientBackup: backups[0],
+          result = await createExploratoryV3ArchiveKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate, recipientBackup: backups[0],
             recipientRef: keyRefs[0], passphrase, provider, adapter, signal, privateMetadata,
             capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs, keyBackupPath: config.keyBackupOutput,
             acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
             preservedReader: await checkExploratoryV3PreservedReader(root) });
-        } finally { source.fill(0); }
+        } finally { source.close(); }
         result = { ...result, environment };
         ok = result.kitComplete === true;
       } else {

@@ -97,3 +97,63 @@ both phases, real process signals and retry after cleanup.
 The creator still requires segmented fragment and carrier emission, source
 revalidation, live-secret accounting and cancellation and crash drills for
 all three custody modes before a larger creation limit can be considered.
+
+## Held input and the 1 GiB target
+
+The product creator must open the normalized absolute source path through the
+same no-follow, regular-file-only adapter as recovery. Keep the descriptor
+open through the creator's self-check. Record its device, inode, size and
+nanosecond change/modification times at admission. Both the initial capture and
+the final reread must compare the held file and its current pathname to this
+identity, including the identity of the directory. Reject a changed binding,
+length, timestamp, read error, premature EOF, mismatching SHA3-512 or
+cancellation before creating the first output. This defines a checked point
+in time. Subsequent edits to a live source remain possible.
+
+Use the same fixed-size reusable read buffer for every pass. The current kit
+encoder still takes its bounded, private in-memory snapshot. The size probe
+at admission must precede allocation. The revalidation pass takes no second
+entry-sized allocation. Hashes, entry paths, and entry length stay private.
+A measurement driver may scan a 1 GiB deterministic synthetic file through
+this interface without handing it to the in-memory encoder.
+
+The 16 GiB QVRP wire grammar and the 4,096-entry manifest permit a larger
+archive, but the existing implementation profile stops at 8 MiB of encoded
+QVRP in both languages. The writer needs incremental QVRP/QVPL emission,
+bounded RS fragment generation and a streamed carrier with authenticated
+scratch and verified readback. The readers need a distinct, explicitly
+selected resource profile covering candidate admission, RS work, encrypted
+rollback storage, and output staging. Carrier limits and work admission apply
+before reading payload or deriving a key. Test the creator and both readers in
+all three custody modes before exposing a larger product capacity.
+
+The current JS and Rust publication adapters admit a single output file. A
+multi-entry creator depends on a complete multi-entry sink in both readers.
+First validate every manifest name and collision before staging an entry. The
+existing portable ASCII grammar excludes non-ASCII normalization collisions,
+dot segments, absolute and device names; check every case-folded segment and
+ancestor, including directory aliases. Publish a private directory containing
+only regular files through a descriptor-relative atomic no-replace operation.
+Retain no timestamps, ownership, ACLs or xattrs from the source. A one-file
+publication loop cannot commit the directory as a unit. Include real failures
+and cancellation before and after the directory commit and test orphan cleanup.
+
+### Source measurement
+
+On the pinned Node 26.14.0/OpenSSL 3.5.9 on arm64 APFS build 26B131, a
+baseline producer wrote and synced a 1,073,741,824-byte synthetic file in
+3.548 s. It read and hashed it twice in 2.162 s and 2.084 s. Its combined peak
+RSS including generation was 216,875,008 bytes, and the file occupied
+1,073,741,824 allocated bytes. Each 1 MiB block is SHAKE256 of the ASCII
+string `QV-V31-SOURCE-BENCH-v1`, a zero byte and the big-endian 32-bit block
+index, beginning at zero. The complete SHA3-512 is
+`a15a4290e628c008b631ac9ae1f2737ccb1539debb08ab2caf338e84336c0f60d49c6a3f3686ced30b130f54f9ec13801659e90bf934382f7d41dc37906e1767`.
+
+The retained implementation uses 64 KiB source reads and yields between reads.
+Run `node scripts/benchmark-v31-creator-source.mjs /absolute/path/to/v3-posix.node`
+with the pinned toolchain and a freshly built reader. In one run, the separate
+scanner process took 2.418 s and 2.263 s, with peak RSS of 73,678,848 bytes,
+including the runtime. The generated input occupied 1,076,887,552 bytes on
+disk. It was deleted after the measurement. Neither pass emitted a capsule;
+this measures the creator's source stage only. The product entry limit remains
+2,000,000 bytes.

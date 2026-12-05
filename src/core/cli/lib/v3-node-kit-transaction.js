@@ -117,7 +117,7 @@ const subsetCheckResult = (plan, checks) => Object.freeze({ subsetSize: KIT_MINI
   cover: plan.cover, planned: plan.subsets.length, subsets: Object.freeze(checks.subsets), fullSet: checks.fullSet });
 
 // Local result only: never attach this shared inventory to recipient deliveries.
-export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, adapter,
+export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSource, provider, adapter,
   recipientBackup, recipientRef, passphrase, capsuleDirectory, pinPaths, keyBackupPath,
   acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
@@ -166,6 +166,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, ada
       } });
     source.fill(0);
     testOnlyFault('self-checked');
+    await revalidateSource?.();
     const publish = createKitPublisher({ adapter, parents, outputs, signal, testOnlyFault });
     for (const capsule of archive.capsules) publish('capsule', path.join(capsuleDirectory, `${randomUUID()}.qvcs`), capsule);
     publish('protected-key', keyBackupPath, protectedExport);
@@ -224,7 +225,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, provider, ada
 // The creator holds no opening key. Before anything is written, the same inner capsules are sealed to a
 // throwaway key and fully reconstructed from every minimal subset; the delivered files are then verified by
 // framing and by byte-for-byte readback, since only each custodian can open their own.
-export async function createExploratoryV3CustodianKit({ sourceBytes, provider, adapter, recipients, capsuleDirectory,
+export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateSource, provider, adapter, recipients, capsuleDirectory,
   pinPaths, acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
   if (provider?.profile !== 'sealed' || preservedReader.profile !== 'sealed') {
@@ -259,6 +260,7 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, provider, a
     } });
     source.fill(0);
     testOnlyFault('self-checked');
+    await revalidateSource?.();
     const publish = createKitPublisher({ adapter, parents, outputs, signal, testOnlyFault });
     for (const [index, capsule] of archive.capsules.entries()) {
       const outputPath = path.join(capsuleDirectory, `${randomUUID()}.qvcs`);
@@ -324,7 +326,7 @@ function validateCustodianRecipients({ recipients, provider }) {
 // capsules are public QVCT carriers by deliberate profile choice. No recipient opening key is needed; the
 // archive still has a random DEK and recovery secret. The creator can check what it
 // delivers directly: a full recovery in memory first, then every delivered pair and the full set from the files.
-export async function createExploratoryV3TransparentKit({ sourceBytes, provider, adapter, capsuleDirectory, pinPaths,
+export async function createExploratoryV3TransparentKit({ sourceBytes, revalidateSource, provider, adapter, capsuleDirectory, pinPaths,
   acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
   if (provider?.profile !== 'transparent' || preservedReader.profile !== 'transparent') {
@@ -354,6 +356,7 @@ export async function createExploratoryV3TransparentKit({ sourceBytes, provider,
     intentBytes = exportExploratoryV3RecoveryIntent(recoveryIntent, { signal });
     source.fill(0);
     testOnlyFault('self-checked');
+    await revalidateSource?.();
     const publish = createKitPublisher({ adapter, parents, outputs, signal, testOnlyFault });
     for (const capsule of archive.capsules) {
       const outputPath = path.join(capsuleDirectory, `${randomUUID()}.qvct`);
