@@ -46,6 +46,7 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/benchmark-v3-m2-spool.mjs',
   'scripts/benchmark-v3-m2-stage12-qvrp.mjs',
   'scripts/benchmark-v3-resources.mjs',
+  'scripts/benchmark-v31-creator-source.mjs',
   'scripts/build-v3-offline-reader.mjs',
   'scripts/build-v3-posix-adapter.mjs',
   'scripts/build-v3-private-review-bundle.mjs',
@@ -83,6 +84,9 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/lib/v3-release-evidence-carrier.mjs',
   'scripts/lib/v3-release-evidence-graph.mjs',
   'scripts/lib/v3-resource-measurement-core.mjs',
+  'scripts/lib/v31-governed-approval-auditor.mjs',
+  'scripts/lib/v31-governed-state-signer.mjs',
+  'scripts/lib/v31-research-kem-combiner.mjs',
   'scripts/probe-v3-provider-candidates.mjs',
   'scripts/provider-matrix.mjs',
   'scripts/provider-selftest.mjs',
@@ -116,6 +120,7 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/verify-v3-resource-plan.mjs',
   'scripts/verify-v3-review-dispositions.mjs',
   'scripts/verify-v3-review-state.mjs',
+  'scripts/verify-v31-large-build-artifact.mjs',
 ]);
 export const V3_PRIVATE_REVIEW_BUNDLED_SOURCE_PATHS = Object.freeze([
   'src/core/crypto/manifest/jcs.js',

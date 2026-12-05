@@ -86,7 +86,7 @@ function readPlan(adapter, ns) {
   } finally { fs.closeSync(file); }
 }
 
-// An inode record is flushed before moving the empty object from "pending"
+// An inode record is flushed before renaming the empty pending object
 // into its manifest name. Thus a torn final record can describe only an object
 // which has not yet reached the tree.
 function readInodes(adapter, ns, indexed) {
