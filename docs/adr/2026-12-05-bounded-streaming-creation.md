@@ -157,3 +157,7 @@ including the runtime. The generated input occupied 1,076,887,552 bytes on
 disk. It was deleted after the measurement. Neither pass emitted a capsule;
 this measures the creator's source stage only. The product entry limit remains
 2,000,000 bytes.
+
+The payload writer must validate its provider, header and memory limit before
+copying the DEK. Every subsequent allocation, including the private input
+snapshot, belongs inside the same cleanup boundary as key derivation.

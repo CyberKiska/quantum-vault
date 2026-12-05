@@ -91,6 +91,24 @@ async function encrypt(overrides = {}) {
   });
 }
 
+test('invalid creation inputs avoid a DEK copy and allocation failures wipe an owned copy', async t => {
+  const dek = fromHex(kat.inputs.dek), plaintext = fromHex(kat.inputs.plaintextHex);
+  const original = Uint8Array.from;
+  let copy;
+  t.mock.method(Uint8Array, 'from', function (value, ...rest) {
+    if (value === plaintext) throw new Error('input allocation failed');
+    const bytes = Reflect.apply(original, this, [value, ...rest]);
+    if (value === dek) copy = bytes;
+    return bytes;
+  });
+  await assert.rejects(encrypt({ dek, plaintext, operations: {} }));
+  await assert.rejects(encrypt({ dek, plaintext, archiveId: '?' }));
+  assert.equal(copy, undefined);
+  await assert.rejects(encrypt({ dek, plaintext }), /input allocation failed/u);
+  assert.deepEqual(copy, new Uint8Array(32));
+  assert.equal(toHex(dek), kat.inputs.dek);
+});
+
 test('payload encryption reproduces exact KMAC, nonce, GCM, frame, and SHA3-512 KAT output', async () => {
   const result = await encrypt();
   assert.equal(toHex(result.frameBytes), kat.expected.payloadFrameHex);

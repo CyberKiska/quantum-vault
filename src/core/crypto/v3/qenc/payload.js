@@ -626,7 +626,6 @@ export async function encryptExploratoryV3Payload({
   checkCancelled(signal);
   requireBytes(dek, 32);
   requireBytes(plaintext);
-  const dekSnapshot = Uint8Array.from(dek);
   const operations = normalizeOperations(candidateOperations);
   const header = buildHeader({
     archiveId,
@@ -635,10 +634,11 @@ export async function encryptExploratoryV3Payload({
     representationRootRef,
   });
   assertInMemoryFrameFits(header);
-  const plaintextSnapshot = Uint8Array.from(plaintext);
-  let keys;
+  let dekSnapshot, plaintextSnapshot, keys;
   const records = [];
   try {
+    dekSnapshot = Uint8Array.from(dek);
+    plaintextSnapshot = Uint8Array.from(plaintext);
     keys = await derivePayloadKeys({ dek: dekSnapshot, header, operations, signal });
     for (let index = 0; index < header.chunkCount; index += 1) {
       checkCancelled(signal);
