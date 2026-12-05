@@ -42,7 +42,9 @@ async function describeCandidate(rustRoot, reviewPacketPath) {
   if (inputs.reviewPhaseVerification.phaseRecord.phase !== 'm1-exploratory' || recomputed.finalReport.result !== 'blocked') {
     throw new Error('intake requires a blocked exploratory candidate');
   }
-  const protectedTree = await captureV3ExploratoryIntakeTree(jsRoot, commits.quantumVault.gitTree, liveBundle.manifest.files);
+  const protectedTree = await captureV3ExploratoryIntakeTree(
+    jsRoot, commits.quantumVault.gitTree, liveBundle.manifest.files, inputs.reviewDispositionsFile,
+  );
   if (JSON.stringify(await captureCommitPair(jsRoot, rustRoot)) !== JSON.stringify(commits)) {
     throw new Error('candidate Git revisions changed during capture');
   }

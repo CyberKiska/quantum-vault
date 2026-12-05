@@ -141,6 +141,15 @@ function source() {
 test('candidate intake anchors local review sources to the clean candidate commit', async (t) => {
   const root = await gitFixtureRoot();
   t.after(() => rm(root, { recursive: true, force: true }));
+  const dispositionPath = 'docs/schema/v3/registry/review-dispositions.json';
+  const committedBytes = Buffer.from('{"synthetic":true}\n');
+  await writeFile(join(root, dispositionPath), committedBytes);
+  await git(root, 'add', dispositionPath);
+  await git(root, 'commit', '--quiet', '-m', 'Add a synthetic disposition fixture');
+  const dispositionFile = (bytes) => ({
+    byteLength: bytes.length, path: dispositionPath, sha3_512: createHash('sha3-512').update(bytes).digest('hex'),
+  });
+  const pinnedDisposition = dispositionFile(committedBytes);
   const head = (await git(root, 'rev-parse', 'HEAD')).stdout.trim();
   const { gitCommit, gitTree } = await captureV3CandidateGitRevision(root, head);
   assert.equal(gitCommit, head);
@@ -148,13 +157,20 @@ test('candidate intake anchors local review sources to the clean candidate commi
   const publicFile = {
     byteLength: bytes.length, path: 'unprotected.txt', sha3_512: createHash('sha3-512').update(bytes).digest('hex'),
   };
-  const tree = await captureV3ExploratoryIntakeTree(root, gitTree, [publicFile]);
+  const tree = await captureV3ExploratoryIntakeTree(root, gitTree, [publicFile], pinnedDisposition);
   assert.equal(tree.format, 'quantum-vault-v3-exploratory-protected-tree/v1');
-  await assert.rejects(captureV3ExploratoryIntakeTree(root, gitTree, [{ ...publicFile, sha3_512: '0'.repeat(128) }]),
-    /public review packet files differ/);
+  await assert.rejects(captureV3ExploratoryIntakeTree(root, gitTree, [{ ...publicFile, sha3_512: '0'.repeat(128) }], pinnedDisposition),
+    /public review inputs differ/);
+  await git(root, 'update-index', '--assume-unchanged', dispositionPath);
+  await writeFile(join(root, dispositionPath), '{"synthetic":true}  ');
+  await captureV3CandidateGitRevision(root, head);
+  const observedDisposition = dispositionFile(await readFile(join(root, dispositionPath)));
+  await writeFile(join(root, dispositionPath), committedBytes);
+  await assert.rejects(captureV3ExploratoryIntakeTree(root, gitTree, [publicFile], observedDisposition),
+    /public review inputs differ/);
   await writeFile(join(root, 'src/core.js'), 'changed protected bytes');
   await assert.rejects(captureV3CandidateGitRevision(root, head), /pending changes/);
-  await assert.rejects(captureV3ExploratoryIntakeTree(root, gitTree, [publicFile]), /protected files differ/);
+  await assert.rejects(captureV3ExploratoryIntakeTree(root, gitTree, [publicFile], pinnedDisposition), /protected files differ/);
 });
 
 test('intake manifest pin covers exact bounded bytes and rejects linked input', async (t) => {

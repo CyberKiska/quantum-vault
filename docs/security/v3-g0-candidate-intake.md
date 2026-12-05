@@ -6,8 +6,10 @@ blocker codes reported by the packet-backed G0 diagnostic. Its SHA3-512 covers
 the exact RFC 8785 JSON bytes. Each checkout must have a clean Git status and
 descend from its specified V3 base. The packet's review revision must match a
 fresh collection from the owner's local handoff and the JS checkout. The
-verifier compares the public packet files and protected files with Git blobs
-at the pinned JS tree. Collection requires the pinned Node and OpenSSL runtime.
+verifier compares the public packet files, protected files, and the exact
+review-disposition bytes used by the diagnostic with Git blobs at the pinned
+JS tree. The disposition registry stays outside the packet. Collection requires
+the pinned Node and OpenSSL runtime.
 
 Intake leaves the phase, authorities, findings, approvals and production
 controls untouched. The packet-backed diagnostic takes no approval credentials

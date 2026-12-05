@@ -199,7 +199,7 @@ export async function captureV3CandidateGitRevision(rootDir, requiredBase) {
   return revision;
 }
 
-export async function captureV3ExploratoryIntakeTree(rootDir, gitTree, reviewFiles) {
+export async function captureV3ExploratoryIntakeTree(rootDir, gitTree, reviewFiles, reviewDispositionsFile) {
   const paths = V3_GROUNDWORK_PROTECTED_PATHS;
   const live = await buildV3ReviewProtectedTree({ rootDir, paths }, 'm1-exploratory');
   const pinned = await buildPinnedGitManifest(rootDir, gitTree, paths);
@@ -208,10 +208,14 @@ export async function captureV3ExploratoryIntakeTree(rootDir, gitTree, reviewFil
   // The live collector supplies the closed inventory, including the private
   // handoff. Anchor all public packet bytes in the selected Git commit too.
   const publicFiles = reviewFiles.filter(({ path }) => !path.startsWith('docs/internal/'));
+  // G0 reads the dispositions outside the packet. Bind the exact observation
+  // used by the diagnostic even if the live file has since been restored.
+  publicFiles.push(reviewDispositionsFile);
+  publicFiles.sort((left, right) => compareText(left.path, right.path));
   const bundled = await buildPinnedGitManifest(rootDir, gitTree, publicFiles.map(({ path }) => path));
   const publicGitFiles = bundled.files.map(({ byteLength, path, sha3_512 }) => ({ byteLength, path, sha3_512 }));
   assert(isDeepStrictEqual(publicGitFiles, publicFiles),
-    'public review packet files differ from the pinned Git tree');
+    'public review inputs differ from the pinned Git tree');
   return live;
 }
 

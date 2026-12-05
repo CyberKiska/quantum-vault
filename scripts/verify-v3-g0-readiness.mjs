@@ -79,6 +79,7 @@ import {
   v3G0ReadinessContentReference,
 } from './lib/v3-g0-readiness-core.mjs';
 
+const REVIEW_DISPOSITIONS_PATH = 'docs/schema/v3/registry/review-dispositions.json';
 const ACCEPTED_ADR_STATUSES = new Set(['accepted', 'frozen']);
 const EXPECTED_G0_ADRS = Array.from({ length: 16 }, (_, index) => String(index).padStart(3, '0'));
 const EXPECTED_G0_FINDINGS = ['F-M0-001', 'F-M0-002', 'F-M0-003', 'F-M0-004', 'F-M0-005'];
@@ -1791,19 +1792,12 @@ async function loadV3G0ReadinessInputs(options = {}) {
     resolvedRoot,
     verifiedPacket: normalizedOptions.hasPacket,
   });
-  const reviewDispositions = parseJsonBytesStrict(
-    await readBoundedV3ReviewFile(
-      resolve(resolvedRoot, 'docs/schema/v3/registry/review-dispositions.json'),
-      16 * 1024 * 1024,
-      'docs/schema/v3/registry/review-dispositions.json',
-      { rootDir: resolvedRoot },
-    ),
-    {
-      source: 'docs/schema/v3/registry/review-dispositions.json',
-      maxBytes: 16 * 1024 * 1024,
-      maxDepth: 256,
-    },
+  const dispositionBytes = await readBoundedV3ReviewFile(
+    resolve(resolvedRoot, REVIEW_DISPOSITIONS_PATH), 16 * 1024 * 1024, REVIEW_DISPOSITIONS_PATH, { rootDir: resolvedRoot },
   );
+  const reviewDispositions = parseJsonBytesStrict(dispositionBytes, {
+    source: REVIEW_DISPOSITIONS_PATH, maxBytes: 16 * 1024 * 1024, maxDepth: 256,
+  });
   let approvalVerification = {
     authorityInputSha3_512: null,
     envelopeInputPaths: [],
@@ -1901,6 +1895,11 @@ async function loadV3G0ReadinessInputs(options = {}) {
     releaseEvidenceVerifierVerification,
     reviewInputVerification,
     reviewDispositions,
+    reviewDispositionsFile: {
+      byteLength: dispositionBytes.byteLength,
+      path: REVIEW_DISPOSITIONS_PATH,
+      sha3_512: digestHex(dispositionBytes),
+    },
     reviewFindings: readRegistry('review-findings.json'),
     reviewInvariants: readRegistry('review-invariants.json'),
     reviewPhaseVerification,
@@ -1935,18 +1934,10 @@ async function assertV3G0LoadedEvidenceStable(inputs, normalizedOptions) {
   assert(Buffer.from(canonicalizeJsonToBytes(finalReviewPhaseVerification))
     .equals(Buffer.from(canonicalizeJsonToBytes(inputs.reviewPhaseVerification))), 'review-phase control changed before readiness result');
   const finalDispositionBytes = await readBoundedV3ReviewFile(
-    resolve(resolvedRoot, 'docs/schema/v3/registry/review-dispositions.json'),
-    16 * 1024 * 1024,
-    'docs/schema/v3/registry/review-dispositions.json',
-    { rootDir: resolvedRoot },
+    resolve(resolvedRoot, REVIEW_DISPOSITIONS_PATH), 16 * 1024 * 1024, REVIEW_DISPOSITIONS_PATH, { rootDir: resolvedRoot },
   );
-  const finalDispositionRecord = parseJsonBytesStrict(finalDispositionBytes, {
-    source: 'docs/schema/v3/registry/review-dispositions.json',
-    maxBytes: 16 * 1024 * 1024,
-    maxDepth: 256,
-  });
-  assert(Buffer.from(canonicalizeJsonToBytes(finalDispositionRecord))
-    .equals(Buffer.from(canonicalizeJsonToBytes(inputs.reviewDispositions))), 'review-disposition control changed before readiness result');
+  assert(digestHex(finalDispositionBytes) === inputs.reviewDispositionsFile.sha3_512,
+    'review-disposition control changed before readiness result');
 }
 
 /**
