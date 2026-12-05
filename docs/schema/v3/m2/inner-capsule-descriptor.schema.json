@@ -31,7 +31,7 @@
       "pattern": "^(?:[0-9a-f]{2})+$"
     },
     "packageSnapshotRef": { "$ref": "#/$defs/packageSnapshotRef" },
-    "profileId": { "const": "QV-INNER-CAPSULE-v1" },
+    "profileId": { "enum": ["QV-INNER-CAPSULE-v1", "QV-PERSONAL-RESHARED-CAPSULE-v1"] },
     "recoveryRouteRef": { "$ref": "#/$defs/recoveryRouteRef" },
     "schema": { "const": "quantum-vault-inner-capsule-descriptor/v3" },
     "shareProfileId": { "const": "QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1" },

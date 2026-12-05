@@ -464,7 +464,7 @@
     "profileId": "QV-INNER-CAPSULE-v1",
     "descriptorSchemaPath": "docs/schema/v3/m2/inner-capsule-descriptor.schema.json",
     "descriptorSchema": "quantum-vault-inner-capsule-descriptor/v3",
-    "descriptorSchemaSha3_512": "9c362cf6be2d5aaa7ca88d9f6bb1b282429a9003647a1f4eeb750725e6d057fbc997d89e5f6b7ffde97a1680f785092548abb939b9c5d449a3df723fc172c5b3",
+    "descriptorSchemaSha3_512": "270fd41d22e0ab87e3eadfdbb02dd020a894c8843c789882c2366e99f2b464b13311ec28afa9aa492b7dfe0bd18011c69c00e0bc70da8df46cd9254ee17b1daa",
     "header": {
       "fixedBytes": 32,
       "fields": [
@@ -583,7 +583,7 @@
         "subchecks": [
           { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "after standalone QVEN parsing has already rejected duplicate route slots, require exactly one threshold-recovery slot whose recoveryRouteRef equals descriptor.recoveryRouteRef" },
           { "suborder": 2, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require recoveryRoute.thresholdSlotSuiteId = the unique threshold-recovery slot.slotSuiteId" },
-          { "suborder": 3, "kind": "authenticated-semantic-equality", "failureResult": "policy-ineligible", "rule": "only for the independently pinnable Deep Archive state profile, require a QVCT carrier and exactly one slot in the complete envelope" }
+          { "suborder": 3, "kind": "authenticated-semantic-equality", "failureResult": "policy-ineligible", "rule": "require a QVCT carrier and a sole threshold slot for independently pinnable Deep Archive and personal threshold states; also require equal thresholds for the personal threshold state; for the multi-entry state require a sole threshold slot, equal thresholds and the carrier selected by its disclosure floor; the personal reshared descriptor additionally requires personal holders, a personal threshold state and 2-of-3, 2-of-4 or 3-of-4 geometry" }
         ]
       },
       {
@@ -602,7 +602,7 @@
         "subchecks": [
           { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "for the personal branch require cohort.participantSetRef=null and cohort.ceremonyResultRef=null" },
           { "suborder": 2, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "for the personal branch require leaf.holderKind=personal and leaf.participantSetRef leaf.participantId leaf.participantAuthenticationKeyRef all null" },
-          { "suborder": 3, "kind": "profile-eligibility", "failureResult": "context-mismatch", "rule": "for the personal branch require cohort.shareEpoch=0; later state-rebind and refresh epochs are not admitted by this M2 profile" },
+          { "suborder": 3, "kind": "profile-eligibility", "failureResult": "context-mismatch", "rule": "for personal QV-INNER-CAPSULE-v1 require cohort.shareEpoch=0; QV-PERSONAL-RESHARED-CAPSULE-v1 requires epoch 1 and the personal transparent threshold state with personal holders, equal thresholds and 2-of-3, 2-of-4 or 3-of-4 geometry" },
           { "suborder": 4, "kind": "carrier-conditional-authenticated-equality", "failureResult": "context-mismatch", "rule": "for QVCS only require the already authenticated QVSP participantBindingKind=0 and participantSetReferenceDigest and participantId all zero; QVCT has no QVSP and this subcheck is skipped without synthesizing zero bytes" }
         ]
       },

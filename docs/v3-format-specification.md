@@ -1856,7 +1856,7 @@ The inner capsule joins the descriptor, one share, the closure and one fragment.
 - `profileId`: `QV-INNER-CAPSULE-v1`
 - `descriptorSchemaPath`: `docs/schema/v3/m2/inner-capsule-descriptor.schema.json`
 - `descriptorSchema`: `quantum-vault-inner-capsule-descriptor/v3`
-- `descriptorSchemaSha3_512`: `9c362cf6be2d5aaa7ca88d9f6bb1b282429a9003647a1f4eeb750725e6d057fbc997d89e5f6b7ffde97a1680f785092548abb939b9c5d449a3df723fc172c5b3`
+- `descriptorSchemaSha3_512`: `270fd41d22e0ab87e3eadfdbb02dd020a894c8843c789882c2366e99f2b464b13311ec28afa9aa492b7dfe0bd18011c69c00e0bc70da8df46cd9254ee17b1daa`
 - `header`
   - `fixedBytes`: 32
   - `fields`
@@ -2003,7 +2003,7 @@ The inner capsule joins the descriptor, one share, the closure and one fragment.
       | --- | --- | --- | --- |
       | 1 | `authenticated-semantic-equality` | `context-mismatch` | `after standalone QVEN parsing has already rejected duplicate route slots, require exactly one threshold-recovery slot whose recoveryRouteRef equals descriptor.recoveryRouteRef` |
       | 2 | `authenticated-semantic-equality` | `context-mismatch` | `require recoveryRoute.thresholdSlotSuiteId = the unique threshold-recovery slot.slotSuiteId` |
-      | 3 | `authenticated-semantic-equality` | `policy-ineligible` | `only for the independently pinnable Deep Archive state profile, require a QVCT carrier and exactly one slot in the complete envelope` |
+      | 3 | `authenticated-semantic-equality` | `policy-ineligible` | `require a QVCT carrier and a sole threshold slot for independently pinnable Deep Archive and personal threshold states; also require equal thresholds for the personal threshold state; for the multi-entry state require a sole threshold slot, equal thresholds and the carrier selected by its disclosure floor; the personal reshared descriptor additionally requires personal holders, a personal threshold state and 2-of-3, 2-of-4 or 3-of-4 geometry` |
 
   - [12]
     - `order`: 13
@@ -2026,7 +2026,7 @@ The inner capsule joins the descriptor, one share, the closure and one fragment.
       | --- | --- | --- | --- |
       | 1 | `authenticated-semantic-equality` | `context-mismatch` | `for the personal branch require cohort.participantSetRef=null and cohort.ceremonyResultRef=null` |
       | 2 | `authenticated-semantic-equality` | `context-mismatch` | `for the personal branch require leaf.holderKind=personal and leaf.participantSetRef leaf.participantId leaf.participantAuthenticationKeyRef all null` |
-      | 3 | `profile-eligibility` | `context-mismatch` | `for the personal branch require cohort.shareEpoch=0; later state-rebind and refresh epochs are not admitted by this M2 profile` |
+      | 3 | `profile-eligibility` | `context-mismatch` | `for personal QV-INNER-CAPSULE-v1 require cohort.shareEpoch=0; QV-PERSONAL-RESHARED-CAPSULE-v1 requires epoch 1 and the personal transparent threshold state with personal holders, equal thresholds and 2-of-3, 2-of-4 or 3-of-4 geometry` |
       | 4 | `carrier-conditional-authenticated-equality` | `context-mismatch` | `for QVCS only require the already authenticated QVSP participantBindingKind=0 and participantSetReferenceDigest and participantId all zero; QVCT has no QVSP and this subcheck is skipped without synthesizing zero bytes` |
 
   - [14]
@@ -2149,7 +2149,10 @@ The descriptor schema (JSON Schema, committed in the repository):
       "$ref": "#/$defs/packageSnapshotRef"
     },
     "profileId": {
-      "const": "QV-INNER-CAPSULE-v1"
+      "enum": [
+        "QV-INNER-CAPSULE-v1",
+        "QV-PERSONAL-RESHARED-CAPSULE-v1"
+      ]
     },
     "recoveryRouteRef": {
       "$ref": "#/$defs/recoveryRouteRef"
@@ -3615,6 +3618,11 @@ Under the stress-test scenario, a slot rewrap retains the old DEK and payload by
 The committed vectors make the statements above executable. An independent reader should be built against them in this order: the typed digest frames (21 vectors, parsed and closed by the checker), the mathematics vectors (every Shamir and Reed-Solomon subset), the structural readers for each carrier, the sealed-carrier context vectors, the inner-capsule joins, the recovery pipeline and the sealed recovery corpus, and finally a kit-level restore with the key backup. A reader is conforming only to the extent that its bytes and its rejection classes equal the vectors'; passing them is evidence about the reader, not proof of the construction.
 
 <!-- qv-block id=vector-index -->
+- `personalReshareCorpus`
+  - `format`: `quantum-vault-v31-personal-reshare-corpus/v1`
+  - `path`: `docs/schema/corpus/v3/m2/personal-reshare/index.json`
+  - `sha3_512`: `8d584fa5d6a02e31359050df5b27c2426d63622a779bec84a4c811605af6bbb5a7effd6ff5504222f8fa05dc740d25f40270fc73875761be916db3a39e112168`
+  - `status`: `exploratory-disabled`
 - `multiEntryCorpus`
   - `format`: `quantum-vault-v31-multi-entry-corpus/v1`
   - `path`: `docs/schema/corpus/v3/m2/multi-entry/index.json`

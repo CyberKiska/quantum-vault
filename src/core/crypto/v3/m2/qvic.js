@@ -258,7 +258,7 @@ function parseDescriptor(bytes) {
   const descriptor = decoded.value;
   if (descriptor.schema !== 'quantum-vault-inner-capsule-descriptor/v3'
     || descriptor.version !== 3
-    || descriptor.profileId !== 'QV-INNER-CAPSULE-v1'
+    || !['QV-INNER-CAPSULE-v1', 'QV-PERSONAL-RESHARED-CAPSULE-v1'].includes(descriptor.profileId)
     || descriptor.shareProfileId !== V3_QVSH_PROFILE_ID
     || descriptor.fragmentProfileId !== V3_QVFR_PROFILE_ID
     || !Number.isSafeInteger(descriptor.capsuleIndex)
@@ -910,9 +910,14 @@ async function verifyParsedQvic({
   ));
   checked(12, 1, matchingSlots.length === 1);
   checked(12, 2, route.thresholdSlotSuiteId === matchingSlots[0].slotSuiteId);
-  if (V3_PINNED_TRANSPARENT_PROFILES.includes(state.archiveStateProfileId)) {
+  const reshared = descriptor.profileId === 'QV-PERSONAL-RESHARED-CAPSULE-v1';
+  if (V3_PINNED_TRANSPARENT_PROFILES.includes(state.archiveStateProfileId) || reshared) {
     checked(12, 3, carrierKind === 'qvct' && envelope.manifest.slots.length === 1
-      && (state.archiveStateProfileId !== V3_PERSONAL_THRESHOLD_PROFILE_ID || cohort.shareThreshold === cohort.fragmentRecoveryCount), V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+      && (state.archiveStateProfileId !== V3_PERSONAL_THRESHOLD_PROFILE_ID || cohort.shareThreshold === cohort.fragmentRecoveryCount)
+      && (!reshared || (state.archiveStateProfileId === V3_PERSONAL_THRESHOLD_PROFILE_ID
+        && cohort.participantSetRef === null && cohort.ceremonyResultRef === null
+        && [3, 4].includes(cohort.shareCount) && cohort.shareThreshold >= 2 && cohort.shareThreshold < cohort.shareCount)),
+    V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
   }
   if (state.archiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID) {
     const transparent = state.minimumDisclosureProfileId === V3_DISCLOSURE_PROFILE_IDS.transparentAudit;
@@ -942,7 +947,7 @@ async function verifyParsedQvic({
       && descriptor.merkleLeaf.participantSetRef === null
       && descriptor.merkleLeaf.participantId === null
       && descriptor.merkleLeaf.participantAuthenticationKeyRef === null);
-    checked(14, 3, cohort.shareEpoch === 0);
+    checked(14, 3, cohort.shareEpoch === (reshared ? 1 : 0));
     if (carrierKind === 'qvcs') {
       checked(14, 4, participantBinding?.participantBindingKind === 0
         && participantBinding.participantSetReferenceDigest.every((byte) => byte === 0)

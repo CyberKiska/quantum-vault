@@ -58,8 +58,8 @@ test('every block is defined once, renders non-empty and renders identically twi
 test('a specification assembled from the sources verifies and every committed vector digest matches its file', async () => {
   const result = await verifyV3FormatSpecification({ specificationText: await assembled() });
   assert.equal(result.blocks, 41);
-  assert.equal(result.vectors, 22);
-  assert.equal(await verifyV3RecordedVectorDigests(), 22);
+  assert.equal(result.vectors, 23);
+  assert.equal(await verifyV3RecordedVectorDigests(), 23);
 });
 
 test('the derived blocks state facts the committed vectors and validators prove', async () => {

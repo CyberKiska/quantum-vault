@@ -27,7 +27,8 @@ import { assertExploratoryV3PrivateEntryMetadata } from '../src/core/crypto/v3/m
 import { fingerprintExploratoryV3PublicKeyReference } from '../src/core/cli/lib/v3-key-fingerprint.js';
 import { captureV3KitCreationSource, captureV3KitCreationSources } from '../src/core/cli/lib/v3-node-creator-source.js';
 import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/v3/archive-objects/archive-state.js';
-import { personalThresholdGeometry } from '../src/core/crypto/v3/create-archive.js';
+import { publishPersonalReshare, verifyPersonalReshareReceipt, readPersonalReshareSigningKey } from '../src/core/cli/lib/v3-node-kit-reshare.js';
+import { personalThresholdGeometry, reshareGeometry } from '../src/core/crypto/v3/create-archive.js';
 import { planV3PrivateDirectory, createV3DirectoryPublication, inspectV3DirectoryOrphan, V3_TREE_NAMESPACE } from '../src/core/cli/lib/v3-node-directory-publication.js';
 import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../src/core/crypto/v3/recipient-keys/external-backup.js';
 import { decodeExploratoryV3RecipientPublicKeySpki, V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES } from '../src/core/crypto/v3/recipient-keys/public-key-wrapper.js';
@@ -45,6 +46,8 @@ const FIELDS = {
   'create-threshold': ['acknowledgeIndependentRetention', 'capsuleDirectories', 'pinOutputs', 'source', 'threshold'],
   'create-transparent': ['acknowledgeIndependentRetention', 'capsuleDirectory', 'pinOutputs', 'source'],
   inspect: ['artifacts'],
+  reshare: ['acknowledgeIndependentRetention', 'capsuleDirectories', 'capsules', 'intent', 'ownerPublicKey', 'pinOutputs', 'receiptOutput', 'threshold'],
+  'check-reshare': ['intent', 'ownerPublicKey', 'receipt', 'successorIntent'],
   'provision-key': ['keyBackupOutput'],
   restore: ['capsules', 'intent', 'keyBackup', 'keyRef', 'output'],
   rotate: ['capsule', 'intent', 'keyBackup', 'keyRef', 'newPublicKey', 'output'],
@@ -57,7 +60,7 @@ const stage = async (error, detail, work) => {
   try { return await work(); } catch { throw Object.assign(new Error(error), { reader: { error, ...detail } }); }
 };
 const custodyModes = { 'owner-key': 'create', 'distinct-custodian': 'create-custodian', transparent: 'create-transparent' };
-const verbs = ['provision-key', 'create', 'inspect', 'verify', 'restore', 'rotate', 'clean-orphan'];
+const verbs = ['provision-key', 'create', 'inspect', 'verify', 'restore', 'rotate', 'reshare', 'check-reshare', 'clean-orphan'];
 function invocation(args) {
   const [verb, option, mode, config] = args;
   if ((args.length === 1 && verb === '--help')
@@ -91,7 +94,7 @@ async function run() {
   const { command, configPath, profile } = await stage('invalid-configuration', {}, () => invocation(process.argv.slice(2)));
   if (command === 'help') {
     console.log(JSON.stringify({ ...DISABLED, commands: [...verbs, 'version', 'probe'], usage: [
-      'qv provision-key|inspect|verify|restore|rotate|clean-orphan /absolute/config.json',
+      'qv provision-key|inspect|verify|restore|rotate|reshare|check-reshare|clean-orphan /absolute/config.json',
       'qv create [--custody owner-key|distinct-custodian|transparent] /absolute/config.json',
       `qv create --profile ${V3_PERSONAL_THRESHOLD_PROFILE_ID} /absolute/config.json`,
       `qv create --profile ${V3_PERSONAL_MULTI_ENTRY_PROFILE_ID} [--custody MODE] /absolute/config.json`,
@@ -156,6 +159,11 @@ async function run() {
       const isPath = (value) => typeof value === 'string' && path.isAbsolute(value) && path.normalize(value) === value
         && !value.includes('\0');
       const paths = (value) => Array.isArray(value) && value.every(isPath);
+      if (command === 'reshare') {
+        if (!Array.isArray(value.capsules) || value.capsules.length < 2 || value.capsules.length > 4
+          || !Array.isArray(value.pinOutputs) || value.pinOutputs.length !== 2) throw new Error();
+        reshareGeometry(value.threshold, value.capsuleDirectories?.length);
+      }
       if (command === 'create-threshold') {
         personalThresholdGeometry({ profileId: profile, threshold: value.threshold, capsules: value.capsuleDirectories?.length });
       }
@@ -168,7 +176,7 @@ async function run() {
           }
         } else if (key === 'acknowledgeIndependentRetention') {
           if (value[key] !== true) throw new Error();
-        } else if (command === 'create-threshold' && key === 'threshold') {
+        } else if (['reshare', 'create-threshold'].includes(command) && key === 'threshold') {
           continue;
         } else if (key === 'namespace') {
           if (typeof value[key] !== 'string' || !(V3_FILE_NAMESPACE.test(value[key]) || V3_TREE_NAMESPACE.test(value[key]))) throw new Error();
@@ -185,18 +193,18 @@ async function run() {
       }
       return value;
     });
-    const transparent = command === 'create-transparent' || command === 'create-threshold'
+    const transparent = ['reshare', 'check-reshare'].includes(command) || command === 'create-transparent' || command === 'create-threshold'
       || (['restore', 'verify'].includes(command)
         && Array.isArray(config.keyBackup) && config.keyBackup.length === 0);
     if (environment === 'unqualified' && config.acknowledgeUnqualifiedEnvironment !== true) refuseBuild();
     const recovery = command === 'restore' || command === 'verify';
-    const recoveryPin = (recovery || command === 'rotate') ? await stage('input-unusable', { input: 'intent' }, () =>
+    const recoveryPin = (recovery || ['rotate', 'reshare', 'check-reshare'].includes(command)) ? await stage('input-unusable', { input: 'intent' }, () =>
       importExploratoryV3RecoveryIntent(readExploratoryV3File({ adapter, filePath: config.intent, maximum: 4096 }), { signal })) : null;
     const pinnedProfile = recoveryPin?.expectedArchiveStateProfileId !== undefined;
     if (pinnedProfile && (command === 'rotate' || (V3_PINNED_TRANSPARENT_PROFILES.includes(recoveryPin.expectedArchiveStateProfileId) && !transparent))) {
       throw new Error('unsupported command or custody for pinned profile');
     }
-    const provider = ['inspect', 'clean-orphan'].includes(command) ? null : await stage('unsupported-environment', { component: 'runtime' },
+    const provider = ['inspect', 'check-reshare', 'clean-orphan'].includes(command) ? null : await stage('unsupported-environment', { component: 'runtime' },
       () => createExploratoryV3NodeRecoveryProvider({ profile: transparent ? 'transparent' : 'sealed', signal }));
     const readInput = (filePath, name, maximum, parse = (bytes) => bytes) => stage('input-unusable', { input: name },
       () => parse(readExploratoryV3File({ adapter, filePath, maximum })));
@@ -218,7 +226,22 @@ async function run() {
     let result, ok = true;
     const privateMetadata = Object.hasOwn(config, 'logicalName')
       ? { logicalName: config.logicalName, mediaType: config.mediaType } : undefined;
-    if (command === 'inspect') {
+    if (command === 'reshare' || command === 'check-reshare') {
+      if (recoveryPin.expectedArchiveStateProfileId !== V3_PERSONAL_THRESHOLD_PROFILE_ID) throw new Error('unsupported predecessor');
+      const ownerPublicKey = await input('ownerPublicKey', 4096);
+      if (command === 'check-reshare') {
+        const successorIntent = await input('successorIntent', 4096, importExploratoryV3RecoveryIntent);
+        const receiptBytes = await input('receipt', 16_384);
+        result = { ...DISABLED, environment, continuityVerified: verifyPersonalReshareReceipt({ receiptBytes,
+          ownerPublicKey, predecessorIntent: recoveryPin, successorIntent }) };
+      } else {
+        const preservedReader = await checkExploratoryV3PreservedReader(root, { profile: 'transparent' });
+        const privateKey = await stage('secret-input-invalid', {}, () => readPersonalReshareSigningKey({ adapter, signal }));
+        result = { ...DISABLED, environment, ...await publishPersonalReshare({ adapter, provider, preservedReader, config,
+          recoveryIntent: recoveryPin, ownerPublicKey, privateKey, signal }) };
+        ok = result.reshared === true;
+      }
+    } else if (command === 'inspect') {
       // Outer grammar only, by the operator's own positions: no key, no opening.
       result = { ...DISABLED, environment, artifacts: config.artifacts.map((filePath) => {
         try {

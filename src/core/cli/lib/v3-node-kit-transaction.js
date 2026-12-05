@@ -54,7 +54,7 @@ export function selectExploratoryV3SelfCheckSubsets(count, size) {
 const metadataChoice = (privateMetadata) => (privateMetadata === undefined ? 'minimal-default' : 'operator-chosen');
 
 // Retention directories are explicit, absolute, normalized, separate, and distinct on disk.
-function captureRetentionDirectories({ adapter, directories }) {
+export function captureRetentionDirectories({ adapter, directories }) {
   if (directories.some((p) => !path.isAbsolute(p) || path.normalize(p) !== p)
     || new Set(directories).size !== directories.length) throw new Error('separate explicit retention directories required');
   const parents = new Map(directories.map((directoryPath) => [directoryPath,
@@ -66,7 +66,7 @@ function captureRetentionDirectories({ adapter, directories }) {
 }
 
 // Per-output commitment: a later failure cannot retract an earlier file.
-function createKitPublisher({ adapter, parents, outputs, signal, testOnlyFault }) {
+export function createKitPublisher({ adapter, parents, outputs, signal, testOnlyFault }) {
   return (kind, outputPath, bytes, details = {}) => {
     check(signal);
     testOnlyFault(`before-${kind}`);
@@ -85,7 +85,7 @@ function createKitPublisher({ adapter, parents, outputs, signal, testOnlyFault }
   };
 }
 
-function publishPins({ publish, adapter, pins, intentBytes, signal }) {
+export function publishPins({ publish, adapter, pins, intentBytes, signal }) {
   for (const pin of pins) {
     publish('cohort-pin', pin, intentBytes);
     const readback = readExploratoryV3File({ adapter, filePath: pin, maximum: 4096 });

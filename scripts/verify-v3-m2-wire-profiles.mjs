@@ -9,7 +9,7 @@ import { buildV3M2SealedCarrierContextKats } from './generate-v3-m2-sealed-conte
 import { readJsonStrict } from './lib/strict-json.mjs';
 
 const PROFILE_SHA3_512 =
-  '79bf7e3ccea1ad7e2d3a06e8da35c9c4a6974bca6673cf06dded190fc5f7bc7d49d9ac6b174e310d11f2756b3c75e6d714c6f428bf86d5f8f4d5eab63022c2a4';
+  '22cda4ad0cae66cafa52b631a322795999ebde5b4bdff8d95fe0b3ce1ec71e5b8d4b219ba3aacf2ec1f7fde38215651307fee5fc355c1e5269df86a367bb083a';
 const QVCL_RECORD_READERS_SHA3_512 =
   'b4d75b5936e503c3262f441ab5838e137e0ad37fc8142f28eb0a1171028cf7ab810b1172660ba3f3916fd3ba19338abda9bb5e47e059e5add4da4e46b42b0947';
 const QVCL_TRAVERSAL_SHA3_512 =
@@ -18,7 +18,7 @@ const REPRESENTATION_PATH_PROFILE_SHA3_512 = 'b5d847a54c35c860e08007836234c7cefb
 const QVFR_STANDALONE_VALIDATION_SHA3_512 = 'ec24db961327159be4662b02a2c3a91497e106bac926630e641683b2de4daeb62bfab55e286a6b14e07fa078d2d17a127c8b7333231973c2c0ae576ebac08dce';
 const QVIC_STAGE9_FAILURE_PRECEDENCE_SHA3_512 = 'f4bec02fb7b8f3814050466d334b87582e16d8be9fb0707d6833493366f867d88ace504d1c81fc243c017b07323f54f6e5c72765bbb0b3c48998526cad3f4b0e';
 const QVIC_STAGE9_JOIN_ORDER_SHA3_512 =
-  'df0b5bb647b3c23b146ad439a66892d62a5d02e9ce1e2c1d760450038b1017df916f385e8d885749af639e9ebe93c7f90d2dca03964279ce088055471535c003';
+  '4beac5401092ef536396877bdcd978e1c21006c72cd592eaa71aee84afea0cbf464ba415bcfd75d7870400b3b6aa75a9442d5f6e181b813b86479d22f064fd30';
 const RECOVERY_EXECUTION_SHA3_512 = 'a5d19a438c7d4c24484fc1019dd01c406b2b609b25bd0384cc56b7105b93803a69aa7a458756c477fb4b873c4a2e75396a90a8d9a46bcc46bf6467a17a63726d';
 const QVCS_KEY_TRIAL_SHA3_512 =
   '802b27ab0141948a77701e58b50f3356c0ee7fa941ab5aa72fb2b8993c8b09e7387a7d4ae98ab7241818b7a719da2038aa848844d3babee4a659a173d186d0c5';
@@ -733,7 +733,7 @@ function verifyClosureAndCapsule(profile, descriptorSchema, merkleLeafSchema, pr
   assert(capsule.descriptorSchemaPath === 'docs/schema/v3/m2/inner-capsule-descriptor.schema.json',
     'QVIC descriptor schema path mismatch');
   assert(descriptorSchema.properties.schema.const === capsule.descriptorSchema
-    && descriptorSchema.properties.profileId.const === capsule.profileId,
+    && sameJson(descriptorSchema.properties.profileId.enum, [capsule.profileId, 'QV-PERSONAL-RESHARED-CAPSULE-v1']),
   'QVIC descriptor profile mismatch');
   assert(/^[0-9a-f]{128}$/.test(capsule.descriptorSchemaSha3_512)
     && sha3_512(canonicalizeJsonToBytes(descriptorSchema)) === capsule.descriptorSchemaSha3_512,

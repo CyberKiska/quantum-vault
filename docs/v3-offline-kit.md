@@ -578,3 +578,11 @@ entry names, a private cleanup plan and partial plaintext in a
 `.qv-v3-tree-<uuid>` namespace under the chosen parent. The ordinary
 `clean-orphan` command accepts that namespace after the writer exits. It
 refuses unexpected nodes and keeps any committed destination.
+
+### Change the threshold of a personal transparent cohort
+
+Run `qv reshare /absolute/config.json` with an independently retained old intent and a pre-established personal owner ML-DSA-87 key. Supply the unencrypted PKCS#8 DER signing key through a private pipe on descriptor 3, with no newline. Keep the independent public key in exact DER SubjectPublicKeyInfo format. The operation accepts an epoch-zero `QV-PERSONAL-TRANSPARENT-THRESHOLD-v1` source, with two to four distinct input capsules meeting its current threshold and a reconstructed encrypted payload frame of at most 1,048,576 bytes. Pick a different geometry from 2-of-3, 2-of-4 and 3-of-4. The output epoch is one.
+
+The canonical JSON config has `capsules` (explicit input paths), `intent`, `ownerPublicKey`, `threshold`, `capsuleDirectories` (one existing private directory for each new share), `pinOutputs` (two new files in separate private directories), `receiptOutput` (a new file in another private directory), and `acknowledgeIndependentRetention: true`. Use absolute paths. Keep old copies available until you have checked the new set. The per-file commit report identifies files made visible if publication stops.
+
+Verify the signed handoff on the receiving machine with `qv check-reshare /absolute/config.json`. Provide the independently retained old `intent` and `ownerPublicKey`, the candidate `successorIntent` and the detached `receipt`. Verify the new capsules with that successor pin and retain independent copies. The new threshold, Shamir shares and cohort pin change. The same encrypted payload, recovery route and DEK remain in use. An old quorum still recovers the original data. Removing that confidentiality path requires re-encryption.

@@ -103,8 +103,6 @@ async function prepareArchive({ sourceBytes, provider, recipients, selfCheckReci
     finally { bytes.fill(0); }
   };
   const transient = [entry];
-  const capsules = [], selfCheckCapsules = [];
-  let shares = [], fragments = [], complete = false;
   try {
     check(signal);
     const archiveId = await hexRandom();
@@ -154,6 +152,50 @@ async function prepareArchive({ sourceBytes, provider, recipients, selfCheckReci
       publicDescriptionRef: null, representationManifestRef: representationRootRef,
       representationProfileId: 'QV-PRIVATE-REPRESENTATION-v1', schema: 'quantum-vault-archive-state/v3', version: 3 });
     const state = readExploratoryV3ArchiveState({ bytes: stateBytes, digestProvider, signal });
+    return await emitPersonalCohort({ archiveStateProfileId, archiveId, carrierOperations, digestProvider, distributionNonce,
+      envelope, envelopeBytes, geometry, payloadFrameBytes, recipients, recoverySecret, route, routeBytes, selfCheckRecipient,
+      state, stateBytes, transparent, shareEpoch: 0, signal });
+  } finally {
+    for (const bytes of transient) bytes.fill(0);
+  }
+}
+
+export const V3_RESHARED_CAPSULE_PROFILE = 'QV-PERSONAL-RESHARED-CAPSULE-v1';
+
+export function reshareGeometry(threshold, capsules) {
+  if (![3, 4].includes(capsules) || !Number.isSafeInteger(threshold) || threshold < 2 || threshold >= capsules) {
+    throw new Error('unsupported successor geometry');
+  }
+  return { capsules, threshold, recoveryCount: threshold };
+}
+
+// The authenticated input callback owns the borrowed frames and secret until this returns.
+export async function emitResharedPersonalCohort({ stateBytes, routeBytes, envelopeBytes, payloadFrameBytes,
+  recoverySecret, provider, threshold, capsules, signal }) {
+  const geometry = reshareGeometry(threshold, capsules);
+  const { digestProvider, carrierOperations } = provider;
+  const state = readExploratoryV3ArchiveState({ bytes: stateBytes, digestProvider, signal });
+  if (state.value.archiveStateProfileId !== V3_PERSONAL_THRESHOLD_PROFILE_ID || provider.profile !== 'transparent') {
+    throw new Error('unsupported source archive state');
+  }
+  const envelope = readExploratoryV3EnvelopeFrame({ bytes: envelopeBytes, digestProvider, signal });
+  const route = readExploratoryV3RecoveryRoute({ bytes: routeBytes, digestProvider, signal });
+  const nonce = await carrierOperations.randomBytes({ bytes: 32, signal });
+  try {
+    return await emitPersonalCohort({ archiveStateProfileId: state.value.archiveStateProfileId, archiveId: state.value.archiveId,
+      carrierOperations, digestProvider, distributionNonce: Array.from(nonce, (b) => b.toString(16).padStart(2, '0')).join(''),
+      envelope, envelopeBytes, geometry, payloadFrameBytes, recoverySecret, route, routeBytes, state, stateBytes,
+      transparent: true, shareEpoch: 1, signal });
+  } finally { nonce.fill(0); }
+}
+
+async function emitPersonalCohort({ archiveStateProfileId, archiveId, carrierOperations, digestProvider, distributionNonce,
+  envelope, envelopeBytes, geometry, payloadFrameBytes, recipients, recoverySecret, route, routeBytes, selfCheckRecipient,
+  state, stateBytes, transparent, shareEpoch, signal }) {
+  const transient = [];
+  const capsules = [], selfCheckCapsules = [];
+  let shares = [], fragments = [], complete = false;
+  try {
     shares = await writeExploratoryV3QvshSet({ digestProvider, randomBytes: carrierOperations.randomBytes,
       secret: recoverySecret, shareCount: geometry.capsules, threshold: geometry.threshold, signal });
     fragments = await writeExploratoryV3QvfrSet({ digestProvider, fragmentCount: geometry.capsules, recoveryCount: geometry.recoveryCount,
@@ -169,7 +211,7 @@ async function prepareArchive({ sourceBytes, provider, recipients, selfCheckReci
       distributionNonce, fragmentCount: geometry.capsules, fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
       fragmentRecoveryCount: geometry.recoveryCount, indexProfileId: 'QV-CONTIGUOUS-CAPSULE-INDEX-v1', outputCardinality: geometry.capsules,
       participantSetRef: null, recoveryRouteRef: route.reference, recoverySecretProfileId: 'QV-RECOVERY-SECRET-32-v1',
-      rootDescriptor: merkle.descriptor, schema: 'quantum-vault-custody-cohort/v3', shareCount: geometry.capsules, shareEpoch: 0,
+      rootDescriptor: merkle.descriptor, schema: 'quantum-vault-custody-cohort/v3', shareCount: geometry.capsules, shareEpoch,
       shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1', shareThreshold: geometry.threshold, stateRef: state.reference, version: 3 });
     const cohort = readExploratoryV3CustodyCohort({ bytes: cohortBytes, digestProvider, signal });
     const records = [{ bytes: stateBytes, reference: state.reference }, { bytes: cohortBytes, reference: cohort.reference },
@@ -199,7 +241,7 @@ async function prepareArchive({ sourceBytes, provider, recipients, selfCheckReci
           descriptorBytes: canonical({ capsuleIndex: index, closureRef: closure.verified.qvcl.closure.reference,
             cohortRef: cohort.reference, fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
             merkleLeaf: leaves[index], merkleProofHex: Array.from(merkle.proofs[index], (b) => b.toString(16).padStart(2, '0')).join(''),
-            packageSnapshotRef: closure.verified.qvcl.snapshot.reference, profileId: 'QV-INNER-CAPSULE-v1',
+            packageSnapshotRef: closure.verified.qvcl.snapshot.reference, profileId: shareEpoch === 0 ? 'QV-INNER-CAPSULE-v1' : V3_RESHARED_CAPSULE_PROFILE,
             recoveryRouteRef: route.reference, schema: 'quantum-vault-inner-capsule-descriptor/v3',
             shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1', version: 3 }),
           digestProvider, fragmentBytes, shareBytes, signal });
