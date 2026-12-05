@@ -1,6 +1,6 @@
 # Quantum Vault V3
 
-Quantum Vault stores a file in three independently held capsules. Any two intact capsules can recover it with the archive's independently retained cohort pin. The default mode seals all three capsules to one owner key. Distinct-custodian mode seals each capsule to a different key. Transparent mode allows anyone with two capsule files to reconstruct the content. Retain the protected key backups, their references and secrets when using either sealed mode.
+By default, Quantum Vault stores a file in three independently held capsules. Any two intact capsules can recover it with the archive's independently retained cohort pin. The default mode seals all three capsules to one owner key. Distinct-custodian mode seals each capsule to a different key. Transparent mode allows anyone with two capsule files to reconstruct the content. Retain the protected key backups, their references and secrets when using either sealed mode.
 
 An explicit personal transparent profile can instead write four shares with a threshold of two or three. The launcher checks each minimum subset before and after publishing to distinct directories.
 

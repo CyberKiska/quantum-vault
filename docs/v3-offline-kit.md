@@ -1,7 +1,7 @@
-# V3 offline kit and single-file recovery
+# V3 offline kit and recovery
 
 The self-contained `qv` launcher operates on V3 archives. Its validation uses
-synthetic data. Production, conforming bytes and provider release remain disabled. Initial creation
+synthetic data. Production, conforming bytes and provider release remain disabled. Default creation
 supports one file of at most 2,000,000 bytes, with two shares and two fragments required
 out of three capsules, sealed either to one explicitly supplied owner ML-KEM-1024 key,
 to one distinct custodian key per capsule, or, as the explicit second choice, not sealed
@@ -15,8 +15,7 @@ at all (see [Custody modes](#custody-modes)).
 | Inspect, verify or restore a V3 kit | Built `qv inspect`, `verify` or `restore`; another macOS arm64 build requires explicit acknowledgement | Unix `qvault-cli v3 inspect`, `verify` or `restore` |
 | Restore a predecessor QVqcont-7 archive | Historical `qv restore` | Historical `qvault-cli restore` |
 
-Both experimental V3 readers recover one file and use the independently retained
-cohort pin. Use the separately preserved tools below for predecessor archives.
+Both experimental readers use the independently retained cohort pin. Default kits restore one file. Named multi-entry kits restore the complete authenticated tree into a new directory. Use the separately preserved tools below for predecessor archives.
 
 ### Recovering a historical archive
 
@@ -32,7 +31,9 @@ state that was signed. Creating a fresh V3 kit produces a new cohort and pin.
 
 ## What recovery depends on
 
-To restore, retain two intact capsules, an independently held copy of the canonical
+For a named threshold profile, retain at least the threshold recorded for that cohort, its exact independent profile and cohort pin, and a compatible reader. A 3-of-4 kit needs three distinct capsules. Preserve independent backup domains for each coordinate. The following checklist describes the default 2-of-3 kit.
+
+For a default 2-of-3 kit, retain at least two intact capsules, an independently held copy of the canonical
 `RecoveryIntent` (the cohort pin), and a reader on a supported machine. Creation
 exports two pin copies. An owner-key kit also needs the owner's encrypted PKCS#8
 key backup, its backup secret and the public key reference written beside it.
@@ -92,7 +93,7 @@ configuration files and shell history.
 
 ## Size limit
 
-The creator accepts a single entry of up to 2,000,000 bytes in each custody
+Default creation accepts a single entry of up to 2,000,000 bytes in each custody
 mode. At 2,000,001 bytes it reports `input-unusable` for `source` before
 publishing any kit files.
 
@@ -123,8 +124,7 @@ allocations in the process peak RSS.
 
 ## Custody modes
 
-Capsules are always covered by the two-of-three threshold; the pin, the reader and each
-opening key with its secret and reference are not. The mode is chosen explicitly:
+The default kits in this table use a two-of-three threshold. Keep the pin, reader and any opening key, secret and reference separately. Select the custody mode explicitly.
 
 | Mode | Command | Opening keys | If a key is lost or compromised |
 | --- | --- | --- | --- |
