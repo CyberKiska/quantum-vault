@@ -201,6 +201,8 @@ async function run() {
     const recoveryPin = (recovery || ['rotate', 'reshare', 'check-reshare'].includes(command)) ? await stage('input-unusable', { input: 'intent' }, () =>
       importExploratoryV3RecoveryIntent(readExploratoryV3File({ adapter, filePath: config.intent, maximum: 4096 }), { signal })) : null;
     const pinnedProfile = recoveryPin?.expectedArchiveStateProfileId !== undefined;
+    if (command === 'restore' && recoveryPin.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID
+      && config.outputMode !== 'directory') throw new Error('multi-entry recovery requires directory output');
     if (pinnedProfile && (command === 'rotate' || (V3_PINNED_TRANSPARENT_PROFILES.includes(recoveryPin.expectedArchiveStateProfileId) && !transparent))) {
       throw new Error('unsupported command or custody for pinned profile');
     }

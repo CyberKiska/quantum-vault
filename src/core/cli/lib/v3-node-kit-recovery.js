@@ -143,7 +143,9 @@ export async function recoverExploratoryV3Kit({ provider, candidates, sourceCaps
       const stage10 = aggregateExploratoryV3RecoveryCapsules({ capsules: verified, recoveryIntent, signal });
       return reconstructExploratoryV3ArchiveToTransactionalPublication({ ...provider, stage10,
         maximumRepresentationBytes: V3_QVRP_LOCAL_MAXIMUM_BYTES,
-        authorizeSecretWork: async () => true, authorizePlaintextRelease: async () => {
+        authorizeSecretWork: async () => true, authorizePlaintextRelease: async ({ entryCount }) => {
+          const multiple = recoveryIntent.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID;
+          if (multiple ? entryCount < 2 || entryCount > 128 : entryCount !== 1) return false;
           // All source fragments have been consumed before plaintext publication.
           closeInputs?.();
           return true;

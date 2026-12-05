@@ -1,3 +1,4 @@
+import { V3_ARCHIVE_STATE_PROFILE_ID } from '../archive-objects/archive-state.js';
 import { fromHex, timingSafeEqual, toHex } from '../../bytes.js';
 import {
   V3_DIGEST_PURPOSES,
@@ -1540,6 +1541,8 @@ export async function resealExploratoryV3Qvcs({
         if (!compareV3TypedReferences(expected, verifiedCapsule.capsule.descriptor.cohortRef)) {
           failV3M2(V3_M2_ERROR_CODES.UNANCHORED);
         }
+        const state = verifiedCapsule.closure.records.find(({ reference }) => reference.objectType === 'archive-state');
+        if (state?.value.archiveStateProfileId !== V3_ARCHIVE_STATE_PROFILE_ID) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
         let target;
         try { target = validateV3TypedReference(recipientPublicKeyRef); } catch { failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID); }
         if (timingSafeEqual(fromHex(target.digestValue), participantBinding.recipientPublicKeyReferenceDigest)) {

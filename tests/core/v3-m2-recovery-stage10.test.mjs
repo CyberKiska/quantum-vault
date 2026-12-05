@@ -167,3 +167,19 @@ test('stage 10 cancellation and aggregate caps are checked before secret work', 
     m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT),
   );
 });
+
+test('strict pinned personal profiles reject an extra authenticated coordinate even with a full quorum', async () => {
+  for (const name of ['personal-threshold', 'multi-entry']) {
+    const root = 'docs/schema/corpus/v3/m2/' + name + '/';
+    const intent = JSON.parse(await readFile(root + 'positive-pin.json'));
+    const group = await Promise.all([0,1,2].map(async i => verifyExploratoryV3Qvic({
+      bytes: Uint8Array.from((await readFile(root + 'positive-' + i + '.qvct')).subarray(16)), digestProvider,
+    })));
+    try {
+      await bindV3M2TestRecoveryProvider({ digestProvider, payloadOperations: providerFixture.payloadOperations, slotOperations: providerFixture.slotOperations, verifiedCapsules: group });
+      assert.ok(aggregateExploratoryV3RecoveryCapsules({capsules: group, recoveryIntent: intent}).stage10Eligible);
+      assert.throws(() => aggregateExploratoryV3RecoveryCapsules({capsules: [...group,group[0]], recoveryIntent: intent}),
+        m2Error(V3_M2_ERROR_CODES.POLICY_INELIGIBLE));
+    } finally { group.forEach(verifiedCapsule => disposeExploratoryV3VerifiedQvic({verifiedCapsule})); }
+  }
+});

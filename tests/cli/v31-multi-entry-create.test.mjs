@@ -146,6 +146,16 @@ test('all custody modes create multi-entry kits recoverable by both offline read
     for (const file of capsules) {
       for (const name of sourceNames) assert.equal(fs.readFileSync(file).includes(Buffer.from(name)), false);
     }
+    if (mode === 'owner-key') {
+      const legacyPin = path.join(home, 'legacy.json');
+      const { expectedCohortRef } = JSON.parse(fs.readFileSync(pinOutputs[0]));
+      fs.writeFileSync(legacyPin, canonical({ expectedCohortRef }));
+      const output = path.join(dest,'refused-rotation');
+      const rotated = await command('rotate', { capsule: capsules[0], intent: legacyPin,
+        keyBackup: keys[0].backup, keyRef: keys[0].ref, newPublicKey: keys[1].publicKey, output }, { secret: keys[0].secret });
+      assert.equal(rotated.code,1);
+      assert.equal(fs.existsSync(output),false);
+    }
     kits.push({ mode, capsules, pin: pinOutputs[0] });
   }
   fs.rmSync(creator, { recursive: true });
