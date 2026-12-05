@@ -31,7 +31,7 @@ state that was signed. Creating a fresh V3 kit produces a new cohort and pin.
 
 ## What recovery depends on
 
-For a named threshold profile, retain at least the threshold recorded for that cohort, its exact independent profile and cohort pin, and a compatible reader. A 3-of-4 kit needs three distinct capsules. Preserve independent backup domains for each coordinate. The following checklist describes the default 2-of-3 kit.
+For a named threshold profile, retain at least the threshold recorded for that cohort, its exact independent profile and cohort pin, and a compatible reader. A 3-of-4 kit needs three distinct capsules. Preserve independent backup domains for each coordinate.
 
 For a default 2-of-3 kit, retain at least two intact capsules, an independently held copy of the canonical
 `RecoveryIntent` (the cohort pin), and a reader on a supported machine. Creation
@@ -51,7 +51,7 @@ and losing one key costs one capsule.
 
 Keep the following independently of the original machine and its catalog:
 
-- At least two intact capsules from this distribution; retaining all three adds redundancy.
+- At least the cohort threshold of distinct intact capsules from this distribution. Retaining every issued capsule adds redundancy. A 3-of-4 cohort needs three distinct coordinates.
 - Two separately held copies of the exported canonical `RecoveryIntent`. Losing
   every copy blocks this anchored route even when enough capsules survive.
 - For sealed kits, the encrypted PKCS#8 key backup, the public key reference supplied at
@@ -64,9 +64,9 @@ Do not send the common pin, key backup, inventory, or reader identity beside eac
 recipient's sealed capsule. Fresh UUID filenames reveal no private source name.
 Readback and acknowledgement establish local observations; they do not prove
 separate media, durable custody, recipient delivery, anonymity, or future survival.
-After publication, creation reads the delivered capsule files again and recovers
-from each pair of them, then from all three, into a sink that keeps nothing. The
-`deliveryCheck` result lists every pair with its outcome; one failure makes the
+After publication, the creator reads the delivered capsules again and checks every
+minimum quorum and the complete set using a sink that keeps nothing. The
+`deliveryCheck` reports the outcome of each check. A failure makes the
 kit incomplete while every published file stays visible. This shows that the
 bytes written recover at the time of creation, not that they survive later.
 Preserve the old kit until the replacement passes readback and cold recovery.
@@ -464,20 +464,20 @@ must produce the expected output digest. No alternate route is ever tried.
 | `opened` | the supplied key opened and authenticated it |
 | `locked-or-corrupt` | it did not open; a wrong key and damage are deliberately not distinguished |
 | `format-invalid`, `unsupported`, `resource-limit` | its outer framing is not a usable sealed capsule |
-| `duplicate` | an earlier input already supplied this capsule (byte-identical, or the same authenticated capsule sealed again); counted once |
+| `duplicate` | An earlier input already supplied this authenticated coordinate. Default kits count it once. Named personal threshold and multi-entry kits refuse the selection. |
 | `unreadable` | the file could not be read |
 | `fixity-failed`, `format-invalid`, `context-mismatch` and the other public classes | a transparent capsule that does not verify; unlike a sealed one it needs no key, so its failure is named |
 
-A sealed and a transparent capsule are never recovered together: such a set is `input-unusable`
-for `capsules`. In ordinary recovery, a duplicate, an unmatched key or an invalid
-outer frame contributes nothing; two independently authenticated capsules can still
-satisfy the threshold. During file-backed recovery, an ambiguous record decryption
-failure aborts that selection. Retry with the two intact capsules. Capsules that do open are
-never searched or dropped: any inconsistency among them still refuses the whole
-attempt, and a different capsule is never treated as a copy because it claims the
-same position. Identity for counting is the opened, authenticated capsule, never the
-carrier bytes: two copies of one capsule count once, and only an earlier input that
-opened can make a later one a duplicate.
+Choose carriers of a single kind. Mixing sealed and transparent capsules yields
+`input-unusable`. For a default 2-of-3 kit, an unopenable or duplicate input can
+be excluded if two distinct authenticated coordinates remain. A conflicting
+authenticated coordinate or ambiguous record decryption refuses the selection.
+
+For named personal threshold and multi-entry kits, select distinct intact
+coordinates from the exact pinned distribution. Every selected capsule must
+authenticate. After a refusal, retry with a verified quorum for that cohort and
+a fresh destination. A 3-of-4 kit requires three different coordinates even
+when a fourth input is a copy.
 
 A refusal names its cause only when the cause is not secret:
 
