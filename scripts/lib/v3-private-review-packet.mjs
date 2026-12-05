@@ -91,6 +91,7 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/verify-digest-boundary.mjs',
   'scripts/verify-v3-adr-completeness.mjs',
   'scripts/verify-v3-browser-contract.mjs',
+  'scripts/verify-v3-candidate-intake.mjs',
   'scripts/verify-v3-construction-gates.mjs',
   'scripts/verify-v3-corpus-manifest.mjs',
   'scripts/verify-v3-crypto-suite-composition-kat.mjs',
