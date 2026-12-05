@@ -1,4 +1,5 @@
-import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../archive-objects/archive-state.js';
+import { V3_DISCLOSURE_PROFILE_IDS } from '../disclosure/profiles.js';
+import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID } from '../archive-objects/archive-state.js';
 import { fromHex, timingSafeEqual } from '../../bytes.js';
 import {
   V3_DIGEST_ERROR_CODES,
@@ -912,6 +913,11 @@ async function verifyParsedQvic({
   if (V3_PINNED_TRANSPARENT_PROFILES.includes(state.archiveStateProfileId)) {
     checked(12, 3, carrierKind === 'qvct' && envelope.manifest.slots.length === 1
       && (state.archiveStateProfileId !== V3_PERSONAL_THRESHOLD_PROFILE_ID || cohort.shareThreshold === cohort.fragmentRecoveryCount), V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+  }
+  if (state.archiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID) {
+    const transparent = state.minimumDisclosureProfileId === V3_DISCLOSURE_PROFILE_IDS.transparentAudit;
+    checked(12, 3, carrierKind === (transparent ? 'qvct' : 'qvcs') && envelope.manifest.slots.length === 1
+      && cohort.shareThreshold === cohort.fragmentRecoveryCount, V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
   }
   checked(13, 1, cohort.distributionNonce === descriptor.merkleLeaf.distributionNonce);
   checked(13, 2, cohort.rootDescriptor.leafCount === cohort.shareCount

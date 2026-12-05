@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { setImmediate as yieldToSignal } from 'node:timers/promises';
 import { checkV3M2Cancellation as check } from '../../crypto/v3/m2/common.js';
+import { validateV3MultiEntryNames } from '../../crypto/v3/m2/qvrp.js';
 import { V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES } from '../../crypto/v3/create-archive.js';
 
 const stat = (fd) => fs.fstatSync(fd, { bigint: true });
@@ -75,7 +76,7 @@ export function openV3CreatorSourceFile({ adapter, filePath, maximum, signal }) 
         return digest;
       } finally { buffer?.fill(0); reading = false; }
     }
-    return Object.freeze({ byteLength, scan, close });
+    return Object.freeze({ byteLength, identity: `${initial.dev}:${initial.ino}`, checkBinding, scan, close });
   } catch (error) { close(); throw error; }
 }
 
@@ -92,6 +93,44 @@ export async function captureV3KitCreationSource({ adapter, filePath, signal }) 
     await input.scan((chunk, offset) => bytes.set(chunk, offset));
     return Object.freeze({ bytes, close, async revalidate() {
       try { await input.scan(); } finally { close(); }
+    } });
+  } catch (error) { close(); throw error; }
+}
+
+// Hold every source from admission through the final shared revalidation. Never follow source paths twice by name.
+export async function captureV3KitCreationSources({ adapter, sources, signal }) {
+  validateV3MultiEntryNames(sources);
+  const sorted = [...sources].sort((a, b) => a.logicalName < b.logicalName ? -1 : 1);
+  const held = [], identities = new Set(), layout = [];
+  let total = 0, bytes;
+  function close() {
+    bytes?.fill(0);
+    let issue;
+    for (const handle of held) {
+      try { handle.close(); } catch (error) { issue ??= error; }
+    }
+    if (issue) throw issue;
+  }
+  try {
+    for (const { source, logicalName, mediaType } of sorted) {
+      const handle = openV3CreatorSourceFile({ adapter, filePath: source, maximum: V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES - total, signal });
+      held.push(handle);
+      if (identities.has(handle.identity)) throw new Error('repeated creation source');
+      identities.add(handle.identity);
+      layout.push(Object.freeze({ logicalName, mediaType, length: handle.byteLength }));
+      total += handle.byteLength;
+    }
+    bytes = new Uint8Array(total);
+    let start = 0;
+    for (const handle of held) {
+      await handle.scan((chunk, offset) => bytes.set(chunk, start + offset));
+      start += handle.byteLength;
+    }
+    return Object.freeze({ bytes, entryLayout: Object.freeze(layout), close, async revalidate() {
+      try {
+        for (const handle of held) await handle.scan();
+        for (const handle of held) handle.checkBinding();
+      } finally { close(); }
     } });
   } catch (error) { close(); throw error; }
 }

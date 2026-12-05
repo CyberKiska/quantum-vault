@@ -38,6 +38,13 @@ const M2_SEALED_CONTEXT_KAT_PATH = 'docs/schema/corpus/v3/m2/sealed-carrier-cont
 const M2_BINARY_CORPORA = Object.freeze([
   {
     count: 15,
+    format: 'quantum-vault-v31-multi-entry-corpus/v1',
+    member: 'multiEntryCorpus',
+    path: 'docs/schema/corpus/v3/m2/multi-entry/index.json',
+    status: 'exploratory-disabled',
+  },
+  {
+    count: 15,
     format: 'quantum-vault-v31-personal-threshold-corpus/v1',
     member: 'personalThresholdCorpus',
     path: 'docs/schema/corpus/v3/m2/personal-threshold/index.json',

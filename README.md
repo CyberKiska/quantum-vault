@@ -4,7 +4,7 @@ Quantum Vault stores a file in three independently held capsules. Any two intact
 
 An explicit personal transparent profile can instead write four shares with a threshold of two or three. The launcher checks each minimum subset before and after publishing to distinct directories.
 
-The self-contained `qv` launcher creates one file per archive up to 2,000,000 bytes. Its operations and format are experimental and validated with synthetic data. Formal acceptance, provider qualification and release approval are pending. Power-loss durability has not been established.
+The self-contained `qv` launcher accepts one source file by default. With the named personal multi-entry profile it accepts 2–16 files totalling up to 2,000,000 bytes. Its operations and format are experimental and validated with synthetic data. Formal acceptance, provider qualification and release approval are pending. Power-loss durability has not been established.
 
 ## Build an offline kit
 

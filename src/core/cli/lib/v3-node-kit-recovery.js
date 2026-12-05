@@ -1,4 +1,4 @@
-import { V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../../crypto/v3/archive-objects/archive-state.js';
+import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../../crypto/v3/archive-objects/archive-state.js';
 import { createHash } from 'node:crypto';
 import { withExploratoryV3QvcsRecoveryBatch, withExploratoryV3QvcsSourceRecoveryBatch } from '../../crypto/v3/m2/qvcs.js';
 import { defineExploratoryV3QvctRecoveryOperations, withExploratoryV3QvctRecoveryBatch, withExploratoryV3QvctSourceRecoveryBatch } from '../../crypto/v3/m2/qvct.js';
@@ -77,11 +77,13 @@ export async function recoverExploratoryV3Kit({ provider, candidates, sourceCaps
   }
   // A recovery attempt is wholly sealed or wholly transparent; a mixed set is refused, never partly counted.
   const facts = (item) => sourceCapsules ? item.facts : classifyExploratoryV3Artifact({ bytes: item, signal });
-  const deep = recoveryIntent?.expectedArchiveStateProfileId !== undefined;
-  if (deep
+  const pinnedProfile = recoveryIntent?.expectedArchiveStateProfileId !== undefined;
+  if (V3_PINNED_TRANSPARENT_PROFILES.includes(recoveryIntent?.expectedArchiveStateProfileId)
     && (candidates?.length || capsules.some((item) => facts(item).kind !== 'transparent-capsule'))) {
     failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
   }
+  if (recoveryIntent?.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID
+    && capsules.some((item) => !facts(item).carrier)) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
   const carrierKinds = new Set(capsules.map((item) => facts(item).carrier).filter(Boolean));
   if (carrierKinds.size > 1) throw new Error('mixed sealed and transparent capsules');
   const transparent = carrierKinds.has('qvct');
@@ -92,7 +94,7 @@ export async function recoverExploratoryV3Kit({ provider, candidates, sourceCaps
     unwrapDek: provider.slotOperations.unwrapDek }) : provider.carrierOperations;
   const open = (items, consume, recoveryProviderPlan, report) => {
     const args = { authorizeSecretWork: async () => true, consume, digestProvider: provider.digestProvider,
-      operations: carrierOperations, recoveryProviderPlan, report, signal, excludeUnopened: excludeUnopened && !deep };
+      operations: carrierOperations, recoveryProviderPlan, report, signal, excludeUnopened: excludeUnopened && !pinnedProfile };
     if (sourceCapsules) {
       const sources = items.map((item) => item.source);
       return transparent ? withExploratoryV3QvctSourceRecoveryBatch({ ...args, sources })
@@ -120,7 +122,7 @@ export async function recoverExploratoryV3Kit({ provider, candidates, sourceCaps
       let status = kind === (transparent ? 'transparent-capsule' : 'sealed-capsule') ? 'opened' : reason ?? kind;
       const digest = sourceCapsules ? item.sha3_512 : createHash('sha3-512').update(item).digest('hex');
       if (status === 'opened' && seen.has(digest)) {
-        if (recoveryIntent.expectedArchiveStateProfileId === V3_PERSONAL_THRESHOLD_PROFILE_ID) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+        if ([V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID].includes(recoveryIntent.expectedArchiveStateProfileId)) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
         status = 'duplicate';
       }
       if (status === 'opened') { seen.add(digest); inputs.push(item); positions.push(position); }
@@ -166,19 +168,26 @@ export function createExploratoryV3DiscardPublication() {
     }) };
 }
 
-export function createExploratoryV3SelfCheckPublication(expectedBytes) {
+export function createExploratoryV3SelfCheckPublication(expectedBytes, layout) {
+  const expectedLength = expectedBytes.length;
   const expectedDigest = createHash('sha3-512').update(expectedBytes).digest('hex');
-  let hash, length = 0, complete = false;
+  let hash, entryIndex = 0, length = 0, complete = false;
   return { get complete() { return complete; },
     operations: defineExploratoryV3Stage12QvrpPublicationOperations({
       begin: ({ entryCount, aggregateEntryBytes }) => {
-        if (entryCount !== 1 || Number(aggregateEntryBytes) !== expectedBytes.length) throw new Error('self-check length mismatch');
+        if (entryCount !== (layout?.length ?? 1) || Number(aggregateEntryBytes) !== expectedLength) throw new Error('self-check length mismatch');
         hash = createHash('sha3-512'); return {};
       },
-      beginEntry: () => ({}),
+      beginEntry: ({ index, expectedByteLength, logicalName, mediaType }) => {
+        const expected = layout?.[index];
+        if (index !== entryIndex || (layout && (!expected || expected.logicalName !== logicalName || expected.mediaType !== mediaType
+          || expected.length !== Number(expectedByteLength)))) throw new Error('self-check entry mismatch');
+        entryIndex++;
+        return {};
+      },
       writeEntry: ({ bytes }) => { hash.update(bytes); length += bytes.length; return true; },
       finishEntry: () => true, finish: () => true,
-      commit: () => { complete = length === expectedBytes.length && hash.digest('hex') === expectedDigest; return complete; },
+      commit: () => { complete = entryIndex === (layout?.length ?? 1) && length === expectedLength && hash.digest('hex') === expectedDigest; return complete; },
       rollback: () => { complete = false; return true; },
     }) };
 }

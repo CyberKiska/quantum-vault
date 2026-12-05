@@ -3,7 +3,7 @@ import { canonicalizeJsonToBytes } from '../../crypto/manifest/jcs.js';
 import { decodeV3CanonicalJson } from '../../crypto/v3/format/canonical-json.js';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { personalThresholdGeometry, prepareExploratoryV3Archive, prepareExploratoryV3PersonalThresholdArchive, V3_INITIAL_CREATION_GEOMETRY,
+import { snapshotV3CreationLayout, personalThresholdGeometry, prepareExploratoryV3Archive, prepareExploratoryV3PersonalThresholdArchive, V3_INITIAL_CREATION_GEOMETRY,
   V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES } from '../../crypto/v3/create-archive.js';
 import { exportExploratoryV3RecoveryIntent, importExploratoryV3RecoveryIntent } from '../../crypto/v3/m2/recovery-intent.js';
 import { compareV3TypedReferences, validateV3TypedReference } from '../../crypto/v3/digest-profile.js';
@@ -118,7 +118,7 @@ const subsetCheckResult = (plan, checks) => Object.freeze({ subsetSize: plan.sub
   cover: plan.cover, planned: plan.subsets.length, subsets: Object.freeze(checks.subsets), fullSet: checks.fullSet });
 
 // Local result only: never attach this shared inventory to recipient deliveries.
-export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSource, provider, adapter,
+export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSource, entryLayout, profileId, provider, adapter,
   recipientBackup, recipientRef, passphrase, capsuleDirectory, pinPaths, keyBackupPath,
   acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
@@ -127,6 +127,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
   }
   if (exploratoryV3AdapterEnvironment(adapter) !== 'qualified') throw new Error('creation requires a qualified platform');
   requireUnsharedBytes(sourceBytes);
+  if (entryLayout !== undefined) entryLayout = snapshotV3CreationLayout(entryLayout, sourceBytes.length);
   if (sourceBytes.length > V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES) throw new Error('initial creation cap exceeded');
   if (acknowledgeIndependentRetention !== true || preservedReader?.checked !== true
     || !Array.isArray(pinPaths) || pinPaths.length !== 2) throw new Error('explicit key, redundant pin and offline-reader retention required');
@@ -139,7 +140,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
   const source = Uint8Array.from(sourceBytes), backup = Uint8Array.from(recipientBackup), password = Uint8Array.from(passphrase);
   const plan = selectExploratoryV3SelfCheckSubsets(KIT_CAPSULES, KIT_MINIMAL_SUBSET);
   // One sink per check, built while the source is held: each keeps only its digest and length.
-  const sinks = [...plan.subsets, null].map(() => createExploratoryV3SelfCheckPublication(source));
+  const sinks = [...plan.subsets, null].map(() => createExploratoryV3SelfCheckPublication(source, entryLayout));
   const checks = { subsets: [], fullSet: null };
   const outputs = [];
   let archive, protectedExport, intentBytes;
@@ -153,15 +154,15 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
         try {
           keys = await provider.carrierOperations.seedExpand({ seed, signal });
           const owner = { publicKey: keys.publicKey, publicKeyRef: keyRef };
-          archive = await prepareExploratoryV3Archive({ sourceBytes: source, provider, privateMetadata,
+          archive = await prepareExploratoryV3Archive({ sourceBytes: source, entryLayout, profileId, provider, privateMetadata,
             recipients: Array.from({ length: KIT_CAPSULES }, () => owner), signal });
         } finally { seed.fill(0); keys?.publicKey.fill(0); }
-        const selfCheck = createExploratoryV3SelfCheckPublication(source);
+        const selfCheck = createExploratoryV3SelfCheckPublication(source, entryLayout);
         await recoverExploratoryV3Kit({ provider, candidates, capsules: archive.capsules,
-          recoveryIntent: { expectedCohortRef: archive.expectedCohortRef }, publication: selfCheck.operations, signal });
+          recoveryIntent: archive.recoveryIntent, publication: selfCheck.operations, signal });
         if (!selfCheck.complete) throw new Error('creator self-check failed');
         // Only the creator's completely recovered cohort may generate its pin.
-        intentBytes = exportExploratoryV3RecoveryIntent({ expectedCohortRef: archive.expectedCohortRef }, { signal });
+        intentBytes = exportExploratoryV3RecoveryIntent(archive.recoveryIntent, { signal });
         protectedExport = await exportExploratoryV3ExternalRecipientKey({ recipient,
           passphrase: password, provider, signal });
       } });
@@ -217,7 +218,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
   return Object.freeze({ status: 'exploratory-disabled', conformingBytesEnabled: false,
     productionEligible: false, releaseEligible: false, kitComplete, outputs: Object.freeze(outputs), errorCode,
     independentRetention: 'acknowledged-not-proven', durableCustody: 'not-established',
-    deliveryCheck: subsetCheckResult(plan, checks), custodyMode: 'owner-key', privateMetadata: metadataChoice(privateMetadata),
+    deliveryCheck: subsetCheckResult(plan, checks), custodyMode: 'owner-key', privateMetadata: entryLayout ? 'operator-chosen' : metadataChoice(privateMetadata),
     openingKeyConcentration: 'one-owner-key-for-all-three-capsules',
     pinLoss: 'loss-of-all-copies-blocks-anchored-recovery', reader: preservedReader.identity });
 }
@@ -226,7 +227,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
 // The creator holds no opening key. Before anything is written, the same inner capsules are sealed to a
 // throwaway key and fully reconstructed from every minimal subset; the delivered files are then verified by
 // framing and by byte-for-byte readback, since only each custodian can open their own.
-export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateSource, provider, adapter, recipients, capsuleDirectory,
+export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateSource, entryLayout, profileId, provider, adapter, recipients, capsuleDirectory,
   pinPaths, acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
   if (provider?.profile !== 'sealed' || preservedReader.profile !== 'sealed') {
@@ -234,6 +235,7 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateS
   }
   if (exploratoryV3AdapterEnvironment(adapter) !== 'qualified') throw new Error('creation requires a qualified platform');
   requireUnsharedBytes(sourceBytes);
+  if (entryLayout !== undefined) entryLayout = snapshotV3CreationLayout(entryLayout, sourceBytes.length);
   if (sourceBytes.length > V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES) throw new Error('initial creation cap exceeded');
   if (acknowledgeIndependentRetention !== true || preservedReader?.checked !== true
     || !Array.isArray(pinPaths) || pinPaths.length !== 2) throw new Error('explicit keys, redundant pin and offline-reader retention required');
@@ -242,16 +244,16 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateS
   const parents = captureRetentionDirectories({ adapter, directories: [capsuleDirectory, ...pins.map((p) => path.dirname(p))] });
   const source = Uint8Array.from(sourceBytes);
   const plan = selectExploratoryV3SelfCheckSubsets(KIT_CAPSULES, KIT_MINIMAL_SUBSET);
-  const sinks = [...plan.subsets, null].map(() => createExploratoryV3SelfCheckPublication(source));
+  const sinks = [...plan.subsets, null].map(() => createExploratoryV3SelfCheckPublication(source, entryLayout));
   const checks = { subsets: [], fullSet: null };
   const outputs = [], readback = { framing: 0, byteIdentical: 0 };
   let archive, intentBytes;
   let kitComplete = false, errorCode = null;
   try {
     await withExploratoryV3EphemeralRecipientKey({ provider, signal, consume: async (candidates, throwaway) => {
-      archive = await prepareExploratoryV3Archive({ sourceBytes: source, provider, recipients: custodians,
+      archive = await prepareExploratoryV3Archive({ sourceBytes: source, entryLayout, profileId, provider, recipients: custodians,
         selfCheckRecipient: throwaway, privateMetadata, signal });
-      const recoveryIntent = { expectedCohortRef: archive.expectedCohortRef };
+      const recoveryIntent = archive.recoveryIntent;
       const complete = await runMinimalSubsetChecks({ checks, plan, sinks, signal, testOnlyFault, event: 'creator-subset-recovered',
         recover: (positions, operations) => recoverExploratoryV3Kit({ provider, candidates, recoveryIntent,
           capsules: positions.map((i) => archive.selfCheckCapsules[i]), publication: operations, signal }) });
@@ -294,7 +296,7 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateS
     custodianConfirmation: kitComplete ? 'pending' : 'not-applicable', outputs: Object.freeze(outputs), errorCode,
     independentRetention: 'acknowledged-not-proven', durableCustody: 'not-established',
     custodyMode: 'custodian-keys', openingKeyConcentration: 'one-distinct-key-per-capsule', creatorHoldsOpeningKey: false,
-    privateMetadata: metadataChoice(privateMetadata),
+    privateMetadata: entryLayout ? 'operator-chosen' : metadataChoice(privateMetadata),
     reconstructionCheck: Object.freeze({ basis: 'throwaway-key-copies-of-the-same-inner-capsules', ...subsetCheckResult(plan, checks) }),
     readback: Object.freeze({ ...readback, capsules: KIT_CAPSULES }),
     pinLoss: 'loss-of-all-copies-blocks-anchored-recovery', reader: preservedReader.identity });
@@ -327,7 +329,7 @@ function validateCustodianRecipients({ recipients, provider }) {
 // capsules are public QVCT carriers by deliberate profile choice. No recipient opening key is needed; the
 // archive still has a random DEK and recovery secret. The creator can check what it
 // delivers directly: a full recovery in memory first, then every delivered pair and the full set from the files.
-export async function createExploratoryV3TransparentKit({ sourceBytes, revalidateSource, provider, adapter, capsuleDirectory, personalThreshold, pinPaths,
+export async function createExploratoryV3TransparentKit({ sourceBytes, revalidateSource, entryLayout, profileId, provider, adapter, capsuleDirectory, personalThreshold, pinPaths,
   acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
   if (provider?.profile !== 'transparent' || preservedReader.profile !== 'transparent') {
@@ -335,6 +337,7 @@ export async function createExploratoryV3TransparentKit({ sourceBytes, revalidat
   }
   if (exploratoryV3AdapterEnvironment(adapter) !== 'qualified') throw new Error('creation requires a qualified platform');
   requireUnsharedBytes(sourceBytes);
+  if (entryLayout !== undefined) entryLayout = snapshotV3CreationLayout(entryLayout, sourceBytes.length);
   if (sourceBytes.length > V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES) throw new Error('initial creation cap exceeded');
   if (acknowledgeIndependentRetention !== true || preservedReader?.checked !== true
     || !Array.isArray(pinPaths) || pinPaths.length !== 2) throw new Error('explicit redundant pin and offline-reader retention required');
@@ -348,21 +351,21 @@ export async function createExploratoryV3TransparentKit({ sourceBytes, revalidat
   const parents = captureRetentionDirectories({ adapter, directories: [...directories, ...pins.map((p) => path.dirname(p))] });
   const source = Uint8Array.from(sourceBytes);
   const plan = selectExploratoryV3SelfCheckSubsets(geometry.capsules, geometry.threshold);
-  const sinks = [...plan.subsets, null].map(() => createExploratoryV3SelfCheckPublication(source));
-  const selfCheck = createExploratoryV3SelfCheckPublication(source);
+  const sinks = [...plan.subsets, null].map(() => createExploratoryV3SelfCheckPublication(source, entryLayout));
+  const selfCheck = createExploratoryV3SelfCheckPublication(source, entryLayout);
   const checks = { subsets: [], fullSet: null };
   const outputs = [], readback = { framing: 0, byteIdentical: 0 };
   let archive, intentBytes;
   let kitComplete = false, errorCode = null;
   try {
-    const input = { sourceBytes: source, provider, privateMetadata, signal };
+    const input = { sourceBytes: source, entryLayout, profileId, provider, privateMetadata, signal };
     archive = personalThreshold === undefined
       ? await prepareExploratoryV3Archive({ ...input, disclosure: 'transparent' })
       : await prepareExploratoryV3PersonalThresholdArchive({ ...input, ...geometry, profileId: personalThreshold.profileId });
     const { recoveryIntent } = archive;
     if (personalThreshold !== undefined) {
       for (const positions of plan.subsets) {
-        const sink = createExploratoryV3SelfCheckPublication(source);
+        const sink = createExploratoryV3SelfCheckPublication(source, entryLayout);
         await recoverExploratoryV3Kit({ provider, candidates: [], capsules: positions.map((i) => archive.capsules[i]),
           recoveryIntent, publication: sink.operations, signal });
         if (!sink.complete) throw new Error('creator subset check failed');
@@ -419,7 +422,7 @@ export async function createExploratoryV3TransparentKit({ sourceBytes, revalidat
     deliveryCheck: subsetCheckResult(plan, checks), custodyMode: 'transparent', disclosure: 'complete-inner-capsule-public',
     openingKeyConcentration: 'none-no-recipient-private-key',
     thresholdShareDisclosure: 'one-unsealed-share-per-capsule-threshold-custody-required',
-    privateMetadata: metadataChoice(privateMetadata),
+    privateMetadata: entryLayout ? 'operator-chosen' : metadataChoice(privateMetadata),
     readback: Object.freeze({ ...readback, capsules: geometry.capsules }),
     ...(personalThreshold === undefined ? {} : { archiveStateProfileId: personalThreshold.profileId }),
     pinLoss: 'loss-of-all-copies-blocks-anchored-recovery', reader: preservedReader.identity });

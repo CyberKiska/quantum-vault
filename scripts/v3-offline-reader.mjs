@@ -25,8 +25,8 @@ import { deriveExploratoryV3RecipientPublicKeyReference, V3_QVCS_LOCAL_MAXIMUM_B
 import { importExploratoryV3RecoveryIntent } from '../src/core/crypto/v3/m2/recovery-intent.js';
 import { assertExploratoryV3PrivateEntryMetadata } from '../src/core/crypto/v3/m2/qvrp.js';
 import { fingerprintExploratoryV3PublicKeyReference } from '../src/core/cli/lib/v3-key-fingerprint.js';
-import { captureV3KitCreationSource } from '../src/core/cli/lib/v3-node-creator-source.js';
-import { V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/v3/archive-objects/archive-state.js';
+import { captureV3KitCreationSource, captureV3KitCreationSources } from '../src/core/cli/lib/v3-node-creator-source.js';
+import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/v3/archive-objects/archive-state.js';
 import { personalThresholdGeometry } from '../src/core/crypto/v3/create-archive.js';
 import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../src/core/crypto/v3/recipient-keys/external-backup.js';
 import { decodeExploratoryV3RecipientPublicKeySpki, V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES } from '../src/core/crypto/v3/recipient-keys/public-key-wrapper.js';
@@ -70,6 +70,13 @@ function invocation(args) {
   }
   if (!verbs.includes(verb)) throw new Error();
   if (args.length === 2 && path.isAbsolute(option)) return { command: verb, configPath: option };
+  if (verb === 'create' && option === '--profile' && mode === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID) {
+    if (args.length === 4 && path.isAbsolute(config)) return { command: 'create', profile: mode, configPath: config };
+    if (args.length === 6 && config === '--custody' && Object.hasOwn(custodyModes, args[4]) && path.isAbsolute(args[5])) {
+      return { command: custodyModes[args[4]], profile: mode, configPath: args[5] };
+    }
+    throw new Error();
+  }
   if (verb === 'create' && args.length === 4 && option === '--profile' && mode === V3_PERSONAL_THRESHOLD_PROFILE_ID
     && path.isAbsolute(config)) return { command: 'create-threshold', profile: mode, configPath: config };
   if (verb === 'create' && args.length === 4 && option === '--custody' && Object.hasOwn(custodyModes, mode)
@@ -87,6 +94,7 @@ async function run() {
       'qv provision-key|inspect|verify|restore|rotate|clean-orphan /absolute/config.json',
       'qv create [--custody owner-key|distinct-custodian|transparent] /absolute/config.json',
       `qv create --profile ${V3_PERSONAL_THRESHOLD_PROFILE_ID} /absolute/config.json`,
+      `qv create --profile ${V3_PERSONAL_MULTI_ENTRY_PROFILE_ID} [--custody MODE] /absolute/config.json`,
       'qv version', 'qv probe [--profile transparent]',
     ], requiredFields: Object.fromEntries(verbs.map((verb) => [verb, verb === 'create'
       ? Object.fromEntries(Object.entries(custodyModes).map(([mode, id]) => [mode, FIELDS[id]])) : FIELDS[verb]])),
@@ -130,7 +138,9 @@ async function run() {
       // Optional members, never defaulted: recovery commands may carry the per-invocation acknowledgement, and creation
       // may carry the private entry name and media type, which must then be given together.
       const creating = ['create', 'create-custodian', 'create-transparent', 'create-threshold'].includes(command);
-      const optional = new Set(bounds || command === 'clean-orphan' ? ['acknowledgeUnqualifiedEnvironment'] : creating ? ['logicalName', 'mediaType'] : []);
+      const multiple = profile === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID;
+      const fields = multiple ? FIELDS[command].map((name) => name === 'source' ? 'sources' : name) : FIELDS[command];
+      const optional = new Set(bounds || command === 'clean-orphan' ? ['acknowledgeUnqualifiedEnvironment'] : creating && !multiple ? ['logicalName', 'mediaType'] : []);
       const present = Object.keys(value).filter((key) => optional.has(key));
       if (Object.hasOwn(value, 'acknowledgeUnqualifiedEnvironment') && optional.has('acknowledgeUnqualifiedEnvironment')
         && typeof value.acknowledgeUnqualifiedEnvironment !== 'boolean') throw new Error();
@@ -138,8 +148,8 @@ async function run() {
         if (present.length !== 2) throw new Error();
         assertExploratoryV3PrivateEntryMetadata({ logicalName: value.logicalName, mediaType: value.mediaType });
       }
-      if (Object.keys(value).filter((key) => !optional.has(key)).length !== FIELDS[command].length
-        || !FIELDS[command].every((key) => Object.hasOwn(value, key)) || (bounds
+      if (Object.keys(value).filter((key) => !optional.has(key)).length !== fields.length
+        || !fields.every((key) => Object.hasOwn(value, key)) || (bounds
         && (!Array.isArray(list) || list.length < bounds[0] || list.length > bounds[1]))) throw new Error();
       const isPath = (value) => typeof value === 'string' && path.isAbsolute(value) && path.normalize(value) === value
         && !value.includes('\0');
@@ -147,8 +157,14 @@ async function run() {
       if (command === 'create-threshold') {
         personalThresholdGeometry({ profileId: profile, threshold: value.threshold, capsules: value.capsuleDirectories?.length });
       }
-      for (const key of FIELDS[command]) {
-        if (key === 'acknowledgeIndependentRetention') {
+      for (const key of fields) {
+        if (key === 'sources') {
+          if (!Array.isArray(value.sources) || value.sources.length < 2 || value.sources.length > 16) throw new Error();
+          for (const entry of value.sources) {
+            if (!entry || Object.keys(entry).sort().join(',') !== 'logicalName,mediaType,source' || !isPath(entry.source)) throw new Error();
+            assertExploratoryV3PrivateEntryMetadata({ logicalName: entry.logicalName, mediaType: entry.mediaType });
+          }
+        } else if (key === 'acknowledgeIndependentRetention') {
           if (value[key] !== true) throw new Error();
         } else if (command === 'create-threshold' && key === 'threshold') {
           continue;
@@ -174,15 +190,18 @@ async function run() {
     const recovery = command === 'restore' || command === 'verify';
     const recoveryPin = (recovery || command === 'rotate') ? await stage('input-unusable', { input: 'intent' }, () =>
       importExploratoryV3RecoveryIntent(readExploratoryV3File({ adapter, filePath: config.intent, maximum: 4096 }), { signal })) : null;
-    const deep = recoveryPin?.expectedArchiveStateProfileId !== undefined;
-    if (deep && !transparent) throw new Error('Deep Archive requires transparent inputs');
+    const pinnedProfile = recoveryPin?.expectedArchiveStateProfileId !== undefined;
+    if (pinnedProfile && (command === 'rotate' || (V3_PINNED_TRANSPARENT_PROFILES.includes(recoveryPin.expectedArchiveStateProfileId) && !transparent))) {
+      throw new Error('unsupported command or custody for pinned profile');
+    }
     const provider = ['inspect', 'clean-orphan'].includes(command) ? null : await stage('unsupported-environment', { component: 'runtime' },
       () => createExploratoryV3NodeRecoveryProvider({ profile: transparent ? 'transparent' : 'sealed', signal }));
     const readInput = (filePath, name, maximum, parse = (bytes) => bytes) => stage('input-unusable', { input: name },
       () => parse(readExploratoryV3File({ adapter, filePath, maximum })));
     const input = (name, maximum, parse) => readInput(config[name], name, maximum, parse);
     const captureSource = () => stage('input-unusable', { input: 'source' },
-      () => captureV3KitCreationSource({ adapter, filePath: config.source, signal }));
+      () => profile === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID ? captureV3KitCreationSources({ adapter, sources: config.sources, signal })
+        : captureV3KitCreationSource({ adapter, filePath: config.source, signal }));
     const reference = (bytes) => {
       const value = validateV3TypedReference(decodeV3CanonicalJson(bytes, { maximumBytes: 4096 }).value);
       if (value.objectType !== 'public-key') throw new Error();
@@ -264,7 +283,8 @@ async function run() {
       // No recipient opening key; custody of the public capsule files protects the recovery secret and DEK.
       const source = await captureSource();
       try {
-        result = await createExploratoryV3TransparentKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate, provider, adapter, signal, privateMetadata,
+        result = await createExploratoryV3TransparentKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate,
+          entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, provider, adapter, signal, privateMetadata,
           capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs,
           personalThreshold: command === 'create-threshold' ? { profileId: profile, threshold: config.threshold,
             capsuleDirectories: config.capsuleDirectories } : undefined,
@@ -288,7 +308,8 @@ async function run() {
         await stage('input-unusable', { input: 'publicKeys' }, () => {
           if (new Set(recipients.map(({ publicKeyRef }) => publicKeyRef.digestValue)).size !== recipients.length) throw new Error();
         });
-        result = await createExploratoryV3CustodianKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate, recipients, provider, adapter, signal, privateMetadata,
+        result = await createExploratoryV3CustodianKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate,
+          entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, recipients, provider, adapter, signal, privateMetadata,
           capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs,
           acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
           preservedReader: await checkExploratoryV3PreservedReader(root) });
@@ -315,7 +336,8 @@ async function run() {
         const source = await captureSource();
         try {
           passphrase = await stage('secret-input-invalid', {}, readSecret);
-          result = await createExploratoryV3ArchiveKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate, recipientBackup: backups[0],
+          result = await createExploratoryV3ArchiveKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate,
+          entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, recipientBackup: backups[0],
             recipientRef: keyRefs[0], passphrase, provider, adapter, signal, privateMetadata,
             capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs, keyBackupPath: config.keyBackupOutput,
             acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
@@ -332,7 +354,7 @@ async function run() {
             return readable.map((present) => present ? report.inputs?.[next++] ?? 'not-evaluated' : 'unreadable');
           };
           await stage('input-unusable', { input: 'capsules' }, () => {
-            if (deep && readable.includes(false)) throw new Error();
+            if (pinnedProfile && readable.includes(false)) throw new Error();
             if ((selection.sourceCapsules ?? selection.capsules).length < (command === 'restore' ? 2 : 1)) throw new Error();
             // A sealed and a transparent capsule are never recovered together.
             const carriers = selection.sourceCapsules?.map(({ facts }) => facts.carrier)

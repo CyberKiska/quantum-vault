@@ -360,7 +360,7 @@
           "objectType": "archive-state",
           "encoding": "strict-utf8-rfc8785-exact-bytes",
           "schemaPath": "docs/schema/v3/archive-state.schema.json",
-          "semanticValidator": { "registryPath": "docs/schema/v3/preimage-sources/registry.json", "preimageId": "stateId", "semanticValidatorId": "none", "entrySha3_512": "2f970fdea3aa28d6c04b7501feda5b7a6c4396ba2316d76d5f8c3c7af97e6e4dba82b69032bb2dbe9422852ead98cd50b3834becbd342afea6b72cd8d7b7bf3c" },
+          "semanticValidator": { "registryPath": "docs/schema/v3/preimage-sources/registry.json", "preimageId": "stateId", "semanticValidatorId": "none", "entrySha3_512": "769c500de63027a5845446971a1c9efaeb670c9c635238eb9ee1885f041763eb8dac3c5d91111a6f7c6d514a0ba6325aeca4faf9603c729ed5d6d9922ab77762" },
           "identityPurposeId": "archive-state-id/v1",
           "preimageId": "stateId",
           "referencePaths": ["/envelopeRef", "/payloadRef", "/publicDescriptionRef?", "/representationManifestRef"],
@@ -873,6 +873,16 @@
       "remoteOracleUse": "forbidden; recovery is local offline client operation",
       "dummyWorkLimit": "candidate dummy continuation closes the small bounded normalization schedule only; fixed dummy payload-scale or gigabyte AES-GCM work is neither required nor permitted"
     }
+  },
+  "personalMultiEntry": {
+    "archiveStateProfileId": "QV-PERSONAL-MULTI-ENTRY-v1",
+    "status": "proposed-disabled",
+    "creationDefault": false,
+    "slotKind": "threshold-recovery",
+    "slotCount": 1,
+    "carriers": ["QVCT", "QVCS"],
+    "shareAndFragmentThresholdsEqual": true,
+    "independentPinMembers": ["expectedArchiveStateProfileId", "expectedCohortRef"]
   },
   "personalTransparentThreshold": {
     "archiveStateProfileId": "QV-PERSONAL-TRANSPARENT-THRESHOLD-v1",

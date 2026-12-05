@@ -471,6 +471,7 @@ export async function buildV3M2RecoveryFixture({
   distributionNonce = '66'.repeat(32),
   entryByteLength,
   entryText = 'authenticated recovery output\n',
+  multiEntry = false,
   largeEntry = false,
   largeParityTamper = false,
   manifestCommitmentTamper,
@@ -535,6 +536,8 @@ export async function buildV3M2RecoveryFixture({
       schema: 'quantum-vault-private-representation-manifest/v3',
       version: 3,
     };
+    if (multiEntry) manifest.entries.unshift({ digest: entryReference(new Uint8Array(0), digestProvider), length: 0,
+      logicalName: 'empty.bin', mediaType: null });
     manifestBytes = canonicalizeJsonToBytes(manifest);
     if (qvrpByteLength === undefined) break;
     const exactEntryLength = qvrpByteLength - 32 - manifestBytes.byteLength;
@@ -557,7 +560,7 @@ export async function buildV3M2RecoveryFixture({
       ]),
       manifestBytes,
     }
-    : writeExploratoryV3Qvrp({ digestProvider, entries: [entry], manifest });
+    : writeExploratoryV3Qvrp({ digestProvider, entries: multiEntry ? [new Uint8Array(0), entry] : [entry], manifest });
   if (qvrpByteLength !== undefined && qvrp.bytes.byteLength !== qvrpByteLength) {
     throw new Error('failed to construct exact-length QVRP fixture');
   }

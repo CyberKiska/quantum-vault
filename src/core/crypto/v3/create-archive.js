@@ -1,9 +1,8 @@
 import { canonicalizeJsonToBytes as canonical } from '../manifest/jcs.js';
 import { concatBytes } from '../bytes.js';
-import { V3_DIGEST_PURPOSES, createExploratoryV3TypedReference, digestExploratoryV3HashFrame } from './digest-profile.js';
 import { validateDeepArchiveCustodyPlan } from './deep-archive-custody.js';
 import { snapshotExploratoryV3RecoveryIntent } from './m2/recovery-intent.js';
-import { V3_ARCHIVE_STATE_PROFILE_ID, V3_DEEP_ARCHIVE_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID, readExploratoryV3ArchiveState } from './archive-objects/archive-state.js';
+import { V3_ARCHIVE_STATE_PROFILE_ID, V3_DEEP_ARCHIVE_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, readExploratoryV3ArchiveState } from './archive-objects/archive-state.js';
 import { readExploratoryV3CustodyCohort } from './archive-objects/custody-cohort.js';
 import { readExploratoryV3RecoveryRoute } from './archive-objects/recovery-route.js';
 import { buildExploratoryV3CohortMerkleTree } from './qcont/cohort-merkle.js';
@@ -16,7 +15,7 @@ import { writeExploratoryV3QvfrSet, disposeExploratoryV3Qvfr } from './m2/qvfr.j
 import { writeExploratoryV3QvshSet, disposeExploratoryV3Qvsh } from './m2/qvsh.js';
 import { writeExploratoryV3Qvrp } from './m2/qvrp.js';
 import { checkV3M2Cancellation as check, requireUnsharedBytes } from './m2/common.js';
-import { assertExploratoryV3PrivateEntryMetadata } from './m2/qvrp.js';
+import { assertExploratoryV3PrivateEntryMetadata, exploratoryV3EntryReference, validateV3MultiEntryNames } from './m2/qvrp.js';
 import { encryptExploratoryV3Payload } from './qenc/payload.js';
 import { readExploratoryV3EnvelopeFrame, readExploratoryV3PayloadFrame } from './qenc/framing.js';
 import { buildExploratoryV3Envelope } from './qenc/slots.js';
@@ -40,6 +39,11 @@ export const V3_INITIAL_CREATION_GEOMETRY = Object.freeze({ capsules: 3, thresho
 export const V3_DEFAULT_PRIVATE_METADATA = Object.freeze({ logicalName: 'recovered.bin', mediaType: 'application/octet-stream' });
 
 export function prepareExploratoryV3Archive(options) {
+  if (options.entryLayout !== undefined || options.profileId !== undefined) {
+    if (options.profileId !== V3_PERSONAL_MULTI_ENTRY_PROFILE_ID || options.entryLayout === undefined
+      || options.privateMetadata !== undefined) throw new Error('multi-entry profile and private entry layout required');
+    return prepareArchive(options, V3_INITIAL_CREATION_GEOMETRY, options.profileId);
+  }
   return prepareArchive(options, V3_INITIAL_CREATION_GEOMETRY, V3_ARCHIVE_STATE_PROFILE_ID);
 }
 
@@ -66,13 +70,28 @@ export async function prepareExploratoryV3DeepArchive(options) {
   return prepareArchive({ sourceBytes, privateMetadata, provider, disclosure: 'transparent', signal }, geometry, profileId);
 }
 
+export function snapshotV3CreationLayout(entries, total) {
+  validateV3MultiEntryNames(entries);
+  const layout = [];
+  let offset = 0;
+  for (const { logicalName, mediaType, length } of entries) {
+    if (!Number.isSafeInteger(length) || length < 0 || length > total - offset
+      || (layout.length && logicalName <= layout.at(-1).logicalName)) throw new Error('invalid entry boundaries or order');
+    layout.push(Object.freeze({ logicalName, mediaType, length }));
+    offset += length;
+  }
+  if (offset !== total) throw new Error('entry lengths differ from source');
+  return Object.freeze(layout);
+}
+
 async function prepareArchive({ sourceBytes, provider, recipients, selfCheckRecipient,
-  disclosure = 'sealed', privateMetadata = V3_DEFAULT_PRIVATE_METADATA, signal }, geometry, archiveStateProfileId) {
+  disclosure = 'sealed', privateMetadata = V3_DEFAULT_PRIVATE_METADATA, entryLayout, signal }, geometry, archiveStateProfileId) {
   requireUnsharedBytes(sourceBytes);
   const transparent = disclosure === 'transparent';
   if (!transparent && disclosure !== 'sealed') throw new Error('disclosure must be sealed or transparent');
   if (transparent && (recipients !== undefined || selfCheckRecipient !== undefined)) throw new Error('a transparent archive has no recipient');
-  const metadata = assertExploratoryV3PrivateEntryMetadata(privateMetadata);
+  const layout = entryLayout === undefined ? [{ ...assertExploratoryV3PrivateEntryMetadata(privateMetadata), length: sourceBytes.length }]
+    : snapshotV3CreationLayout(entryLayout, sourceBytes.length);
   if (!transparent && (!Array.isArray(recipients) || recipients.length !== geometry.capsules)) throw new Error('one recipient per capsule required');
   if (sourceBytes.length > V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES) throw new Error('creation entry cap exceeded');
   const entry = Uint8Array.from(sourceBytes);
@@ -93,14 +112,17 @@ async function prepareArchive({ sourceBytes, provider, recipients, selfCheckReci
     const recoverySecret = await random(32); transient.push(recoverySecret);
     const dek = await random(32); transient.push(dek);
     const payloadDomain = await random(32); transient.push(payloadDomain);
-    const digest = createExploratoryV3TypedReference({ purpose: V3_DIGEST_PURPOSES.representationEntryId,
-      digest: digestExploratoryV3HashFrame({ digestProvider, purpose: V3_DIGEST_PURPOSES.representationEntryId,
-        fields: [{ id: 1, type: 'ASCII_ID', value: 'QV-REPRESENTATION-ENTRY-BYTES-v1' },
-          { id: 2, type: 'UINT64', value: entry.length }, { id: 3, type: 'OCTETS', value: entry }], signal }) });
-    const manifest = { entries: [{ digest, length: entry.length, mediaType: metadata.mediaType, logicalName: metadata.logicalName }],
+    let start = 0;
+    const contents = layout.map(({ length }) => {
+      const part = entry.subarray(start, start + length);
+      start += length;
+      return part;
+    });
+    const manifest = { entries: layout.map((metadata, index) => ({ ...metadata,
+      digest: exploratoryV3EntryReference(contents[index], digestProvider, signal) })),
       profile: 'QV-PRIVATE-REPRESENTATION-v1', salt: await hexRandom(),
       schema: 'quantum-vault-private-representation-manifest/v3', version: 3 };
-    const qvrp = writeExploratoryV3Qvrp({ digestProvider, entries: [entry], manifest, signal });
+    const qvrp = writeExploratoryV3Qvrp({ digestProvider, entries: contents, manifest, signal });
     const representationRootRef = qvrp.representationReference;
     let plaintext;
     try { plaintext = qvrp.bytes; } finally { qvrp.dispose(); }

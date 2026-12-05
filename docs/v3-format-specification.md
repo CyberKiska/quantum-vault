@@ -956,7 +956,7 @@ The registered purposes and their field grammars:
         - `type`: `CANONICAL_JCS`
     - `sourceContract`
       - `bundlePath`: `docs/schema/v3/preimage-sources/registry.json`
-      - `entrySha3_512`: `2f970fdea3aa28d6c04b7501feda5b7a6c4396ba2316d76d5f8c3c7af97e6e4dba82b69032bb2dbe9422852ead98cd50b3834becbd342afea6b72cd8d7b7bf3c`
+      - `entrySha3_512`: `769c500de63027a5845446971a1c9efaeb670c9c635238eb9ee1885f041763eb8dac3c5d91111a6f7c6d514a0ba6325aeca4faf9603c729ed5d6d9922ab77762`
       - `format`: `quantum-vault-v3-preimage-source-registry/v1`
       - `preimageId`: `stateId`
     - `conformanceVector`
@@ -1719,7 +1719,7 @@ The closure carries the canonical recovery closure, the canonical package snapsh
         - `registryPath`: `docs/schema/v3/preimage-sources/registry.json`
         - `preimageId`: `stateId`
         - `semanticValidatorId`: `none`
-        - `entrySha3_512`: `2f970fdea3aa28d6c04b7501feda5b7a6c4396ba2316d76d5f8c3c7af97e6e4dba82b69032bb2dbe9422852ead98cd50b3834becbd342afea6b72cd8d7b7bf3c`
+        - `entrySha3_512`: `769c500de63027a5845446971a1c9efaeb670c9c635238eb9ee1885f041763eb8dac3c5d91111a6f7c6d514a0ba6325aeca4faf9603c729ed5d6d9922ab77762`
       - `identityPurposeId`: `archive-state-id/v1`
       - `preimageId`: `stateId`
       - `referencePaths`
@@ -3060,7 +3060,8 @@ Recovery takes explicit capsule files, an opening key for each sealed capsule, a
     "expectedArchiveStateProfileId": {
       "enum": [
         "QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1",
-        "QV-PERSONAL-TRANSPARENT-THRESHOLD-v1"
+        "QV-PERSONAL-TRANSPARENT-THRESHOLD-v1",
+        "QV-PERSONAL-MULTI-ENTRY-v1"
       ]
     },
     "expectedCohortRef": {
@@ -3558,6 +3559,27 @@ The [Deep Archive ADR](adr/2026-12-01-lattice-failure-readiness.md) proposes a s
 
 QVCT discloses its complete QVIC, including the QVSH share and QVFR fragment. **Any `t` distinct valid, authenticated QVCT shares disclose the recovery secret**, regardless of whether `k` fragments have been gathered. `max(t, k)` intact QVCT files suffice for recovery when the other kit inputs are available; `t` such shares can suffice if a complete QVPL is available separately. The proposed profile therefore requires a documented, tested separation of physical and administrative custody, including copies and backups: no one compromise domain may collect `t` shares, and the `k`-fragment boundary must also be accounted for. Neither the independent pin nor software authorization preserves confidentiality after an adversary has the threshold material. The pin, retained reader and exact format evidence remain necessary for anchored offline recovery.
 
+### Personal multi-entry creation
+
+The proposed-disabled `QV-PERSONAL-MULTI-ENTRY-v1` state uses the unchanged
+QVRP private manifest and entry digest grammar. The personal-backup state
+declares sealed metadata-minimized or transparent audit disclosure. Authenticate
+the independently retained cohort and exact profile. Stage 9 requires one
+matching threshold slot, equal share/fragment thresholds and exactly the
+declared carrier kind. A missing or substituted profile fails the pin join.
+Each new state carries fresh keys, domains and randomness. Never infer names
+from filesystem metadata; only the explicitly selected logical names and media
+types enter the encrypted manifest. Timestamps, ownership, ACLs and xattrs
+are omitted. Private names use the existing portable ASCII path profile.
+
+The experimental product creator accepts 2–16 source entries totalling at
+most 2,000,000 bytes. Take an independent, held regular-file snapshot of every
+input. Validate all names, the aggregate length and each path before reading
+source data. Compare all input hashes and bindings again before publishing
+and verify entry order, boundaries, private metadata and exact content during
+creator recovery. The reader uses existing authenticated QVRP limits; always
+select a new private output directory for multi-entry restoration.
+
 ### Personal transparent thresholds
 
 The proposed-disabled `QV-PERSONAL-TRANSPARENT-THRESHOLD-v1` archive state
@@ -3593,6 +3615,11 @@ Under the stress-test scenario, a slot rewrap retains the old DEK and payload by
 The committed vectors make the statements above executable. An independent reader should be built against them in this order: the typed digest frames (21 vectors, parsed and closed by the checker), the mathematics vectors (every Shamir and Reed-Solomon subset), the structural readers for each carrier, the sealed-carrier context vectors, the inner-capsule joins, the recovery pipeline and the sealed recovery corpus, and finally a kit-level restore with the key backup. A reader is conforming only to the extent that its bytes and its rejection classes equal the vectors'; passing them is evidence about the reader, not proof of the construction.
 
 <!-- qv-block id=vector-index -->
+- `multiEntryCorpus`
+  - `format`: `quantum-vault-v31-multi-entry-corpus/v1`
+  - `path`: `docs/schema/corpus/v3/m2/multi-entry/index.json`
+  - `sha3_512`: `48968fc36318b7d59e8dd062810d719318b0a81629ef4cb98656dc8cd5f126787d8bbc9ee1b127816c60c330e319921a0378130445102d4fb0457748dfce5ef3`
+  - `status`: `exploratory-disabled`
 - `personalThresholdCorpus`
   - `format`: `quantum-vault-v31-personal-threshold-corpus/v1`
   - `path`: `docs/schema/corpus/v3/m2/personal-threshold/index.json`

@@ -363,6 +363,27 @@ capsule back and requires a sealed capsule byte-identical to what it produced. T
 result reports `custodyMode: custodian-keys`, `reconstructionCheck` and `readback`;
 only a kit that passes all of it is complete.
 
+For several files, use `qv create --profile QV-PERSONAL-MULTI-ENTRY-v1
+--custody MODE /absolute/config.json` (one line, with `MODE` set to
+`owner-key`, `distinct-custodian` or `transparent`). Omitting `--custody MODE`
+selects owner-key custody. Start from that custody mode's configuration.
+Replace `source` with `sources`, an array of 2–16 objects each containing
+exactly `source` (an absolute regular-file path), `logicalName` and `mediaType`.
+Use `null` if the media type is private or unknown. For example:
+
+```json
+[{"logicalName":"documents/note.txt","mediaType":"text/plain","source":"/private/archive/note.txt"},{"logicalName":"empty.bin","mediaType":null,"source":"/private/archive/empty.bin"}]
+```
+
+The aggregate source limit is 2,000,000 bytes. The creator sorts the private
+logical names and rejects duplicate sources, ambiguous names and directory
+aliases. Explicit paths must use the existing portable ASCII grammar. Send
+the whole archive through the normal recovery commands with the independent
+pin and the keys needed for its custody mode. To restore the tree set
+`outputMode` to `directory` and supply a new directory pathname as `output`.
+Only file contents, names and the selected media types enter the private
+manifest. Timestamps, owner/group, xattrs and ACLs from the inputs are omitted.
+
 For a four-capsule personal transparent archive, run
 `qv create --profile QV-PERSONAL-TRANSPARENT-THRESHOLD-v1 /absolute/config.json`.
 Supply the canonical fields `source`, `capsuleDirectories` (four distinct

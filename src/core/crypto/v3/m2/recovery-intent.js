@@ -1,4 +1,4 @@
-import { V3_PINNED_TRANSPARENT_PROFILES } from '../archive-objects/archive-state.js';
+import { V3_PINNED_ARCHIVE_PROFILES } from '../archive-objects/archive-state.js';
 import { canonicalizeJsonToBytes } from '../../manifest/jcs.js';
 import { compareV3TypedReferences, validateV3TypedReference } from '../digest-profile.js';
 import { decodeV3CanonicalJson } from '../format/canonical-json.js';
@@ -28,7 +28,7 @@ export function snapshotExploratoryV3RecoveryIntent(input) {
   try {
     const explicitProfile = Object.hasOwn(input, 'expectedArchiveStateProfileId');
     const value = dataObject(input, explicitProfile ? ['expectedArchiveStateProfileId', 'expectedCohortRef'] : ['expectedCohortRef']);
-    if (explicitProfile && !V3_PINNED_TRANSPARENT_PROFILES.includes(value.expectedArchiveStateProfileId)) throw new TypeError();
+    if (explicitProfile && !V3_PINNED_ARCHIVE_PROFILES.includes(value.expectedArchiveStateProfileId)) throw new TypeError();
     const reference = validateV3TypedReference(dataObject(value.expectedCohortRef,
       ['digestAlgorithm', 'digestValue', 'objectType']));
     if (reference.objectType !== 'custody-cohort') throw new TypeError();

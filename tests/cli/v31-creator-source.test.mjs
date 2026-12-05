@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { loadExploratoryV3PosixAdapter } from '../../src/core/cli/lib/v3-node-file-transaction.js';
-import { captureV3KitCreationSource, openV3CreatorSourceFile } from '../../src/core/cli/lib/v3-node-creator-source.js';
+import { captureV3KitCreationSource, captureV3KitCreationSources, openV3CreatorSourceFile } from '../../src/core/cli/lib/v3-node-creator-source.js';
 
 if (process.env.QV_M3_QUALIFY !== '1') {
   test('source snapshots require the packaged POSIX adapter', { skip: 'set QV_M3_QUALIFY=1' }, () => {});
@@ -19,6 +19,31 @@ if (process.env.QV_M3_QUALIFY !== '1') {
     fs.writeFileSync(filePath, bytes);
     return { filePath, dir };
   }
+
+  test('multi-entry holds distinct regular sources under one byte cap and wipes them on any source change', async t => {
+    const { filePath, dir } = fixture(t, Buffer.from('first'));
+    const second = path.join(dir, 'second');
+    fs.writeFileSync(second, 'second');
+    const sources = [{ source: second, logicalName: 'z.bin', mediaType: null },
+      { source: filePath, logicalName: 'a.bin', mediaType: null }];
+    const pending = await captureV3KitCreationSources({ adapter, sources });
+    assert.equal(Buffer.from(pending.bytes).toString(), 'firstsecond');
+    assert.deepEqual(pending.entryLayout.map(e => e.logicalName), ['a.bin', 'z.bin']);
+    fs.writeFileSync(second, 'changed');
+    await assert.rejects(pending.revalidate());
+    assert.ok(pending.bytes.every(b => b === 0));
+    pending.close();
+
+    fs.truncateSync(second, 2_000_000);
+    await assert.rejects(captureV3KitCreationSources({ adapter, sources }), /exceeds bound/u);
+    for (const alias of ['hard', 'symbolic']) {
+      const other = path.join(dir, alias);
+      if (alias === 'hard') fs.linkSync(filePath, other);
+      else fs.symlinkSync(filePath, other);
+      await assert.rejects(captureV3KitCreationSources({ adapter,
+        sources: [{ ...sources[0], source: other }, sources[1]] }));
+    }
+  });
 
   test('empty and multiblock files revalidate; reads and retained buffers have bounded lifetimes', async t => {
     for (const length of [0, 131073]) {
