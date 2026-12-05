@@ -7,7 +7,7 @@ import { loadExploratoryV3PosixAdapter, readExploratoryV3File, createExploratory
 import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit,
   createExploratoryV3TransparentKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
 import { exploratoryV3AdapterEnvironment } from '../src/core/cli/lib/v3-platform-tuples.js';
-import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit,
+import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit, withV3KitCapsuleSnapshots,
   V3_KIT_CAPSULE_MAXIMUM_BYTES } from '../src/core/cli/lib/v3-node-kit-recovery.js';
 import { rotateExploratoryV3Capsule } from '../src/core/cli/lib/v3-node-kit-rotation.js';
 import { checkExploratoryV3PreservedReader, verifyV3ReaderInventory } from '../src/core/cli/lib/v3-offline-reader.js';
@@ -309,36 +309,36 @@ async function run() {
         result = { ...result, environment };
         ok = result.kitComplete === true;
       } else {
-        const files = config.capsules.map((filePath) => {
-          try { return readExploratoryV3File({ adapter, filePath, maximum: V3_KIT_CAPSULE_MAXIMUM_BYTES }); } catch { return null; }
-        });
-        const capsules = files.filter((bytes) => bytes !== null), report = {};
-        capsuleStatus = () => { let next = 0; return files.map((bytes) => bytes === null ? 'unreadable'
-          : report.inputs?.[next++] ?? 'not-evaluated'); };
-        await stage('input-unusable', { input: 'capsules' }, () => {
-          if (deep && files.some((bytes) => bytes === null)) throw new Error();
-          if (capsules.length < (command === 'restore' ? 2 : 1)) throw new Error();
-          // A sealed and a transparent capsule are never recovered together.
-          if (new Set(capsules.map((bytes) => classifyExploratoryV3Artifact({ bytes, signal }).carrier).filter(Boolean)).size > 1) throw new Error();
-        });
-        publication = command === 'restore'
-          ? createExploratoryV3SingleEntryPublication({ adapter, outputPath: config.output })
-          : createExploratoryV3DiscardPublication();
-        // No keys is the transparent case: nothing to read on fd 3, and sealed capsules then simply report locked.
-        passphrases = backups.length === 0 ? [] : await stage('secret-input-invalid', {}, () => readSecrets(backups.length));
-        const attempt = (candidates) => recoverExploratoryV3Kit({ provider, candidates, capsules, recoveryIntent: intent,
-          publication: publication.operations, excludeUnopened: true, report, signal });
-        try {
+        const readCapsule = (filePath) => readExploratoryV3File({ adapter, filePath, maximum: V3_KIT_CAPSULE_MAXIMUM_BYTES });
+        await withV3KitCapsuleSnapshots(config.capsules, readCapsule, async (capsules, readable) => {
+          const report = {};
+          capsuleStatus = () => {
+            let next = 0;
+            return readable.map((present) => present ? report.inputs?.[next++] ?? 'not-evaluated' : 'unreadable');
+          };
+          await stage('input-unusable', { input: 'capsules' }, () => {
+            if (deep && readable.includes(false)) throw new Error();
+            if (capsules.length < (command === 'restore' ? 2 : 1)) throw new Error();
+            // A sealed and a transparent capsule are never recovered together.
+            if (new Set(capsules.map((bytes) => classifyExploratoryV3Artifact({ bytes, signal }).carrier).filter(Boolean)).size > 1) throw new Error();
+          });
+          publication = command === 'restore'
+            ? createExploratoryV3SingleEntryPublication({ adapter, outputPath: config.output })
+            : createExploratoryV3DiscardPublication();
+          // No keys is the transparent case: nothing to read on fd 3, and sealed capsules then simply report locked.
+          passphrases = backups.length === 0 ? [] : await stage('secret-input-invalid', {}, () => readSecrets(backups.length));
+          const attempt = (candidates) => recoverExploratoryV3Kit({ provider, candidates, capsules, recoveryIntent: intent,
+            publication: publication.operations, excludeUnopened: true, report, signal });
           if (backups.length === 0) await attempt([]);
           else {
             await withExploratoryV3ExternalRecipientKeys({ provider, signal, consume: attempt,
               keys: backups.map((backup, index) => ({ backup, passphrase: passphrases[index], claimedPublicKeyRef: keyRefs[index] })) });
           }
-        } finally { for (const bytes of capsules) bytes.fill(0); }
-        result = command === 'restore'
-          ? { ...DISABLED, environment, publication: publication.outcome(), inputs: capsuleStatus(), kitComplete: null }
-          : { ...DISABLED, environment, recoverable: publication.complete, inputs: capsuleStatus() };
-        ok = command === 'restore' ? result.publication.visibility === 'committed' : result.recoverable;
+          result = command === 'restore'
+            ? { ...DISABLED, environment, publication: publication.outcome(), inputs: capsuleStatus(), kitComplete: null }
+            : { ...DISABLED, environment, recoverable: publication.complete, inputs: capsuleStatus() };
+          ok = command === 'restore' ? result.publication.visibility === 'committed' : result.recoverable;
+        });
       }
     }
     console.log(JSON.stringify(result));

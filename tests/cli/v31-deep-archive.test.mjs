@@ -5,6 +5,29 @@ import test from 'node:test';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
 
+import { withV3KitCapsuleSnapshots } from '../../src/core/cli/lib/v3-node-kit-recovery.js';
+
+test('capsule snapshots are wiped on early refusal and on successful recovery', async () => {
+  for (const refuse of [false, true]) {
+    const retained = [];
+    const read = (name) => {
+      if (name === 'missing') throw new Error('missing');
+      const buffer = Uint8Array.of(42);
+      retained.push(buffer);
+      return buffer;
+    };
+    const attempt = withV3KitCapsuleSnapshots(['a', 'missing', 'b'], read, (capsules, readable) => {
+      assert.deepEqual(readable, [true, false, true]);
+      assert.deepEqual(capsules.map((bytes) => bytes[0]), [42, 42]);
+      if (refuse) throw new Error('refused');
+      return true;
+    });
+    if (refuse) await assert.rejects(attempt, /refused/);
+    else assert.equal(await attempt, true);
+    assert.deepEqual(retained.map((bytes) => bytes[0]), [0, 0]);
+  }
+});
+
 test('packaged Deep Archive recovery binds the pin, every carrier and the entire slot set',
   { skip: process.env.QV_M3_QUALIFY !== '1' && 'requires the platform reader' }, async (t) => {
     const dir = fs.mkdtempSync('/private/tmp/qv-deep-');

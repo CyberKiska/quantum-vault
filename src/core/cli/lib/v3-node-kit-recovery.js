@@ -50,6 +50,19 @@ export const V3_KIT_RECOVERY_MAXIMUM_INPUTS = 2 * KIT_COHORT_CAPSULES;
 // 1,048,576 padded bytes and one 24-byte record frame), which a transparent carrier never reaches.
 export const V3_KIT_CAPSULE_MAXIMUM_BYTES = 1_050_268;
 
+export async function withV3KitCapsuleSnapshots(paths, read, consume) {
+  const capsules = [], readable = [];
+  try {
+    for (const path of paths) {
+      try { capsules.push(read(path)); readable.push(true); }
+      catch { readable.push(false); }
+    }
+    return await consume(capsules, readable);
+  } finally {
+    for (const bytes of capsules) bytes.fill(0);
+  }
+}
+
 export async function recoverExploratoryV3Kit({ provider, candidates, capsules, recoveryIntent,
   publication, signal, excludeUnopened = false, report = {} }) {
   // The recovery lane takes one input too: a custodian confirms that their own key opens their own capsule.
