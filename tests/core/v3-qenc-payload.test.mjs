@@ -6,7 +6,8 @@ import { kmac256 } from '@noble/hashes/sha3-addons.js';
 import { fromHex, toHex } from '../../src/core/crypto/bytes.js';
 import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
 import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
-import { createExploratoryV3MemoryByteSource, defineExploratoryV3ImmutableByteSource } from '../../src/core/crypto/v3/m2/byte-source.js';
+import { createExploratoryV3MemoryByteSource, defineExploratoryV3ImmutableByteSource, readExploratoryV3ByteSource } from '../../src/core/crypto/v3/m2/byte-source.js';
+import { withExploratoryV3EncodedQvfrSet, writeExploratoryV3QvfrSet, disposeExploratoryV3Qvfr } from '../../src/core/crypto/v3/m2/qvfr.js';
 import { readExploratoryV3PayloadFrame } from '../../src/core/crypto/v3/qenc/framing.js';
 import { V3_QENC_CONTEXTS, encodeExploratoryV3QencContext } from '../../src/core/crypto/v3/qenc/contexts.js';
 import {
@@ -383,4 +384,77 @@ test('streamed payload refuses changed input, excess length, failed writes, prov
   const controller = new AbortController();
   await assert.rejects(stageExploratoryV3PayloadSource({ ...args, signal: controller.signal,
     write() { controller.abort(); return true; } }), payloadError(V3_PAYLOAD_ERROR_CODES.CANCELLED));
+});
+
+
+function rsFixture(bytes, hook = () => {}) {
+  const stored = [], removed = [];
+  const reader = buffer => defineExploratoryV3ImmutableByteSource({ byteLength: buffer.length,
+    read: ({ offset, length }) => Uint8Array.from(buffer.subarray(Number(offset), Number(offset) + length)) });
+  return { stored, removed, source: reader(bytes), openTemporaryFragment({ index, byteLength }) {
+    const buffer = new Uint8Array(byteLength);
+    let offset = 0;
+    stored.push(buffer); hook('open', index, buffer);
+    return { write(chunk) { buffer.set(chunk, offset); offset += chunk.length; hook('write', index, buffer); return true; },
+      finish() { hook('finish', index, buffer); return reader(buffer); },
+      remove() { removed.push(index); buffer.fill(0); return hook('remove', index) !== false; } };
+  } };
+}
+
+test('striped creator agrees with existing QVFR bytes and commitments for systematic, parity and final padding', async () => {
+  const encrypted = await encrypt({ plaintext: Uint8Array.from({ length: 560777 }, (_, i) => i * 59 + (i >>> 9)) });
+  for (const [k, n] of [[2,3], [3,5]]) {
+    const args = rsFixture(encrypted.frameBytes);
+    const legacy = await writeExploratoryV3QvfrSet({ recoveryCount: k, fragmentCount: n, digestProvider, source: encrypted.frameBytes });
+    let escaped;
+    try {
+      await withExploratoryV3EncodedQvfrSet({ ...args, expectedPayloadRef: encrypted.reference,
+        recoveryCount: k, fragmentCount: n, digestProvider, consume: async fragments => {
+          assert.equal(fragments.length, n);
+          escaped = fragments[0].source;
+          for (const [i, fragment] of fragments.entries()) {
+            assert.deepEqual(fragment.fragmentReference, legacy[i].fragmentReference);
+            assert.deepEqual(Buffer.from(args.stored[i]), Buffer.concat(legacy[i].frameChunks));
+          }
+          args.stored[0][39] ^= 1;
+          await assert.rejects(readExploratoryV3ByteSource({ source: escaped, length: 5, offset: 37n }));
+        } });
+      assert.equal(args.removed.length, n);
+      await assert.rejects(readExploratoryV3ByteSource({ source: escaped, length: 1, offset: 0n }));
+    } finally { for (const fragment of legacy) disposeExploratoryV3Qvfr({ fragment }); }
+  }
+});
+
+test('changed QVPL, damaged readback, wrong pin, cancellation, store cleanup and unmeasured work fail closed', async () => {
+  const record = await encrypt({ plaintext: new Uint8Array(17000) });
+  for (const scenario of ['source','stored','pin','cancel','remove','work']) {
+    const bytes = record.frameBytes, controller = new AbortController();
+    let visits = 0;
+    const args = rsFixture(bytes, (when, index, buffer) => {
+      if (scenario === 'source' && when === 'open') bytes[bytes.length-1] ^= 1;
+      if (scenario === 'stored' && when === 'finish') buffer[38] ^= 1;
+      if (scenario === 'cancel' && when === 'write') controller.abort();
+      if (scenario === 'remove' && when === 'remove' && index === 2) return false;
+    });
+    await assert.rejects(withExploratoryV3EncodedQvfrSet({ ...args,
+      expectedPayloadRef: scenario === 'pin' ? { ...record.reference, digestValue: 'a'.repeat(128) } : record.reference,
+      recoveryCount: 2, fragmentCount: scenario === 'work' ? 7 : 3, signal: controller.signal, digestProvider,
+      consume: () => { visits++; } }));
+    assert.equal(visits, scenario === 'remove' ? 1 : 0);
+    assert.equal(args.removed.length, args.stored.length);
+    if (['work', 'pin'].includes(scenario)) assert.equal(args.stored.length, 0);
+    assert.ok(args.stored.every(b => b.every(value => value === 0)));
+  }
+});
+
+
+test('striped preflight refuses source, output and work excess before its first read or store', async () => {
+  for (const [length, k, n] of [[1025n * 1024n ** 2n + 1n,2,3], [1024n ** 3n,2,6], [1024n ** 3n,5,6]]) {
+    let read = 0, opened = 0;
+    const source = defineExploratoryV3ImmutableByteSource({ byteLength: length, read() { read++; } });
+    await assert.rejects(withExploratoryV3EncodedQvfrSet({ source, expectedPayloadRef: payloadRef(),
+      recoveryCount: k, fragmentCount: n, digestProvider, consume: assert.fail, openTemporaryFragment() { opened++; } }),
+      error => error?.code === 'resource-limit');
+    assert.deepEqual([read,opened], [0,0]);
+  }
 });

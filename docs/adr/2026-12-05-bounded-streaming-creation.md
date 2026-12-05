@@ -190,3 +190,43 @@ The producer/readback process peaked at 171,720,704 RSS bytes. Its unlinked
 used 1,083,179,008 bytes. This is a primitive measurement with a public vector.
 No QVRP, carrier, closure, recipient, reconstruction or archive release took
 place. Full product recovery continues to use its existing representation cap.
+
+### Striped QVFR creation boundary
+
+The developer writer accepts a completely parsed QVPL and its independently
+selected payload reference. Bound this probe to six outputs, 1 GiB + 1 MiB
+of QVPL, 2 GiB total QVFR storage and 4 Gi conservative RS work units before
+opening any store. Use the existing systematic matrix and polynomial
+multiplication, 4,096-byte symbols and zero virtual tail. Process one output
+fragment per pass over the same held QVPL. Recompute the entire input digest
+on every pass, including bytes that do not contribute to a systematic column.
+Only public generator coefficients may short-circuit arithmetic. Verify every
+staged fragment against the bytes just emitted and retain a bounded 64 KiB
+block-hash index for subsequent reads inside the transaction. Any mismatch,
+short read/write, cancellation or failed cleanup fails the set. Keep every
+store private and tentative; the product carrier assembly remains separate.
+
+On this tuple the `--with-fragments` probe encoded and read back all three
+536,887,332-byte QVFRs for the same 1,073,767,146-byte QVPL in 43.359 s.
+Peak RSS of the process that performed QVPL creation and striped verification
+was 178,716,672 bytes. The three unlinked scratch files occupied 540,020,736,
+540,676,096 and 537,268,224 bytes on APFS. The benchmark pins each full
+fragment commitment; small 2-of-3 and 3-of-5 sets also matched the existing
+writer byte-for-byte. Every store is removed on exit. The optional
+`--with-fragment-recovery` extends the probe by reconstructing the ciphertext
+through the existing JS decoder for all three pairs and comparing the full
+SHA3-512. Its higher work budget applies only to the developer measurement.
+
+The remaining route from these primitives to a 1 GiB product starts with a
+streamed private representation and carrier encoder. QVIC and QVCT/QVCS must
+consume the verified fragment ranges without materializing a full inner
+capsule, then check each actual delivery. At 2-of-3 the fragment is already
+larger than the 512 MiB QVCS padding bucket. It needs the 1 GiB bucket plus
+1,668 clear header bytes and 24 bytes per encrypted record. Today's packaged
+readers admit at most 17 MiB per carrier; the JS input batch allows 64 MiB.
+Rust source recovery additionally limits QVPL to 17 MiB and its CLI spools
+share a 512 MiB memory budget. Both readers enforce the 8 MiB encoded QVRP
+and 64 Mi-unit RS budgets. A successor profile must admit all coexisting
+inputs and disk spools, authenticate rereads, enforce total work before
+secret handling and publish the full output transactionally. Measure every
+custody mode through both packaged readers before enabling creation.

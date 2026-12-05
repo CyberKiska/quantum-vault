@@ -77,10 +77,20 @@ export function isExploratoryV3StableSnapshotByteSource(value, digestProvider) {
 // The source can change or disappear at any point. Each range is copied from
 // the same bounded buffer that was just hashed; a separate check-then-read
 // would reintroduce a race. Retain only 64 bytes of digest per 64 KiB block.
-export async function createExploratoryV3VerifiedSnapshotByteSource({ source, digestProvider, signal }) {
+export function createExploratoryV3VerifiedSnapshotByteSource(args) {
+  return verifySnapshot(args, SNAPSHOT_MAXIMUM_BYTES, true);
+}
+
+// A creator-owned QVFR can exceed the capsule admission cap. Its checked
+// ranges do not confer external capsule snapshot admission.
+export function verifyExploratoryV3CreatorFragmentSource(args) {
+  return verifySnapshot(args, 513n * 1024n * 1024n, false);
+}
+
+async function verifySnapshot({ source, digestProvider, signal }, maximumBytes, admitCapsule) {
   checkV3M2Cancellation(signal);
   if (!isExploratoryV3SeekableImmutableByteSource(source)) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  if (source.byteLength > SNAPSHOT_MAXIMUM_BYTES) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  if (source.byteLength > maximumBytes) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   assertV3ExploratoryDigestProvider(digestProvider);
   if (!Object.isFrozen(digestProvider) || !['oneShot', 'createStream'].every((key) =>
     Object.hasOwn(Object.getOwnPropertyDescriptor(digestProvider, key), 'value'))) {
@@ -88,16 +98,20 @@ export async function createExploratoryV3VerifiedSnapshotByteSource({ source, di
   }
   const { oneShot, createStream } = digestProvider;
   const stream = createStream.call(digestProvider, { signal });
-  const blockHashes = [];
   const size = Number(source.byteLength);
+  const blockHashes = new Uint8Array(Math.ceil(size / SNAPSHOT_BLOCK_BYTES) * 64);
   const blockLength = (start) => Math.min(size - start, SNAPSHOT_BLOCK_BYTES);
   for (let start = 0; start < size; start += SNAPSHOT_BLOCK_BYTES) {
     const block = await readExploratoryV3ByteSource({ length: blockLength(start), offset: BigInt(start), signal, source });
     try {
       stream.update(block);
       const hash = oneShot.call(digestProvider, block, { signal });
-      blockHashes.push(Uint8Array.from(requireUnsharedBytes(hash, 64)));
+      blockHashes.set(requireUnsharedBytes(hash, 64), start / SNAPSHOT_BLOCK_BYTES * 64);
     } finally { block.fill(0); }
+    if (!admitCapsule && (start + blockLength(start)) % (4 * 1024 * 1024) === 0) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      checkV3M2Cancellation(signal);
+    }
   }
   checkV3M2Cancellation(signal);
   const fileDigest = toHex(requireUnsharedBytes(stream.finalize(), 64));
@@ -116,7 +130,7 @@ export async function createExploratoryV3VerifiedSnapshotByteSource({ source, di
           });
           try {
             const observed = oneShot.call(digestProvider, block, { signal: readSignal });
-            if (!timingSafeEqual(requireUnsharedBytes(observed, 64), blockHashes[index])) {
+            if (!timingSafeEqual(requireUnsharedBytes(observed, 64), blockHashes.subarray(index * 64, (index + 1) * 64))) {
               failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
             }
             const within = position - start;
@@ -133,7 +147,7 @@ export async function createExploratoryV3VerifiedSnapshotByteSource({ source, di
     },
   });
   checkV3M2Cancellation(signal);
-  VERIFIED_SOURCES.set(snapshot, { provider: digestProvider, oneShot, createStream });
+  if (admitCapsule) VERIFIED_SOURCES.set(snapshot, { provider: digestProvider, oneShot, createStream });
   return Object.freeze({ source: snapshot, sha3_512: fileDigest });
 }
 
