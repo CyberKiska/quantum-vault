@@ -586,3 +586,19 @@ Run `qv reshare /absolute/config.json` with an independently retained old intent
 The canonical JSON config has `capsules` (explicit input paths), `intent`, `ownerPublicKey`, `threshold`, `capsuleDirectories` (one existing private directory for each new share), `pinOutputs` (two new files in separate private directories), `receiptOutput` (a new file in another private directory), and `acknowledgeIndependentRetention: true`. Use absolute paths. Keep old copies available until you have checked the new set. The per-file commit report identifies files made visible if publication stops.
 
 Verify the signed handoff on the receiving machine with `qv check-reshare /absolute/config.json`. Provide the independently retained old `intent` and `ownerPublicKey`, the candidate `successorIntent` and the detached `receipt`. Verify the new capsules with that successor pin and retain independent copies. The new threshold, Shamir shares and cohort pin change. The same encrypted payload, recovery route and DEK remain in use. An old quorum still recovers the original data. Removing that confidentiality path requires re-encryption.
+
+### What the carrier size discloses
+
+The encrypted representation contains each logical name and media type. A sealed capsule discloses its padded size class, its outer suite and its record framing. A transparent capsule exposes the inner capsule and a recovery share. Holders of a threshold quorum can recover the private representation. Local extraction can leave authorized names and bytes in a private stage until cleanup.
+
+The following byte counts were measured by passing synthetic inner byte strings through the pinned QVSP encoder. Each row includes the 184-byte prelude. Outer encrypted record headers and tags are additional.
+
+| Inner bytes | Padded plaintext bytes | Zero padding bytes |
+| ---: | ---: | ---: |
+| 1,024 | 65,536 | 64,328 |
+| 65,352 | 65,536 | 0 |
+| 65,353 | 262,144 | 196,607 |
+| 262,143 | 1,048,576 | 786,249 |
+| 1,000,000 | 1,048,576 | 48,392 |
+
+The current QVRP binds exact lengths and rejects trailing bytes. Finer representation-level size hiding would require a separate authenticated framing profile, its own admission bounds and cross-reader vectors. Existing sealed buckets remain the available size-hiding mechanism.
