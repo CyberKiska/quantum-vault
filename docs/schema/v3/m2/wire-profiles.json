@@ -582,7 +582,8 @@
         "order": 12,
         "subchecks": [
           { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "after standalone QVEN parsing has already rejected duplicate route slots, require exactly one threshold-recovery slot whose recoveryRouteRef equals descriptor.recoveryRouteRef" },
-          { "suborder": 2, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require recoveryRoute.thresholdSlotSuiteId = the unique threshold-recovery slot.slotSuiteId" }
+          { "suborder": 2, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require recoveryRoute.thresholdSlotSuiteId = the unique threshold-recovery slot.slotSuiteId" },
+          { "suborder": 3, "kind": "authenticated-semantic-equality", "failureResult": "policy-ineligible", "rule": "only for the independently pinnable Deep Archive state profile, require a QVCT carrier and exactly one slot in the complete envelope" }
         ]
       },
       {

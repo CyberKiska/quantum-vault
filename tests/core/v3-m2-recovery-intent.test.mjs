@@ -184,6 +184,7 @@ test('Deep Archive pins select the exact state profile and refuse ambiguity', as
     assert.throws(() => snapshotIntent({ ...deep, expectedArchiveStateProfileId: id }), errorIs('unanchored'));
   }
   const capsule = await verified((await readFile(prefix + 'positive-0.qvct')).subarray(16));
+  assert.deepEqual(capsule.orderedJoinTrace.filter((value) => value.startsWith('12.')), ['12.1', '12.2', '12.3']);
   const legacy = { expectedCohortRef: deep.expectedCohortRef };
   assert.equal(admit({ capsules: [capsule], recoveryIntent: deep }).eligibleCapsuleCount, 1);
   assert.throws(() => admit({ capsules: [capsule], recoveryIntent: legacy }), errorIs('unanchored'));

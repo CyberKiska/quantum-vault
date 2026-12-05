@@ -2003,6 +2003,7 @@ The inner capsule joins the descriptor, one share, the closure and one fragment.
       | --- | --- | --- | --- |
       | 1 | `authenticated-semantic-equality` | `context-mismatch` | `after standalone QVEN parsing has already rejected duplicate route slots, require exactly one threshold-recovery slot whose recoveryRouteRef equals descriptor.recoveryRouteRef` |
       | 2 | `authenticated-semantic-equality` | `context-mismatch` | `require recoveryRoute.thresholdSlotSuiteId = the unique threshold-recovery slot.slotSuiteId` |
+      | 3 | `authenticated-semantic-equality` | `policy-ineligible` | `only for the independently pinnable Deep Archive state profile, require a QVCT carrier and exactly one slot in the complete envelope` |
 
   - [12]
     - `order`: 13

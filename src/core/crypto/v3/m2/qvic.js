@@ -894,10 +894,10 @@ async function verifyParsedQvic({
       && sameReference(slot.recoveryRouteRef, descriptor.recoveryRouteRef)
   ));
   checked(12, 1, matchingSlots.length === 1);
+  checked(12, 2, route.thresholdSlotSuiteId === matchingSlots[0].slotSuiteId);
   if (state.archiveStateProfileId === V3_DEEP_ARCHIVE_PROFILE_ID) {
     checked(12, 3, carrierKind === 'qvct' && envelope.manifest.slots.length === 1, V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
   }
-  checked(12, 2, route.thresholdSlotSuiteId === matchingSlots[0].slotSuiteId);
   checked(13, 1, cohort.distributionNonce === descriptor.merkleLeaf.distributionNonce);
   checked(13, 2, cohort.rootDescriptor.leafCount === cohort.shareCount
     && cohort.shareCount === cohort.fragmentCount

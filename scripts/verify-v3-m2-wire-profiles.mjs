@@ -9,7 +9,7 @@ import { buildV3M2SealedCarrierContextKats } from './generate-v3-m2-sealed-conte
 import { readJsonStrict } from './lib/strict-json.mjs';
 
 const PROFILE_SHA3_512 =
-  '9c65cec5cab4759dc993a11cbb639d13bbb784358d9abf9b5c681ff736a39f862e65394416737dcbe153e5f51878c246ccd328605eb1f96cdd8a4a7910e773be';
+  '332eea653aca588ed669e3873168b8b8297a8af619f327247628c39505cad6694907608f245db1a0a5b04a80d7c65031e11c17caddff383e2267aa97b93eb967';
 const QVCL_RECORD_READERS_SHA3_512 =
   '3a8a7c61626cd27570810fe2a0e706e269e5a8cc01aa366b8991f18600144012fa5b55e3af2c0807a14a4a79895a88458cbd0955d5227f28b8d1a7d568dfcba6';
 const QVCL_TRAVERSAL_SHA3_512 =
@@ -18,7 +18,7 @@ const REPRESENTATION_PATH_PROFILE_SHA3_512 = 'b5d847a54c35c860e08007836234c7cefb
 const QVFR_STANDALONE_VALIDATION_SHA3_512 = 'ec24db961327159be4662b02a2c3a91497e106bac926630e641683b2de4daeb62bfab55e286a6b14e07fa078d2d17a127c8b7333231973c2c0ae576ebac08dce';
 const QVIC_STAGE9_FAILURE_PRECEDENCE_SHA3_512 = 'f4bec02fb7b8f3814050466d334b87582e16d8be9fb0707d6833493366f867d88ace504d1c81fc243c017b07323f54f6e5c72765bbb0b3c48998526cad3f4b0e';
 const QVIC_STAGE9_JOIN_ORDER_SHA3_512 =
-  'd6c2dc4f931f07fd5b544684780f6eca03cd5ae88f18ff36c43cb4156d9c78f1db48a3393ce1553cfd589618c2c18d8a36cca9e36c277f37a04cc2b5d0771546';
+  'df0b5bb647b3c23b146ad439a66892d62a5d02e9ce1e2c1d760450038b1017df916f385e8d885749af639e9ebe93c7f90d2dca03964279ce088055471535c003';
 const RECOVERY_EXECUTION_SHA3_512 = 'a5d19a438c7d4c24484fc1019dd01c406b2b609b25bd0384cc56b7105b93803a69aa7a458756c477fb4b873c4a2e75396a90a8d9a46bcc46bf6467a17a63726d';
 const QVCS_KEY_TRIAL_SHA3_512 =
   '802b27ab0141948a77701e58b50f3356c0ee7fa941ab5aa72fb2b8993c8b09e7387a7d4ae98ab7241818b7a719da2038aa848844d3babee4a659a173d186d0c5';
@@ -151,7 +151,7 @@ const QVIC_STAGE9_SUBCHECK_RESULTS = Object.freeze([
   ['context-mismatch'],
   ['context-mismatch'],
   ['context-mismatch'],
-  ['context-mismatch', 'context-mismatch'],
+  ['context-mismatch', 'context-mismatch', 'policy-ineligible'],
   Array(6).fill('context-mismatch'),
   Array(4).fill('context-mismatch'),
   Array(3).fill('context-mismatch'),
