@@ -94,10 +94,31 @@ configuration files and shell history.
 
 The creator accepts a single entry of up to 2,000,000 bytes in each custody
 mode. At 2,000,001 bytes it reports `input-unusable` for `source` before
-publishing any kit files. The packaged JS reader admits capsule files of up
-to 1,050,268 bytes each. The M2 core and Rust reader exercise an 8 MiB
-encoded representation. Its sealed capsules exceed the packaged JS reader's
-input limit. Use the Rust reader for that synthetic maximum case.
+publishing any kit files.
+
+For a single-entry restore or verify, the packaged JS reader admits up to six
+capsule paths, at most 17 MiB per input and 64 MiB in total. The encoded
+representation limit is 8 MiB, including the manifest and framing. The
+genuine maximum-size test has an 8,388,062-byte entry and 16,779,268-byte
+sealed capsules. A pair suffices with the matching backup, secret and pin.
+
+If any admitted file exceeds 1,050,268 bytes, the reader holds the input
+descriptors and checks the SHA3-512 of each block it rereads. During
+reconstruction it stores authenticated ciphertext in private temporary files.
+It unlinks each one before writing ciphertext; the spool key lives in the
+process. Restore places scratch beside the destination. Verify uses the
+macOS per-user temporary directory. Both require space for encrypted scratch,
+bounded to 64 MiB per operation, plus space for the final entry on restore.
+The existing small-kit path keeps its rollback storage in memory.
+For the file-backed path, an ambiguous error from the pinned provider while
+decrypting a record stops the current selection. Select an intact pair and
+run the command again. A publicly malformed spare or an unmatched recipient
+key can still be excluded individually in ordinary recovery.
+
+The launcher gives restore and verify a 64 MiB V8 old-generation limit and
+2 MiB semi-spaces. The OS also counts native crypto, file I/O and other
+allocations in the process peak RSS.
+
 [Measurement and streaming design](adr/2026-12-05-bounded-streaming-creation.md)
 
 ## Custody modes
@@ -414,8 +435,10 @@ must produce the expected output digest. No alternate route is ever tried.
 | `fixity-failed`, `format-invalid`, `context-mismatch` and the other public classes | a transparent capsule that does not verify; unlike a sealed one it needs no key, so its failure is named |
 
 A sealed and a transparent capsule are never recovered together: such a set is `input-unusable`
-for `capsules`. A capsule that does not open contributes nothing and no longer blocks recovery
-when two others open. This never lowers the threshold. Capsules that do open are
+for `capsules`. In ordinary recovery, a duplicate, an unmatched key or an invalid
+outer frame contributes nothing; two independently authenticated capsules can still
+satisfy the threshold. During file-backed recovery, an ambiguous record decryption
+failure aborts that selection. Retry with the two intact capsules. Capsules that do open are
 never searched or dropped: any inconsistency among them still refuses the whole
 attempt, and a different capsule is never treated as a copy because it claims the
 same position. Identity for counting is the opened, authenticated capsule, never the
@@ -457,7 +480,8 @@ its visible files intact and is reported incomplete.
 
 After a crash, inspect the explicitly chosen output and look in its directory for a
 private `.qv-v3-transaction-<uuid>` namespace. A restore that died before its commit
-can leave `.qv-v3-transaction-<uuid>/output`, mode 0600, holding recovered plaintext.
+can leave empty scratch namespaces. A crash while writing the final publication
+can also leave `.qv-v3-transaction-<uuid>/output`, mode 0600, holding recovered plaintext.
 `/absolute/reader/qv clean-orphan /absolute/config.json` removes it. Run cleanup after the writer exits. A cleaner racing a new writer
 between directory creation and lock acquisition can remove its empty stage and
 cause the writer to fail before publication. The configuration

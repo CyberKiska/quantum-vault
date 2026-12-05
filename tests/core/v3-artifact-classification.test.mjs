@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { classifyExploratoryV3Artifact as classify } from '../../src/core/crypto/v3/artifact-classification.js';
+import { createExploratoryV3MemoryByteSource } from '../../src/core/crypto/v3/m2/byte-source.js';
+import { classifyExploratoryV3Artifact as classify, classifyExploratoryV3ArtifactSource as classifySource } from '../../src/core/crypto/v3/artifact-classification.js';
 import { V3M2Error } from '../../src/core/crypto/v3/m2/common.js';
 
 const corpus = 'docs/schema/corpus/v3/m2';
@@ -34,7 +35,9 @@ test('sealed capsules classify by outer suite, size class and framing only', asy
 test('structural corpus carriers keep their recorded class; inner families are not artifacts', async () => {
   const index = await json('structural-readers/index.json');
   for (const vector of index.vectors) {
-    const result = classify({ bytes: await bytes(`structural-readers/${vector.file}`) });
+    const input = await bytes(`structural-readers/${vector.file}`);
+    const result = classify({ bytes: input });
+    assert.deepEqual(await classifySource({ source: createExploratoryV3MemoryByteSource(input) }), result);
     const extension = vector.file.split('.').pop();
     if (!['qvcs', 'qvct'].includes(extension)) {
       assert.deepEqual({ ...result }, { ...DISABLED, kind: 'unsupported' }, vector.file);

@@ -813,6 +813,7 @@ async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal
   authorizePlaintextRelease,
   authorizeSecretWork,
   digestProvider,
+  maximumRepresentationBytes,
   maximumRsWorkUnits,
   payloadOperations,
   signal,
@@ -893,6 +894,10 @@ async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal
               parsedPayload.header.representationRootRef,
               context.representationManifestRef,
             )) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+          if (maximumRepresentationBytes !== undefined && (!Number.isSafeInteger(maximumRepresentationBytes)
+            || maximumRepresentationBytes < 0 || parsedPayload.header.plaintextLength > maximumRepresentationBytes)) {
+            failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+          }
           const smallPayload = parsedPayload.header.plaintextLength
             <= V3_PAYLOAD_IN_MEMORY_DEVELOPMENT_MAXIMUM_BYTES;
           if (smallPayload

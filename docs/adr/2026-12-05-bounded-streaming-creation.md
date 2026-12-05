@@ -79,13 +79,21 @@ and restore, with no output. The Rust executable built from `1c8b702`
 restored the entry with the expected SHA3-512 digest using the same three
 capsules, protected opening key and independently selected pin.
 
-The creation limit stays at 2,000,000 bytes. The packaged JS reader requires
-bounded capsule sources and an authenticated encrypted spool for larger kits.
-Its current file adapter materializes each capsule, and its recovery spool
-retains up to 2 MiB in memory. The existing POSIX spool prototype excludes
-concurrent same-user path replacement and records descriptor-relative
-publication and orphan recovery as qualification blockers. Qualify that
-storage boundary and recover the maximum fixture with the packaged JS reader
-before extending the writer. Larger creation still needs segmented fragment
-and carrier emission, source revalidation, live-secret accounting, and
-cancellation and crash drills for all three custody modes.
+The original candidate retained the 2,000,000-byte creation limit. Its
+packaged JS reader materialized each capsule and kept up to 2 MiB of encrypted
+rollback storage in memory.
+
+## Packaged recovery follow-up
+
+The JS reader now restores this corpus through held descriptors, 64 KiB
+input block commitments, and descriptor-relative, unlinked encrypted scratch.
+On the pinned arm64 machine, fresh network-isolated processes restored each
+sealed pair and a transparent pair. The test measures child peak RSS against
+a 256 MiB regression ceiling. Scratch remains encrypted until released by
+the kernel. The separate publication stage can contain the final entry after
+a process crash and before explicit orphan cleanup. The platform test covers
+both phases, real process signals and retry after cleanup.
+
+The creator still requires segmented fragment and carrier emission, source
+revalidation, live-secret accounting and cancellation and crash drills for
+all three custody modes before a larger creation limit can be considered.

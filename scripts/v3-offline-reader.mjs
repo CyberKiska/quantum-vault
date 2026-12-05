@@ -3,12 +3,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertExploratoryV3NodeRuntime, createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-node-recovery-provider.js';
 import { loadExploratoryV3PosixAdapter, readExploratoryV3File, createExploratoryV3SingleEntryPublication,
-  publishExploratoryV3File, inspectExploratoryV3FileOrphan } from '../src/core/cli/lib/v3-node-file-transaction.js';
+  publishExploratoryV3File, inspectExploratoryV3FileOrphan, createExploratoryV3FileSpoolOperations } from '../src/core/cli/lib/v3-node-file-transaction.js';
 import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit,
   createExploratoryV3TransparentKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
 import { exploratoryV3AdapterEnvironment } from '../src/core/cli/lib/v3-platform-tuples.js';
-import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit, withV3KitCapsuleSnapshots,
+import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit,
   V3_KIT_CAPSULE_MAXIMUM_BYTES } from '../src/core/cli/lib/v3-node-kit-recovery.js';
+import { withV3KitRecoveryFiles } from '../src/core/cli/lib/v3-node-kit-inputs.js';
 import { rotateExploratoryV3Capsule } from '../src/core/cli/lib/v3-node-kit-rotation.js';
 import { checkExploratoryV3PreservedReader, verifyV3ReaderInventory } from '../src/core/cli/lib/v3-offline-reader.js';
 import { provisionExploratoryV3ExternalRecipientKey,
@@ -308,8 +309,8 @@ async function run() {
         result = { ...result, environment };
         ok = result.kitComplete === true;
       } else {
-        const readCapsule = (filePath) => readExploratoryV3File({ adapter, filePath, maximum: V3_KIT_CAPSULE_MAXIMUM_BYTES });
-        await withV3KitCapsuleSnapshots(config.capsules, readCapsule, async (capsules, readable) => {
+        await withV3KitRecoveryFiles({ adapter, paths: config.capsules, digestProvider: provider.digestProvider, signal },
+          async (selection, readable) => {
           const report = {};
           capsuleStatus = () => {
             let next = 0;
@@ -317,16 +318,23 @@ async function run() {
           };
           await stage('input-unusable', { input: 'capsules' }, () => {
             if (deep && readable.includes(false)) throw new Error();
-            if (capsules.length < (command === 'restore' ? 2 : 1)) throw new Error();
+            if ((selection.sourceCapsules ?? selection.capsules).length < (command === 'restore' ? 2 : 1)) throw new Error();
             // A sealed and a transparent capsule are never recovered together.
-            if (new Set(capsules.map((bytes) => classifyExploratoryV3Artifact({ bytes, signal }).carrier).filter(Boolean)).size > 1) throw new Error();
+            const carriers = selection.sourceCapsules?.map(({ facts }) => facts.carrier)
+              ?? selection.capsules.map((bytes) => classifyExploratoryV3Artifact({ bytes, signal }).carrier);
+            if (new Set(carriers.filter(Boolean)).size > 1) throw new Error();
           });
           publication = command === 'restore'
             ? createExploratoryV3SingleEntryPublication({ adapter, outputPath: config.output })
             : createExploratoryV3DiscardPublication();
           // No keys is the transparent case: nothing to read on fd 3, and sealed capsules then simply report locked.
           passphrases = backups.length === 0 ? [] : await stage('secret-input-invalid', {}, () => readSecrets(backups.length));
-          const attempt = (candidates) => recoverExploratoryV3Kit({ provider, candidates, capsules, recoveryIntent: intent,
+          const transactionalSpoolOperations = selection.sourceCapsules ? createExploratoryV3FileSpoolOperations({
+            adapter, cryptographicOperations: provider.spoolCryptography,
+            directoryPath: command === 'restore' ? path.dirname(config.output) : undefined,
+          }) : undefined;
+          const attempt = (candidates) => recoverExploratoryV3Kit({ provider, candidates, ...selection, recoveryIntent: intent,
+            transactionalSpoolOperations,
             publication: publication.operations, excludeUnopened: true, report, signal });
           if (backups.length === 0) await attempt([]);
           else {

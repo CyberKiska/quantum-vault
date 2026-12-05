@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
 
+import { withV3KitRecoveryFiles } from '../../src/core/cli/lib/v3-node-kit-inputs.js';
 import { withV3KitCapsuleSnapshots } from '../../src/core/cli/lib/v3-node-kit-recovery.js';
 
 test('capsule snapshots are wiped on early refusal and on successful recovery', async () => {
@@ -26,6 +28,23 @@ test('capsule snapshots are wiped on early refusal and on successful recovery', 
     else assert.equal(await attempt, true);
     assert.deepEqual(retained.map((bytes) => bytes[0]), [0, 0]);
   }
+});
+
+test('file admission rejects an oversized batch before reading capsules or invoking a provider', async (t) => {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'qv-admission-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'sparse.qvcs');
+  fs.writeFileSync(file, '');
+  fs.truncateSync(file, 17 * 1024 * 1024);
+  const opened = [];
+  const adapter = {
+    openDirectory: () => fs.openSync(dir, 'r'),
+    openAt: () => { const fd = fs.openSync(file, 'r'); opened.push(fd); return fd; },
+  };
+  await assert.rejects(withV3KitRecoveryFiles({ adapter, paths: Array(4).fill(file) },
+    () => assert.fail('oversized batch admitted')), /batch exceeds/);
+  assert.equal(opened.length, 4);
+  for (const fd of opened) assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' });
 });
 
 test('packaged Deep Archive recovery binds the pin, every carrier and the entire slot set',
