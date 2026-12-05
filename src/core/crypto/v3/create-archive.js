@@ -1,8 +1,9 @@
 import { canonicalizeJsonToBytes as canonical } from '../manifest/jcs.js';
 import { concatBytes } from '../bytes.js';
 import { V3_DIGEST_PURPOSES, createExploratoryV3TypedReference, digestExploratoryV3HashFrame } from './digest-profile.js';
+import { validateDeepArchiveCustodyPlan } from './deep-archive-custody.js';
 import { snapshotExploratoryV3RecoveryIntent } from './m2/recovery-intent.js';
-import { V3_ARCHIVE_STATE_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID, readExploratoryV3ArchiveState } from './archive-objects/archive-state.js';
+import { V3_ARCHIVE_STATE_PROFILE_ID, V3_DEEP_ARCHIVE_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID, readExploratoryV3ArchiveState } from './archive-objects/archive-state.js';
 import { readExploratoryV3CustodyCohort } from './archive-objects/custody-cohort.js';
 import { readExploratoryV3RecoveryRoute } from './archive-objects/recovery-route.js';
 import { buildExploratoryV3CohortMerkleTree } from './qcont/cohort-merkle.js';
@@ -51,6 +52,17 @@ export function personalThresholdGeometry({ profileId, threshold, capsules }) {
 export function prepareExploratoryV3PersonalThresholdArchive({ sourceBytes, provider, privateMetadata, signal, profileId, threshold, capsules }) {
   const geometry = personalThresholdGeometry({ profileId, threshold, capsules });
   if (provider?.profile !== 'transparent') throw new TypeError('personal threshold requires transparent provider');
+  return prepareArchive({ sourceBytes, privateMetadata, provider, disclosure: 'transparent', signal }, geometry, profileId);
+}
+
+// Volatile candidate only. The ordinary single-directory publisher cannot deliver a Deep Archive.
+export async function prepareExploratoryV3DeepArchive(options) {
+  const { profileId, custodyPlan, sourceBytes, privateMetadata, provider, signal } = options;
+  if (Object.keys(options).some((key) => !['profileId', 'custodyPlan', 'sourceBytes', 'privateMetadata', 'provider', 'signal'].includes(key))
+    || profileId !== V3_DEEP_ARCHIVE_PROFILE_ID || provider?.profile !== 'transparent') {
+    throw new TypeError('Deep Archive requires its exact profile and a symmetric-only provider');
+  }
+  const geometry = validateDeepArchiveCustodyPlan(custodyPlan);
   return prepareArchive({ sourceBytes, privateMetadata, provider, disclosure: 'transparent', signal }, geometry, profileId);
 }
 
