@@ -479,6 +479,7 @@ export async function buildV3M2RecoveryFixture({
   qvrpEntryTamper = false,
   shareCount = 3,
   shareThreshold = 2,
+  fragmentRecoveryCount = 2,
   signal,
   slotTagTamper = false,
 } = {}) {
@@ -675,7 +676,7 @@ export async function buildV3M2RecoveryFixture({
     : await writeExploratoryV3QvfrSet({
       digestProvider,
       fragmentCount: shareCount,
-      recoveryCount: 2,
+      recoveryCount: fragmentRecoveryCount,
       source: payloadFrameBytes,
     });
   const leaves = shares.map((share, index) => ({
@@ -705,7 +706,7 @@ export async function buildV3M2RecoveryFixture({
     distributionNonce,
     fragmentCount: shareCount,
     fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
-    fragmentRecoveryCount: 2,
+    fragmentRecoveryCount,
     indexProfileId: 'QV-CONTIGUOUS-CAPSULE-INDEX-v1',
     outputCardinality: shareCount,
     participantSetRef: null,

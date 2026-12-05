@@ -1,4 +1,4 @@
-import { V3_DEEP_ARCHIVE_PROFILE_ID } from '../archive-objects/archive-state.js';
+import { V3_PINNED_TRANSPARENT_PROFILES } from '../archive-objects/archive-state.js';
 import { canonicalizeJsonToBytes } from '../../manifest/jcs.js';
 import { compareV3TypedReferences, validateV3TypedReference } from '../digest-profile.js';
 import { decodeV3CanonicalJson } from '../format/canonical-json.js';
@@ -26,9 +26,9 @@ function dataObject(value, keys) {
 export function snapshotExploratoryV3RecoveryIntent(input) {
   if (SNAPSHOTS.has(input)) return input;
   try {
-    const deep = Object.hasOwn(input, 'expectedArchiveStateProfileId');
-    const value = dataObject(input, deep ? ['expectedArchiveStateProfileId', 'expectedCohortRef'] : ['expectedCohortRef']);
-    if (deep && value.expectedArchiveStateProfileId !== V3_DEEP_ARCHIVE_PROFILE_ID) throw new TypeError();
+    const explicitProfile = Object.hasOwn(input, 'expectedArchiveStateProfileId');
+    const value = dataObject(input, explicitProfile ? ['expectedArchiveStateProfileId', 'expectedCohortRef'] : ['expectedCohortRef']);
+    if (explicitProfile && !V3_PINNED_TRANSPARENT_PROFILES.includes(value.expectedArchiveStateProfileId)) throw new TypeError();
     const reference = validateV3TypedReference(dataObject(value.expectedCohortRef,
       ['digestAlgorithm', 'digestValue', 'objectType']));
     if (reference.objectType !== 'custody-cohort') throw new TypeError();
@@ -59,7 +59,8 @@ export function exportExploratoryV3RecoveryIntent(input, { signal } = {}) {
   const snapshot = snapshotExploratoryV3RecoveryIntent(input);
   const bytes = canonicalizeJsonToBytes(snapshot);
   const imported = importExploratoryV3RecoveryIntent(bytes, { signal });
-  if (!compareV3TypedReferences(imported.expectedCohortRef, snapshot.expectedCohortRef)) {
+  if (imported.expectedArchiveStateProfileId !== snapshot.expectedArchiveStateProfileId
+    || !compareV3TypedReferences(imported.expectedCohortRef, snapshot.expectedCohortRef)) {
     failV3M2(V3_M2_ERROR_CODES.UNANCHORED);
   }
   return bytes;

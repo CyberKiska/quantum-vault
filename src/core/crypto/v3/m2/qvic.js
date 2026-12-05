@@ -1,4 +1,4 @@
-import { V3_DEEP_ARCHIVE_PROFILE_ID } from '../archive-objects/archive-state.js';
+import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../archive-objects/archive-state.js';
 import { fromHex, timingSafeEqual } from '../../bytes.js';
 import {
   V3_DIGEST_ERROR_CODES,
@@ -909,8 +909,9 @@ async function verifyParsedQvic({
   ));
   checked(12, 1, matchingSlots.length === 1);
   checked(12, 2, route.thresholdSlotSuiteId === matchingSlots[0].slotSuiteId);
-  if (state.archiveStateProfileId === V3_DEEP_ARCHIVE_PROFILE_ID) {
-    checked(12, 3, carrierKind === 'qvct' && envelope.manifest.slots.length === 1, V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+  if (V3_PINNED_TRANSPARENT_PROFILES.includes(state.archiveStateProfileId)) {
+    checked(12, 3, carrierKind === 'qvct' && envelope.manifest.slots.length === 1
+      && (state.archiveStateProfileId !== V3_PERSONAL_THRESHOLD_PROFILE_ID || cohort.shareThreshold === cohort.fragmentRecoveryCount), V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
   }
   checked(13, 1, cohort.distributionNonce === descriptor.merkleLeaf.distributionNonce);
   checked(13, 2, cohort.rootDescriptor.leafCount === cohort.shareCount

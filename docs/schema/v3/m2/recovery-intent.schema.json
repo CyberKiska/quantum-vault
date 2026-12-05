@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["expectedCohortRef"],
   "properties": {
-    "expectedArchiveStateProfileId": { "const": "QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1" },
+    "expectedArchiveStateProfileId": { "enum": ["QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1", "QV-PERSONAL-TRANSPARENT-THRESHOLD-v1"] },
     "expectedCohortRef": {
       "type": "object",
       "additionalProperties": false,

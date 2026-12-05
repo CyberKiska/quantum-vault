@@ -956,7 +956,7 @@ The registered purposes and their field grammars:
         - `type`: `CANONICAL_JCS`
     - `sourceContract`
       - `bundlePath`: `docs/schema/v3/preimage-sources/registry.json`
-      - `entrySha3_512`: `7f17ff3e95bfeb74c01943c88dac1bbfe305cb532613f5b01ce9e3ac0dc014619fb680b8ccc3116ea65be4a2f5ab250b1919e745765d4e56a901e3c97eaf6027`
+      - `entrySha3_512`: `2f970fdea3aa28d6c04b7501feda5b7a6c4396ba2316d76d5f8c3c7af97e6e4dba82b69032bb2dbe9422852ead98cd50b3834becbd342afea6b72cd8d7b7bf3c`
       - `format`: `quantum-vault-v3-preimage-source-registry/v1`
       - `preimageId`: `stateId`
     - `conformanceVector`
@@ -1719,7 +1719,7 @@ The closure carries the canonical recovery closure, the canonical package snapsh
         - `registryPath`: `docs/schema/v3/preimage-sources/registry.json`
         - `preimageId`: `stateId`
         - `semanticValidatorId`: `none`
-        - `entrySha3_512`: `7f17ff3e95bfeb74c01943c88dac1bbfe305cb532613f5b01ce9e3ac0dc014619fb680b8ccc3116ea65be4a2f5ab250b1919e745765d4e56a901e3c97eaf6027`
+        - `entrySha3_512`: `2f970fdea3aa28d6c04b7501feda5b7a6c4396ba2316d76d5f8c3c7af97e6e4dba82b69032bb2dbe9422852ead98cd50b3834becbd342afea6b72cd8d7b7bf3c`
       - `identityPurposeId`: `archive-state-id/v1`
       - `preimageId`: `stateId`
       - `referencePaths`
@@ -3058,7 +3058,10 @@ Recovery takes explicit capsule files, an opening key for each sealed capsule, a
   ],
   "properties": {
     "expectedArchiveStateProfileId": {
-      "const": "QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1"
+      "enum": [
+        "QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1",
+        "QV-PERSONAL-TRANSPARENT-THRESHOLD-v1"
+      ]
     },
     "expectedCohortRef": {
       "type": "object",
@@ -3555,6 +3558,26 @@ The [Deep Archive ADR](adr/2026-12-01-lattice-failure-readiness.md) proposes a s
 
 QVCT discloses its complete QVIC, including the QVSH share and QVFR fragment. **Any `t` distinct valid, authenticated QVCT shares disclose the recovery secret**, regardless of whether `k` fragments have been gathered. `max(t, k)` intact QVCT files suffice for recovery when the other kit inputs are available; `t` such shares can suffice if a complete QVPL is available separately. The proposed profile therefore requires a documented, tested separation of physical and administrative custody, including copies and backups: no one compromise domain may collect `t` shares, and the `k`-fragment boundary must also be accounted for. Neither the independent pin nor software authorization preserves confidentiality after an adversary has the threshold material. The pin, retained reader and exact format evidence remain necessary for anchored offline recovery.
 
+### Personal transparent thresholds
+
+The proposed-disabled `QV-PERSONAL-TRANSPARENT-THRESHOLD-v1` archive state
+uses the existing personal backup, transparent disclosure and single threshold
+slot. All selected carriers must be QVCT. The independently retained intent
+names this exact state profile and the cohort. Reject a missing, foreign or
+substituted profile. The stage-9 join requires the share and fragment
+thresholds to agree. A duplicate in the selected inputs is a refusal, even
+with a complete quorum. The existing ordinary state's recovery policy remains
+available for its own pins.
+
+The experimental creator accepts an explicit profile option and writes one
+transparent share per distinct selected output directory. Any threshold of
+shares reveals the recovery secret. The operator must also separate copies
+and backups. Directory identity detects two paths to the same directory;
+physical and administrative custody needs independent evidence. Each output
+uses the existing no-replace, per-file publication. An interruption can leave
+complete, individually published files. This local personal mode makes no
+Deep Archive custody or atomic multi-volume delivery claim.
+
 ### 8.2 Authentication and algorithm lifecycle
 
 The proposed lattice-independent public-authentication profile uses pure, hedged FIPS 205 SLH-DSA-SHA2-256s at Category 5, with the native context fixed to the empty octet string, purpose bound into the canonical SignatureInput, typed signer identity and independently pinned trust policy. A nonempty native context requires a distinct reviewed suite. Its 64-byte public key and 29,792-byte signature require explicit encoding and resource ceilings. The candidate QSIG readers recognize this exact disabled suite under explicit length limits; authoritative selection, signing and authorization remain disabled. A 32-byte SHA-256 digest used as a pre-hash would not preserve Category 5 collision strength. Signature verification must report mathematical validity separately from algorithm eligibility, historical time evidence, signer trust and authorization for the exact action. A mathematically valid signature under an algorithm now deemed compromised may remain historical evidence, but it must not authorize creation, recipient acceptance, governance, migration or retirement. Neither a package-selected policy nor an old timestamp asserted by the package can restore that eligibility.
@@ -3570,6 +3593,11 @@ Under the stress-test scenario, a slot rewrap retains the old DEK and payload by
 The committed vectors make the statements above executable. An independent reader should be built against them in this order: the typed digest frames (21 vectors, parsed and closed by the checker), the mathematics vectors (every Shamir and Reed-Solomon subset), the structural readers for each carrier, the sealed-carrier context vectors, the inner-capsule joins, the recovery pipeline and the sealed recovery corpus, and finally a kit-level restore with the key backup. A reader is conforming only to the extent that its bytes and its rejection classes equal the vectors'; passing them is evidence about the reader, not proof of the construction.
 
 <!-- qv-block id=vector-index -->
+- `personalThresholdCorpus`
+  - `format`: `quantum-vault-v31-personal-threshold-corpus/v1`
+  - `path`: `docs/schema/corpus/v3/m2/personal-threshold/index.json`
+  - `sha3_512`: `24b80ae5ac0b4b4f83409091a76ef05a1f18618263a6f50ba762988af1c2a5ea5bcaeee326b782010b941dc79fac3baa8bd3ebd1db3fc6e1f09f10005064aa74`
+  - `status`: `exploratory-disabled`
 - `deepArchiveCorpus`
   - `format`: `quantum-vault-v31-deep-archive-corpus/v1`
   - `path`: `docs/schema/corpus/v3/m2/deep-archive/index.json`

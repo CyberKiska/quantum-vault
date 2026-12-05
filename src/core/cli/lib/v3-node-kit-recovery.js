@@ -1,3 +1,4 @@
+import { V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../../crypto/v3/archive-objects/archive-state.js';
 import { createHash } from 'node:crypto';
 import { withExploratoryV3QvcsRecoveryBatch, withExploratoryV3QvcsSourceRecoveryBatch } from '../../crypto/v3/m2/qvcs.js';
 import { defineExploratoryV3QvctRecoveryOperations, withExploratoryV3QvctRecoveryBatch, withExploratoryV3QvctSourceRecoveryBatch } from '../../crypto/v3/m2/qvct.js';
@@ -44,7 +45,7 @@ export function createExploratoryV3KitMemorySpool(provider) {
 }
 
 // The lane's cohort has three capsules (create-archive.js). Recovery accepts twice that, so original and
-// resealed copies can be presented together; creation checks exactly the delivered three.
+// resealed copies can be presented together. Named personal threshold creation checks four.
 const KIT_COHORT_CAPSULES = 3;
 export const V3_KIT_RECOVERY_MAXIMUM_INPUTS = 2 * KIT_COHORT_CAPSULES;
 // The largest capsule file the lane produces: a sealed carrier in the 1 MiB padding class (1,668-byte header,
@@ -69,7 +70,8 @@ export async function recoverExploratoryV3Kit({ provider, candidates, sourceCaps
   publication, signal, excludeUnopened = false, report = {} }) {
   // The recovery lane takes one input too: a custodian confirms that their own key opens their own capsule.
   if (!Array.isArray(capsules) || capsules.length < (excludeUnopened ? 1 : 2)
-    || capsules.length > (excludeUnopened ? V3_KIT_RECOVERY_MAXIMUM_INPUTS : KIT_COHORT_CAPSULES)
+    || capsules.length > (excludeUnopened || recoveryIntent?.expectedArchiveStateProfileId === V3_PERSONAL_THRESHOLD_PROFILE_ID
+      ? V3_KIT_RECOVERY_MAXIMUM_INPUTS : KIT_COHORT_CAPSULES)
     || (!sourceCapsules && capsules.some((b) => !(b instanceof Uint8Array) || b.length > V3_KIT_CAPSULE_MAXIMUM_BYTES))) {
     throw new Error('initial kit capsule bounds exceeded');
   }
@@ -117,7 +119,10 @@ export async function recoverExploratoryV3Kit({ provider, candidates, sourceCaps
       const { kind, reason } = facts(item);
       let status = kind === (transparent ? 'transparent-capsule' : 'sealed-capsule') ? 'opened' : reason ?? kind;
       const digest = sourceCapsules ? item.sha3_512 : createHash('sha3-512').update(item).digest('hex');
-      if (status === 'opened' && seen.has(digest)) status = 'duplicate';
+      if (status === 'opened' && seen.has(digest)) {
+        if (recoveryIntent.expectedArchiveStateProfileId === V3_PERSONAL_THRESHOLD_PROFILE_ID) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+        status = 'duplicate';
+      }
       if (status === 'opened') { seen.add(digest); inputs.push(item); positions.push(position); }
       statuses[position] = status;
     }

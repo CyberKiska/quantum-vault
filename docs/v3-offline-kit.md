@@ -363,6 +363,19 @@ capsule back and requires a sealed capsule byte-identical to what it produced. T
 result reports `custodyMode: custodian-keys`, `reconstructionCheck` and `readback`;
 only a kit that passes all of it is complete.
 
+For a four-capsule personal transparent archive, run
+`qv create --profile QV-PERSONAL-TRANSPARENT-THRESHOLD-v1 /absolute/config.json`.
+Supply the canonical fields `source`, `capsuleDirectories` (four distinct
+existing private directories), `threshold` (2 or 3), `pinOutputs` (two paths in
+separate directories) and `acknowledgeIndependentRetention: true`. The same
+optional private entry name and media type apply. Do not supply keys or a
+shared capsule directory. Keep each share and its backups in custody that
+prevents any single compromise from obtaining the threshold. The pin names
+the exact profile and cohort. Select distinct QVCT inputs; any two out of four
+for threshold 2, or any three out of four for threshold 3, restore via the
+ordinary verify and restore commands. A prior reader that does not recognize
+this profile will refuse its pin. Retain the appropriate reader with the kit.
+
 `create --custody transparent` fields: `source`, `capsuleDirectory`, `pinOutputs`,
 `acknowledgeIndependentRetention` and the optional `logicalName` and `mediaType` pair, as for
 `create`, and nothing else: no recipient key, key reference or backup secret is supplied. The creator needs no recipient key to

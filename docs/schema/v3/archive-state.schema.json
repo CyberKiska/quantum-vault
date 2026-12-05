@@ -7,7 +7,7 @@
   "oneOf": [
     { "properties": { "archiveStateProfileId": { "const": "QV-ARCHIVE-STATE-v1" } } },
     { "properties": {
-      "archiveStateProfileId": { "const": "QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1" },
+      "archiveStateProfileId": { "enum": ["QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1", "QV-PERSONAL-TRANSPARENT-THRESHOLD-v1"] },
       "minimumDisclosureProfileId": { "const": "QV-DISCLOSURE-TRANSPARENT-AUDIT-v1" },
       "operatingProfileId": { "const": "QV-OPERATING-PERSONAL-BACKUP-v1" }
     } }
@@ -66,7 +66,7 @@
       ]
     },
     "archiveId": { "$ref": "common-types.schema.json#/$defs/hex32" },
-    "archiveStateProfileId": { "enum": ["QV-ARCHIVE-STATE-v1", "QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1"] },
+    "archiveStateProfileId": { "enum": ["QV-ARCHIVE-STATE-v1", "QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1", "QV-PERSONAL-TRANSPARENT-THRESHOLD-v1"] },
     "canonicalizationProfileId": { "const": "QV-JSON-RFC8785-v1" },
     "cryptoSuiteId": { "$ref": "common-types.schema.json#/$defs/asciiId" },
     "disclosurePolicyId": { "const": "QV-DISCLOSURE-FLOOR-SUCCESSOR-ONLY-EXPLICIT-EXPORT-v1" },
