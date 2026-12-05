@@ -84,6 +84,7 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/lib/v3-release-evidence-carrier.mjs',
   'scripts/lib/v3-release-evidence-graph.mjs',
   'scripts/lib/v3-resource-measurement-core.mjs',
+  'scripts/lib/v31-evidence-succession.mjs',
   'scripts/lib/v31-governed-approval-auditor.mjs',
   'scripts/lib/v31-governed-state-signer.mjs',
   'scripts/lib/v31-research-kem-combiner.mjs',
