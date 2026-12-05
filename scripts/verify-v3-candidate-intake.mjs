@@ -69,7 +69,7 @@ export async function readPinnedIntakeManifest(manifestPath, expectedDigest) {
 }
 
 async function main(args) {
-  assertV3M2QualifiedFixtureRuntime(process.versions);
+  assertV3M2QualifiedFixtureRuntime({ node: process.version, openssl: process.versions.openssl });
   const [action, rustRoot, packet, manifest, digest] = args;
   if (action === 'describe' && args.length === 3) {
     process.stdout.write(await describeCandidate(rustRoot, packet));
