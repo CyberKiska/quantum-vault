@@ -161,3 +161,32 @@ this measures the creator's source stage only. The product entry limit remains
 The payload writer must validate its provider, header and memory limit before
 copying the DEK. Every subsequent allocation, including the private input
 snapshot, belongs inside the same cleanup boundary as key derivation.
+
+### Incremental payload encryption boundary
+
+Both the bounded product encoder and a development-only producer can emit
+the existing QVPL prefix, canonical header and encrypted records, in order.
+Use the same KMAC derivation, AES-GCM operation, AAD, nonce schedule, size
+checks and 16-byte tag as the buffered writer. Consume one owned copy of at
+most 1 MiB of plaintext at a time and wipe it on every exit. Keep the wire
+profile unchanged. A stream source supplies its exact length and a previously
+retained SHA3-512 identity; verify the identity while encoding and reject a
+changed source. A staging sink may receive tentative ciphertext before the
+last source check. It must never publish those bytes. Return the framed
+payload commitment only after complete input and successful writes. Read back
+staged bytes against that commitment before building the cohort. Abort the
+transaction on a sink, source or provider failure. A new archive attempt must
+generate a fresh DEK and payload domain. The developer probe may measure this
+primitive on synthetic source bytes; it does not create or release an archive.
+
+The optional `--with-payload` benchmark checks each input chunk against the
+public generator before using a fixed test-only key and domain. On the same
+tuple it emitted a 1,073,767,146-byte QVPL frame in 8.406 s, including the file
+sync. The parser reread the complete frame in 6.155 s and independently
+calculated the pinned framed payload reference
+`c3ea7b5db61a6f52a394cbf2362a2ac0a046ce8eaf603abe212f6fcc3e756b87362586a52bc4e76a24fcc1c16da58ead125cdc142d63446df2403c4bee84ba01`.
+The producer/readback process peaked at 171,720,704 RSS bytes. Its unlinked
+0600 ciphertext file used 1,089,474,560 allocated bytes and the public input
+used 1,083,179,008 bytes. This is a primitive measurement with a public vector.
+No QVRP, carrier, closure, recipient, reconstruction or archive release took
+place. Full product recovery continues to use its existing representation cap.

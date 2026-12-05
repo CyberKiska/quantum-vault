@@ -1,6 +1,7 @@
 import { fromHex, timingSafeEqual, toHex } from '../../bytes.js';
 import { canonicalizeJsonToBytes } from '../../manifest/jcs.js';
-import { compareV3TypedReferences } from '../digest-profile.js';
+import { compareV3TypedReferences, createExploratoryV3TypedReference, digestExploratoryV3HashFrameStreaming,
+  V3_DIGEST_PURPOSES } from '../digest-profile.js';
 import {
   assertV3ExploratoryDigestProvider,
 } from '../providers/digest-operation.js';
@@ -9,7 +10,7 @@ import {
   V3M2Error,
   failV3M2,
 } from '../m2/common.js';
-import { readExploratoryV3ByteSource } from '../m2/byte-source.js';
+import { isExploratoryV3ImmutableByteSource, readExploratoryV3ByteSource } from '../m2/byte-source.js';
 import {
   createExploratoryV3BoundedPrivateBufferTracker,
   createExploratoryV3EncryptedTransactionalSpool,
@@ -22,6 +23,8 @@ import {
   V3_QENC_ERROR_CODES,
   V3QencError,
   encodeExploratoryV3PayloadFrame,
+  encodeExploratoryV3PayloadFramePrefix,
+  V3_PAYLOAD_FRAME_PROFILE_ID,
   isExploratoryV3PayloadFrameSource,
   payloadRecordAadFields,
   readExploratoryV3PayloadFrame,
@@ -613,6 +616,103 @@ function latentDrainSource(source) {
   });
 }
 
+// Each read returns private owned bytes. Record views are borrowed through the
+// current iteration only. No partially emitted record can authorize publication.
+async function* encryptedRecords({ header, keys, operations, readRecord, signal }) {
+  for (let index = 0; index < header.chunkCount; index++) {
+    checkCancelled(signal);
+    const start = index * V3_PAYLOAD_RECORD_MAXIMUM_BYTES;
+    const length = Math.min(V3_PAYLOAD_RECORD_MAXIMUM_BYTES, header.plaintextLength - start);
+    let plainInput, keyInput, nonce, aad, encrypted;
+    try {
+      plainInput = requireBytes(await readRecord(start, length), length);
+      checkCancelled(signal);
+      keyInput = Uint8Array.from(keys.encryptionKey);
+      nonce = recordNonce(keys.noncePrefix, index);
+      aad = recordAad(header, index, length, header.chunkCount);
+      encrypted = await operations.encryptRecord({ aad, key: keyInput, nonce, plaintext: plainInput, signal });
+      checkCancelled(signal);
+      exactKeys(encrypted, ['ciphertext', 'tag']);
+      requireBytes(encrypted.ciphertext, length);
+      requireBytes(encrypted.tag, 16);
+      yield { index, ciphertext: encrypted.ciphertext, tag: encrypted.tag };
+    } catch (error) {
+      if (signal?.aborted) fail(V3_PAYLOAD_ERROR_CODES.CANCELLED);
+      if (error instanceof V3PayloadError) throw error;
+      fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
+    } finally { wipe(aad, keyInput, nonce, plainInput, encrypted?.ciphertext, encrypted?.tag); }
+  }
+}
+
+// The sink is private tentative storage and owns rollback on every failure.
+// The returned reference commits every emitted byte. Callers must read back
+// that reference before using the staged frame in a kit.
+export async function stageExploratoryV3PayloadSource({ archiveId, dek, digestProvider,
+  expectedPlaintextSha3_512, operations: candidateOperations, payloadDomain, source,
+  representationRootRef, signal, write }) {
+  checkCancelled(signal);
+  requireBytes(dek, 32);
+  requireBytes(expectedPlaintextSha3_512, 64);
+  if (!isExploratoryV3ImmutableByteSource(source) || typeof write !== 'function') fail(V3_PAYLOAD_ERROR_CODES.FORMAT_INVALID);
+  if (source.byteLength > 2n ** 30n) fail(V3_PAYLOAD_ERROR_CODES.RESOURCE_LIMIT);
+  const operations = normalizeOperations(candidateOperations);
+  const header = buildHeader({ archiveId, payloadDomain, plaintextLength: Number(source.byteLength), representationRootRef });
+  const { prefix, headerBytes } = encodeExploratoryV3PayloadFramePrefix(header);
+  const frameBytes = prefix.length + headerBytes.length + header.plaintextLength + 24 * header.chunkCount;
+  const hash = createRawSha3Stream(digestProvider, signal);
+  const expected = Uint8Array.from(expectedPlaintextSha3_512);
+  let keys, dekCopy, complete = false, recordError;
+  async function readRecord(start, length) {
+    const bytes = length === 0 ? new Uint8Array() : await readExploratoryV3ByteSource({
+      length, offset: BigInt(start), signal, source });
+    try { updateRawSha3(hash, bytes, signal); return bytes; }
+    catch (error) { wipe(bytes); throw error; }
+  }
+  async function* encoded() {
+    yield prefix;
+    yield headerBytes;
+    for await (const { index, ciphertext, tag } of encryptedRecords({ header, keys, operations, readRecord, signal })) {
+      yield payloadRecordPrefix({ index, ciphertextLength: ciphertext.length });
+      if (ciphertext.length) yield ciphertext;
+      yield tag;
+    }
+    const observed = finalizeRawSha3(hash, signal);
+    try {
+      if (!timingSafeEqual(observed, expected)) fail(V3_PAYLOAD_ERROR_CODES.FIXITY_FAILED);
+    } finally { wipe(observed); }
+  }
+  async function* staged() {
+    try {
+      for await (const chunk of encoded()) {
+        checkCancelled(signal);
+        const copy = Uint8Array.from(chunk);
+        try {
+          if (await write(copy) !== true || !timingSafeEqual(copy, chunk)) fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
+        } finally { wipe(copy); }
+        yield chunk;
+      }
+      complete = true;
+    } catch (error) { recordError = error; throw error; }
+  }
+  try {
+    dekCopy = Uint8Array.from(dek);
+    keys = await derivePayloadKeys({ dek: dekCopy, header, operations, signal });
+    const purpose = V3_DIGEST_PURPOSES.payloadId;
+    const digest = await digestExploratoryV3HashFrameStreaming({ digestProvider, purpose, signal,
+      fields: [{ id: 1, type: 'ASCII_ID', value: V3_PAYLOAD_FRAME_PROFILE_ID },
+        { id: 2, type: 'OCTETS', byteLength: BigInt(frameBytes), chunks: staged() }] });
+    if (!complete) fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
+    return Object.freeze({ frameBytes, header, reference: createExploratoryV3TypedReference({ digest, purpose }),
+      status: V3_PAYLOAD_OPERATIONS_STATUS, operationallyEnabled: false, conformingBytesEnabled: false,
+      productionEligible: false, releaseEligible: false });
+  } catch (error) {
+    if (signal?.aborted) fail(V3_PAYLOAD_ERROR_CODES.CANCELLED);
+    if (recordError instanceof V3PayloadError) throw recordError;
+    if (error instanceof V3PayloadError) throw error;
+    fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
+  } finally { wipe(expected, dekCopy, keys?.encryptionKey, keys?.ivKey, keys?.noncePrefix); }
+}
+
 export async function encryptExploratoryV3Payload({
   archiveId,
   dek,
@@ -640,38 +740,9 @@ export async function encryptExploratoryV3Payload({
     dekSnapshot = Uint8Array.from(dek);
     plaintextSnapshot = Uint8Array.from(plaintext);
     keys = await derivePayloadKeys({ dek: dekSnapshot, header, operations, signal });
-    for (let index = 0; index < header.chunkCount; index += 1) {
-      checkCancelled(signal);
-      const start = index * V3_PAYLOAD_RECORD_MAXIMUM_BYTES;
-      const end = Math.min(plaintextSnapshot.byteLength, start + V3_PAYLOAD_RECORD_MAXIMUM_BYTES);
-      const plainInput = Uint8Array.from(plaintextSnapshot.subarray(start, end));
-      const keyInput = Uint8Array.from(keys.encryptionKey);
-      const nonce = recordNonce(keys.noncePrefix, index);
-      const aad = recordAad(header, index, plainInput.byteLength, header.chunkCount);
-      let encrypted;
-      try {
-        encrypted = await operations.encryptRecord({
-          aad,
-          key: keyInput,
-          nonce,
-          plaintext: plainInput,
-          signal,
-        });
-        checkCancelled(signal);
-        exactKeys(encrypted, ['ciphertext', 'tag']);
-        requireBytes(encrypted.ciphertext, plainInput.byteLength);
-        requireBytes(encrypted.tag, 16);
-        records.push(Object.freeze({
-          ciphertext: Uint8Array.from(encrypted.ciphertext),
-          tag: Uint8Array.from(encrypted.tag),
-        }));
-      } catch (error) {
-        if (signal?.aborted) fail(V3_PAYLOAD_ERROR_CODES.CANCELLED);
-        if (error instanceof V3PayloadError) throw error;
-        fail(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED);
-      } finally {
-        wipe(aad, keyInput, nonce, plainInput, encrypted?.ciphertext, encrypted?.tag);
-      }
+    for await (const { ciphertext, tag } of encryptedRecords({ header, keys, operations, signal,
+      readRecord: (start, length) => Uint8Array.from(plaintextSnapshot.subarray(start, start + length)) })) {
+      records.push({ ciphertext: Uint8Array.from(ciphertext), tag: Uint8Array.from(tag) });
     }
     let frame;
     let parsed;

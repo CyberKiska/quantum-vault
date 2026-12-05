@@ -6,6 +6,8 @@ import { kmac256 } from '@noble/hashes/sha3-addons.js';
 import { fromHex, toHex } from '../../src/core/crypto/bytes.js';
 import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
 import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
+import { createExploratoryV3MemoryByteSource, defineExploratoryV3ImmutableByteSource } from '../../src/core/crypto/v3/m2/byte-source.js';
+import { readExploratoryV3PayloadFrame } from '../../src/core/crypto/v3/qenc/framing.js';
 import { V3_QENC_CONTEXTS, encodeExploratoryV3QencContext } from '../../src/core/crypto/v3/qenc/contexts.js';
 import {
   V3_PAYLOAD_ERROR_CODES,
@@ -13,6 +15,7 @@ import {
   V3PayloadError,
   defineExploratoryV3PayloadOperations,
   encryptExploratoryV3Payload,
+  stageExploratoryV3PayloadSource,
   withExploratoryV3AuthenticatedPayload,
 } from '../../src/core/crypto/v3/qenc/payload.js';
 
@@ -331,4 +334,53 @@ test('in-memory development cap fails before KMAC or GCM provider work', async (
     payloadError(V3_PAYLOAD_ERROR_CODES.RESOURCE_LIMIT),
   );
   assert.equal(providerCalls, 0);
+});
+
+
+function sourceArguments(bytes) {
+  return { archiveId: kat.inputs.archiveId, dek: fromHex(kat.inputs.dek), digestProvider,
+    expectedPlaintextSha3_512: nodeCrypto.createHash('sha3-512').update(bytes).digest(),
+    operations, payloadDomain: fromHex(kat.inputs.payloadDomain), representationRootRef: representationRef(),
+    source: createExploratoryV3MemoryByteSource(bytes) };
+}
+
+test('the incremental writer agrees byte-for-byte with the KAT, empty frame and partial final record', async () => {
+  for (const bytes of [fromHex(kat.inputs.plaintextHex), new Uint8Array(), new Uint8Array(1048577).fill(9)]) {
+    const parts = [];
+    let borrowed;
+    const result = await stageExploratoryV3PayloadSource({ ...sourceArguments(bytes), write(chunk) {
+      assert.ok(chunk.length <= 1048576);
+      if (borrowed) assert.ok(borrowed.every(byte => byte === 0));
+      borrowed = chunk;
+      parts.push(Buffer.from(chunk));
+      return true;
+    } });
+    const staged = Buffer.concat(parts);
+    const old = await encrypt({ plaintext: bytes });
+    assert.deepEqual(staged, Buffer.from(old.frameBytes));
+    assert.deepEqual(result.reference, old.reference);
+    assert.equal(result.frameBytes, staged.length);
+    assert.deepEqual(readExploratoryV3PayloadFrame({ bytes: staged, digestProvider }).reference, result.reference);
+    assert.ok(borrowed.every(byte => byte === 0));
+  }
+});
+
+test('streamed payload refuses changed input, excess length, failed writes, providers and cancellation', async () => {
+  const args = sourceArguments(new Uint8Array(32));
+  const write = () => true;
+  await assert.rejects(stageExploratoryV3PayloadSource({ ...args, write, expectedPlaintextSha3_512: new Uint8Array(64) }),
+    payloadError(V3_PAYLOAD_ERROR_CODES.FIXITY_FAILED));
+  await assert.rejects(stageExploratoryV3PayloadSource({ ...args,
+    source: defineExploratoryV3ImmutableByteSource({ byteLength: 2n ** 30n + 1n, read: assert.fail }),
+    write: assert.fail }), payloadError(V3_PAYLOAD_ERROR_CODES.RESOURCE_LIMIT));
+  for (const sink of [() => false, () => { throw new Error('synthetic I/O failure'); }, b => { b.fill(0); return true; }]) {
+    await assert.rejects(stageExploratoryV3PayloadSource({ ...args, write: sink }), payloadError(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED));
+  }
+  let attempts = 0;
+  const broken = defineExploratoryV3PayloadOperations({ ...operations, encryptRecord() { attempts++; throw new Error('provider failed'); } });
+  await assert.rejects(stageExploratoryV3PayloadSource({ ...args, write, operations: broken }), payloadError(V3_PAYLOAD_ERROR_CODES.OPERATION_FAILED));
+  assert.equal(attempts, 1);
+  const controller = new AbortController();
+  await assert.rejects(stageExploratoryV3PayloadSource({ ...args, signal: controller.signal,
+    write() { controller.abort(); return true; } }), payloadError(V3_PAYLOAD_ERROR_CODES.CANCELLED));
 });
