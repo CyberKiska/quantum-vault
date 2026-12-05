@@ -1,3 +1,5 @@
+import { timingSafeEqual, toHex } from '../../bytes.js';
+import { assertV3ExploratoryDigestProvider } from '../providers/digest-operation.js';
 import {
   V3_M2_ERROR_CODES,
   V3M2Error,
@@ -12,6 +14,9 @@ export const V3_BYTE_SOURCE_MAXIMUM_BYTES = 0xffff_ffff_ffff_ffffn;
 
 const READERS = new WeakMap();
 const STABLE_SNAPSHOT_SOURCES = new WeakSet();
+const VERIFIED_SOURCES = new WeakMap();
+const SNAPSHOT_BLOCK_BYTES = 64 * 1024;
+const SNAPSHOT_MAXIMUM_BYTES = 17n * 1024n * 1024n;
 
 function unsignedLength(value) {
   if (typeof value !== 'bigint' && !Number.isSafeInteger(value)) {
@@ -60,13 +65,76 @@ export function isExploratoryV3SeekableImmutableByteSource(value) {
     && value?.seekable === true;
 }
 
-// Operational recovery accepts only sources whose storage lifetime and bytes
-// are owned by this module. Generic callback sources remain available for
-// bounded structural inspection and adversarial mutation tests, but a caller's
-// unverified immutability assertion is not an authorization boundary.
-export function isExploratoryV3StableSnapshotByteSource(value) {
-  return isExploratoryV3SeekableImmutableByteSource(value)
-    && STABLE_SNAPSHOT_SOURCES.has(value);
+// A raw callback cannot grant itself snapshot status. The reader owns memory
+// snapshots, or verifies every requested range against its initial block hashes.
+export function isExploratoryV3StableSnapshotByteSource(value, digestProvider) {
+  if (STABLE_SNAPSHOT_SOURCES.has(value)) return true;
+  const binding = VERIFIED_SOURCES.get(value);
+  return binding !== undefined && binding.provider === digestProvider
+    && binding.oneShot === digestProvider.oneShot && binding.createStream === digestProvider.createStream;
+}
+
+// The source can change or disappear at any point. Each range is copied from
+// the same bounded buffer that was just hashed; a separate check-then-read
+// would reintroduce a race. Retain only 64 bytes of digest per 64 KiB block.
+export async function createExploratoryV3VerifiedSnapshotByteSource({ source, digestProvider, signal }) {
+  checkV3M2Cancellation(signal);
+  if (!isExploratoryV3SeekableImmutableByteSource(source)) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  if (source.byteLength > SNAPSHOT_MAXIMUM_BYTES) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  assertV3ExploratoryDigestProvider(digestProvider);
+  if (!Object.isFrozen(digestProvider) || !['oneShot', 'createStream'].every((key) =>
+    Object.hasOwn(Object.getOwnPropertyDescriptor(digestProvider, key), 'value'))) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  const { oneShot, createStream } = digestProvider;
+  const stream = createStream.call(digestProvider, { signal });
+  const blockHashes = [];
+  const size = Number(source.byteLength);
+  const blockLength = (start) => Math.min(size - start, SNAPSHOT_BLOCK_BYTES);
+  for (let start = 0; start < size; start += SNAPSHOT_BLOCK_BYTES) {
+    const block = await readExploratoryV3ByteSource({ length: blockLength(start), offset: BigInt(start), signal, source });
+    try {
+      stream.update(block);
+      const hash = oneShot.call(digestProvider, block, { signal });
+      blockHashes.push(Uint8Array.from(requireUnsharedBytes(hash, 64)));
+    } finally { block.fill(0); }
+  }
+  checkV3M2Cancellation(signal);
+  const fileDigest = toHex(requireUnsharedBytes(stream.finalize(), 64));
+  const snapshot = defineExploratoryV3ImmutableByteSource({
+    byteLength: source.byteLength,
+    async read({ length, offset, signal: readSignal }) {
+      const output = new Uint8Array(length);
+      let copied = 0;
+      try {
+        while (copied < length) {
+          const position = Number(offset) + copied;
+          const index = Math.floor(position / SNAPSHOT_BLOCK_BYTES);
+          const start = index * SNAPSHOT_BLOCK_BYTES;
+          const block = await readExploratoryV3ByteSource({
+            length: blockLength(start), offset: BigInt(start), signal: readSignal, source,
+          });
+          try {
+            const observed = oneShot.call(digestProvider, block, { signal: readSignal });
+            if (!timingSafeEqual(requireUnsharedBytes(observed, 64), blockHashes[index])) {
+              failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+            }
+            const within = position - start;
+            const take = Math.min(length - copied, block.length - within);
+            output.set(block.subarray(within, within + take), copied);
+            copied += take;
+          } finally { block.fill(0); }
+        }
+        return output;
+      } catch (error) {
+        output.fill(0);
+        throw error;
+      }
+    },
+  });
+  checkV3M2Cancellation(signal);
+  VERIFIED_SOURCES.set(snapshot, { provider: digestProvider, oneShot, createStream });
+  return Object.freeze({ source: snapshot, sha3_512: fileDigest });
 }
 
 export function sliceExploratoryV3ImmutableByteSource({ byteLength, offset, source }) {
@@ -87,6 +155,7 @@ export function sliceExploratoryV3ImmutableByteSource({ byteLength, offset, sour
     ),
   });
   if (STABLE_SNAPSHOT_SOURCES.has(source)) STABLE_SNAPSHOT_SOURCES.add(slice);
+  if (VERIFIED_SOURCES.has(source)) VERIFIED_SOURCES.set(slice, VERIFIED_SOURCES.get(source));
   return slice;
 }
 
@@ -107,16 +176,19 @@ export async function readExploratoryV3ByteSource({ length, offset, signal, sour
     output = await READERS.get(source)(Object.freeze({ length, offset, signal }));
     checkV3M2Cancellation(signal);
     requireUnsharedBytes(output, length);
+    // Stable sources are constructed here. Each read returns a fresh private
+    // allocation, including a slice delegated to another stable reader.
+    if (STABLE_SNAPSHOT_SOURCES.has(source)) return output;
     snapshot = Uint8Array.from(output);
     output.fill(0);
     return snapshot;
   } catch (error) {
+    try { output?.fill(0); } catch { /* detached source output */ }
+    try { snapshot?.fill(0); } catch { /* detached snapshot */ }
     if (signal?.aborted === true
       || (error instanceof V3M2Error && error.code === V3_M2_ERROR_CODES.CANCELLED)) {
       failV3M2(V3_M2_ERROR_CODES.CANCELLED);
     }
-    try { output?.fill(0); } catch { /* detached source output */ }
-    try { snapshot?.fill(0); } catch { /* detached snapshot */ }
     failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
   }
 }
@@ -126,10 +198,10 @@ export function createExploratoryV3MemoryByteSource(bytes) {
   const chunks = [];
   for (let offset = 0; offset < bytes.byteLength;
     offset += V3_BYTE_SOURCE_READ_MAXIMUM_BYTES) {
-    chunks.push(bytes.slice(
+    chunks.push(Uint8Array.from(bytes.subarray(
       offset,
       Math.min(bytes.byteLength, offset + V3_BYTE_SOURCE_READ_MAXIMUM_BYTES),
-    ));
+    )));
   }
   const source = defineExploratoryV3ImmutableByteSource({
     byteLength: BigInt(bytes.byteLength),

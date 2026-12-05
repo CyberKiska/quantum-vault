@@ -313,6 +313,14 @@ function parseHeader(bytes, {
   });
 }
 
+// Recovery may exclude one transparent carrier whose own public control
+// header exceeds its fixed per-capsule limit. Batch, provider and staging
+// resource failures never receive this classification.
+const OVERSIZED_SOURCE_CONTROLS = new WeakSet();
+export function isExploratoryV3OversizedQvicControl(error) {
+  return OVERSIZED_SOURCE_CONTROLS.has(error);
+}
+
 async function readSourceRange({ length, offset, signal, source }) {
   if (!Number.isSafeInteger(length) || length < 1) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
@@ -414,12 +422,13 @@ export async function readExploratoryV3QvicSource({ source, digestProvider, sign
   let share;
   let shareBytes;
   try {
-    const header = parseHeader(headerBytes, {
-      enforceLocalMaximum: false,
-      totalBytes: source.byteLength,
-    });
-    if (header.closureCarrierLength > V3_QVCL_LOCAL_MAXIMUM_BYTES) {
-      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    let header;
+    try {
+      header = parseHeader(headerBytes, { enforceLocalMaximum: false, totalBytes: source.byteLength });
+      if (header.closureCarrierLength > V3_QVCL_LOCAL_MAXIMUM_BYTES) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    } catch (error) {
+      if (error?.code === V3_M2_ERROR_CODES.RESOURCE_LIMIT) OVERSIZED_SOURCE_CONTROLS.add(error);
+      throw error;
     }
     let offset = BigInt(V3_QVIC_HEADER_BYTES);
     descriptorBytes = await readSourceRange({

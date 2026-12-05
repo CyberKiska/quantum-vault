@@ -35,6 +35,9 @@ import {
 } from '../../src/core/crypto/v3/m2/recovery-intent.js';
 import {
   createExploratoryV3MemoryByteSource,
+  createExploratoryV3VerifiedSnapshotByteSource,
+  isExploratoryV3StableSnapshotByteSource,
+  readExploratoryV3ByteSource,
   defineExploratoryV3ImmutableByteSource,
 } from '../../src/core/crypto/v3/m2/byte-source.js';
 import {
@@ -1009,6 +1012,94 @@ test('the source-native recovery batch shares one preflight and cleans every han
   assert.ok(spool.stores.every(({ data }) => data.every((byte) => byte === 0)));
 });
 
+test('a verified snapshot authenticates whole blocks before returning bounded partial reads', async () => {
+  // Node Buffer.slice is a borrowed view. A stable in-memory source owns a copy.
+  const caller = Buffer.from([1, 2]);
+  const memory = createExploratoryV3MemoryByteSource(caller);
+  caller.fill(0);
+  assert.deepEqual(await readExploratoryV3ByteSource({ source: memory, length: 2, offset: 0n }), Uint8Array.of(1, 2));
+  const bytes = new Uint8Array(65_540).fill(7);
+  let maximum = 0;
+  let lastOutput;
+  let cancelOnRead;
+  const source = defineExploratoryV3ImmutableByteSource({
+    byteLength: bytes.length,
+    read: ({ length, offset }) => {
+      maximum = Math.max(maximum, length);
+      lastOutput = bytes.slice(Number(offset), Number(offset) + length);
+      cancelOnRead?.abort();
+      return lastOutput;
+    },
+  });
+  const verified = await createExploratoryV3VerifiedSnapshotByteSource({ digestProvider, source });
+  assert.equal(verified.sha3_512, Buffer.from(digestProvider.oneShot(bytes)).toString('hex'));
+  assert.ok(isExploratoryV3StableSnapshotByteSource(verified.source, digestProvider));
+  assert.equal(isExploratoryV3StableSnapshotByteSource(verified.source, { ...digestProvider }), false);
+  assert.deepEqual(await readExploratoryV3ByteSource({ source: verified.source, offset: 65_535n, length: 2 }), bytes.slice(65_535, 65_537));
+  bytes[65_539] ^= 1;
+  await assert.rejects(readExploratoryV3ByteSource({ source: verified.source, offset: 65_535n, length: 2 }), m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+  cancelOnRead = new AbortController();
+  await assert.rejects(createExploratoryV3VerifiedSnapshotByteSource({ digestProvider, source, signal: cancelOnRead.signal }), m2Error(V3_M2_ERROR_CODES.CANCELLED));
+  assert.ok(lastOutput.every((byte) => byte === 0));
+  assert.equal(maximum, 65_536);
+});
+
+test('the source batch excludes unopened and repeated sealed capsules and cleans all handoffs', async () => {
+  const spool = spoolHarness();
+  const unmatched = Uint8Array.from(carrier);
+  unmatched[V3_QVCS_HEADER_BYTES - 1] ^= 1;
+  const report = {};
+  const wrap = async (bytes) => (await createExploratoryV3VerifiedSnapshotByteSource({
+    source: defineExploratoryV3ImmutableByteSource({
+      byteLength: bytes.byteLength,
+      read: ({ offset, length }) => Uint8Array.from(bytes.subarray(Number(offset), Number(offset) + length)),
+    }),
+    digestProvider,
+  })).source;
+  await withExploratoryV3QvcsSourceRecoveryBatch({
+    authorizeSecretWork: async () => true, candidates: [candidate], digestProvider,
+    consume: (capsules) => assert.equal(capsules.length, 1),
+    excludeUnopened: true, operations, report, spoolOperations: spool.spoolOperations,
+    recoveryProviderPlan: recoveryProviderPlan({ transactionalSpoolOperations: spool.spoolOperations }),
+    sources: await Promise.all([carrier, unmatched, carrier].map(wrap)),
+  });
+  assert.deepEqual(report.carrierStatuses, ['opened', 'locked-or-corrupt', 'duplicate']);
+  assert.ok(spool.stores.every(({ removed }) => removed));
+});
+
+test('an ambiguous source record decryption failure aborts even after an intact pair opened', async () => {
+  const dir = 'docs/schema/corpus/v3/m2/sealed-recovery/';
+  const carriers = await Promise.all([0, 1, 2].map((i) => readFile(dir + `capsule-${i}.qvcs`)));
+  const offset = V3_QVCS_HEADER_BYTES + 8;
+  const sparePrefix = carriers[2].subarray(offset, offset + 16);
+  const spool = spoolHarness();
+  const report = {};
+  let consumed = false;
+  let injected = 0;
+  const provider = defineExploratoryV3QvcsOperations({
+    ...operations,
+    decryptRecord: (input) => {
+      if (sparePrefix.equals(input.ciphertext.subarray(0, 16))) {
+        injected++;
+        throw new DOMException('provider unavailable', 'OperationError');
+      }
+      return operations.decryptRecord(input);
+    },
+  });
+  await assert.rejects(withExploratoryV3QvcsSourceRecoveryBatch({
+    authorizeSecretWork: async () => true, candidates: [candidate], digestProvider,
+    consume: () => { consumed = true; }, excludeUnopened: true, operations: provider, report,
+    recoveryProviderPlan: createExploratoryV3RecoveryProviderPlan({ carrierKind: 'qvcs',
+      carrierOperations: provider, payloadOperations: operations, slotOperations: operations,
+      transactionalSpoolOperations: spool.spoolOperations }),
+    sources: carriers.map(createExploratoryV3MemoryByteSource), spoolOperations: spool.spoolOperations,
+  }), m2Error(V3_M2_ERROR_CODES.LOCKED_OR_CORRUPT));
+  assert.deepEqual(report.carrierStatuses, ['opened', 'opened']);
+  assert.equal(injected, 1);
+  assert.equal(consumed, false);
+  assert.ok(spool.stores.every(({ removed }) => removed));
+});
+
 test('a later source-batch carrier failure rolls back every earlier encrypted handoff', async () => {
   const tampered = Uint8Array.from(carrier);
   tampered[tampered.byteLength - 1] ^= 1;
@@ -1823,6 +1914,50 @@ test('source-native QVCS tamper and cancellation release no capsule and clean st
   assert.equal(cancellingSpool.stores.length, 1);
   assert.equal(cancellingSpool.stores[0].removed, true);
   assert.equal(cancellingSpool.counters.remove, 1);
+});
+
+test('failed source key derivation and failed encrypted-spool cleanup both wipe owned carrier keys', async (t) => {
+  const originals = new WeakMap();
+  const copies = [];
+  const byteFrom = Uint8Array.from;
+  // Observe the reader's actual defensive copies, not just the provider output
+  // that kmac always wipes. The test runner restores the original after this test.
+  t.mock.method(Uint8Array, 'from', function(value, ...args) {
+    const copy = byteFrom.call(this, value, ...args);
+    const label = originals.get(value);
+    if (label) copies.push({ copy, label });
+    return copy;
+  });
+  for (const failDerivation of [true, false]) {
+    copies.length = 0;
+    const provider = defineExploratoryV3QvcsOperations({
+      ...operations,
+      decapsulate: async (args) => {
+        const secret = await operations.decapsulate(args);
+        originals.set(secret, 'shared secret');
+        return secret;
+      },
+      kmac256: async (args) => {
+        if (failDerivation && args.customization === 'QV-v3 sealed carrier IV key') throw new Error('unavailable');
+        const out = await operations.kmac256(args);
+        if (args.customization === 'QV-v3 sealed carrier record root') originals.set(out, 'record root');
+        if (args.customization === 'QV-v3 sealed carrier nonce prefix') originals.set(out, 'nonce prefix');
+        return out;
+      },
+    });
+    const spool = spoolHarness({ cleanupFails: true, tamperRead: true });
+    await assert.rejects(openExploratoryV3QvcsSource({
+      authorizeSecretWork: async () => true, candidates: [candidate], digestProvider,
+      operations: provider, source: createExploratoryV3MemoryByteSource(carrier),
+      spoolOperations: spool.spoolOperations,
+    }));
+    assert.equal(spool.counters.remove, failDerivation ? 0 : 1);
+    for (const label of failDerivation ? ['record root', 'shared secret'] : ['record root', 'shared secret', 'nonce prefix']) {
+      const actual = copies.filter((entry) => entry.label === label);
+      assert.ok(actual.length > 0, label);
+      assert.ok(actual.every(({ copy }) => copy.every((byte) => byte === 0)), `${label} survived ${failDerivation ? 'key derivation' : 'failed cleanup'}`);
+    }
+  }
 });
 
 test('source-native QVCS coarsens an unrecoverable encrypted-spool cleanup failure', async () => {

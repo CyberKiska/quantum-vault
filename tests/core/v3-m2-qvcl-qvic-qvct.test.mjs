@@ -13,6 +13,7 @@ import {
 } from '../../src/core/crypto/v3/m2/common.js';
 import {
   createExploratoryV3MemoryByteSource,
+  createExploratoryV3VerifiedSnapshotByteSource,
   defineExploratoryV3ImmutableByteSource,
 } from '../../src/core/crypto/v3/m2/byte-source.js';
 import { readExploratoryV3Qvcl } from '../../src/core/crypto/v3/m2/qvcl.js';
@@ -442,6 +443,41 @@ test('source-native QVCT revalidates one exact transparent carrier before stage 
     digestProvider,
     signal: controller.signal,
   }), m2Error(V3_M2_ERROR_CODES.CANCELLED));
+});
+
+test('the transparent source batch distinguishes duplicate, ineligible and changed sources', async () => {
+  const dir = 'docs/schema/corpus/v3/m2/deep-archive/';
+  const positive = Uint8Array.from(await readFile(dir + 'positive-0.qvct'));
+  const extraSlot = Uint8Array.from(await readFile(dir + 'extra-slot-0.qvct'));
+  const raw = defineExploratoryV3ImmutableByteSource({
+    byteLength: positive.length,
+    read: ({ length, offset }) => positive.slice(Number(offset), Number(offset) + length),
+  });
+  const { source } = await createExploratoryV3VerifiedSnapshotByteSource({ digestProvider, source: raw });
+  const report = {};
+  const options = { digestProvider, excludeUnopened: true, operations: qvctRecoveryOperations(), report,
+    sources: [source, source, createExploratoryV3MemoryByteSource(extraSlot)] };
+  await withExploratoryV3QvctSourceRecoveryBatch({
+    ...options, authorizeSecretWork: async () => true, consume: (opened) => assert.equal(opened.length, 1),
+  });
+  assert.deepEqual(report.carrierStatuses, ['opened', 'duplicate', 'policy-ineligible']);
+  const second = createExploratoryV3MemoryByteSource(await readFile(dir + 'positive-1.qvct'));
+  const oversized = Uint8Array.from(positive);
+  new DataView(oversized.buffer).setUint32(16 + 8, 0xffff_ffff, false);
+  const oversizeOptions = { ...options, sources: [source, second, createExploratoryV3MemoryByteSource(oversized)],
+    authorizeSecretWork: async () => true };
+  await withExploratoryV3QvctSourceRecoveryBatch({ ...oversizeOptions,
+    consume: (opened) => assert.equal(opened.length, 2) });
+  assert.deepEqual(report.carrierStatuses, ['opened', 'opened', 'resource-limit']);
+  await assert.rejects(withExploratoryV3QvctSourceRecoveryBatch({ ...oversizeOptions,
+    excludeUnopened: false, consume: () => { throw new Error('must not publish'); } }), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
+  let consumed = false;
+  await assert.rejects(withExploratoryV3QvctSourceRecoveryBatch({
+    ...options,
+    authorizeSecretWork: async ({ carrierIndex }) => { if (carrierIndex === 0) positive[16] ^= 1; return true; },
+    consume: () => { consumed = true; },
+  }), m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+  assert.equal(consumed, false);
 });
 
 test('QVCT recovery batches run one full-recovery preflight after every authorization',
