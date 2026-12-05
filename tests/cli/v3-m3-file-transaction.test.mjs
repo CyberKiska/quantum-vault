@@ -4,7 +4,10 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { afterEach, test } from 'node:test';
-import { loadExploratoryV3PosixAdapter, createExploratoryV3FileTransaction,
+import { createExploratoryV3EncryptedTransactionalSpool, rollbackExploratoryV3EncryptedTransactionalSpool,
+  withExploratoryV3ReconstructedQvplSpoolRecords } from '../../src/core/crypto/v3/m2/transactional-spool.js';
+import { createExploratoryV3NodeRecoveryProvider } from '../../src/core/cli/lib/v3-node-recovery-provider.js';
+import { loadExploratoryV3PosixAdapter, createExploratoryV3FileSpoolOperations, createExploratoryV3FileTransaction,
   publishExploratoryV3File, inspectExploratoryV3FileOrphan, readExploratoryV3File } from '../../src/core/cli/lib/v3-node-file-transaction.js';
 if (process.env.QV_M3_QUALIFY !== '1') {
   test('M3 platform qualification is explicitly invoked', { skip: 'set QV_M3_QUALIFY=1 with the exact offline toolchain' }, () => {});
@@ -30,6 +33,161 @@ test('real no-replace file, exclusive collision, symlink target and symlink ance
   fs.mkdirSync(path.join(directory, 'parent'), { mode: 0o700 });
   fs.symlinkSync(path.join(directory, 'parent'), path.join(directory, 'parent-alias'));
   assert.throws(() => publishExploratoryV3File({ adapter, outputPath: path.join(directory, 'parent-alias', 'out'), bytes }));
+});
+
+test('encrypted scratch is unlinked before IO, verifies the real ciphertext and cleans on failure', async () => {
+  const directory = root();
+  const provider = await createExploratoryV3NodeRecoveryProvider({ profile: 'transparent' });
+  const expectedSourceBindingSha3_512 = createHash('sha3-512').update('public-spool-test').digest();
+  const expectedSpoolPurpose = 'reconstructed-qvpl-before-payload-authentication';
+  const plain = Buffer.from('synthetic-private-entry-marker-243 '.repeat(29));
+  let fileFd;
+  const report = {};
+  const observed = { ...adapter, openAt(...args) {
+    const fd = adapter.openAt(...args);
+    if (args[2] === 0) fileFd = fd;
+    return fd;
+  } };
+  const operations = createExploratoryV3FileSpoolOperations({ adapter: observed,
+    cryptographicOperations: provider.spoolCryptography, directoryPath: directory, report });
+  const create = (signal, source = [plain]) => createExploratoryV3EncryptedTransactionalSpool({
+    digestProvider: provider.digestProvider, operations, signal, source,
+    sourceBindingSha3_512: expectedSourceBindingSha3_512, spoolPurpose: expectedSpoolPurpose,
+    totalPlaintextLength: plain.length });
+  for (const tamper of [false, true]) {
+    const spool = await create();
+    const [namespace] = fs.readdirSync(directory);
+    assert.deepEqual(fs.readdirSync(path.join(directory, namespace)), []);
+    assert.throws(() => inspectExploratoryV3FileOrphan({ adapter, directoryPath: directory, namespace }));
+    const stat = fs.fstatSync(fileFd);
+    assert.equal(stat.nlink, 0);
+    assert.equal(stat.size, plain.length + 24);
+    const record = Buffer.alloc(stat.size);
+    assert.equal(fs.readSync(fileFd, record, 0, record.length, 0), record.length);
+    assert.ok(!record.includes(plain.subarray(0, 32)));
+    if (tamper) fs.writeSync(fileFd, Buffer.from([record[8] ^ 1]), 0, 1, 8);
+    let consumed = 0;
+    const read = () => withExploratoryV3ReconstructedQvplSpoolRecords({ expectedSourceBindingSha3_512,
+      expectedSpoolPurpose, spool, consume: (chunk) => {
+        assert.deepEqual(Buffer.from(chunk), plain); consumed++; return true;
+      } });
+    if (tamper) {
+      await assert.rejects(read);
+      assert.equal(consumed, 0);
+    } else {
+      await read();
+      assert.equal(consumed, 1);
+      await rollbackExploratoryV3EncryptedTransactionalSpool({ spool });
+    }
+    assert.throws(() => fs.fstatSync(fileFd), {code: 'EBADF'});
+    assert.deepEqual(fs.readdirSync(directory), []);
+  }
+  const controller = new AbortController();
+  await assert.rejects(create(controller.signal, (async function* () {
+    yield plain;
+    controller.abort();
+  })()));
+  assert.deepEqual(fs.readdirSync(directory), []);
+  assert.equal(report.storesCreated, 3);
+  assert.equal(report.storesClosed, 3);
+  assert.equal(report.peakCiphertextBytes, plain.length + 24);
+});
+
+test('file spool enforces aggregate, file and IO bounds and yields to cancellation before writing', async () => {
+  const directory = root();
+  const provider = await createExploratoryV3NodeRecoveryProvider({ profile: 'transparent' });
+  const operations = createExploratoryV3FileSpoolOperations({ adapter, directoryPath: directory,
+    cryptographicOperations: provider.spoolCryptography });
+  const block = new Uint8Array(1024 * 1024);
+  const stores = [];
+  try {
+    for (let n = 0; n < 8; n++) stores.push(operations.createStore({}));
+    assert.throws(() => operations.createStore({}));
+    assert.equal(await operations.writeStore({ bytes: new Uint8Array(block.length + 1), store: stores[0] }), false);
+    const controller = new AbortController();
+    setImmediate(() => controller.abort());
+    await assert.rejects(operations.writeStore({bytes: block, signal: controller.signal, store: stores[0]}));
+    for (let i = 0; i < 64; i++) {
+      assert.equal(await operations.writeStore({bytes: block, store: stores[Math.floor(i / 17)]}), true);
+      if (i === 16) assert.equal(await operations.writeStore({bytes: block, store: stores[0]}), false);
+    }
+    assert.equal(await operations.writeStore({bytes: new Uint8Array(1), store: stores[4]}), false);
+    assert.equal(operations.finishStore({expectedByteLength: 17n * BigInt(block.length), store: stores[0]}), true);
+    await assert.rejects(operations.readStore({length: block.length + 1, offset: 0n, store: stores[0]}));
+    assert.equal(await operations.writeStore({bytes: block, store: stores[0]}), false);
+  } finally {
+    for (const store of stores) assert.equal(operations.removeStore({ store }), true);
+  }
+  assert.deepEqual(fs.readdirSync(directory), []);
+});
+
+test('SIGKILL of a writer holding encrypted scratch leaves only a cleanable empty namespace', () => {
+  const directory = root();
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { loadExploratoryV3PosixAdapter, createExploratoryV3FileSpoolOperations }
+      from './src/core/cli/lib/v3-node-file-transaction.js';
+    import { createExploratoryV3NodeRecoveryProvider } from './src/core/cli/lib/v3-node-recovery-provider.js';
+    import { createExploratoryV3EncryptedTransactionalSpool } from './src/core/crypto/v3/m2/transactional-spool.js';
+    import fs from 'node:fs';
+    const adapter = loadExploratoryV3PosixAdapter(process.argv[1]);
+    const provider = await createExploratoryV3NodeRecoveryProvider({profile: 'transparent'});
+    const operations = createExploratoryV3FileSpoolOperations({adapter, directoryPath: process.argv[2],
+      cryptographicOperations: provider.spoolCryptography});
+    await createExploratoryV3EncryptedTransactionalSpool({digestProvider: provider.digestProvider, operations,
+      source: [new Uint8Array(65536)], sourceBindingSha3_512: new Uint8Array(64),
+      spoolPurpose: 'reconstructed-qvpl-before-payload-authentication', totalPlaintextLength: 65536});
+    fs.writeSync(1, 'encrypted-spool-finished');
+    process.kill(process.pid, 'SIGKILL');
+  `, native, directory], {encoding: 'utf8', timeout: 10000});
+  assert.equal(child.stdout, 'encrypted-spool-finished', child.stderr);
+  assert.equal(child.signal, 'SIGKILL');
+  const [namespace] = fs.readdirSync(directory);
+  assert.deepEqual(fs.readdirSync(path.join(directory, namespace)), []);
+  assert.equal(inspectExploratoryV3FileOrphan({ adapter, directoryPath: directory, namespace }).cleanup, 'complete');
+  assert.deepEqual(fs.readdirSync(directory), []);
+});
+
+test('native regular-input admission promptly refuses an unopened FIFO', () => {
+  const directory = root();
+  assert.equal(spawnSync('/usr/bin/mkfifo', [path.join(directory, 'fifo')]).status, 0);
+  const child = spawnSync(process.execPath, ['-e',
+    'const a=require(process.argv[1]); const d=a.openDirectory(process.argv[2]); try { a.openAt(d, "fifo", 1); process.exitCode=1; } catch(e) { if (!e.errno) throw e; }',
+    native, directory], {timeout: 3000});
+  assert.equal(child.status, 0, child.error?.message ?? child.stderr.toString());
+});
+
+test('Stage 12 observes OS cancellation during readback and immediately before link', () => {
+  for (const stage of ['readback', 'before-link', 'visible']) {
+    const directory = root();
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { createExploratoryV3SingleEntryPublication, loadExploratoryV3PosixAdapter }
+        from './src/core/cli/lib/v3-node-file-transaction.js';
+      import { setImmediate } from 'node:timers/promises';
+      const [native, outputPath, target] = process.argv.slice(1);
+      let sent = false, readbacks = 0;
+      const controller = new AbortController();
+      process.on('SIGTERM', () => controller.abort());
+      const p = createExploratoryV3SingleEntryPublication({adapter: loadExploratoryV3PosixAdapter(native),
+        outputPath, testOnlyFault(stage) {
+          if (stage === 'readback') readbacks++;
+          if (!sent && stage === target) { sent = true; process.kill(process.pid, 'SIGTERM'); }
+        }});
+      p.operations.begin({entryCount: 1, aggregateEntryBytes: 8 * 1024 * 1024, signal: controller.signal});
+      for (let n=0; n<8; n++) await p.operations.writeEntry({bytes: new Uint8Array(1024*1024), signal: controller.signal});
+      const committed = await p.operations.commit({});
+      if (!committed) p.operations.rollback({});
+      await setImmediate();
+      console.log(JSON.stringify({committed, sent, aborted: controller.signal.aborted, readbacks, cleanup: p.outcome().cleanup}));
+    `, native, path.join(directory, 'restored'), stage], { encoding: 'utf8', timeout: 10000 });
+    assert.equal(child.status, 0, child.stderr);
+    const result = JSON.parse(child.stdout);
+    assert.equal(result.sent, true);
+    assert.equal(result.aborted, true);
+    assert.equal(result.committed, stage === 'visible');
+    assert.equal(result.cleanup, 'complete');
+    if (stage === 'readback') assert.ok(result.readbacks <= 2);
+    assert.deepEqual(fs.readdirSync(directory), stage === 'visible' ? ['restored'] : []);
+  }
 });
 
 test('a refused mkdir leaves the existing namespace alone', () => {

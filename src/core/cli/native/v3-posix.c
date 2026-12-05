@@ -74,6 +74,18 @@ static napi_value exchange_terminal_echo(napi_env e, napi_callback_info info) {
   if (tcsetattr(fd, TCSAFLUSH, &settings)) return fail(e);
   return number(e, previous);
 }
+// The OS-selected private scratch root is independent of TMPDIR. Resolve the
+// system /var alias once; openDirectory checks each physical component, and
+// the JS caller validates the held directory owner, mode and ACL.
+static napi_value user_temporary_directory(napi_env e, napi_callback_info info) {
+  (void)info;
+  char path[MAX_PATH], physical[MAX_PATH];
+  size_t size = confstr(_CS_DARWIN_USER_TEMP_DIR, path, sizeof(path));
+  if (!size || size > sizeof(path) || !realpath(path, physical)) return fail(e);
+  napi_value result;
+  napi_create_string_utf8(e, physical, NAPI_AUTO_LENGTH, &result);
+  return result;
+}
 static napi_value open_directory(napi_env e, napi_callback_info info) {
   size_t n = 1; napi_value a[1]; char p[MAX_PATH];
   napi_get_cb_info(e, info, &n, a, NULL, NULL);
@@ -107,7 +119,7 @@ static napi_value open_at(napi_env e, napi_callback_info info) {
   // 0 new private file, 1 existing regular read, 2 existing directory.
   int flags = O_NOFOLLOW | O_CLOEXEC;
   if (mode == 0) flags |= O_CREAT | O_EXCL | O_RDWR;
-  else if (mode == 1) flags |= O_RDONLY;
+  else if (mode == 1) flags |= O_RDONLY | O_NONBLOCK;
   else if (mode == 2) flags |= O_RDONLY | O_DIRECTORY;
   else { errno = EINVAL; return fail(e); }
   int out = openat(fd, name, flags, 0600);
@@ -204,7 +216,7 @@ static napi_value init(napi_env e, napi_value exports) {
     napi_throw_error(e, NULL, "unobservable macOS build"); return NULL;
   }
   struct { const char *name; napi_callback fn; } f[] = {
-    {"openDirectory", open_directory}, {"openAt", open_at}, {"mkdirAt", mkdir_at},
+    {"userTemporaryDirectory", user_temporary_directory}, {"openDirectory", open_directory}, {"openAt", open_at}, {"mkdirAt", mkdir_at},
     {"linkAt", link_at}, {"unlinkAt", unlink_at}, {"lock", lock}, {"assertPrivate", assert_private},
     {"fullSync", full_sync}, {"assertSecretPipe", assert_secret_pipe}, {"exchangeTerminalEcho", exchange_terminal_echo}
   };
