@@ -24,6 +24,13 @@ async function captureCommitPair(jsRoot, rustRoot) {
   return { quantumVault, qvRs };
 }
 
+export function assertExploratoryIntakePhase(phase, result) {
+  if (phase.status !== 'verified-packet-live-non-review-phase'
+    || phase.phaseRecord?.phase !== 'm1-exploratory' || result !== 'blocked') {
+    throw new Error('intake requires a verified blocked exploratory candidate');
+  }
+}
+
 async function describeCandidate(rustRoot, reviewPacketPath) {
   const jsRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const commits = await captureCommitPair(jsRoot, rustRoot);
@@ -39,9 +46,7 @@ async function describeCandidate(rustRoot, reviewPacketPath) {
   if (liveBundle.reviewRevision.digestValue !== inputs.computedReviewRevision.digestValue) {
     throw new Error('the intake packet differs from the locally collected sources');
   }
-  if (inputs.reviewPhaseVerification.phaseRecord.phase !== 'm1-exploratory' || recomputed.finalReport.result !== 'blocked') {
-    throw new Error('intake requires a blocked exploratory candidate');
-  }
+  assertExploratoryIntakePhase(inputs.reviewPhaseVerification, recomputed.finalReport.result);
   const protectedTree = await captureV3ExploratoryIntakeTree(
     jsRoot, commits.quantumVault.gitTree, liveBundle.manifest.files, inputs.reviewDispositionsFile,
   );

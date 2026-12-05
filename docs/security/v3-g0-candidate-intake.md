@@ -11,6 +11,9 @@ review-disposition bytes used by the diagnostic with Git blobs at the pinned
 JS tree. The disposition registry stays outside the packet. Collection requires
 the pinned Node and OpenSSL runtime.
 
+Intake requires identical, valid exploratory phase bytes in the packet and
+live checkout, and the baseline record named by the phase in the packet.
+
 Intake leaves the phase, authorities, findings, approvals and production
 controls untouched. The packet-backed diagnostic takes no approval credentials
 or groundwork baseline. The protected-tree digest identifies the exploratory

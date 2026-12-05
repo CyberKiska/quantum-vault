@@ -15,7 +15,7 @@ import {
   verifyV3GroundworkBaselineSourceAgainstRepository,
   writeV3GroundworkBaselineRecord,
 } from '../../scripts/capture-v3-groundwork-baseline.mjs';
-import { readPinnedIntakeManifest } from '../../scripts/verify-v3-candidate-intake.mjs';
+import { assertExploratoryIntakePhase, readPinnedIntakeManifest } from '../../scripts/verify-v3-candidate-intake.mjs';
 import {
   V3_GROUNDWORK_BASELINE_MAX_FILE_BYTES,
   buildV3GroundworkBaselineRecord,
@@ -171,6 +171,17 @@ test('candidate intake anchors local review sources to the clean candidate commi
   await writeFile(join(root, 'src/core.js'), 'changed protected bytes');
   await assert.rejects(captureV3CandidateGitRevision(root, head), /pending changes/);
   await assert.rejects(captureV3ExploratoryIntakeTree(root, gitTree, [publicFile], pinnedDisposition), /protected files differ/);
+});
+
+test('candidate intake requires a verified packet-bound exploratory phase', () => {
+  const phase = { status: 'verified-packet-live-non-review-phase', phaseRecord: { phase: 'm1-exploratory' } };
+  assert.doesNotThrow(() => assertExploratoryIntakePhase(phase, 'blocked'));
+  for (const status of ['invalid-closed-phase-record', 'packet-live-phase-divergence',
+    'packet-missing-phase-baseline-record', 'packet-external-baseline-divergence', 'live-directory-diagnostic']) {
+    assert.throws(() => assertExploratoryIntakePhase({ ...phase, status }, 'blocked'));
+  }
+  assert.throws(() => assertExploratoryIntakePhase({ ...phase, phaseRecord: { phase: 'g0-review' } }, 'blocked'));
+  assert.throws(() => assertExploratoryIntakePhase(phase, 'ready'));
 });
 
 test('intake manifest pin covers exact bounded bytes and rejects linked input', async (t) => {
