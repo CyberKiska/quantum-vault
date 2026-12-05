@@ -956,7 +956,7 @@ The registered purposes and their field grammars:
         - `type`: `CANONICAL_JCS`
     - `sourceContract`
       - `bundlePath`: `docs/schema/v3/preimage-sources/registry.json`
-      - `entrySha3_512`: `00c584bd47541f2439ad499561a9390905435ce535e253ceb17be66510190e27303a6aef3a594dfdd581870e7a34d194d672c7b3790689f9ca11b7113ceb7ae7`
+      - `entrySha3_512`: `7f17ff3e95bfeb74c01943c88dac1bbfe305cb532613f5b01ce9e3ac0dc014619fb680b8ccc3116ea65be4a2f5ab250b1919e745765d4e56a901e3c97eaf6027`
       - `format`: `quantum-vault-v3-preimage-source-registry/v1`
       - `preimageId`: `stateId`
     - `conformanceVector`
@@ -1719,7 +1719,7 @@ The closure carries the canonical recovery closure, the canonical package snapsh
         - `registryPath`: `docs/schema/v3/preimage-sources/registry.json`
         - `preimageId`: `stateId`
         - `semanticValidatorId`: `none`
-        - `entrySha3_512`: `00c584bd47541f2439ad499561a9390905435ce535e253ceb17be66510190e27303a6aef3a594dfdd581870e7a34d194d672c7b3790689f9ca11b7113ceb7ae7`
+        - `entrySha3_512`: `7f17ff3e95bfeb74c01943c88dac1bbfe305cb532613f5b01ce9e3ac0dc014619fb680b8ccc3116ea65be4a2f5ab250b1919e745765d4e56a901e3c97eaf6027`
       - `identityPurposeId`: `archive-state-id/v1`
       - `preimageId`: `stateId`
       - `referencePaths`
@@ -3020,6 +3020,25 @@ An ML-KEM-1024 opening key crosses the provider boundary as the 64-byte seed `d 
 
 ## 6. Recovery
 
+### Deep Archive candidate recovery
+
+The disabled `QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1` profile uses the existing
+ArchiveState grammar. Its exact ID occupies `archiveStateProfileId` in the
+state committed by the cohort. It requires the personal operating profile and
+transparent-audit disclosure floor. An independently retained canonical JCS
+RecoveryIntent contains exactly `expectedArchiveStateProfileId` (this ID) and
+`expectedCohortRef` (the existing typed cohort reference). The 4,096-byte
+limit applies before parsing. A legacy pin selects only the legacy state
+profile. A mismatch in either direction refuses recovery.
+
+Before opening carriers, a Deep Archive reader requires every selected input
+to be a readable QVCT and the key list to be empty. The authenticated envelope
+must contain exactly one threshold-recovery slot matching the committed route.
+A sealed substitution, an additional route or a profile mismatch refuses the
+attempt before output. No product creator emits this profile. Independent
+physical custody, absence of retained copies and long-term public authentication
+require separate evidence.
+
 ### 6.1 Inputs and the anchor
 
 Recovery takes explicit capsule files, an opening key for each sealed capsule, and the **recovery intent**, a non-artifact local input holding exactly one expected cohort reference obtained independently of the capsules. No capsule can select, supply or override it. Without it, or with a mismatch, the result is `unanchored` and no capsule is counted.
@@ -3037,6 +3056,9 @@ Recovery takes explicit capsule files, an opening key for each sealed capsule, a
     "expectedCohortRef"
   ],
   "properties": {
+    "expectedArchiveStateProfileId": {
+      "const": "QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1"
+    },
     "expectedCohortRef": {
       "type": "object",
       "additionalProperties": false,
@@ -3547,6 +3569,11 @@ Under the stress-test scenario, a slot rewrap retains the old DEK and payload by
 The committed vectors make the statements above executable. An independent reader should be built against them in this order: the typed digest frames (21 vectors, parsed and closed by the checker), the mathematics vectors (every Shamir and Reed-Solomon subset), the structural readers for each carrier, the sealed-carrier context vectors, the inner-capsule joins, the recovery pipeline and the sealed recovery corpus, and finally a kit-level restore with the key backup. A reader is conforming only to the extent that its bytes and its rejection classes equal the vectors'; passing them is evidence about the reader, not proof of the construction.
 
 <!-- qv-block id=vector-index -->
+- `deepArchiveCorpus`
+  - `format`: `quantum-vault-v31-deep-archive-corpus/v1`
+  - `path`: `docs/schema/corpus/v3/m2/deep-archive/index.json`
+  - `sha3_512`: `6c4b0b49e897564b5849c015e331bf413a74b97f8763779ae6178ee5ab4ce6e31704953467c0b38d3febf7c1c1b0de529056f4ebcd9256160b4a43164a96661d`
+  - `status`: `exploratory-disabled`
 - `m2RecoveryIntentCorpus`
   - `format`: `quantum-vault-v3-m2-recovery-intent/v1`
   - `path`: `docs/schema/corpus/v3/m2/recovery-intent/index.json`

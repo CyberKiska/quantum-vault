@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
+import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
+
+test('packaged Deep Archive recovery binds the pin, every carrier and the entire slot set',
+  { skip: process.env.QV_M3_QUALIFY !== '1' && 'requires the platform reader' }, async (t) => {
+    const dir = fs.mkdtempSync('/private/tmp/qv-deep-');
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const vector = (file) => path.resolve(import.meta.dirname, '../../docs/schema/corpus/v3/m2/deep-archive', file);
+    const legacy = path.resolve(process.env.QV_M2_RUST_ROOT, 'crates/qvault-cli/tests/data/v3-kit-cases');
+    const cli = createReaderCli({ reader: process.env.QV_M3_READER, cwd: dir, home: dir });
+    const config = path.join(dir, 'request.json'), output = path.join(dir, 'recovered');
+    const pin = vector('positive-pin.json'), stripped = path.join(dir, 'legacy-pin.json');
+    const state = JSON.parse(fs.readFileSync(pin));
+    fs.writeFileSync(stripped, canonicalizeJsonToBytes({ expectedCohortRef: state.expectedCohortRef }));
+    const valid = [0, 1, 2].map((n) => vector('positive-' + n + '.qvct'));
+    const altered = [0, 1].map((n) => vector('extra-slot-' + n + '.qvct'));
+    async function restore(capsules, intent, keys = []) {
+      fs.writeFileSync(config, canonicalizeJsonToBytes({ capsules, intent, keyBackup: keys, keyRef: keys, output }));
+      return cli('restore', config);
+    }
+    for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
+      const result = await restore([valid[a], valid[b]], pin);
+      assert.equal(result.code, 0, JSON.stringify(result.result));
+      assert.equal(fs.readFileSync(output, 'utf8'), 'authenticated recovery output\n');
+      assert.equal(result.result.publication.cleanup, 'complete');
+      fs.unlinkSync(output);
+    }
+    const missing = path.join(dir, 'missing');
+    const sealed = path.join(legacy, 'owner/capsule-1.qvcs');
+    const generic = [1, 2].map((n) => path.join(legacy, 'transparent/capsule-' + n + '.qvct'));
+    const forged = path.join(dir, 'upgrade.json');
+    fs.writeFileSync(forged, canonicalizeJsonToBytes({ ...JSON.parse(fs.readFileSync(path.join(legacy, 'transparent/pin.json'))),
+      expectedArchiveStateProfileId: state.expectedArchiveStateProfileId }));
+    for (const [capsules, intent, keys] of [
+      [valid, stripped], [generic, forged], [altered, vector('extra-slot-pin.json')], [[...valid, altered[0]], pin],
+      [[...valid, sealed], pin], [[...valid, missing], pin], [[valid[0], valid[0]], pin], [valid, pin, [missing]],
+    ]) {
+      const result = await restore(capsules, intent, keys);
+      assert.equal(result.code, 1);
+      assert.equal(fs.existsSync(output), false);
+      assert.equal(fs.readdirSync(dir).some((name) => name.startsWith('.qv-')), false);
+    }
+  });

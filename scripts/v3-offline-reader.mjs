@@ -158,9 +158,14 @@ async function run() {
     const transparent = command === 'create-transparent'
       || (['restore', 'verify'].includes(command)
         && Array.isArray(config.keyBackup) && config.keyBackup.length === 0);
+    if (environment === 'unqualified' && config.acknowledgeUnqualifiedEnvironment !== true) refuseBuild();
+    const recovery = command === 'restore' || command === 'verify';
+    const recoveryPin = recovery ? await stage('input-unusable', { input: 'intent' }, () =>
+      importExploratoryV3RecoveryIntent(readExploratoryV3File({ adapter, filePath: config.intent, maximum: 4096 }), { signal })) : null;
+    const deep = recoveryPin?.expectedArchiveStateProfileId !== undefined;
+    if (deep && !transparent) throw new Error('Deep Archive requires transparent inputs');
     const provider = ['inspect', 'clean-orphan'].includes(command) ? null : await stage('unsupported-environment', { component: 'runtime' },
       () => createExploratoryV3NodeRecoveryProvider({ profile: transparent ? 'transparent' : 'sealed', signal }));
-    if (environment === 'unqualified' && config.acknowledgeUnqualifiedEnvironment !== true) refuseBuild();
     const readInput = (filePath, name, maximum, parse = (bytes) => bytes) => stage('input-unusable', { input: name },
       () => parse(readExploratoryV3File({ adapter, filePath, maximum })));
     const input = (name, maximum, parse) => readInput(config[name], name, maximum, parse);
@@ -226,6 +231,7 @@ async function run() {
       // The capsule's own custodian reseals it to a new key. The pin anchors the capsule first; the old carrier is
       // only read, and the new one is a no-replace file.
       const intent = await input('intent', 4096, (bytes) => importExploratoryV3RecoveryIntent(bytes, { signal }));
+      if (intent.expectedArchiveStateProfileId !== undefined) throw new Error('Deep Archive forbids rotation');
       const backup = await input('keyBackup', V3_EXTERNAL_BACKUP_BYTES, (bytes) => { validateExploratoryV3ExternalBackup(bytes); return bytes; });
       keyContainers.push(backup);
       const keyRef = await input('keyRef', 4096, reference);
@@ -276,8 +282,7 @@ async function run() {
       ok = result.kitDelivered === true;
     } else {
       // The pin is selected and snapshotted before any carrier or key is opened.
-      const intent = command === 'create' ? undefined
-        : await input('intent', 4096, (bytes) => importExploratoryV3RecoveryIntent(bytes, { signal }));
+      const intent = recoveryPin;
       // Restore and verify take one key per custodian present, each with its own secret, in this order.
       const asList = (value) => (Array.isArray(value) ? value : [value]);
       const keyPaths = command === 'create' ? [config.keyBackup] : asList(config.keyBackup);
@@ -311,6 +316,7 @@ async function run() {
         capsuleStatus = () => { let next = 0; return files.map((bytes) => bytes === null ? 'unreadable'
           : report.inputs?.[next++] ?? 'not-evaluated'); };
         await stage('input-unusable', { input: 'capsules' }, () => {
+          if (deep && files.some((bytes) => bytes === null)) throw new Error();
           if (capsules.length < (command === 'restore' ? 2 : 1)) throw new Error();
           // A sealed and a transparent capsule are never recovered together.
           if (new Set(capsules.map((bytes) => classifyExploratoryV3Artifact({ bytes, signal }).carrier).filter(Boolean)).size > 1) throw new Error();

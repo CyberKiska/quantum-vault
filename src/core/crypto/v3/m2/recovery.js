@@ -1,3 +1,4 @@
+import { V3_ARCHIVE_STATE_PROFILE_ID } from '../archive-objects/archive-state.js';
 import { snapshotExploratoryV3RecoveryIntent } from './recovery-intent.js';
 import { fromHex } from '../../bytes.js';
 import { compareV3TypedReferences } from '../digest-profile.js';
@@ -110,14 +111,15 @@ export function aggregateExploratoryV3RecoveryCapsules({
   const snapshot = Array.from(capsules);
   if (snapshot.some((capsule) => !isExploratoryV3VerifiedQvic(capsule)
     || capsule.stage9Eligible !== true)) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
-  const { expectedCohortRef } = snapshotExploratoryV3RecoveryIntent(recoveryIntent);
+  const { expectedCohortRef, expectedArchiveStateProfileId = V3_ARCHIVE_STATE_PROFILE_ID } = snapshotExploratoryV3RecoveryIntent(recoveryIntent);
   const anchored = [];
   for (const capsule of snapshot) {
     checkV3M2Cancellation(signal);
     const state = stateRecord(capsule);
     // Stage 9 has checked the cohort identity and its state join. The local pin
     // authenticates the distribution, including replacements that reuse the state.
-    if (!compareV3TypedReferences(expectedCohortRef, capsule.capsule.descriptor.cohortRef)) {
+    if (state.value.archiveStateProfileId !== expectedArchiveStateProfileId
+      || !compareV3TypedReferences(expectedCohortRef, capsule.capsule.descriptor.cohortRef)) {
       failV3M2(V3_M2_ERROR_CODES.UNANCHORED);
     }
     const cohort = recordFor(capsule, expectedCohortRef);

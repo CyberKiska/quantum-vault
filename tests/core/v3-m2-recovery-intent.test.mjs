@@ -174,3 +174,20 @@ test('cancellation precedes portable processing and admission without provider w
   assert.throws(() => admit({ ...options, capsules: [], recoveryIntent: {} }), errorIs('cancelled'));
   assert.deepEqual(fixture.workCounter, before);
 });
+
+test('Deep Archive pins select the exact state profile and refuse ambiguity', async () => {
+  const prefix = 'docs/schema/corpus/v3/m2/deep-archive/';
+  const portable = await readFile(prefix + 'positive-pin.json');
+  const deep = importIntent(portable);
+  assert.deepEqual(Buffer.from(exportIntent(deep)), portable);
+  for (const id of [null, '', 'QV-ARCHIVE-STATE-v1', 'QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v2']) {
+    assert.throws(() => snapshotIntent({ ...deep, expectedArchiveStateProfileId: id }), errorIs('unanchored'));
+  }
+  const capsule = await verified((await readFile(prefix + 'positive-0.qvct')).subarray(16));
+  const legacy = { expectedCohortRef: deep.expectedCohortRef };
+  assert.equal(admit({ capsules: [capsule], recoveryIntent: deep }).eligibleCapsuleCount, 1);
+  assert.throws(() => admit({ capsules: [capsule], recoveryIntent: legacy }), errorIs('unanchored'));
+  const invalid = (await readFile(prefix + 'extra-slot-0.qvct')).subarray(16);
+  await assert.rejects(verified(invalid), errorIs('policy-ineligible'));
+  await assert.rejects(verified((await readFile(prefix + 'positive-0.qvct')).subarray(16), 'qvcs'), errorIs('policy-ineligible'));
+});

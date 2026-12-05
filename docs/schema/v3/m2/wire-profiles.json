@@ -360,7 +360,7 @@
           "objectType": "archive-state",
           "encoding": "strict-utf8-rfc8785-exact-bytes",
           "schemaPath": "docs/schema/v3/archive-state.schema.json",
-          "semanticValidator": { "registryPath": "docs/schema/v3/preimage-sources/registry.json", "preimageId": "stateId", "semanticValidatorId": "none", "entrySha3_512": "00c584bd47541f2439ad499561a9390905435ce535e253ceb17be66510190e27303a6aef3a594dfdd581870e7a34d194d672c7b3790689f9ca11b7113ceb7ae7" },
+          "semanticValidator": { "registryPath": "docs/schema/v3/preimage-sources/registry.json", "preimageId": "stateId", "semanticValidatorId": "none", "entrySha3_512": "7f17ff3e95bfeb74c01943c88dac1bbfe305cb532613f5b01ce9e3ac0dc014619fb680b8ccc3116ea65be4a2f5ab250b1919e745765d4e56a901e3c97eaf6027" },
           "identityPurposeId": "archive-state-id/v1",
           "preimageId": "stateId",
           "referencePaths": ["/envelopeRef", "/payloadRef", "/publicDescriptionRef?", "/representationManifestRef"],
@@ -872,6 +872,15 @@
       "remoteOracleUse": "forbidden; recovery is local offline client operation",
       "dummyWorkLimit": "candidate dummy continuation closes the small bounded normalization schedule only; fixed dummy payload-scale or gigabyte AES-GCM work is neither required nor permitted"
     }
+  },
+  "deepArchive": {
+    "archiveStateProfileId": "QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1",
+    "status": "proposed-disabled",
+    "creationEnabled": false,
+    "carrier": "QVCT",
+    "slotKind": "threshold-recovery",
+    "slotCount": 1,
+    "independentPinMembers": ["expectedArchiveStateProfileId", "expectedCohortRef"]
   },
   "transparentCarrier": {
     "profileId": "QV-DISCLOSURE-TRANSPARENT-AUDIT-v1",

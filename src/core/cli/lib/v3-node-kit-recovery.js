@@ -59,6 +59,12 @@ export async function recoverExploratoryV3Kit({ provider, candidates, capsules, 
     throw new Error('initial kit capsule bounds exceeded');
   }
   // A recovery attempt is wholly sealed or wholly transparent; a mixed set is refused, never partly counted.
+  const deep = recoveryIntent?.expectedArchiveStateProfileId !== undefined;
+  if (deep
+    && (candidates?.length || capsules.some((bytes) =>
+      classifyExploratoryV3Artifact({ bytes, signal }).kind !== 'transparent-capsule'))) {
+    failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+  }
   const carrierKinds = new Set(capsules.map((bytes) => classifyExploratoryV3Artifact({ bytes, signal }).carrier).filter(Boolean));
   if (carrierKinds.size > 1) throw new Error('mixed sealed and transparent capsules');
   const transparent = carrierKinds.has('qvct');
@@ -68,7 +74,7 @@ export async function recoverExploratoryV3Kit({ provider, candidates, capsules, 
     kmac256: provider.payloadOperations.kmac256, randomBytes: provider.carrierOperations.randomBytes,
     unwrapDek: provider.slotOperations.unwrapDek }) : provider.carrierOperations;
   const open = (carriers, consume, recoveryProviderPlan, batchReport) => (transparent
-    ? withExploratoryV3QvctRecoveryBatch({ authorizeSecretWork: async () => true, carriers, excludeUnopened, report: batchReport,
+    ? withExploratoryV3QvctRecoveryBatch({ authorizeSecretWork: async () => true, carriers, excludeUnopened: excludeUnopened && !deep, report: batchReport,
       digestProvider: provider.digestProvider, operations: carrierOperations, recoveryProviderPlan, signal, consume })
     : withExploratoryV3QvcsRecoveryBatch({ authorizeSecretWork: async () => true, candidates, carriers, excludeUnopened,
       report: batchReport, digestProvider: provider.digestProvider, operations: carrierOperations, recoveryProviderPlan, signal, consume }));

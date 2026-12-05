@@ -1,3 +1,4 @@
+import { V3_DEEP_ARCHIVE_PROFILE_ID } from '../archive-objects/archive-state.js';
 import { canonicalizeJsonToBytes } from '../../manifest/jcs.js';
 import { compareV3TypedReferences, validateV3TypedReference } from '../digest-profile.js';
 import { decodeV3CanonicalJson } from '../format/canonical-json.js';
@@ -25,11 +26,13 @@ function dataObject(value, keys) {
 export function snapshotExploratoryV3RecoveryIntent(input) {
   if (SNAPSHOTS.has(input)) return input;
   try {
-    const value = dataObject(input, ['expectedCohortRef']);
+    const deep = Object.hasOwn(input, 'expectedArchiveStateProfileId');
+    const value = dataObject(input, deep ? ['expectedArchiveStateProfileId', 'expectedCohortRef'] : ['expectedCohortRef']);
+    if (deep && value.expectedArchiveStateProfileId !== V3_DEEP_ARCHIVE_PROFILE_ID) throw new TypeError();
     const reference = validateV3TypedReference(dataObject(value.expectedCohortRef,
       ['digestAlgorithm', 'digestValue', 'objectType']));
     if (reference.objectType !== 'custody-cohort') throw new TypeError();
-    const snapshot = Object.freeze({ expectedCohortRef: reference });
+    const snapshot = Object.freeze({ ...value, expectedCohortRef: reference });
     SNAPSHOTS.add(snapshot);
     return snapshot;
   } catch { failV3M2(V3_M2_ERROR_CODES.UNANCHORED); }

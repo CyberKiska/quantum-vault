@@ -466,6 +466,8 @@ function cryptoOperations(workCounter) {
 }
 
 export async function buildV3M2RecoveryFixture({
+  archiveStateProfileId = 'QV-ARCHIVE-STATE-v1',
+  extraThresholdRoute = false,
   distributionNonce = '66'.repeat(32),
   entryByteLength,
   entryText = 'authenticated recovery output\n',
@@ -605,6 +607,8 @@ export async function buildV3M2RecoveryFixture({
   };
   const routeBytes = canonicalizeJsonToBytes(routeValue);
   const route = readExploratoryV3RecoveryRoute({ bytes: routeBytes, digestProvider });
+  const extraRouteBytes = extraThresholdRoute ? canonicalizeJsonToBytes({ ...routeValue, routeNonce: '34'.repeat(32) }) : null;
+  const extraRoute = extraRouteBytes && readExploratoryV3RecoveryRoute({ bytes: extraRouteBytes, digestProvider });
   const builtEnvelope = await buildExploratoryV3Envelope({
     archiveId,
     dek,
@@ -616,7 +620,8 @@ export async function buildV3M2RecoveryFixture({
       slotId: '55'.repeat(32),
       slotKind: 'threshold-recovery',
       slotSecret: recoverySecret,
-    }],
+    }, ...(extraRoute ? [{ recoveryRouteRef: extraRoute.reference, slotId: '56'.repeat(32),
+      slotKind: 'threshold-recovery', slotSecret: new Uint8Array(32).fill(0x75) }] : [])],
   });
   let envelopeFrameBytes = builtEnvelope.frameBytes;
   if (slotTagTamper) {
@@ -634,7 +639,7 @@ export async function buildV3M2RecoveryFixture({
   const stateValue = {
     archiveApprovalPolicyRef: null,
     archiveId,
-    archiveStateProfileId: 'QV-ARCHIVE-STATE-v1',
+    archiveStateProfileId,
     canonicalizationProfileId: 'QV-JSON-RFC8785-v1',
     cryptoSuiteId: 'QV-ARCHIVE-CRYPTO-SUITE-v3-candidate-1',
     disclosurePolicyId: 'QV-DISCLOSURE-FLOOR-SUCCESSOR-ONLY-EXPLICIT-EXPORT-v1',
@@ -722,6 +727,7 @@ export async function buildV3M2RecoveryFixture({
     { bytes: cohortBytes, reference: cohort.reference },
     { bytes: envelopeFrameBytes, reference: envelope.reference },
     { bytes: routeBytes, reference: route.reference },
+    ...(extraRoute ? [{ bytes: extraRouteBytes, reference: extraRoute.reference }] : []),
   ].sort((left, right) => referenceKey(left.reference) < referenceKey(right.reference) ? -1 : 1);
   const inventory = records.map(({ reference }) => reference);
   const roots = [

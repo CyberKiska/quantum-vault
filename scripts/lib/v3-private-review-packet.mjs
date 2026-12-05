@@ -62,6 +62,7 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/generate-v3-preimage-kats.mjs',
   'scripts/generate-v3-qenc-record-kats.mjs',
   'scripts/generate-v3-release-evidence-instances.mjs',
+  'scripts/generate-v31-deep-archive-corpus.mjs',
   'scripts/lib/json-schema-lite.mjs',
   'scripts/lib/strict-json.mjs',
   'scripts/lib/v3-crypto-suite-composition.mjs',
