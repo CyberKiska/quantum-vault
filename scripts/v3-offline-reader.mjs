@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertExploratoryV3NodeRuntime, createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-node-recovery-provider.js';
 import { loadExploratoryV3PosixAdapter, readExploratoryV3File, createExploratoryV3SingleEntryPublication,
-  publishExploratoryV3File, inspectExploratoryV3FileOrphan, createExploratoryV3FileSpoolOperations } from '../src/core/cli/lib/v3-node-file-transaction.js';
+  V3_FILE_NAMESPACE, publishExploratoryV3File, inspectExploratoryV3FileOrphan, createExploratoryV3FileSpoolOperations } from '../src/core/cli/lib/v3-node-file-transaction.js';
 import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit,
   createExploratoryV3TransparentKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
 import { exploratoryV3AdapterEnvironment } from '../src/core/cli/lib/v3-platform-tuples.js';
@@ -58,7 +58,6 @@ const stage = async (error, detail, work) => {
 };
 const custodyModes = { 'owner-key': 'create', 'distinct-custodian': 'create-custodian', transparent: 'create-transparent' };
 const verbs = ['provision-key', 'create', 'inspect', 'verify', 'restore', 'rotate', 'clean-orphan'];
-const ORPHAN_NAMESPACE = /^\.qv-v3-transaction-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function invocation(args) {
   const [verb, option, mode, config] = args;
   if ((args.length === 1 && verb === '--help')
@@ -172,7 +171,7 @@ async function run() {
         } else if (command === 'create-threshold' && key === 'threshold') {
           continue;
         } else if (key === 'namespace') {
-          if (typeof value[key] !== 'string' || !(ORPHAN_NAMESPACE.test(value[key]) || V3_TREE_NAMESPACE.test(value[key]))) throw new Error();
+          if (typeof value[key] !== 'string' || !(V3_FILE_NAMESPACE.test(value[key]) || V3_TREE_NAMESPACE.test(value[key]))) throw new Error();
         } else if (['artifacts', 'capsules', 'capsuleDirectories', 'pinOutputs', 'publicKeys'].includes(key)) {
           if (!paths(value[key])) throw new Error();
         } else if (['keyBackup', 'keyRef'].includes(key) && (command === 'verify' || command === 'restore')) {

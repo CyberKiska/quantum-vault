@@ -405,26 +405,37 @@ export function createExploratoryV3SingleEntryPublication({ adapter, outputPath,
 
 // Explicit orphan inspection never resumes publication. Active transactions hold
 // an advisory lock. A surviving public hard link is retained even after cleanup.
+export const V3_FILE_NAMESPACE = /^\.qv-v3-transaction-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export function inspectExploratoryV3FileOrphan({ adapter, directoryPath, namespace }) {
-  if (!/^\.qv-v3-transaction-[0-9a-f-]{36}$/.test(namespace)) throw new Error('invalid transaction namespace');
+  if (!V3_FILE_NAMESPACE.test(namespace)) throw new Error('invalid transaction namespace');
   const directory = parent(adapter, path.join(directoryPath, 'inspection-only'));
   let ns, staged;
   try {
     ns = adapter.openAt(directory.fd, namespace, 2);
     adapter.lock(ns);
     adapter.assertPrivate(ns, 0o700);
-    try { staged = adapter.openAt(ns, 'output', 1); } catch (error) {
-      if (error.errno !== 2) throw error;
+    const names = adapter.listAt(ns, 1);
+    const checkNamespace = () => {
+      if (!same(fs.fstatSync(ns), namedIdentity(adapter, directory.fd, namespace, 2))) throw new Error('stage changed');
+    };
+    checkNamespace();
+    if (!names.length) {
       adapter.unlinkAt(directory.fd, namespace, 1);
       adapter.fullSync(directory.fd);
       return { visibility: 'unknown-inspect-destination', durability: 'unknown-after-crash', cleanup: 'complete', namespace };
     }
+    if (names[0] !== 'output') throw new Error('unexpected stage content');
+    staged = adapter.openAt(ns, 'output', 1);
     adapter.lock(staged);
     adapter.assertPrivate(staged, 0o600);
     const identity = fs.fstatSync(staged);
+    if (identity.nlink < 1 || identity.nlink > 2 || !same(identity, namedIdentity(adapter, ns, 'output'))) {
+      throw new Error('staged output changed');
+    }
     const visibility = identity.nlink === 1 ? 'not-committed' : 'committed-or-linked-elsewhere';
     adapter.unlinkAt(ns, 'output', 0);
     adapter.fullSync(ns);
+    checkNamespace();
     adapter.unlinkAt(directory.fd, namespace, 1);
     adapter.fullSync(directory.fd);
     return { visibility, durability: 'unknown-after-crash', cleanup: 'complete', namespace };

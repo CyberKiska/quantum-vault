@@ -69,6 +69,12 @@ test('clean-orphan removes the stage of an interrupted publication and refuses e
       assert.deepEqual(stages(live), [active]);
       assert.equal(tx.rollback(), true);
 
+      const foreign = fresh('foreign'), stage = path.join(foreign, namespace);
+      fs.mkdirSync(stage, { mode: 0o700 });
+      for (const n of ['output', 'unexpected']) fs.writeFileSync(path.join(stage, n), 'keep', { mode: 0o600 });
+      assert.equal(clean(foreign, namespace).result.error, 'orphan-refused');
+      assert.deepEqual(fs.readdirSync(stage).sort(), ['output', 'unexpected']);
+
       // A symbolic link in place of the namespace, or of the staged file, is not followed.
       const links = fresh('links'), target = fresh('link-target');
       fs.writeFileSync(path.join(target, 'output'), 'keep', { mode: 0o600 });
