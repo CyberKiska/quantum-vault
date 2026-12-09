@@ -54,6 +54,18 @@ test('cold inventory creation lists the cohort in every capsule and restores fro
       assert.equal(verified.capsule.descriptor.cohortLeafHashesHex.length, 5);
     } finally { disposeExploratoryV3VerifiedQvic({ verifiedCapsule: verified }); }
   }
+  // A keyless audit by both readers: the same positions, cohort ordinals and coordinates.
+  const audited = [capsules[4], capsules[1], capsules[1], path.join(root, 'absent'), capsules[0]];
+  const jsAudit = await call('audit', { capsules: audited, intent: pin }, { cold: true });
+  assert.equal(jsAudit.code, 0, JSON.stringify(jsAudit));
+  const rustAudit = spawnSync('/usr/bin/sandbox-exec', ['-p', policy, rust, '--json', 'v3', 'audit', '--capsule', ...audited,
+    '--intent', pin], { cwd: root, env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
+  assert.equal(rustAudit.status, 0, rustAudit.stderr);
+  const rustReport = JSON.parse(rustAudit.stdout);
+  for (const key of ['inputs', 'cohorts', 'pinMatched']) assert.deepEqual(rustReport[key], jsAudit.result[key], key);
+  assert.deepEqual(jsAudit.result.cohorts, [{ cohort: 0, pinned: true, capsules: 5, threshold: 3, inventory: 'listed',
+    present: [0, 1, 4], missing: [2, 3], repeated: [1], thresholdMet: true }]);
+  assert.deepEqual(jsAudit.result.inputs.map((input) => input.status), ['authentic', 'authentic', 'authentic', 'unreadable', 'authentic']);
   fs.unlinkSync(source);
   const value = { intent: pin, keyRef: [], keyBackup: [], output };
   for (const subset of sets(5, 3).subsets) {

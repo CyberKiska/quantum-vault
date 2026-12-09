@@ -1,4 +1,5 @@
 // V3 product commands run from the self-contained launcher.
+import { auditExploratoryV3Kit, V3_KIT_AUDIT_MAXIMUM_INPUTS } from '../src/core/cli/lib/v3-node-kit-audit.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertExploratoryV3NodeRuntime, createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-node-recovery-provider.js';
@@ -40,6 +41,7 @@ for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGTSTP']) proces
 const signal = controller.signal;
 const DISABLED = { status: 'exploratory-disabled', conformingBytesEnabled: false, productionEligible: false };
 const FIELDS = {
+  audit: ['capsules'],
   'clean-orphan': ['directory', 'namespace'],
   create: ['acknowledgeIndependentRetention', 'capsuleDirectory', 'keyBackup', 'keyBackupOutput', 'keyRef', 'pinOutputs', 'source'],
   'create-custodian': ['acknowledgeIndependentRetention', 'capsuleDirectories', 'pinOutputs', 'publicKeys', 'source'],
@@ -60,7 +62,7 @@ const stage = async (error, detail, work) => {
   try { return await work(); } catch { throw Object.assign(new Error(error), { reader: { error, ...detail } }); }
 };
 const custodyModes = { 'owner-key': 'create', 'distinct-custodian': 'create-custodian', transparent: 'create-transparent' };
-const verbs = ['provision-key', 'create', 'inspect', 'verify', 'restore', 'rotate', 'reshare', 'check-reshare', 'clean-orphan'];
+const verbs = ['provision-key', 'create', 'inspect', 'audit', 'verify', 'restore', 'rotate', 'reshare', 'check-reshare', 'clean-orphan'];
 function invocation(args) {
   const [verb, option, mode, config] = args;
   if ((args.length === 1 && verb === '--help')
@@ -94,7 +96,7 @@ async function run() {
   const { command, configPath, profile } = await stage('invalid-configuration', {}, () => invocation(process.argv.slice(2)));
   if (command === 'help') {
     console.log(JSON.stringify({ ...DISABLED, commands: [...verbs, 'version', 'probe'], usage: [
-      'qv provision-key|inspect|verify|restore|rotate|reshare|check-reshare|clean-orphan /absolute/config.json',
+      'qv provision-key|inspect|audit|verify|restore|rotate|reshare|check-reshare|clean-orphan /absolute/config.json',
       'qv create [--custody owner-key|distinct-custodian|transparent] /absolute/config.json',
       `qv create --profile ${V3_PERSONAL_THRESHOLD_PROFILE_ID}|${V3_PERSONAL_INVENTORY_PROFILE_ID} /absolute/config.json`,
       `qv create --profile ${V3_PERSONAL_MULTI_ENTRY_PROFILE_ID} [--custody MODE] /absolute/config.json`,
@@ -125,7 +127,7 @@ async function run() {
   // unqualified one, and only when the invocation's own configuration acknowledges it.
   const refuseBuild = () => { throw Object.assign(new Error('os-build'), { reader: {
     error: 'unsupported-environment', component: 'os-build', osBuild: adapter.osBuild } }); };
-  if (environment === 'unqualified' && !['inspect', 'restore', 'verify', 'clean-orphan'].includes(command)) refuseBuild();
+  if (environment === 'unqualified' && !['inspect', 'audit', 'restore', 'verify', 'clean-orphan'].includes(command)) refuseBuild();
   if (command === 'probe') {
     await stage('unsupported-environment', { component: 'runtime' },
       () => createExploratoryV3NodeRecoveryProvider({ profile, signal }));
@@ -135,7 +137,7 @@ async function run() {
       const { value } = decodeV3CanonicalJson(readExploratoryV3File({ adapter,
         filePath: configPath, maximum: 16384 }), { maximumBytes: 16384 });
       // verify may take one capsule: a custodian confirming that their own key opens it.
-      const bounds = { inspect: [1, 16], restore: [2, V3_KIT_RECOVERY_MAXIMUM_INPUTS], verify: [1, V3_KIT_RECOVERY_MAXIMUM_INPUTS] }[command];
+      const bounds = { inspect: [1, 16], audit: [1, V3_KIT_AUDIT_MAXIMUM_INPUTS], restore: [2, V3_KIT_RECOVERY_MAXIMUM_INPUTS], verify: [1, V3_KIT_RECOVERY_MAXIMUM_INPUTS] }[command];
       const list = value.artifacts ?? value.capsules;
       // A sealed creation takes `threshold` of n capsules: n custodian keys, or `capsuleCount` for the owner key.
       // Without a threshold the kit is 2-of-3.
@@ -153,6 +155,10 @@ async function run() {
       const fields = multiple ? FIELDS[command].map((name) => name === 'source' ? 'sources' : name) : FIELDS[command];
       const optional = new Set(bounds || command === 'clean-orphan' ? ['acknowledgeUnqualifiedEnvironment'] : creating && !multiple ? ['logicalName', 'mediaType'] : []);
       if (command === 'restore') optional.add('outputMode');
+      // audit may compare the capsules with an independently retained pin.
+      if (command === 'audit') optional.add('intent');
+      if (command === 'audit' && Object.hasOwn(value, 'intent') && !(typeof value.intent === 'string'
+        && path.isAbsolute(value.intent) && path.normalize(value.intent) === value.intent && !value.intent.includes('\0'))) throw new Error();
       if (Object.hasOwn(value, 'outputMode') && value.outputMode !== 'directory') throw new Error();
       // A sealed creation may raise every carrier to a padding class, so that archives of different sizes look alike.
       if (command === 'create' || command === 'create-custodian') { optional.add('paddingFloorClassId'); optional.add('threshold'); }
@@ -208,12 +214,13 @@ async function run() {
       }
       return value;
     });
-    const transparent = ['reshare', 'check-reshare'].includes(command) || command === 'create-transparent' || command === 'create-threshold'
+    const transparent = ['reshare', 'check-reshare', 'audit'].includes(command) || command === 'create-transparent' || command === 'create-threshold'
       || (['restore', 'verify'].includes(command)
         && Array.isArray(config.keyBackup) && config.keyBackup.length === 0);
     if (environment === 'unqualified' && config.acknowledgeUnqualifiedEnvironment !== true) refuseBuild();
     const recovery = command === 'restore' || command === 'verify';
-    const recoveryPin = (recovery || ['rotate', 'reshare', 'check-reshare'].includes(command)) ? await stage('input-unusable', { input: 'intent' }, () =>
+    const recoveryPin = (recovery || ['rotate', 'reshare', 'check-reshare'].includes(command)
+      || (command === 'audit' && Object.hasOwn(config, 'intent'))) ? await stage('input-unusable', { input: 'intent' }, () =>
       importExploratoryV3RecoveryIntent(readExploratoryV3File({ adapter, filePath: config.intent, maximum: 4096 }), { signal })) : null;
     const pinnedProfile = recoveryPin?.expectedArchiveStateProfileId !== undefined;
     if (command === 'restore' && recoveryPin.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID
@@ -258,6 +265,11 @@ async function run() {
           recoveryIntent: recoveryPin, ownerPublicKey, privateKey, signal }) };
         ok = result.reshared === true;
       }
+    } else if (command === 'audit') {
+      // Keyless: transparent capsules are authenticated, never opened. Inputs are reported by position, cohorts by ordinal.
+      result = { ...DISABLED, environment, ...await auditExploratoryV3Kit({ count: config.capsules.length, signal,
+        read: (index) => readExploratoryV3File({ adapter, filePath: config.capsules[index], maximum: V3_QVCS_LOCAL_MAXIMUM_BYTES }),
+        recoveryIntent: recoveryPin ?? undefined, digestProvider: provider.digestProvider }) };
     } else if (command === 'inspect') {
       // Outer grammar only, by the operator's own positions: no key, no opening.
       result = { ...DISABLED, environment, artifacts: config.artifacts.map((filePath) => {

@@ -424,7 +424,7 @@ with the same fields. Each capsule then also lists the Merkle leaf hash of
 every capsule in the cohort. A reader checks the list against the pinned
 cohort root before trusting it, so one authentic capsule can tell which other
 files belong to the same archive and which capsule indices are missing,
-without a key and without recovering anything. Every transparent capsule
+without a key and without recovering anything (see `audit` below). Every transparent capsule
 already names its cohort, so the list links no siblings that one capsule
 did not already link; where a capsule must not identify its archive, use
 sealed custody instead. The list does not show that a missing capsule still
@@ -483,6 +483,18 @@ outer framing only and opens nothing. A sealed capsule reports its format
 generation, suite, padded size class, record count and byte length; nothing inside
 it is shown, and capsules of one distribution are indistinguishable. Other files
 report `unsupported`, `invalid` with a framing reason, or `unreadable`.
+
+`audit` takes `capsules`, one to sixteen explicit paths, and an optional
+`intent`. It needs no key and recovers nothing: each transparent capsule is
+authenticated against its own closure and cohort root, and an inventory
+capsule also against its list. Each input reports, by position, `authentic`
+with a cohort ordinal and its capsule index, or `invalid`, `sealed` (it cannot
+be audited without its key) or `unreadable`. Each cohort reports its size and
+threshold, the present, missing and repeated capsule indices, whether the
+present ones meet the threshold, whether it carries an inventory and, with an
+`intent`, whether the pin names it. Cohorts are numbered in order of first
+appearance; the report names no archive, cohort or path. Meeting the threshold
+here does not show that the payload is recoverable; `verify` does that.
 
 ## Results and refusals
 

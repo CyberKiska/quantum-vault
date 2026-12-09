@@ -86,3 +86,29 @@ test('the creator lists the whole cohort in every capsule, and an inventory arch
     provider, ownerPublicKey: publicKey.export({ type: 'spki', format: 'der' }), privateKey, threshold: 2, count: 4 }),
   /unusable predecessor/);
 });
+
+test('a keyless audit groups authentic capsules by cohort ordinal and names missing and repeated coordinates', async () => {
+  const { auditExploratoryV3Kit } = await import('../../src/core/cli/lib/v3-node-kit-audit.js');
+  const provider = await createExploratoryV3NodeRecoveryProvider({ profile: 'transparent' });
+  const corpus = path.resolve(import.meta.dirname, '../../docs/schema/corpus/v3/m2');
+  const files = ['inventory/positive-0.qvct', 'inventory/positive-2.qvct', 'inventory/positive-2.qvct', 'inventory/altered-1.qvct',
+    'structural-readers/qvcs-positive.qvcs', 'inventory/absent.qvct', 'personal-threshold/positive-0.qvct', 'inventory/unlisted-0.qvct'];
+  const readInput = (index) => Uint8Array.from(fs.readFileSync(path.join(corpus, files[index])));
+  const audit = (recoveryIntent) => auditExploratoryV3Kit({ count: files.length, read: readInput, recoveryIntent,
+    digestProvider: provider.digestProvider });
+  const report = await audit(importExploratoryV3RecoveryIntent(read('positive-pin.json')));
+  assert.deepEqual(report.inputs, [
+    { status: 'authentic', cohort: 0, capsuleIndex: 0 }, { status: 'authentic', cohort: 0, capsuleIndex: 2 },
+    { status: 'authentic', cohort: 0, capsuleIndex: 2 }, { status: 'invalid' }, { status: 'sealed' }, { status: 'unreadable' },
+    { status: 'authentic', cohort: 1, capsuleIndex: 0 }, { status: 'invalid' }]);
+  assert.deepEqual(report.cohorts, [
+    { cohort: 0, pinned: true, capsules: 4, threshold: 3, inventory: 'listed', present: [0, 2], missing: [1, 3], repeated: [2], thresholdMet: false },
+    { cohort: 1, pinned: false, capsules: 4, threshold: 3, inventory: 'absent', present: [0], missing: [1, 2, 3], repeated: [], thresholdMet: false }]);
+  assert.equal(report.pinMatched, true);
+  const unpinned = await audit(undefined);
+  assert.deepEqual(unpinned.cohorts.map(({ pinned }) => pinned), [null, null]);
+  assert.equal(unpinned.pinMatched, null);
+  // Nothing in the report identifies an archive, a cohort or a file.
+  assert.doesNotMatch(JSON.stringify(report), /[0-9a-f]{32}|qvct|qvcs|\//u);
+  await assert.rejects(auditExploratoryV3Kit({ count: 17, read: readInput, digestProvider: provider.digestProvider }), /audit input count/);
+});
