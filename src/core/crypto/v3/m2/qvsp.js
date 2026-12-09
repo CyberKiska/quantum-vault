@@ -41,6 +41,17 @@ function capacityFor(length) {
   return V3_QVCS_PADDING_CAPACITIES.indexOf(match) + 1;
 }
 
+// The smallest padding class that holds the sealed plaintext of an inner capsule of this length.
+export function exploratoryV3QvspPaddedSizeClassFor(innerCapsuleLength) {
+  if (!Number.isSafeInteger(innerCapsuleLength) || innerCapsuleLength < 0) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const required = BigInt(V3_QVSP_PRELUDE_BYTES) + BigInt(innerCapsuleLength);
+  const index = V3_QVCS_PADDING_CAPACITIES.findIndex((capacity) => capacity >= required);
+  if (index < 0 || V3_QVCS_PADDING_CAPACITIES[index] > BigInt(V3_QVSP_LOCAL_MAXIMUM_BYTES)) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  return index + 1;
+}
+
 function validateBinding(kind, participantSetReferenceDigest, participantId) {
   if (kind === 0) {
     if (!timingSafeEqual(participantSetReferenceDigest, ZERO_64)
@@ -288,8 +299,10 @@ export function readExploratoryV3Qvsp({ bytes: input, signal }) {
   return resultFrom({ innerCapsuleBytes, paddedPlaintextLength: input.byteLength, paddedSizeClassId, parsed });
 }
 
+// `paddedSizeClassId` may name a larger class than the smallest fit, so that siblings and reseals share one size.
 export function writeExploratoryV3Qvsp({
   innerCapsuleBytes: innerInput,
+  paddedSizeClassId,
   participantBindingKind,
   participantId: participantInput,
   participantSetReferenceDigest: participantSetInput,
@@ -302,11 +315,12 @@ export function writeExploratoryV3Qvsp({
   const participantSetReferenceDigest = Uint8Array.from(bytes(participantSetInput, 64));
   const participantId = Uint8Array.from(bytes(participantInput, 32));
   validateBinding(participantBindingKind, participantSetReferenceDigest, participantId);
-  const required = BigInt(V3_QVSP_PRELUDE_BYTES) + BigInt(innerInput.byteLength);
-  const capacity = V3_QVCS_PADDING_CAPACITIES.find((candidate) => candidate >= required);
-  if (capacity === undefined || capacity > BigInt(V3_QVSP_LOCAL_MAXIMUM_BYTES)) {
-    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
-  }
+  const smallest = exploratoryV3QvspPaddedSizeClassFor(innerInput.byteLength);
+  const classId = paddedSizeClassId ?? smallest;
+  if (!Number.isSafeInteger(classId) || classId < 1) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  if (classId < smallest || classId > V3_QVCS_PADDING_CAPACITIES.length) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  const capacity = V3_QVCS_PADDING_CAPACITIES[classId - 1];
+  if (capacity > BigInt(V3_QVSP_LOCAL_MAXIMUM_BYTES)) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   const output = new Uint8Array(Number(capacity));
   const view = new DataView(output.buffer);
   output.set(MAGIC);

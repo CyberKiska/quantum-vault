@@ -93,7 +93,7 @@ const M2_BINARY_CORPORA = Object.freeze([
     status: 'exploratory-disabled',
   },
   {
-    count: 4,
+    count: 5,
     format: 'quantum-vault-v3-m2-qvcs-open/v1',
     member: 'm2QvcsOpenCorpus',
     path: 'docs/schema/corpus/v3/m2/qvcs-open/index.json',

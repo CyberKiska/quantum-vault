@@ -167,7 +167,7 @@ const definitions = [
 ];
 await mkdir(OUTPUT, { recursive: true });
 const vectors = [];
-for (const [file, bytes, outcome, firstFailingStage, publicErrorClass] of definitions) {
+async function recordVector([file, bytes, outcome, firstFailingStage, publicErrorClass]) {
   await writeFile(`${OUTPUT}/${file}`, bytes);
   const work = {};
   let callbackCount = 0;
@@ -200,6 +200,24 @@ for (const [file, bytes, outcome, firstFailingStage, publicErrorClass] of defini
     sha3_512: digest(bytes),
   });
 }
+for (const definition of definitions) await recordVector(definition);
+// Siblings and reseals may share a class larger than the smallest fit; readers accept any class that holds the
+// inner capsule. Both counters are restored so that every other vector stays byte-identical.
+const savedCounters = [randomCounter, encapsulationCounter];
+await recordVector(['nonminimal-class.qvcs', (await createExploratoryV3Qvcs({
+  authorizeCreation: async () => true,
+  creationTransaction: createExploratoryV3QvcsCreationTransaction(),
+  digestProvider,
+  innerCapsuleBytes: inner,
+  operations,
+  paddedSizeClassId: 2,
+  participantBindingKind: 0,
+  participantId: new Uint8Array(32),
+  participantSetReferenceDigest: new Uint8Array(64),
+  recipientPublicKey: keys.publicKey,
+  recipientPublicKeyRef: claimedPublicKeyRef,
+})).bytes, 'positive', null, null]);
+[randomCounter, encapsulationCounter] = savedCounters;
 const index = {
   candidate,
   corpus: 'quantum-vault-v3-m2-qvcs-open/v1',

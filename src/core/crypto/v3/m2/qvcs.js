@@ -1059,6 +1059,7 @@ export async function createExploratoryV3Qvcs({
   digestProvider,
   innerCapsuleBytes,
   operations: candidateOperations,
+  paddedSizeClassId,
   participantBindingKind,
   participantId,
   participantSetReferenceDigest,
@@ -1130,6 +1131,7 @@ export async function createExploratoryV3Qvcs({
     disposeExploratoryV3VerifiedQvic({ verifiedCapsule: checkedInner });
     const qvsp = writeExploratoryV3Qvsp({
       innerCapsuleBytes,
+      paddedSizeClassId,
       participantBindingKind,
       participantId,
       participantSetReferenceDigest,
@@ -1470,7 +1472,8 @@ export async function openExploratoryV3Qvcs({
       // Internal to this module: the authenticated inner bytes are lent for the call only and wiped after it.
       if (_withInnerCapsule !== undefined) {
         await _withInnerCapsule(Object.freeze({
-          innerCapsuleBytes, participantBinding: qvsp.participantBinding, verifiedCapsule,
+          innerCapsuleBytes, paddedSizeClassId: qvsp.paddedSizeClassId,
+          participantBinding: qvsp.participantBinding, verifiedCapsule,
         }));
       }
     } catch (error) {
@@ -1536,7 +1539,7 @@ export async function resealExploratoryV3Qvcs({
     digestProvider,
     operations,
     signal,
-    _withInnerCapsule: async ({ innerCapsuleBytes, participantBinding, verifiedCapsule }) => {
+    _withInnerCapsule: async ({ innerCapsuleBytes, paddedSizeClassId, participantBinding, verifiedCapsule }) => {
       try {
         if (!compareV3TypedReferences(expected, verifiedCapsule.capsule.descriptor.cohortRef)) {
           failV3M2(V3_M2_ERROR_CODES.UNANCHORED);
@@ -1554,6 +1557,8 @@ export async function resealExploratoryV3Qvcs({
           digestProvider,
           innerCapsuleBytes,
           operations,
+          // A reseal keeps the source capsule's class, so its visible size does not change.
+          paddedSizeClassId,
           participantBindingKind: participantBinding.participantBindingKind,
           participantId: participantBinding.participantId,
           participantSetReferenceDigest: participantBinding.participantSetReferenceDigest,

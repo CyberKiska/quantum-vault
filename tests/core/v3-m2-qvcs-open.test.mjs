@@ -49,7 +49,9 @@ import {
   defineExploratoryV3QvcsOperations,
   openExploratoryV3Qvcs,
   openExploratoryV3QvcsSource,
+  readExploratoryV3QvcsStructure,
   readExploratoryV3QvcsStructureSource,
+  resealExploratoryV3Qvcs,
   rollbackExploratoryV3SourceBackedQvcsCapsule,
   withExploratoryV3QvcsRecoveryBatch,
   withExploratoryV3QvcsSourceRecoveryBatch,
@@ -1311,6 +1313,24 @@ test('QVCS consumes the immutable cross-language open and tamper corpus', async 
     }
     assert.deepEqual(counter, vector.expectedWork);
   }
+});
+
+test('a reseal keeps the padding class of its source carrier', async () => {
+  const bytes = Uint8Array.from(await readFile('docs/schema/corpus/v3/m2/qvcs-open/nonminimal-class.qvcs'));
+  assert.equal(readExploratoryV3QvcsStructure({ bytes }).paddedSizeClassId, 2);
+  const opened = await openExploratoryV3Qvcs({ authorizeSecretWork: async () => true, bytes,
+    candidates: [candidate], digestProvider, operations });
+  const expectedCohortRef = opened.verifiedCapsule.capsule.descriptor.cohortRef;
+  disposeExploratoryV3VerifiedQvic({ verifiedCapsule: opened.verifiedCapsule });
+  const target = ml_kem1024.keygen(new Uint8Array(64).fill(0x77));
+  const resealed = await resealExploratoryV3Qvcs({ authorizeCreation: async () => true,
+    authorizeSecretWork: async () => true, bytes, candidates: [candidate], digestProvider, expectedCohortRef,
+    operations, recipientPublicKey: target.publicKey, recipientPublicKeyRef: reference(target.publicKey) });
+  const structure = readExploratoryV3QvcsStructure({ bytes: resealed.bytes });
+  assert.equal(structure.paddedSizeClassId, 2);
+  assert.equal(resealed.bytes.byteLength, bytes.byteLength);
+  assert.notDeepEqual(resealed.bytes, bytes);
+  target.secretKey.fill(0);
 });
 
 test('personal sealed archive package creation independently self-checks and reopens', async () => {

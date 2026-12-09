@@ -6,6 +6,7 @@ import {
 } from '../../src/core/crypto/v3/m2/common.js';
 import {
   createExploratoryV3QvspStreamCollector,
+  exploratoryV3QvspPaddedSizeClassFor,
   readExploratoryV3Qvsp,
   writeExploratoryV3Qvsp,
 } from '../../src/core/crypto/v3/m2/qvsp.js';
@@ -35,6 +36,36 @@ test('QVSP writer selects the smallest class and reader validates personal bindi
   assert.equal(parsed.participantBinding.participantId.every((byte) => byte === 0), true);
   assert.equal(parsed.paddingValidated, true);
   assert.equal(parsed.plaintextReleaseEnabled, false);
+});
+
+test('QVSP writer takes a larger shared class but never one that cannot hold the inner capsule', () => {
+  const write = (innerCapsuleBytes, paddedSizeClassId) => writeExploratoryV3Qvsp({
+    innerCapsuleBytes,
+    paddedSizeClassId,
+    participantBindingKind: 0,
+    participantId: new Uint8Array(32),
+    participantSetReferenceDigest: new Uint8Array(64),
+    recipientPublicKeyReferenceDigest: new Uint8Array(64).fill(0x71),
+  });
+  // 65,536 - 184 = 65,352 inner bytes is the largest capsule that class 1 holds.
+  assert.equal(exploratoryV3QvspPaddedSizeClassFor(65_352), 1);
+  assert.equal(exploratoryV3QvspPaddedSizeClassFor(65_353), 2);
+  assert.equal(exploratoryV3QvspPaddedSizeClassFor(16_777_216 - 184), 5);
+  assert.throws(() => exploratoryV3QvspPaddedSizeClassFor(16_777_216 - 183), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
+  const larger = write(Uint8Array.of(0x51, 0x56, 0x49, 0x43), 3);
+  assert.equal(larger.bytes.byteLength, 1_048_576);
+  const parsed = readExploratoryV3Qvsp({ bytes: larger.bytes });
+  assert.equal(parsed.paddedSizeClassId, 3);
+  assert.deepEqual(parsed.innerCapsuleBytes, Uint8Array.of(0x51, 0x56, 0x49, 0x43));
+  assert.equal(parsed.paddingValidated, true);
+  assert.throws(() => write(new Uint8Array(65_353), 1), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
+  // Class 6 exceeds the 16 MiB local maximum; class 14 does not exist.
+  for (const tooLarge of [6, 13, 14]) {
+    assert.throws(() => write(new Uint8Array(4), tooLarge), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
+  }
+  for (const invalid of [0, -1, 1.5, '2']) {
+    assert.throws(() => write(new Uint8Array(4), invalid), m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+  }
 });
 
 test('QVSP participant bindings survive a defensive round trip', () => {
