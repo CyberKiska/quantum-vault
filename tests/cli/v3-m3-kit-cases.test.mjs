@@ -46,6 +46,15 @@ const kits = {
     pin: file('custodian', 'pin.json') },
   transparent: { capsules: [1, 2, 3].map((i) => file('transparent', `capsule-${i}.qvct`)), keys: [], refs: [], pin: file('transparent', 'pin.json') },
 };
+// The wider geometries: `count` capsules, an owner key, one key per custodian, or none.
+const numbered = (count, name) => Array.from({ length: count }, (_, i) => name(i + 1));
+for (const [name, count, extension, keys] of [['owner-2-of-4', 4, 'qvcs', 1], ['custodian-3-of-5', 5, 'qvcs', 5],
+  ['threshold-4-of-7', 7, 'qvct', 0], ['threshold-8-of-16', 16, 'qvct', 0]]) {
+  const key = (i) => (keys === 1 ? 'key.p8' : `key-${i}.p8`);
+  kits[name] = { capsules: numbered(count, (i) => file(name, `capsule-${i}.${extension}`)),
+    keys: numbered(keys, (i) => file(name, key(i))), refs: numbered(keys, (i) => file(name, `${key(i)}.public-ref.json`)),
+    pin: file(name, 'pin.json') };
+}
 
 // `keys` are indexes into the kit's keys; the secrets reach the reader on fd 3, one line per key.
 const verify = (kit, capsules, keys, pin = kit.pin) => cli('verify', config({ capsules, intent: pin,
@@ -224,6 +233,28 @@ test('any two transparent capsules recover the entry without a key', async () =>
   }
   const drill = await verify(kit, [kit.capsules[0], kit.capsules[2]], []);
   assert.equal(drill.code, 0, JSON.stringify(drill));
+});
+
+// `size` distinct positions from `start`, wrapping: the cyclic windows the creator checks beyond 35 subsets.
+const window = (count, size, start) => Array.from({ length: size }, (_, i) => (start + i) % count);
+
+test('the wider kits recover from any threshold of distinct capsules and never from one fewer', async () => {
+  for (const [name, threshold, keysFor] of [['owner-2-of-4', 2, () => [0]], ['custodian-3-of-5', 3, (picks) => picks],
+    ['threshold-4-of-7', 4, () => []], ['threshold-8-of-16', 8, () => []]]) {
+    const kit = kits[name], count = kit.capsules.length;
+    for (const start of [0, count - 1]) {
+      const picks = window(count, threshold, start);
+      assert.deepEqual(await restoredEntry(kit, `${name}-${start}`, picks.map((i) => kit.capsules[i]), keysFor(picks)),
+        picks.map(() => 'opened'), `${name} from ${start}`);
+    }
+    const short = window(count, threshold - 1, 1);
+    const drill = await verify(kit, short.map((i) => kit.capsules[i]), keysFor(short));
+    assert.equal(drill.code, 1, name);
+    assert.deepEqual([drill.result.recoverable, drill.result.error, drill.result.inputs],
+      [false, 'locked-or-incomplete', short.map(() => 'opened')], name);
+  }
+  const wide = kits['threshold-8-of-16'];
+  assert.deepEqual(await restoredEntry(wide, 'threshold-8-of-16-all', wide.capsules, []), wide.capsules.map(() => 'opened'));
 });
 
 test('the pin of another kit is unanchored for every case', async () => {

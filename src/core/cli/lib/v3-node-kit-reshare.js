@@ -4,7 +4,7 @@ import path from 'node:path';
 import { canonicalizeJsonToBytes as canonical } from '../../crypto/manifest/jcs.js';
 import { decodeV3CanonicalJson } from '../../crypto/v3/format/canonical-json.js';
 import { compareV3TypedReferences, validateV3TypedReference } from '../../crypto/v3/digest-profile.js';
-import { V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../../crypto/v3/archive-objects/archive-state.js';
+import { V3_PERSONAL_MAXIMUM_CAPSULES, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../../crypto/v3/archive-objects/archive-state.js';
 import { emitResharedPersonalCohort, reshareGeometry } from '../../crypto/v3/create-archive.js';
 import { checkV3M2Cancellation as check } from '../../crypto/v3/m2/common.js';
 import { exportExploratoryV3RecoveryIntent } from '../../crypto/v3/m2/recovery-intent.js';
@@ -85,7 +85,7 @@ export function verifyPersonalReshareReceipt({ receiptBytes, ownerPublicKey, pre
       || !compareV3TypedReferences(branch.cohortRef, intent.expectedCohortRef)) throw new Error('unanchored continuity');
     reshareGeometry(branch.threshold, branch.capsules);
   }
-  if (record.predecessor.capsules !== 4 || (record.predecessor.threshold === record.successor.threshold
+  if ((record.predecessor.threshold === record.successor.threshold
     && record.predecessor.capsules === record.successor.capsules) || compareV3TypedReferences(record.predecessor.cohortRef, record.successor.cohortRef)
     || !verify(null, canonical(record), { key: readOwner(ownerPublicKey), context: CONTEXT }, Buffer.from(value.signatureHex, 'hex'))) {
     throw new Error('invalid signed continuity');
@@ -102,7 +102,7 @@ async function authenticateSet({ capsules, recoveryIntent, provider, signal }) {
 export async function preparePersonalReshare({ capsules, recoveryIntent, provider, threshold, count, ownerPublicKey, privateKey, signal }) {
   const geometry = reshareGeometry(threshold, count);
   if (recoveryIntent.expectedArchiveStateProfileId !== V3_PERSONAL_THRESHOLD_PROFILE_ID || provider.profile !== 'transparent'
-    || !Array.isArray(capsules) || capsules.length < 2 || capsules.length > 4 || privateKey?.type !== 'private' || privateKey.asymmetricKeyType !== 'ml-dsa-87'
+    || !Array.isArray(capsules) || capsules.length < 2 || capsules.length > V3_PERSONAL_MAXIMUM_CAPSULES || privateKey?.type !== 'private' || privateKey.asymmetricKeyType !== 'ml-dsa-87'
     || !readOwner(ownerPublicKey).equals(createPublicKey(privateKey))) throw new Error('unusable predecessor or owner authority');
   const input = [], verified = [], borrowed = [];
   let archive, complete = false;
@@ -119,7 +119,7 @@ export async function preparePersonalReshare({ capsules, recoveryIntent, provide
     const record = (kind) => first.closure.records.find((item) => item.reference.objectType === kind);
     const state = record('archive-state'), cohort = record('custody-cohort'), route = record('recovery-route'), envelope = record('envelope');
     const original = cohort.value;
-    if (original.shareEpoch !== 0 || original.shareCount !== 4 || original.shareThreshold < 2 || original.shareThreshold > 3
+    if (original.shareEpoch !== 0 || original.shareCount > V3_PERSONAL_MAXIMUM_CAPSULES
       || (threshold === original.shareThreshold && count === original.shareCount)
       || new Set(verified.map((v) => v.capsule.descriptor.capsuleIndex)).size !== verified.length
       || verified.some((v) => v.capsule.fragment.originalLength > MAX_QVPL)) throw new Error('unsupported predecessor or unchanged geometry');
@@ -164,7 +164,7 @@ export async function preparePersonalReshare({ capsules, recoveryIntent, provide
 export async function publishPersonalReshare({ adapter, provider, preservedReader, config, recoveryIntent, ownerPublicKey, privateKey, signal }) {
   assertExploratoryV3PreservedReader(preservedReader);
   if (exploratoryV3AdapterEnvironment(adapter) !== 'qualified' || preservedReader.profile !== 'transparent'
-    || !Array.isArray(config.capsules) || config.capsules.length < 2 || config.capsules.length > 4
+    || !Array.isArray(config.capsules) || config.capsules.length < 2 || config.capsules.length > V3_PERSONAL_MAXIMUM_CAPSULES
     || config.acknowledgeIndependentRetention !== true || config.pinOutputs.length !== 2) throw new Error('qualified transparent reader and independent retention required');
   reshareGeometry(config.threshold, config.capsuleDirectories.length);
   const directories = [...config.capsuleDirectories, ...config.pinOutputs.map((p) => path.dirname(p)), path.dirname(config.receiptOutput)];

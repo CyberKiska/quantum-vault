@@ -101,14 +101,16 @@ test('a damaged resealed copy is reported damaged, not folded into the capsule i
     { recovered: true, inputs: ['opened', 'locked-or-corrupt', 'opened'], error: null });
 });
 
-test('recovery takes one input up to twice the cohort and refuses one more; creation keeps exactly the delivered three', async () => {
+test('recovery takes one input up to the 16-capsule personal maximum and refuses one more, in either lane', async () => {
   const [a, b, c] = capsules, [innerA, innerB] = [await readInner('positive-capsule-0'), await readInner('positive-capsule-1')];
-  const six = [a, await reseal(innerA), await reseal(innerA), b, await reseal(innerB), c];
-  assert.deepEqual(await attempt(six), { recovered: true, error: null,
-    inputs: ['opened', 'duplicate', 'duplicate', 'opened', 'duplicate', 'opened'] });
-  assert.equal((await attempt([...six, await reseal(innerB)])).error, 'initial kit capsule bounds exceeded');
+  const copies = [];
+  for (let i = 0; i < 13; i += 1) copies.push(await reseal(i % 2 ? innerB : innerA));
+  const sixteen = [a, b, c, ...copies];
+  assert.deepEqual(await attempt(sixteen), { recovered: true, error: null,
+    inputs: ['opened', 'opened', 'opened', ...Array(13).fill('duplicate')] });
+  assert.equal((await attempt([...sixteen, await reseal(innerB)])).error, 'initial kit capsule bounds exceeded');
   assert.equal((await attempt([])).error, 'initial kit capsule bounds exceeded');
-  assert.equal((await attempt([a, b, c, a], { excludeUnopened: false })).error, 'initial kit capsule bounds exceeded');
+  assert.equal((await attempt([...sixteen, a], { excludeUnopened: false })).error, 'initial kit capsule bounds exceeded');
   assert.equal((await attempt([a], { excludeUnopened: false })).error, 'initial kit capsule bounds exceeded');
   // One input is allowed in the recovery lane so a custodian can confirm their capsule; it never recovers.
   assert.deepEqual(await attempt([a]), { recovered: false, inputs: ['opened'], error: 'locked-or-corrupt' });

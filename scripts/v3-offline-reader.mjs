@@ -8,7 +8,7 @@ import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit,
   createExploratoryV3TransparentKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
 import { exploratoryV3AdapterEnvironment } from '../src/core/cli/lib/v3-platform-tuples.js';
 import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit,
-  V3_KIT_CAPSULE_MAXIMUM_BYTES, V3_KIT_PADDING_FLOOR_MAXIMUM_CLASS } from '../src/core/cli/lib/v3-node-kit-recovery.js';
+  V3_KIT_CAPSULE_MAXIMUM_BYTES, V3_KIT_PADDING_FLOOR_MAXIMUM_CLASS, V3_KIT_RECOVERY_MAXIMUM_INPUTS } from '../src/core/cli/lib/v3-node-kit-recovery.js';
 import { withV3KitRecoveryFiles } from '../src/core/cli/lib/v3-node-kit-inputs.js';
 import { rotateExploratoryV3Capsule } from '../src/core/cli/lib/v3-node-kit-rotation.js';
 import { checkExploratoryV3PreservedReader, verifyV3ReaderInventory } from '../src/core/cli/lib/v3-offline-reader.js';
@@ -28,7 +28,7 @@ import { fingerprintExploratoryV3PublicKeyReference } from '../src/core/cli/lib/
 import { captureV3KitCreationSource, captureV3KitCreationSources } from '../src/core/cli/lib/v3-node-creator-source.js';
 import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/v3/archive-objects/archive-state.js';
 import { publishPersonalReshare, verifyPersonalReshareReceipt, readPersonalReshareSigningKey } from '../src/core/cli/lib/v3-node-kit-reshare.js';
-import { assertV3PaddingFloorClass, personalThresholdGeometry, reshareGeometry } from '../src/core/crypto/v3/create-archive.js';
+import { assertV3PaddingFloorClass, exploratoryV3PersonalGeometry, personalThresholdGeometry, reshareGeometry } from '../src/core/crypto/v3/create-archive.js';
 import { planV3PrivateDirectory, createV3DirectoryPublication, inspectV3DirectoryOrphan, V3_TREE_NAMESPACE } from '../src/core/cli/lib/v3-node-directory-publication.js';
 import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../src/core/crypto/v3/recipient-keys/external-backup.js';
 import { decodeExploratoryV3RecipientPublicKeySpki, V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES } from '../src/core/crypto/v3/recipient-keys/public-key-wrapper.js';
@@ -135,10 +135,17 @@ async function run() {
       const { value } = decodeV3CanonicalJson(readExploratoryV3File({ adapter,
         filePath: configPath, maximum: 16384 }), { maximumBytes: 16384 });
       // verify may take one capsule: a custodian confirming that their own key opens it.
-      const bounds = { inspect: [1, 16], restore: [2, 6], verify: [1, 6] }[command];
+      const bounds = { inspect: [1, 16], restore: [2, V3_KIT_RECOVERY_MAXIMUM_INPUTS], verify: [1, V3_KIT_RECOVERY_MAXIMUM_INPUTS] }[command];
       const list = value.artifacts ?? value.capsules;
-      if (command === 'create-custodian' && (!Array.isArray(value.publicKeys) || value.publicKeys.length !== 3
-        || !Array.isArray(value.capsuleDirectories) || value.capsuleDirectories.length !== 3)) throw new Error();
+      // A sealed creation takes `threshold` of n capsules: n custodian keys, or `capsuleCount` for the owner key.
+      // Without a threshold the kit is 2-of-3.
+      const custodians = value.publicKeys?.length;
+      if (command === 'create-custodian' && (!Array.isArray(value.publicKeys) || !Array.isArray(value.capsuleDirectories)
+        || value.capsuleDirectories.length !== custodians || (!Object.hasOwn(value, 'threshold') && custodians !== 3))) throw new Error();
+      if (command === 'create' && Object.hasOwn(value, 'threshold') !== Object.hasOwn(value, 'capsuleCount')) throw new Error();
+      if (['create', 'create-custodian'].includes(command) && Object.hasOwn(value, 'threshold')) {
+        exploratoryV3PersonalGeometry({ threshold: value.threshold, capsules: value.capsuleCount ?? custodians });
+      }
       // Optional members, never defaulted: recovery commands may carry the per-invocation acknowledgement, and creation
       // may carry the private entry name and media type, which must then be given together.
       const creating = ['create', 'create-custodian', 'create-transparent', 'create-threshold'].includes(command);
@@ -148,7 +155,8 @@ async function run() {
       if (command === 'restore') optional.add('outputMode');
       if (Object.hasOwn(value, 'outputMode') && value.outputMode !== 'directory') throw new Error();
       // A sealed creation may raise every carrier to a padding class, so that archives of different sizes look alike.
-      if (command === 'create' || command === 'create-custodian') optional.add('paddingFloorClassId');
+      if (command === 'create' || command === 'create-custodian') { optional.add('paddingFloorClassId'); optional.add('threshold'); }
+      if (command === 'create') optional.add('capsuleCount');
       if (Object.hasOwn(value, 'paddingFloorClassId') && optional.has('paddingFloorClassId')) {
         assertV3PaddingFloorClass(value.paddingFloorClassId);
         if (value.paddingFloorClassId > V3_KIT_PADDING_FLOOR_MAXIMUM_CLASS) throw new Error();
@@ -167,7 +175,7 @@ async function run() {
         && !value.includes('\0');
       const paths = (value) => Array.isArray(value) && value.every(isPath);
       if (command === 'reshare') {
-        if (!Array.isArray(value.capsules) || value.capsules.length < 2 || value.capsules.length > 4
+        if (!Array.isArray(value.capsules) || value.capsules.length < 2 || value.capsules.length > V3_KIT_RECOVERY_MAXIMUM_INPUTS
           || !Array.isArray(value.pinOutputs) || value.pinOutputs.length !== 2) throw new Error();
         reshareGeometry(value.threshold, value.capsuleDirectories?.length);
       }
@@ -345,6 +353,7 @@ async function run() {
         });
         result = await createExploratoryV3CustodianKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate,
           entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, paddingFloorClassId: config.paddingFloorClassId, recipients, provider, adapter, signal, privateMetadata,
+          geometry: config.threshold === undefined ? undefined : { threshold: config.threshold, capsules: config.publicKeys.length },
           capsuleDirectories: config.capsuleDirectories, pinPaths: config.pinOutputs,
           acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
           preservedReader: await checkExploratoryV3PreservedReader(root) });
@@ -373,6 +382,7 @@ async function run() {
           passphrase = await stage('secret-input-invalid', {}, readSecret);
           result = await createExploratoryV3ArchiveKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate,
           entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, paddingFloorClassId: config.paddingFloorClassId, recipientBackup: backups[0],
+            geometry: config.threshold === undefined ? undefined : { threshold: config.threshold, capsules: config.capsuleCount },
             recipientRef: keyRefs[0], passphrase, provider, adapter, signal, privateMetadata,
             capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs, keyBackupPath: config.keyBackupOutput,
             acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,

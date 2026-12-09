@@ -70,3 +70,23 @@ test('a reshared 2-of-5 cohort recovers from every pair, and personal geometry s
   }
   assert.throws(() => personalThresholdGeometry({ profileId: 'QV-ARCHIVE-STATE-v1', threshold: 2, capsules: 4 }));
 });
+
+test('a personal 2-of-3 cohort reshares into a signed 3-of-5 successor; a cohort wider than 16 is never a successor', async () => {
+  const { generateKeyPairSync } = await import('node:crypto');
+  const { prepareExploratoryV3PersonalThresholdArchive } = await import('../../src/core/crypto/v3/create-archive.js');
+  const { preparePersonalReshare } = await import('../../src/core/cli/lib/v3-node-kit-reshare.js');
+  const provider = await createExploratoryV3NodeRecoveryProvider({ profile: 'transparent' });
+  const old = await prepareExploratoryV3PersonalThresholdArchive({ sourceBytes: new Uint8Array(5000).fill(7), provider,
+    profileId: 'QV-PERSONAL-TRANSPARENT-THRESHOLD-v1', threshold: 2, capsules: 3 });
+  const { publicKey, privateKey } = generateKeyPairSync('ml-dsa-87');
+  const ownerPublicKey = publicKey.export({ type: 'spki', format: 'der' });
+  const input = { capsules: old.capsules.slice(1), recoveryIntent: old.recoveryIntent, provider, ownerPublicKey, privateKey };
+  const next = await preparePersonalReshare({ ...input, threshold: 3, count: 5 });
+  assert.equal(next.capsules.length, 5);
+  assert.equal(verifyPersonalReshareReceipt({ receiptBytes: next.receiptBytes, ownerPublicKey,
+    predecessorIntent: old.recoveryIntent, successorIntent: next.recoveryIntent }), true);
+  const { record } = JSON.parse(Buffer.from(next.receiptBytes));
+  assert.deepEqual([record.predecessor.threshold, record.predecessor.capsules, record.successor.threshold, record.successor.capsules], [2, 3, 3, 5]);
+  await assert.rejects(preparePersonalReshare({ ...input, threshold: 2, count: 17 }), /unsupported successor geometry/);
+  await assert.rejects(preparePersonalReshare({ ...input, threshold: 2, count: 3 }), /unsupported predecessor or unchanged geometry/);
+});

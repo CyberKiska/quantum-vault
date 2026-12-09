@@ -3,7 +3,8 @@
 The self-contained `qv` launcher operates on V3 archives. Its validation uses
 synthetic data. Production, conforming bytes and provider release remain disabled. Default creation
 supports one file of at most 2,000,000 bytes, with two shares and two fragments required
-out of three capsules, sealed either to one explicitly supplied owner ML-KEM-1024 key,
+out of three capsules (or any threshold t of n capsules, 2 <= t < n <= 16, when requested),
+sealed either to one explicitly supplied owner ML-KEM-1024 key,
 to one distinct custodian key per capsule, or, as the explicit second choice, not sealed
 at all (see [Custody modes](#custody-modes)).
 
@@ -98,7 +99,7 @@ Default creation accepts a single entry of up to 2,000,000 bytes in each custody
 mode. At 2,000,001 bytes it reports `input-unusable` for `source` before
 publishing any kit files.
 
-For a single-entry restore or verify, the packaged JS reader admits up to six
+For a single-entry restore or verify, the packaged JS reader admits up to sixteen
 capsule paths, at most 17 MiB per input and 64 MiB in total. The encoded
 representation limit is 8 MiB, including the manifest and framing. The
 genuine maximum-size test has an 8,388,062-byte entry and 16,779,268-byte
@@ -326,8 +327,8 @@ not rewrite directory permissions. Output files must not exist.
 | `inspect` | no | nothing |
 | `clean-orphan` | no | nothing; removes one crashed publication's staging |
 | `provision-key` | yes | protected key, its public reference and its public key |
-| `create` | yes | three capsules, protected key, reference, two pins |
-| `create --custody distinct-custodian` | no | three capsules, two pins |
+| `create` | yes | three capsules (or `capsuleCount`), protected key, reference, two pins |
+| `create --custody distinct-custodian` | no | one capsule per custodian, two pins |
 | `create --custody transparent` | no | three transparent capsules, two pins |
 | `rotate` | yes, the old key's | one new capsule |
 | `verify` | yes, one per key | nothing |
@@ -339,7 +340,7 @@ not rewrite directory permissions. Output files must not exist.
 - `keyBackup`: explicitly selected encrypted key backup.
 - `keyRef`: the file containing the canonical typed `public-key` reference for that key.
   A read-back copy is exported beside the protected key as `<keyBackupOutput>.public-ref.json`.
-- `capsuleDirectory`: private output directory for three independent UUID files.
+- `capsuleDirectory`: private output directory for the capsules, each an independent UUID file.
 - `keyBackupOutput`: new protected-key export path in a separate directory.
 - `pinOutputs`: two new independent pin paths, each in a separate directory.
 - `acknowledgeIndependentRetention`: `true` only after arranging separate key,
@@ -349,25 +350,36 @@ not rewrite directory permissions. Output files must not exist.
   metadata; see [Private entry metadata](#private-entry-metadata).
 - `paddingFloorClassId` (optional): padding class 1, 2 or 3 (64 KiB, 256 KiB or 1 MiB of
   padded plaintext). Every capsule is padded to at least that class, so archives of different
-  sizes up to that class produce capsules of one size. Without it, all three capsules take the
+  sizes up to that class produce capsules of one size. Without it, every capsule takes the
   smallest class that holds the largest of them. See
   [What the carrier size discloses](#what-the-carrier-size-discloses).
+- `capsuleCount` and `threshold` (optional, together): a kit of `capsuleCount` capsules of which
+  any `threshold` recover, with 2 <= `threshold` < `capsuleCount` <= 16. Without them the kit
+  is 2-of-3. The creator recovers every minimal subset before publication when there are at most
+  35 of them, and otherwise the `capsuleCount` cyclic windows of consecutive positions; the result
+  reports which cover it used.
 
 `create --custody distinct-custodian` fields:
 
 - `source`: original input file, at most 2,000,000 bytes.
-- `publicKeys`: exactly three paths to custodian public keys (`*.public-key.der`). Capsule
+- `publicKeys`: one path per custodian public key (`*.public-key.der`), three by default. Capsule
   *i* is sealed to key *i*; each result output names, by key-reference digest and
   fingerprint, which key its capsule belongs to. Keys must be canonical, and no key may repeat.
-- `capsuleDirectories`: exactly three separate directories, one per custodian in key order,
+- `capsuleDirectories`: one separate directory per custodian, in key order,
   such as each custodian's own medium. Capsule *i* is written to directory *i* under a fresh
   UUID name, so no directory receives a sibling capsule or a pin.
+- `threshold` (optional): how many custodians recover, with 2 <= `threshold` < the number of
+  keys <= 16. Without it there must be exactly three keys, and any two recover.
 - `pinOutputs`, `acknowledgeIndependentRetention`, the optional `logicalName` and
   `mediaType` pair and the optional `paddingFloorClassId`: as for `create`.
 
+A restore takes at most three keys. For a custodian threshold above three, the custodians
+first `rotate` their capsules to one restorer's key, and the restore then uses that key.
+
 The creator cannot open what it delivers, so it checks differently: before anything is
 written it seals the same inner capsules to a throwaway key that is never stored or
-delivered and recovers from every pair and from all three; then it reads each written
+delivered and recovers from every minimal subset (or, beyond 35 of them, from each cyclic
+window) and from the full set; then it reads each written
 capsule back and requires a sealed capsule byte-identical to what it produced. The
 result reports `custodyMode: custodian-keys`, `reconstructionCheck` and `readback`;
 only a kit that passes all of it is complete.
@@ -393,17 +405,17 @@ pin and the keys needed for its custody mode. To restore the tree set
 Only file contents, names and the selected media types enter the private
 manifest. Timestamps, owner/group, xattrs and ACLs from the inputs are omitted.
 
-For a four-capsule personal transparent archive, run
+For a personal transparent threshold archive, run
 `qv create --profile QV-PERSONAL-TRANSPARENT-THRESHOLD-v1 /absolute/config.json`.
-Supply the canonical fields `source`, `capsuleDirectories` (four distinct
-existing private directories), `threshold` (2 or 3), `pinOutputs` (two paths in
+Supply the canonical fields `source`, `capsuleDirectories` (one distinct
+existing private directory per capsule, three to sixteen), `threshold` (at least 2 and
+below the number of directories), `pinOutputs` (two paths in
 separate directories) and `acknowledgeIndependentRetention: true`. The same
 optional private entry name and media type apply. Do not supply keys or a
 shared capsule directory. Keep each share and its backups in custody that
 prevents any single compromise from obtaining the threshold. The pin names
-the exact profile and cohort. Select distinct QVCT inputs; any two out of four
-for threshold 2, or any three out of four for threshold 3, restore via the
-ordinary verify and restore commands. A prior reader that does not recognize
+the exact profile and cohort. Select distinct QVCT inputs; any `threshold` of
+them restore via the ordinary verify and restore commands. A prior reader that does not recognize
 this profile will refuse its pin. Retain the appropriate reader with the kit.
 
 `create --custody transparent` fields: `source`, `capsuleDirectory`, `pinOutputs`,
@@ -435,8 +447,8 @@ new key is already used by another capsule of the kit stays the operator's respo
 
 `restore` fields:
 
-- `capsules`: two to six explicit capsule paths (up to twice the three in a kit, so an
-  old copy and its resealed replacement can be supplied together); no directory discovery.
+- `capsules`: two to sixteen explicit capsule paths (the largest kit, or an old copy and its
+  resealed replacement together for a smaller one); no directory discovery.
 - `intent`: one independently retained pin path, never selected from a capsule.
 - `keyBackup` and `keyRef`: paths to the retained encrypted key and public-reference file,
   or, for custodian keys, two parallel lists of up to three paths (one entry per custodian
@@ -450,7 +462,7 @@ new key is already used by another capsule of the kit stays the operator's respo
   `inspect` and `clean-orphan`): `true` to run on an unqualified build for this invocation only.
   Leave it out on a qualified machine, and do not copy it into examples or scripts.
 
-`verify` takes the `restore` fields without `output`, and accepts one to six capsules. It
+`verify` takes the `restore` fields without `output`, and accepts one to sixteen capsules. It
 performs the complete authenticated recovery into a sink that keeps nothing and reports
 only whether the kit is recoverable. Use it as a periodic drill; it writes no plaintext.
 
@@ -598,7 +610,7 @@ refuses unexpected nodes and keeps any committed destination.
 
 ### Change the threshold of a personal transparent cohort
 
-Run `qv reshare /absolute/config.json` with an independently retained old intent and a pre-established personal owner ML-DSA-87 key. Supply the unencrypted PKCS#8 DER signing key through a private pipe on descriptor 3, with no newline. Keep the independent public key in exact DER SubjectPublicKeyInfo format. The operation accepts an epoch-zero `QV-PERSONAL-TRANSPARENT-THRESHOLD-v1` source, with two to four distinct input capsules meeting its current threshold and a reconstructed encrypted payload frame of at most 1,048,576 bytes. Pick a different geometry from 2-of-3, 2-of-4 and 3-of-4. The output epoch is one.
+Run `qv reshare /absolute/config.json` with an independently retained old intent and a pre-established personal owner ML-DSA-87 key. Supply the unencrypted PKCS#8 DER signing key through a private pipe on descriptor 3, with no newline. Keep the independent public key in exact DER SubjectPublicKeyInfo format. The operation accepts an epoch-zero `QV-PERSONAL-TRANSPARENT-THRESHOLD-v1` source, with two to sixteen distinct input capsules meeting its current threshold and a reconstructed encrypted payload frame of at most 1,048,576 bytes. Pick a different geometry t-of-n, with 2 <= t < n <= 16. The output epoch is one.
 
 The canonical JSON config has `capsules` (explicit input paths), `intent`, `ownerPublicKey`, `threshold`, `capsuleDirectories` (one existing private directory for each new share), `pinOutputs` (two new files in separate private directories), `receiptOutput` (a new file in another private directory), and `acknowledgeIndependentRetention: true`. Use absolute paths. Keep old copies available until you have checked the new set. The per-file commit report identifies files made visible if publication stops.
 

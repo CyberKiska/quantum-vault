@@ -147,7 +147,7 @@ test('cold key/pin loss, wrong reference, corrupt/noncanonical/duplicate/oversiz
   const variants = [[{ keyBackup: path.join(root, 'lost-key') }, unusable('keyBackup')],
     [{ intent: path.join(root, 'lost-pin') }, unusable('intent')],
     [{ capsules: restoreConfig.capsules.slice(0, 1) }, { error: 'invalid-configuration' }],
-    [{ capsules: Array(7).fill(restoreConfig.capsules[0]) }, { error: 'invalid-configuration' }],
+    [{ capsules: Array(17).fill(restoreConfig.capsules[0]) }, { error: 'invalid-configuration' }],
     [{ capsules: [restoreConfig.capsules[0], path.join(root, 'lost-capsule')] }, unusable('capsules')]];
   const wrongRef = path.join(root, 'wrong-key-reference.json');
   fs.writeFileSync(wrongRef, canonical({ ...recipientRef, digestValue: 'ab'.repeat(64) }));
@@ -428,7 +428,7 @@ test('creation recovers from every delivered pair and then the full set, and eac
     testOnlyFault: (at) => { if (at.startsWith('delivery-subset-recovered:')) seen.push(at.split(':')[1]); } });
   assert.equal(result.kitComplete, true);
   assert.equal(result.custodyMode, 'owner-key');
-  assert.equal(result.openingKeyConcentration, 'one-owner-key-for-all-three-capsules');
+  assert.equal(result.openingKeyConcentration, 'one-owner-key-for-every-capsule');
   assert.deepEqual(seen, ['0-1', '0-2', '1-2']);
   assert.deepEqual(result.deliveryCheck.subsets.map((r) => r.recovered), [true, true, true]);
   assert.equal(result.deliveryCheck.fullSet, true);
@@ -478,6 +478,25 @@ test('owner-key creation takes the same explicit private metadata pair, and refu
     pinOutputs: refused.pinPaths, source: path.join(root, 'absent.bin'), logicalName: 'only-a-name.txt' });
   const named = await cli('create', config);
   assert.equal(named.code, 1); assert.equal(named.result.error, 'invalid-configuration');
+});
+
+test('an owner-key kit takes any personal geometry as a pair, checks every minimal subset, and refuses others before output', async () => {
+  const d = dirs('owner-2-of-4');
+  const wide = await createExploratoryV3ArchiveKit({ ...options(d), geometry: { threshold: 2, capsules: 4 } });
+  assert.equal(wide.kitComplete, true, JSON.stringify(wide));
+  assert.equal(wide.outputs.filter((o) => o.kind === 'capsule').length, 4);
+  assert.deepEqual([wide.deliveryCheck.subsetSize, wide.deliveryCheck.cover, wide.deliveryCheck.planned, wide.deliveryCheck.fullSet], [2, 'exhaustive', 6, true]);
+  assert.equal(wide.openingKeyConcentration, 'one-owner-key-for-every-capsule');
+  const refused = dirs('owner-2-of-17');
+  await assert.rejects(createExploratoryV3ArchiveKit({ ...options(refused), geometry: { threshold: 2, capsules: 17 } }), /unsupported personal geometry/);
+  assert.equal(fs.readdirSync(refused.capsuleDirectory).length, 0);
+  const base = { acknowledgeIndependentRetention: true, capsuleDirectory: refused.capsuleDirectory, keyBackup: path.join(root, 'absent.p8'),
+    keyBackupOutput: refused.keyBackupPath, keyRef: path.join(root, 'absent-ref.json'), pinOutputs: refused.pinPaths, source: path.join(root, 'absent.bin') };
+  for (const [name, geometry] of [['count-only', { capsuleCount: 4 }], ['threshold-only', { threshold: 2 }],
+    ['too-wide', { capsuleCount: 17, threshold: 2 }], ['all', { capsuleCount: 4, threshold: 4 }]]) {
+    const run = await cli('create', writeConfig(`create-geometry-${name}.json`, { ...base, ...geometry }));
+    assert.deepEqual([run.code, run.result.error], [1, 'invalid-configuration'], name);
+  }
 });
 
 test('replacement gets fresh files and pin; old kit remains usable and is never adopted implicitly', async () => {

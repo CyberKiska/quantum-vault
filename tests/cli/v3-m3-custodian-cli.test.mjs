@@ -41,10 +41,11 @@ before(async () => {
 });
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-const layout = (name) => {
+const layout = (name, count = 3) => {
   const r = path.join(root, name); fs.mkdirSync(r, { mode: 0o700 });
-  for (const p of ['capsule-0', 'capsule-1', 'capsule-2', 'pin-a', 'pin-b', 'restore']) fs.mkdirSync(path.join(r, p), { mode: 0o700 });
-  return { r, capsuleDirectories: [0, 1, 2].map((i) => path.join(r, `capsule-${i}`)), pinOutputs: [path.join(r, 'pin-a', 'intent.json'), path.join(r, 'pin-b', 'intent.json')] };
+  const capsuleDirectories = Array.from({ length: count }, (_, i) => path.join(r, `capsule-${i}`));
+  for (const p of [...capsuleDirectories, ...['pin-a', 'pin-b', 'restore'].map((p) => path.join(r, p))]) fs.mkdirSync(p, { mode: 0o700 });
+  return { r, capsuleDirectories, pinOutputs: [path.join(r, 'pin-a', 'intent.json'), path.join(r, 'pin-b', 'intent.json')] };
 };
 const capsuleCount = (d) => d.capsuleDirectories.reduce((sum, p) => sum + fs.readdirSync(p).length, 0);
 const listing = (d) => [capsuleCount(d), ...d.pinOutputs.map((p) => fs.readdirSync(path.dirname(p)).length)];
@@ -309,6 +310,38 @@ test('a padding floor is an optional class the kit can read, checked before any 
   const both = await cli('verify', writeConfig('floor-verify.json', { capsules: [files[0], files[2]], intent: d.pinOutputs[0], ...keys(0, 2) }),
     { cold: true, secret: secretsOf(0, 2) });
   assert.equal(both.code, 0, JSON.stringify(both)); assert.equal(both.result.recoverable, true);
+});
+
+test('a 3-of-4 custodian kit names its threshold, recovers cold from three custodians and not from two', async () => {
+  fs.mkdirSync(path.join(root, 'creator-wide'), { mode: 0o700 });
+  fs.writeFileSync(path.join(root, 'creator-wide', 'source.bin'), source);
+  const d = layout('wide', 4);
+  const request = { acknowledgeIndependentRetention: true, capsuleDirectories: d.capsuleDirectories, pinOutputs: d.pinOutputs,
+    publicKeys: custodians.map((c) => c.publicKey), source: path.join(root, 'creator-wide', 'source.bin'), threshold: 3 };
+  const { threshold: _absent, ...withoutThreshold } = request;
+  // Four keys without a threshold are not the default kit; the owner-key count field does not belong here.
+  for (const [name, invalid] of [['absent', withoutThreshold], ['all', { ...request, threshold: 4 }], ['one', { ...request, threshold: 1 }],
+    ['text', { ...request, threshold: '3' }], ['short', { ...request, capsuleDirectories: d.capsuleDirectories.slice(0, 3) }],
+    ['count', { ...request, capsuleCount: 4 }]]) {
+    const refused = await cli(['create', '--custody', 'distinct-custodian'], writeConfig(`wide-${name}.json`, invalid));
+    assert.deepEqual([refused.code, refused.result.error], [1, 'invalid-configuration'], name);
+    assert.deepEqual(listing(d), [0, 0, 0], name);
+  }
+  const created = await cli(['create', '--custody', 'distinct-custodian'], writeConfig('wide.json', request));
+  assert.equal(created.code, 0, JSON.stringify(created));
+  const check = created.result.reconstructionCheck;
+  assert.deepEqual([check.subsetSize, check.cover, check.planned, check.fullSet], [3, 'exhaustive', 4, true]);
+  assert.deepEqual(created.result.readback, { framing: 4, byteIdentical: 4, capsules: 4 });
+  assert.deepEqual(d.capsuleDirectories.map((p) => fs.readdirSync(p).length), [1, 1, 1, 1]);
+  const files = created.result.outputs.filter((o) => o.kind === 'capsule').map((o) => o.outputPath);
+  const output = path.join(d.r, 'restore', 'three-custodians');
+  const three = await cli('restore', writeConfig('wide-restore.json', { capsules: [0, 1, 3].map((i) => files[i]),
+    intent: d.pinOutputs[0], ...keys(0, 1, 3), output }), { cold: true, secret: secretsOf(0, 1, 3) });
+  assert.equal(three.code, 0, JSON.stringify(three));
+  assert.equal(sha(output), expectedDigest);
+  const two = await cli('verify', writeConfig('wide-two.json', { capsules: [files[0], files[2]], intent: d.pinOutputs[0], ...keys(0, 2) }),
+    { cold: true, secret: secretsOf(0, 2) });
+  assert.deepEqual([two.code, two.result.recoverable, two.result.inputs], [1, false, ['opened', 'opened']]);
 });
 
 test('sealed creation at exactly the lane cap recovers cold from two custodians, and one byte over is refused', async () => {
