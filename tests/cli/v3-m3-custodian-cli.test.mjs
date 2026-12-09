@@ -43,9 +43,11 @@ after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const layout = (name) => {
   const r = path.join(root, name); fs.mkdirSync(r, { mode: 0o700 });
-  for (const p of ['capsules', 'pin-a', 'pin-b', 'restore']) fs.mkdirSync(path.join(r, p), { mode: 0o700 });
-  return { r, capsuleDirectory: path.join(r, 'capsules'), pinOutputs: [path.join(r, 'pin-a', 'intent.json'), path.join(r, 'pin-b', 'intent.json')] };
+  for (const p of ['capsule-0', 'capsule-1', 'capsule-2', 'pin-a', 'pin-b', 'restore']) fs.mkdirSync(path.join(r, p), { mode: 0o700 });
+  return { r, capsuleDirectories: [0, 1, 2].map((i) => path.join(r, `capsule-${i}`)), pinOutputs: [path.join(r, 'pin-a', 'intent.json'), path.join(r, 'pin-b', 'intent.json')] };
 };
+const capsuleCount = (d) => d.capsuleDirectories.reduce((sum, p) => sum + fs.readdirSync(p).length, 0);
+const listing = (d) => [capsuleCount(d), ...d.pinOutputs.map((p) => fs.readdirSync(path.dirname(p)).length)];
 const keys = (...picked) => ({ keyBackup: picked.map((i) => custodians[i].backup), keyRef: picked.map((i) => custodians[i].ref) });
 const secretsOf = (...picked) => Buffer.from(picked.map((i) => custodians[i].secret).join('\n'));
 
@@ -55,7 +57,7 @@ test('three custodians provision their own keys; the creator needs only their pu
   const d = layout('kit');
   fs.writeFileSync(path.join(creator, 'source.bin'), source);
   const created = await cli(['create', '--custody', 'distinct-custodian'], writeConfig('create-custodian.json', { acknowledgeIndependentRetention: true,
-    capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs, publicKeys: custodians.slice(0, 3).map((c) => c.publicKey),
+    capsuleDirectories: d.capsuleDirectories, pinOutputs: d.pinOutputs, publicKeys: custodians.slice(0, 3).map((c) => c.publicKey),
     source: path.join(creator, 'source.bin') }));
   assert.equal(created.code, 0, JSON.stringify(created));
   const result = created.result;
@@ -68,7 +70,9 @@ test('three custodians provision their own keys; the creator needs only their pu
   assert.deepEqual(result.outputs.slice(0, 3).map((o) => o.custodianKeyFingerprint), custodians.slice(0, 3).map((c) => c.fingerprint));
   assert.equal(result.reconstructionCheck.fullSet, true);
   assert.deepEqual(result.readback, { framing: 3, byteIdentical: 3, capsules: 3 });
-  assert.equal(fs.readdirSync(d.capsuleDirectory).length, 3);
+  // Each custodian's directory holds their own capsule and nothing else.
+  assert.deepEqual(d.capsuleDirectories.map((p) => fs.readdirSync(p).length), [1, 1, 1]);
+  assert.deepEqual(result.outputs.slice(0, 3).map((o) => path.dirname(o.outputPath)), d.capsuleDirectories);
   kit = { ...d, capsules: result.outputs.slice(0, 3).map((o) => o.outputPath) };
   pin = d.pinOutputs[1];
   fs.rmSync(creator, { recursive: true });
@@ -252,9 +256,8 @@ test('hand-over by reseal: two custodians reseal to a fresh key and its holder r
 test('private entry metadata is an explicit pair: chosen, validated before any work, never reported', async () => {
   fs.mkdirSync(path.join(root, 'creator-meta'), { mode: 0o700 });
   fs.writeFileSync(path.join(root, 'creator-meta', 'source.bin'), source);
-  const base = (d) => ({ acknowledgeIndependentRetention: true, capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs,
+  const base = (d) => ({ acknowledgeIndependentRetention: true, capsuleDirectories: d.capsuleDirectories, pinOutputs: d.pinOutputs,
     publicKeys: custodians.slice(0, 3).map((c) => c.publicKey), source: path.join(root, 'creator-meta', 'source.bin') });
-  const state = (d) => [d.capsuleDirectory, ...d.pinOutputs.map((p) => path.dirname(p))].map((p) => fs.readdirSync(p).length);
   // One member alone, a bad name or a bad media type is an invalid configuration, before any file or key is read.
   for (const [name, extra] of [['name-only', { logicalName: 'report.pdf' }], ['media-only', { mediaType: 'application/pdf' }],
     ['dotfile', { logicalName: '.hidden', mediaType: null }], ['space', { logicalName: 'a b', mediaType: null }],
@@ -262,7 +265,7 @@ test('private entry metadata is an explicit pair: chosen, validated before any w
     const d = layout(`meta-${name}`);
     const refused = await cli(['create', '--custody', 'distinct-custodian'], writeConfig(`meta-${name}.json`, { ...base(d), ...extra }));
     assert.equal(refused.code, 1, name); assert.equal(refused.result.error, 'invalid-configuration', name);
-    assert.deepEqual(state(d), [0, 0, 0], name);
+    assert.deepEqual(listing(d), [0, 0, 0], name);
   }
   // Recovery commands take no metadata members.
   const recoverWithMeta = await cli('verify', writeConfig('meta-verify.json', { capsules: kit.capsules, intent: pin, ...keys(0), logicalName: 'x', mediaType: null }));
@@ -289,15 +292,14 @@ test('private entry metadata is an explicit pair: chosen, validated before any w
 test('a padding floor is an optional class the kit can read, checked before any work', async () => {
   fs.mkdirSync(path.join(root, 'creator-floor'), { mode: 0o700 });
   fs.writeFileSync(path.join(root, 'creator-floor', 'source.bin'), source);
-  const base = (d) => ({ acknowledgeIndependentRetention: true, capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs,
+  const base = (d) => ({ acknowledgeIndependentRetention: true, capsuleDirectories: d.capsuleDirectories, pinOutputs: d.pinOutputs,
     publicKeys: custodians.slice(0, 3).map((c) => c.publicKey), source: path.join(root, 'creator-floor', 'source.bin') });
-  const state = (d) => [d.capsuleDirectory, ...d.pinOutputs.map((p) => path.dirname(p))].map((p) => fs.readdirSync(p).length);
   // Class 4 and above would make capsules larger than the kit reads back.
   for (const [name, paddingFloorClassId] of [['zero', 0], ['above-kit', 4], ['text', '3'], ['fraction', 2.5], ['absent', null]]) {
     const d = layout(`floor-${name}`);
     const refused = await cli(['create', '--custody', 'distinct-custodian'], writeConfig(`floor-${name}.json`, { ...base(d), paddingFloorClassId }));
     assert.equal(refused.code, 1, name); assert.equal(refused.result.error, 'invalid-configuration', name);
-    assert.deepEqual(state(d), [0, 0, 0], name);
+    assert.deepEqual(listing(d), [0, 0, 0], name);
   }
   const d = layout('floor-chosen');
   const created = await cli(['create', '--custody', 'distinct-custodian'], writeConfig('floor-chosen.json', { ...base(d), paddingFloorClassId: 3 }));
@@ -316,11 +318,11 @@ test('sealed creation at exactly the lane cap recovers cold from two custodians,
   fs.writeFileSync(path.join(root, 'creator-cap', 'source.bin'), big);
   fs.writeFileSync(path.join(root, 'creator-cap', 'over.bin'), Buffer.concat([Buffer.from(big), Buffer.from([1])]));
   const d = layout('cap');
-  const config = (file, extra = {}) => ({ acknowledgeIndependentRetention: true, capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs,
+  const config = (file, extra = {}) => ({ acknowledgeIndependentRetention: true, capsuleDirectories: d.capsuleDirectories, pinOutputs: d.pinOutputs,
     publicKeys: custodians.slice(0, 3).map((c) => c.publicKey), source: path.join(root, 'creator-cap', file), ...extra });
   const over = await cli(['create', '--custody', 'distinct-custodian'], writeConfig('cap-over.json', config('over.bin')));
   assert.equal(over.code, 1); assert.deepEqual([over.result.error, over.result.input], ['input-unusable', 'source']);
-  assert.deepEqual([d.capsuleDirectory, ...d.pinOutputs.map((p) => path.dirname(p))].map((p) => fs.readdirSync(p).length), [0, 0, 0]);
+  assert.deepEqual(listing(d), [0, 0, 0]);
   const created = await cli(['create', '--custody', 'distinct-custodian'], writeConfig('cap.json', config('source.bin')));
   assert.equal(created.code, 0, JSON.stringify(created));
   assert.deepEqual([created.result.kitDelivered, created.result.kitComplete, created.result.custodianConfirmation], [true, false, 'pending']);
@@ -345,15 +347,15 @@ test('a repeated, truncated or non-canonical custodian public key is refused bef
     ['noncanonical', [other[0], other[1], noncanonical]], ['wrapper', [other[0], other[1], foreignWrapper]]]) {
     const d = layout(`refused-${name}`);
     const refused = await cli(['create', '--custody', 'distinct-custodian'], writeConfig(`refused-${name}.json`, { acknowledgeIndependentRetention: true,
-      capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs, publicKeys, source: path.join(root, 'creator-again', 'source.bin') }));
+      capsuleDirectories: d.capsuleDirectories, pinOutputs: d.pinOutputs, publicKeys, source: path.join(root, 'creator-again', 'source.bin') }));
     assert.equal(refused.code, 1, name); assert.deepEqual([refused.result.error, refused.result.input], ['input-unusable', 'publicKeys'], name);
-    assert.deepEqual([d.capsuleDirectory, ...d.pinOutputs.map((p) => path.dirname(p))].map((p) => fs.readdirSync(p).length), [0, 0, 0]);
+    assert.deepEqual(listing(d), [0, 0, 0]);
   }
   // Two keys, or four, are a configuration error.
   const d = layout('refused-count');
   for (const publicKeys of [other.slice(0, 2), [...other, other[0]]]) {
     const refused = await cli(['create', '--custody', 'distinct-custodian'], writeConfig('refused-count.json', { acknowledgeIndependentRetention: true,
-      capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs, publicKeys, source: path.join(root, 'creator-again', 'source.bin') }));
+      capsuleDirectories: d.capsuleDirectories, pinOutputs: d.pinOutputs, publicKeys, source: path.join(root, 'creator-again', 'source.bin') }));
     assert.equal(refused.result.error, 'invalid-configuration');
   }
 });

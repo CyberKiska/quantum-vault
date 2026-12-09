@@ -161,8 +161,8 @@ is `locked-or-corrupt`; a wrong key and damage are deliberately not distinguishe
 
 `provision-key` prints the key's **fingerprint**, eight groups of four hexadecimal digits
 taken from its public key reference, and custodian creation prints the fingerprint of every
-capsule's key. Before creating, compare each fingerprint with its custodian over a separate
-channel; a substituted public key would otherwise seal a capsule to the wrong person.
+capsule's key. Before handing out any capsule, compare each fingerprint with its custodian over
+a separate channel; a substituted public key would otherwise seal a capsule to the wrong person.
 Custodian creation reports `kitDelivered` when its own checks pass, `kitComplete: false` and
 `custodianConfirmation: "pending"`: the creator cannot open any capsule, so the kit is
 complete only when each custodian has run `verify` on their own capsule and seen `opened`.
@@ -357,10 +357,13 @@ not rewrite directory permissions. Output files must not exist.
 
 - `source`: original input file, at most 2,000,000 bytes.
 - `publicKeys`: exactly three paths to custodian public keys (`*.public-key.der`). Capsule
-  *i* is sealed to key *i*; each result output names, by key-reference digest, which key
-  its capsule belongs to. Keys must be canonical, and no key may repeat.
-- `capsuleDirectory`, `pinOutputs`, `acknowledgeIndependentRetention`, the optional
-  `logicalName` and `mediaType` pair and the optional `paddingFloorClassId`: as for `create`.
+  *i* is sealed to key *i*; each result output names, by key-reference digest and
+  fingerprint, which key its capsule belongs to. Keys must be canonical, and no key may repeat.
+- `capsuleDirectories`: exactly three separate directories, one per custodian in key order,
+  such as each custodian's own medium. Capsule *i* is written to directory *i* under a fresh
+  UUID name, so no directory receives a sibling capsule or a pin.
+- `pinOutputs`, `acknowledgeIndependentRetention`, the optional `logicalName` and
+  `mediaType` pair and the optional `paddingFloorClassId`: as for `create`.
 
 The creator cannot open what it delivers, so it checks differently: before anything is
 written it seals the same inner capsules to a throwaway key that is never stored or

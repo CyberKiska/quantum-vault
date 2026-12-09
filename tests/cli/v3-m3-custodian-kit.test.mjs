@@ -27,12 +27,13 @@ let provider, adapter, preservedReader, custodians;
 
 const dirs = (name) => {
   const r = path.join(root, name); fs.mkdirSync(r, { mode: 0o700 });
-  for (const p of ['capsules', 'pin-a', 'pin-b']) fs.mkdirSync(path.join(r, p), { mode: 0o700 });
-  return { r, capsuleDirectory: path.join(r, 'capsules'), pinPaths: [path.join(r, 'pin-a', 'intent.json'), path.join(r, 'pin-b', 'intent.json')] };
+  for (const p of ['capsule-0', 'capsule-1', 'capsule-2', 'pin-a', 'pin-b']) fs.mkdirSync(path.join(r, p), { mode: 0o700 });
+  return { r, capsuleDirectories: [0, 1, 2].map((i) => path.join(r, `capsule-${i}`)), pinPaths: [path.join(r, 'pin-a', 'intent.json'), path.join(r, 'pin-b', 'intent.json')] };
 };
 const options = (d, extra = {}) => ({ sourceBytes: source, provider, adapter, recipients: custodians.map(({ publicKey, publicKeyRef }) =>
   ({ publicKey: Uint8Array.from(publicKey), publicKeyRef })), acknowledgeIndependentRetention: true, preservedReader, ...d, ...extra });
-const listing = (d) => [d.capsuleDirectory, ...d.pinPaths.map((p) => path.dirname(p))].map((p) => fs.readdirSync(p).length);
+const capsuleCount = (d) => d.capsuleDirectories.reduce((sum, p) => sum + fs.readdirSync(p).length, 0);
+const listing = (d) => [capsuleCount(d), ...d.pinPaths.map((p) => fs.readdirSync(path.dirname(p)).length)];
 
 // Three distinct synthetic custodian keys (public test data, never a real key).
 async function custodianKey(seedByte) {
@@ -83,7 +84,7 @@ test('source replacement after self-check prevents the first custodian kit outpu
       } });
     assert.equal(result.errorCode, 'kit-incomplete');
     assert.deepEqual(result.outputs, []);
-    assert.deepEqual(fs.readdirSync(d.capsuleDirectory), []);
+    assert.equal(capsuleCount(d), 0);
   } finally { capture.close(); }
 });
 
@@ -130,6 +131,20 @@ test('three custodian keys: each capsule is sealed to its own key, the creator h
   const stranger = await custodianKey(9);
   assert.deepEqual(await recover(files, [stranger], d.pinPaths[0]),
     { recovered: false, inputs: ['locked-or-corrupt', 'locked-or-corrupt', 'locked-or-corrupt'], error: 'locked-or-corrupt' });
+});
+
+test('each custodian needs a directory of their own, apart from the pins, before anything is written', async () => {
+  const refused = async (shape) => {
+    const d = dirs(`directories-${Math.random().toString(16).slice(2)}`);
+    await assert.rejects(createExploratoryV3CustodianKit({ ...options(d), ...shape(d) }),
+      /one capsule directory per custodian|retention directories/u);
+    assert.deepEqual(listing(d), [0, 0, 0]);
+  };
+  await refused((d) => ({ capsuleDirectories: d.capsuleDirectories.slice(0, 2) }));
+  await refused((d) => ({ capsuleDirectories: [...d.capsuleDirectories, path.join(d.r, 'pin-a')] }));
+  await refused((d) => ({ capsuleDirectories: [d.capsuleDirectories[0], d.capsuleDirectories[0], d.capsuleDirectories[2]] }));
+  await refused((d) => ({ capsuleDirectories: [d.capsuleDirectories[0], d.capsuleDirectories[1], path.join(d.r, 'pin-b')] }));
+  await refused((d) => ({ capsuleDirectories: undefined, capsuleDirectory: d.capsuleDirectories[0] }));
 });
 
 test('a repeated, mismatched or miscounted custodian key is refused before anything is written', async () => {

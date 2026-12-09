@@ -227,7 +227,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
 // The creator holds no opening key. Before anything is written, the same inner capsules are sealed to a
 // throwaway key and fully reconstructed from every minimal subset; the delivered files are then verified by
 // framing and by byte-for-byte readback, since only each custodian can open their own.
-export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateSource, entryLayout, profileId, paddingFloorClassId, provider, adapter, recipients, capsuleDirectory,
+export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateSource, entryLayout, profileId, paddingFloorClassId, provider, adapter, recipients, capsuleDirectories,
   pinPaths, acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
   if (provider?.profile !== 'sealed' || preservedReader.profile !== 'sealed') {
@@ -239,9 +239,13 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateS
   if (sourceBytes.length > V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES) throw new Error('initial creation cap exceeded');
   if (acknowledgeIndependentRetention !== true || preservedReader?.checked !== true
     || !Array.isArray(pinPaths) || pinPaths.length !== 2) throw new Error('explicit keys, redundant pin and offline-reader retention required');
+  // One directory per custodian, in key order: each custodian's medium receives only their own capsule, and no
+  // directory holds a sibling or a pin.
+  if (!Array.isArray(capsuleDirectories) || capsuleDirectories.length !== KIT_CAPSULES) throw new Error('one capsule directory per custodian required');
+  const directories = [...capsuleDirectories];
   const custodians = validateCustodianRecipients({ recipients, provider });
   const pins = [...pinPaths];
-  const parents = captureRetentionDirectories({ adapter, directories: [capsuleDirectory, ...pins.map((p) => path.dirname(p))] });
+  const parents = captureRetentionDirectories({ adapter, directories: [...directories, ...pins.map((p) => path.dirname(p))] });
   const source = Uint8Array.from(sourceBytes);
   const plan = selectExploratoryV3SelfCheckSubsets(KIT_CAPSULES, KIT_MINIMAL_SUBSET);
   const sinks = [...plan.subsets, null].map(() => createExploratoryV3SelfCheckPublication(source, entryLayout));
@@ -266,7 +270,8 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateS
     await revalidateSource?.();
     const publish = createKitPublisher({ adapter, parents, outputs, signal, testOnlyFault });
     for (const [index, capsule] of archive.capsules.entries()) {
-      const outputPath = path.join(capsuleDirectory, `${randomUUID()}.qvcs`);
+      const outputPath = path.join(directories[index], `${randomUUID()}.qvcs`);
+      // The fingerprint is what the operator compares with each custodian to catch a substituted public key.
       publish('capsule', outputPath, capsule, { custodianKeyRef: custodians[index].publicKeyRef.digestValue,
         custodianKeyFingerprint: fingerprintExploratoryV3PublicKeyReference(custodians[index].publicKeyRef) });
       const bytes = readExploratoryV3File({ adapter, filePath: outputPath, maximum: V3_KIT_CAPSULE_MAXIMUM_BYTES });

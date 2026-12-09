@@ -42,7 +42,7 @@ const DISABLED = { status: 'exploratory-disabled', conformingBytesEnabled: false
 const FIELDS = {
   'clean-orphan': ['directory', 'namespace'],
   create: ['acknowledgeIndependentRetention', 'capsuleDirectory', 'keyBackup', 'keyBackupOutput', 'keyRef', 'pinOutputs', 'source'],
-  'create-custodian': ['acknowledgeIndependentRetention', 'capsuleDirectory', 'pinOutputs', 'publicKeys', 'source'],
+  'create-custodian': ['acknowledgeIndependentRetention', 'capsuleDirectories', 'pinOutputs', 'publicKeys', 'source'],
   'create-threshold': ['acknowledgeIndependentRetention', 'capsuleDirectories', 'pinOutputs', 'source', 'threshold'],
   'create-transparent': ['acknowledgeIndependentRetention', 'capsuleDirectory', 'pinOutputs', 'source'],
   inspect: ['artifacts'],
@@ -137,7 +137,8 @@ async function run() {
       // verify may take one capsule: a custodian confirming that their own key opens it.
       const bounds = { inspect: [1, 16], restore: [2, 6], verify: [1, 6] }[command];
       const list = value.artifacts ?? value.capsules;
-      if (command === 'create-custodian' && (!Array.isArray(value.publicKeys) || value.publicKeys.length !== 3)) throw new Error();
+      if (command === 'create-custodian' && (!Array.isArray(value.publicKeys) || value.publicKeys.length !== 3
+        || !Array.isArray(value.capsuleDirectories) || value.capsuleDirectories.length !== 3)) throw new Error();
       // Optional members, never defaulted: recovery commands may carry the per-invocation acknowledgement, and creation
       // may carry the private entry name and media type, which must then be given together.
       const creating = ['create', 'create-custodian', 'create-transparent', 'create-threshold'].includes(command);
@@ -344,7 +345,7 @@ async function run() {
         });
         result = await createExploratoryV3CustodianKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate,
           entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, paddingFloorClassId: config.paddingFloorClassId, recipients, provider, adapter, signal, privateMetadata,
-          capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs,
+          capsuleDirectories: config.capsuleDirectories, pinPaths: config.pinOutputs,
           acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
           preservedReader: await checkExploratoryV3PreservedReader(root) });
       } finally { source.close(); }

@@ -119,7 +119,8 @@ test('all custody modes create multi-entry kits recoverable by both offline read
   }
   const kits = [];
   for (const mode of ['owner-key', 'distinct-custodian', 'transparent']) {
-    const capsuleDirectory = dir('caps-' + mode),
+    // Distinct custodians each receive a directory of their own.
+    const capsuleDirectories = mode === 'distinct-custodian' ? [0, 1, 2].map((i) => dir(`caps-${mode}-${i}`)) : [dir('caps-' + mode)],
       pinOutputs = [0, 1].map((i) => path.join(dir('pin-' + mode + i), 'pin'));
     const opts = mode === 'owner-key'
       ? { keyBackup: keys[0].backup, keyRef: keys[0].ref, keyBackupOutput: path.join(dir('owner-copy'), 'key.p8') }
@@ -127,7 +128,8 @@ test('all custody modes create multi-entry kits recoverable by both offline read
       ? { publicKeys: keys.map((key) => key.publicKey) }
       : {};
     const args = ['create', '--profile', profile, '--custody', mode],
-      request = { sources, capsuleDirectory, pinOutputs, acknowledgeIndependentRetention: true, ...opts };
+      request = { sources, ...(mode === 'distinct-custodian' ? { capsuleDirectories } : { capsuleDirectory: capsuleDirectories[0] }),
+        pinOutputs, acknowledgeIndependentRetention: true, ...opts };
     const secret = mode === 'owner-key' ? keys[0].secret : Buffer.alloc(0);
     const badSources = [sources[0], { ...sources[1], logicalName: sources[0].logicalName }];
     for (
@@ -137,7 +139,7 @@ test('all custody modes create multi-entry kits recoverable by both offline read
     ) {
       const bad = await command(args, { ...request, ...invalid }, { secret });
       assert.equal(bad.code, 1);
-      assert.deepEqual(fs.readdirSync(capsuleDirectory), []);
+      assert.deepEqual(capsuleDirectories.flatMap((directory) => fs.readdirSync(directory)), []);
     }
     const created = await command(args, request, { secret });
     assert.equal(created.code, 0, JSON.stringify(created));
