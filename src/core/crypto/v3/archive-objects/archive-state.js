@@ -22,6 +22,9 @@ import {
 export const V3_DEEP_ARCHIVE_PROFILE_ID = 'QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1';
 export const V3_PERSONAL_THRESHOLD_PROFILE_ID = 'QV-PERSONAL-TRANSPARENT-THRESHOLD-v1';
 export const V3_PERSONAL_MULTI_ENTRY_PROFILE_ID = 'QV-PERSONAL-MULTI-ENTRY-v1';
+// Personal creation and personal resharing admit any threshold t of n capsules with 2 <= t < n <= 16. The wire
+// admits wider cohorts; personal profiles stop where every minimal subset can still be self-checked or windowed.
+export const V3_PERSONAL_MAXIMUM_CAPSULES = 16;
 export const V3_PINNED_TRANSPARENT_PROFILES = Object.freeze([V3_DEEP_ARCHIVE_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID]);
 export const V3_PINNED_ARCHIVE_PROFILES = Object.freeze([...V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID]);
 export const V3_ARCHIVE_STATE_SCHEMA = 'quantum-vault-archive-state/v3';

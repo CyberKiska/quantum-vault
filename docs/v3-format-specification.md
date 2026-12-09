@@ -2026,7 +2026,7 @@ The inner capsule joins the descriptor, one share, the closure and one fragment.
       | --- | --- | --- | --- |
       | 1 | `authenticated-semantic-equality` | `context-mismatch` | `for the personal branch require cohort.participantSetRef=null and cohort.ceremonyResultRef=null` |
       | 2 | `authenticated-semantic-equality` | `context-mismatch` | `for the personal branch require leaf.holderKind=personal and leaf.participantSetRef leaf.participantId leaf.participantAuthenticationKeyRef all null` |
-      | 3 | `profile-eligibility` | `context-mismatch` | `for personal QV-INNER-CAPSULE-v1 require cohort.shareEpoch=0; QV-PERSONAL-RESHARED-CAPSULE-v1 requires epoch 1 and the personal transparent threshold state with personal holders, equal thresholds and 2-of-3, 2-of-4 or 3-of-4 geometry` |
+      | 3 | `profile-eligibility` | `context-mismatch` | `for personal QV-INNER-CAPSULE-v1 require cohort.shareEpoch=0; QV-PERSONAL-RESHARED-CAPSULE-v1 requires epoch 1 and the personal transparent threshold state with personal holders, equal thresholds and 2 <= shareThreshold < shareCount <= 16` |
       | 4 | `carrier-conditional-authenticated-equality` | `context-mismatch` | `for QVCS only require the already authenticated QVSP participantBindingKind=0 and participantSetReferenceDigest and participantId all zero; QVCT has no QVSP and this subcheck is skipped without synthesizing zero bytes` |
 
   - [14]
@@ -3621,7 +3621,7 @@ The committed vectors make the statements above executable. An independent reade
 - `personalReshareCorpus`
   - `format`: `quantum-vault-v31-personal-reshare-corpus/v1`
   - `path`: `docs/schema/corpus/v3/m2/personal-reshare/index.json`
-  - `sha3_512`: `0fe2061b42d7fec3f74fb47e41dc2768509bdf0eacf09e7796c55b349620ef3d78924617828e74f76f4142a0fed7e20cfcc71a55d21d14565c91c0135d404fb0`
+  - `sha3_512`: `82bd9ff6bf96554ee06f9fd437a59e69d7cf63ad3532d480dc3f6214a88bd45cf46877111ed6b863eb8111e8a64f8ff15da8c6e07eeb8f19913bb1847950006c`
   - `status`: `exploratory-disabled`
 - `multiEntryCorpus`
   - `format`: `quantum-vault-v31-multi-entry-corpus/v1`

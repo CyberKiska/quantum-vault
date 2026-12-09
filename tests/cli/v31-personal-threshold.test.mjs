@@ -39,7 +39,7 @@ test('cold personal threshold creation, every minimal subset, and refusals befor
     const pinOutputs = [0, 1].map((i) => path.join(dir(`pin-${threshold}-${i}`), 'pin'));
     const request = { threshold, capsuleDirectories, pinOutputs, source, acknowledgeIndependentRetention: true };
     for (const invalid of [{ threshold: 1 }, { threshold: 4 }, { threshold: '3' },
-      { capsuleDirectories: capsuleDirectories.slice(0, 3) }, { capsuleDirectories: Array(4).fill(capsuleDirectories[0]) },
+      { capsuleDirectories: capsuleDirectories.slice(0, threshold) }, { capsuleDirectories: Array(4).fill(capsuleDirectories[0]) },
       { capsuleDirectories: [...capsuleDirectories.slice(0, 3), path.dirname(pinOutputs[0])] },
       { keyBackup: [] }, { capsuleDirectory: capsuleDirectories[0] }]) {
       const bad = await call(create, { ...request, ...invalid }); assert.equal(bad.code, 1);

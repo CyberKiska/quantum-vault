@@ -2,7 +2,7 @@ import { canonicalizeJsonToBytes as canonical } from '../manifest/jcs.js';
 import { concatBytes } from '../bytes.js';
 import { validateDeepArchiveCustodyPlan } from './deep-archive-custody.js';
 import { snapshotExploratoryV3RecoveryIntent } from './m2/recovery-intent.js';
-import { V3_ARCHIVE_STATE_PROFILE_ID, V3_DEEP_ARCHIVE_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, readExploratoryV3ArchiveState } from './archive-objects/archive-state.js';
+import { V3_ARCHIVE_STATE_PROFILE_ID, V3_DEEP_ARCHIVE_PROFILE_ID, V3_PERSONAL_MAXIMUM_CAPSULES, V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, readExploratoryV3ArchiveState } from './archive-objects/archive-state.js';
 import { readExploratoryV3CustodyCohort } from './archive-objects/custody-cohort.js';
 import { readExploratoryV3RecoveryRoute } from './archive-objects/recovery-route.js';
 import { buildExploratoryV3CohortMerkleTree } from './qcont/cohort-merkle.js';
@@ -39,19 +39,27 @@ export const V3_INITIAL_CREATION_GEOMETRY = Object.freeze({ capsules: 3, thresho
 // other value is the operator's explicit choice and is validated against the representation path profile.
 export const V3_DEFAULT_PRIVATE_METADATA = Object.freeze({ logicalName: 'recovered.bin', mediaType: 'application/octet-stream' });
 
+// Any personal threshold: t of n capsules recover, with 2 <= t < n <= 16, and the erasure code needs the same t.
+export function exploratoryV3PersonalGeometry({ threshold, capsules }) {
+  if (!Number.isSafeInteger(threshold) || !Number.isSafeInteger(capsules) || threshold < 2 || threshold >= capsules
+    || capsules > V3_PERSONAL_MAXIMUM_CAPSULES) throw new TypeError('unsupported personal geometry');
+  return Object.freeze({ capsules, threshold, recoveryCount: threshold });
+}
+
+// `geometry` ({ threshold, capsules }) is optional; without it the archive is 2-of-3.
 export function prepareExploratoryV3Archive(options) {
+  const geometry = options.geometry === undefined ? V3_INITIAL_CREATION_GEOMETRY : exploratoryV3PersonalGeometry(options.geometry);
   if (options.entryLayout !== undefined || options.profileId !== undefined) {
     if (options.profileId !== V3_PERSONAL_MULTI_ENTRY_PROFILE_ID || options.entryLayout === undefined
       || options.privateMetadata !== undefined) throw new Error('multi-entry profile and private entry layout required');
-    return prepareArchive(options, V3_INITIAL_CREATION_GEOMETRY, options.profileId);
+    return prepareArchive(options, geometry, options.profileId);
   }
-  return prepareArchive(options, V3_INITIAL_CREATION_GEOMETRY, V3_ARCHIVE_STATE_PROFILE_ID);
+  return prepareArchive(options, geometry, V3_ARCHIVE_STATE_PROFILE_ID);
 }
 
 export function personalThresholdGeometry({ profileId, threshold, capsules }) {
-  if (profileId !== V3_PERSONAL_THRESHOLD_PROFILE_ID || !Number.isSafeInteger(threshold)
-    || capsules !== 4 || threshold < 2 || threshold >= capsules) throw new TypeError('unsupported personal threshold geometry');
-  return Object.freeze({ capsules, threshold, recoveryCount: threshold });
+  if (profileId !== V3_PERSONAL_THRESHOLD_PROFILE_ID) throw new TypeError('unsupported personal threshold geometry');
+  return exploratoryV3PersonalGeometry({ threshold, capsules });
 }
 
 export function prepareExploratoryV3PersonalThresholdArchive({ sourceBytes, provider, privateMetadata, signal, profileId, threshold, capsules }) {
@@ -177,10 +185,7 @@ async function prepareArchive({ sourceBytes, provider, recipients, selfCheckReci
 export const V3_RESHARED_CAPSULE_PROFILE = 'QV-PERSONAL-RESHARED-CAPSULE-v1';
 
 export function reshareGeometry(threshold, capsules) {
-  if (![3, 4].includes(capsules) || !Number.isSafeInteger(threshold) || threshold < 2 || threshold >= capsules) {
-    throw new Error('unsupported successor geometry');
-  }
-  return { capsules, threshold, recoveryCount: threshold };
+  try { return exploratoryV3PersonalGeometry({ threshold, capsules }); } catch { throw new Error('unsupported successor geometry'); }
 }
 
 // The authenticated input callback owns the borrowed frames and secret until this returns.

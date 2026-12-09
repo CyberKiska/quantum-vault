@@ -38,3 +38,35 @@ test('signed continuity binds both independently pinned authentic cohorts and th
     assert.throws(() => verifyPersonalReshareReceipt({ ...options, receiptBytes: canonical(candidate) }));
   }
 });
+
+test('a reshared 2-of-5 cohort recovers from every pair, and personal geometry stops at 16 capsules', async () => {
+  const { recoverExploratoryV3Kit, createExploratoryV3DiscardPublication } = await import('../../src/core/cli/lib/v3-node-kit-recovery.js');
+  const { exploratoryV3PersonalGeometry, personalThresholdGeometry, reshareGeometry } = await import('../../src/core/crypto/v3/create-archive.js');
+  const fixture = path.resolve(import.meta.dirname, '../../docs/schema/corpus/v3/m2/personal-reshare');
+  const read = (name) => fs.readFileSync(path.join(fixture, name));
+  const provider = await createExploratoryV3NodeRecoveryProvider({ profile: 'transparent' });
+  const recoveryIntent = importExploratoryV3RecoveryIntent(read('wide.json'));
+  const capsules = [0, 1, 2, 3, 4].map((i) => read(`wide${i}.qvct`));
+  const v = await verifyExploratoryV3Qvic({ bytes: capsules[4].subarray(16), digestProvider: provider.digestProvider });
+  try {
+    const cohort = v.closure.records.find((e) => e.reference.objectType === 'custody-cohort').value;
+    assert.deepEqual([cohort.shareCount, cohort.shareThreshold, cohort.fragmentRecoveryCount, cohort.shareEpoch], [5, 2, 2, 1]);
+    assert.equal(v.capsule.descriptor.profileId, 'QV-PERSONAL-RESHARED-CAPSULE-v1');
+  } finally { disposeExploratoryV3VerifiedQvic({ verifiedCapsule: v }); }
+  const recover = async (set) => {
+    const sink = createExploratoryV3DiscardPublication();
+    await recoverExploratoryV3Kit({ provider, candidates: [], capsules: set, recoveryIntent, publication: sink.operations });
+    return sink.complete;
+  };
+  for (let a = 0; a < 5; a += 1) for (let b = a + 1; b < 5; b += 1) assert.equal(await recover([capsules[a], capsules[b]]), true);
+  await assert.rejects(recover([capsules[1], capsules[1]]));
+  for (const [threshold, capsules] of [[2, 3], [2, 5], [15, 16], [8, 16]]) {
+    assert.deepEqual({ ...exploratoryV3PersonalGeometry({ threshold, capsules }) }, { capsules, threshold, recoveryCount: threshold });
+    assert.deepEqual({ ...reshareGeometry(threshold, capsules) }, { capsules, threshold, recoveryCount: threshold });
+  }
+  for (const [threshold, capsules] of [[1, 3], [3, 3], [2, 17], [16, 17], [2.5, 4], [2, '4'], [undefined, 4]]) {
+    assert.throws(() => exploratoryV3PersonalGeometry({ threshold, capsules }), /unsupported personal geometry/);
+    assert.throws(() => reshareGeometry(threshold, capsules), /unsupported successor geometry/);
+  }
+  assert.throws(() => personalThresholdGeometry({ profileId: 'QV-ARCHIVE-STATE-v1', threshold: 2, capsules: 4 }));
+});

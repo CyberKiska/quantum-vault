@@ -1,5 +1,5 @@
 import { V3_DISCLOSURE_PROFILE_IDS } from '../disclosure/profiles.js';
-import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID } from '../archive-objects/archive-state.js';
+import { V3_PERSONAL_MAXIMUM_CAPSULES, V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID } from '../archive-objects/archive-state.js';
 import { fromHex, timingSafeEqual } from '../../bytes.js';
 import {
   V3_DIGEST_ERROR_CODES,
@@ -921,7 +921,7 @@ async function verifyParsedQvic({
       && (state.archiveStateProfileId !== V3_PERSONAL_THRESHOLD_PROFILE_ID || cohort.shareThreshold === cohort.fragmentRecoveryCount)
       && (!reshared || (state.archiveStateProfileId === V3_PERSONAL_THRESHOLD_PROFILE_ID
         && cohort.participantSetRef === null && cohort.ceremonyResultRef === null
-        && [3, 4].includes(cohort.shareCount) && cohort.shareThreshold >= 2 && cohort.shareThreshold < cohort.shareCount)),
+        && cohort.shareCount <= V3_PERSONAL_MAXIMUM_CAPSULES && cohort.shareThreshold >= 2 && cohort.shareThreshold < cohort.shareCount)),
     V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
   }
   if (state.archiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID) {

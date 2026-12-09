@@ -602,7 +602,7 @@
         "subchecks": [
           { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "for the personal branch require cohort.participantSetRef=null and cohort.ceremonyResultRef=null" },
           { "suborder": 2, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "for the personal branch require leaf.holderKind=personal and leaf.participantSetRef leaf.participantId leaf.participantAuthenticationKeyRef all null" },
-          { "suborder": 3, "kind": "profile-eligibility", "failureResult": "context-mismatch", "rule": "for personal QV-INNER-CAPSULE-v1 require cohort.shareEpoch=0; QV-PERSONAL-RESHARED-CAPSULE-v1 requires epoch 1 and the personal transparent threshold state with personal holders, equal thresholds and 2-of-3, 2-of-4 or 3-of-4 geometry" },
+          { "suborder": 3, "kind": "profile-eligibility", "failureResult": "context-mismatch", "rule": "for personal QV-INNER-CAPSULE-v1 require cohort.shareEpoch=0; QV-PERSONAL-RESHARED-CAPSULE-v1 requires epoch 1 and the personal transparent threshold state with personal holders, equal thresholds and 2 <= shareThreshold < shareCount <= 16" },
           { "suborder": 4, "kind": "carrier-conditional-authenticated-equality", "failureResult": "context-mismatch", "rule": "for QVCS only require the already authenticated QVSP participantBindingKind=0 and participantSetReferenceDigest and participantId all zero; QVCT has no QVSP and this subcheck is skipped without synthesizing zero bytes" }
         ]
       },

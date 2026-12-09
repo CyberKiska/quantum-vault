@@ -37,7 +37,7 @@ const M2_PROVIDER_PREFLIGHT_KAT_PATH = 'docs/schema/corpus/v3/m2/provider-prefli
 const M2_SEALED_CONTEXT_KAT_PATH = 'docs/schema/corpus/v3/m2/sealed-carrier-contexts.kat.json';
 const M2_BINARY_CORPORA = Object.freeze([
   {
-    count: 12,
+    count: 18,
     format: 'quantum-vault-v31-personal-reshare-corpus/v1',
     member: 'personalReshareCorpus',
     path: 'docs/schema/corpus/v3/m2/personal-reshare/index.json',
