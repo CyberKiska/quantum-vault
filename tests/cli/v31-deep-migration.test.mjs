@@ -8,6 +8,7 @@ import { canonicalizeJsonToBytes as canonical } from '../../src/core/crypto/mani
 import { V3_DEEP_ARCHIVE_PROFILE_ID as deep } from '../../src/core/crypto/v3/archive-objects/archive-state.js';
 import { drillSealedToDeepMigration as drill } from '../../scripts/lib/v31-deep-migration-drill.mjs';
 import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
+import { rustBinarySkip, rustCompanionBinary } from '../helpers/rust-companion.mjs';
 
 const sha = b => createHash('sha3-512').update(b).digest('hex');
 const root = new URL('../../docs/schema/corpus/v3/m2/sealed-recovery/', import.meta.url);
@@ -66,14 +67,14 @@ test('failed authorization, cancellation and verifier disagreement preserve the 
 });
 
 test('cold sealed-to-Deep migration verifies every successor quorum with JS and Rust before separate continuity pinning', {
-  skip: process.env.QV_M3_QUALIFY !== '1' && 'requires offline packaged JS and Rust readers',
+  skip: (process.env.QV_M3_QUALIFY !== '1' && 'requires offline packaged JS and Rust readers') || rustBinarySkip(),
 }, async t => {
   const temp = fs.mkdtempSync('/private/tmp/qv-migration-');
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const dir = name => { const value = path.join(temp, name); fs.mkdirSync(value, { mode: 0o700 }); return value; };
   const reader = path.join(temp, 'reader'), rust = path.join(temp, 'qvault-cli'), home = dir('home');
   fs.cpSync(process.env.QV_M3_READER, reader, { recursive: true });
-  fs.copyFileSync(process.env.QV_M3_RUST_BIN, rust);
+  fs.copyFileSync(rustCompanionBinary, rust);
   const outputDir = dir('output'), media = [dir('medium-a'), dir('medium-b'), dir('medium-c')], controls = dir('authority');
   const pinFile = path.join(controls, 'pin'), cfg = path.join(controls, 'config');
   const output = path.join(outputDir, 'restored');

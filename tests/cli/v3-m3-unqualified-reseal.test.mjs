@@ -5,11 +5,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
+import { sharedKitCases } from '../helpers/rust-companion.mjs';
 
 const exactRuntime = process.version === 'v26.14.0' && process.versions.openssl === '3.5.9';
 const repository = fileURLToPath(new URL('../../', import.meta.url));
-const shared = path.join(process.env.QV_M2_RUST_ROOT ?? path.resolve(repository, '../qv-rs'),
-  'crates/qvault-cli/tests/data/v3-kit-cases/transparent');
+const shared = path.join(sharedKitCases, 'transparent');
 
 // Hand-over by reseal (provision-key, rotate) needs a qualified OS build; only acknowledged recovery runs elsewhere.
 test('on an unlisted OS build provision-key and rotate refuse even when acknowledged, and acknowledged restore is not refused for the build',

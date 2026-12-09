@@ -539,6 +539,14 @@ explicitly skip this opt-in platform suite; a skip is not qualification. Tests
 use synthetic keys, real APFS links, SIGKILL, injected I/O faults and a fresh
 offline reader process. No power interruption or physical media failure is claimed.
 
+The `tests/cli/v31-*.test.mjs` cases also restore through the independent Rust
+companion. They find the companion through `QV_M2_RUST_ROOT`; otherwise they use
+a sibling `qv-rs` or `qv-cli` checkout. They use the binary named by
+`QV_M3_RUST_BIN`, or else that checkout's `target/debug/qvault-cli`, built with
+`cargo build --locked --offline -p qvault-cli`. A missing binary skips those
+cases and prints the reason. Set `QV_REQUIRE_RUST=1` to make a missing binary
+fail the run instead.
+
 On a different macOS arm64 build, the shared recovery cases can run separately.
 Set `QV_M2_RUST_ROOT` to the companion checkout and `QV_M3_READER` to a fresh
 reader directory. Run the following with the pinned Node runtime:

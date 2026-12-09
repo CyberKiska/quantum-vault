@@ -5,14 +5,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
+import { sharedKitCases as shared } from '../helpers/rust-companion.mjs';
 
 const exactRuntime = process.version === 'v26.14.0' && process.versions.openssl === '3.5.9';
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const helper = fileURLToPath(new URL('../helpers/v3-disable-asymmetric.cjs', import.meta.url));
 const suite = fileURLToPath(new URL('v3-m3-transparent.test.mjs', import.meta.url));
 const platformSuite = fileURLToPath(new URL('v3-m3-transparent-kit.test.mjs', import.meta.url));
-const shared = path.join(process.env.QV_M2_RUST_ROOT ?? path.resolve(repository, '../qv-rs'),
-  'crates/qvault-cli/tests/data/v3-kit-cases');
 const selected = '^(a transparent archive is three public carriers|every transparent carrier commits|'
   + 'any two transparent capsules recover|a copy is a duplicate|a transparent archive takes no recipient)';
 

@@ -8,9 +8,10 @@ import { canonicalizeJsonToBytes as canonical } from '../../src/core/crypto/mani
 import { V3_PERSONAL_THRESHOLD_PROFILE_ID as personal } from '../../src/core/crypto/v3/archive-objects/archive-state.js';
 import { selectExploratoryV3SelfCheckSubsets as sets } from '../../src/core/cli/lib/v3-node-kit-transaction.js';
 import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
+import { rustBinarySkip, rustCompanionBinary } from '../helpers/rust-companion.mjs';
 
 test('cold personal threshold creation, every minimal subset, and refusals before publication', {
-  skip: process.env.QV_M3_QUALIFY !== '1' && 'requires the packaged platform reader',
+  skip: (process.env.QV_M3_QUALIFY !== '1' && 'requires the packaged platform reader') || rustBinarySkip(),
 }, async (t) => {
   const root = fs.mkdtempSync('/private/tmp/qv-personal-threshold-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -24,7 +25,7 @@ test('cold personal threshold creation, every minimal subset, and refusals befor
   const reader = path.join(root, 'reader'); fs.cpSync(process.env.QV_M3_READER, reader, { recursive: true });
   const cli = createReaderCli({ reader, cwd: root, home, coldPolicy: policy });
   const rust = path.join(root, 'qvault-cli');
-  fs.copyFileSync(path.join(process.env.QV_M2_RUST_ROOT, 'target/debug/qvault-cli'), rust);
+  fs.copyFileSync(rustCompanionBinary, rust);
   fs.chmodSync(rust, 0o700);
   const rustRestore = (inputs, intent) => spawnSync('/usr/bin/sandbox-exec', ['-p', policy, rust, '--json', 'v3',
     'restore', '--capsule', ...inputs, '--intent', intent, '--output', output], { cwd: root,

@@ -8,6 +8,7 @@ import { canonicalizeJsonToBytes as canonical } from '../../src/core/crypto/mani
 import { V3_PERSONAL_MULTI_ENTRY_PROFILE_ID as profile } from '../../src/core/crypto/v3/archive-objects/archive-state.js';
 import { validateV3MultiEntryNames } from '../../src/core/crypto/v3/m2/qvrp.js';
 import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
+import { rustBinarySkip, rustCompanionBinary } from '../helpers/rust-companion.mjs';
 
 test('multi-entry creation rejects ambiguous path trees and accepts private siblings in either order', () => {
   const names = (...paths) => paths.map((logicalName) => ({ logicalName, mediaType: null }));
@@ -34,7 +35,7 @@ test('multi-entry creation rejects ambiguous path trees and accepts private sibl
 });
 
 test('all custody modes create multi-entry kits recoverable by both offline readers from each minimum pair', {
-  skip: process.env.QV_M3_QUALIFY !== '1' && 'requires both packaged platform readers',
+  skip: (process.env.QV_M3_QUALIFY !== '1' && 'requires both packaged platform readers') || rustBinarySkip(),
 }, async (t) => {
   const root = fs.mkdtempSync('/private/tmp/qv-multifile-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -46,7 +47,7 @@ test('all custody modes create multi-entry kits recoverable by both offline read
   const creator = dir('creator'), home = dir('home'), dest = dir('dest'), reader = path.join(root, 'js');
   fs.cpSync(process.env.QV_M3_READER, reader, { recursive: true });
   const rust = path.join(root, 'rust');
-  fs.copyFileSync(path.join(process.env.QV_M2_RUST_ROOT, 'target/debug/qvault-cli'), rust);
+  fs.copyFileSync(rustCompanionBinary, rust);
   fs.chmodSync(rust, 0o700);
   const policy =
     `(version 1)(allow default)(deny network*)(deny file-read* (subpath "/Users") (subpath "/opt") (subpath ${

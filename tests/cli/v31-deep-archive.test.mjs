@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
+import { sharedKitCases } from '../helpers/rust-companion.mjs';
 
 import { withV3KitRecoveryFiles } from '../../src/core/cli/lib/v3-node-kit-inputs.js';
 import { withV3KitCapsuleSnapshots } from '../../src/core/cli/lib/v3-node-kit-recovery.js';
@@ -52,7 +53,7 @@ test('packaged Deep Archive recovery binds the pin, every carrier and the entire
     const dir = fs.mkdtempSync('/private/tmp/qv-deep-');
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const vector = (file) => path.resolve(import.meta.dirname, '../../docs/schema/corpus/v3/m2/deep-archive', file);
-    const legacy = path.resolve(process.env.QV_M2_RUST_ROOT, 'crates/qvault-cli/tests/data/v3-kit-cases');
+    const legacy = sharedKitCases;
     const cli = createReaderCli({ reader: process.env.QV_M3_READER, cwd: dir, home: dir });
     const config = path.join(dir, 'request.json'), output = path.join(dir, 'recovered');
     const pin = vector('positive-pin.json'), stripped = path.join(dir, 'legacy-pin.json');

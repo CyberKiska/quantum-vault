@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { canonicalizeJsonToBytes as canonical } from '../../src/core/crypto/manifest/jcs.js';
 import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
+import { sharedKitCases as shared } from '../helpers/rust-companion.mjs';
 
 // Platform suite: the shared kit cases (created by tests/helpers/v3-kit-case-export.mjs and committed in the
 // companion) through the built reader. The companion's v3_kit_cases.rs asserts the same table on the same files;
@@ -20,8 +21,6 @@ if (!qualify && !recoveryOnly) {
 const reader = process.env.QV_M3_READER;
 if (!reader) throw new Error('QV_M3_READER must name a freshly built offline reader');
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const rustRoot = process.env.QV_M2_RUST_ROOT ?? path.resolve(repository, '..', 'qv-cli');
-const shared = path.join(rustRoot, 'crates/qvault-cli/tests/data/v3-kit-cases');
 if (!fs.existsSync(path.join(shared, 'README.md'))) throw new Error(`the shared kit cases are missing: ${shared}`);
 const SECRET = '0123456789abcdef'.repeat(4);
 const root = fs.mkdtempSync('/private/tmp/qv-m3-kit-cases-');

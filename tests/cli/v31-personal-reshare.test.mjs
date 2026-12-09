@@ -8,9 +8,10 @@ import { canonicalizeJsonToBytes as canonical } from '../../src/core/crypto/mani
 import { V3_PERSONAL_THRESHOLD_PROFILE_ID as personal } from '../../src/core/crypto/v3/archive-objects/archive-state.js';
 import { selectExploratoryV3SelfCheckSubsets as subsets } from '../../src/core/cli/lib/v3-node-kit-transaction.js';
 import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
+import { rustBinarySkip, rustCompanionBinary } from '../helpers/rust-companion.mjs';
 
 test('owner-signed same-state threshold handoff and cold old/new restore with both readers', {
-  skip: process.env.QV_M3_QUALIFY !== '1' && 'requires the packaged platform reader',
+  skip: (process.env.QV_M3_QUALIFY !== '1' && 'requires the packaged platform reader') || rustBinarySkip(),
 }, async (t) => {
   const root = fs.mkdtempSync('/private/tmp/qv-personal-reshare-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -24,7 +25,7 @@ test('owner-signed same-state threshold handoff and cold old/new restore with bo
   fs.cpSync(process.env.QV_M3_READER, reader, { recursive: true });
   const cli = createReaderCli({ reader, cwd: root, home, coldPolicy: policy });
   const rust = path.join(root, 'qvault-cli');
-  fs.copyFileSync(path.join(process.env.QV_M2_RUST_ROOT, 'target/debug/qvault-cli'), rust);
+  fs.copyFileSync(rustCompanionBinary, rust);
   const rustRestore = (inputs, intent) => spawnSync('/usr/bin/sandbox-exec', ['-p', policy, rust, '--json', 'v3', 'restore',
     '--capsule', ...inputs, '--intent', intent, '--output', output], { cwd: root, env: { HOME: home, PATH: '/usr/bin:/bin' } });
   const config = path.join(root, 'config.json');
