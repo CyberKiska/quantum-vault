@@ -51,6 +51,8 @@ export const V3_KIT_RECOVERY_MAXIMUM_INPUTS = 2 * KIT_COHORT_CAPSULES;
 // The largest capsule file the lane produces: a sealed carrier in the 1 MiB padding class (1,668-byte header,
 // 1,048,576 padded bytes and one 24-byte record frame), which a transparent carrier never reaches.
 export const V3_KIT_CAPSULE_MAXIMUM_BYTES = 1_050_268;
+// That 1 MiB class is padding class 3, so a creation padding floor above it would produce capsules the kit cannot read.
+export const V3_KIT_PADDING_FLOOR_MAXIMUM_CLASS = 3;
 
 export async function withV3KitCapsuleSnapshots(paths, read, consume) {
   const capsules = [], readable = [];

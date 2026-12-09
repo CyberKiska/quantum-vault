@@ -7,10 +7,11 @@ import { readExploratoryV3CustodyCohort } from './archive-objects/custody-cohort
 import { readExploratoryV3RecoveryRoute } from './archive-objects/recovery-route.js';
 import { buildExploratoryV3CohortMerkleTree } from './qcont/cohort-merkle.js';
 import { writeExploratoryV3Qvcl } from './m2/qvcl.js';
-import { writeExploratoryV3Qvic } from './m2/qvic.js';
+import { exploratoryV3QvicEncodedLength, writeExploratoryV3Qvic } from './m2/qvic.js';
 import { writeExploratoryV3Qvct } from './m2/qvct.js';
 import { V3_DISCLOSURE_PROFILE_IDS } from './disclosure/profiles.js';
-import { createExploratoryV3Qvcs, createExploratoryV3QvcsCreationTransaction } from './m2/qvcs.js';
+import { V3_QVCS_PADDING_CAPACITIES, createExploratoryV3Qvcs, createExploratoryV3QvcsCreationTransaction } from './m2/qvcs.js';
+import { V3_QVSP_LOCAL_MAXIMUM_BYTES, exploratoryV3QvspPaddedSizeClassFor } from './m2/qvsp.js';
 import { writeExploratoryV3QvfrSet, disposeExploratoryV3Qvfr } from './m2/qvfr.js';
 import { writeExploratoryV3QvshSet, disposeExploratoryV3Qvsh } from './m2/qvsh.js';
 import { writeExploratoryV3Qvrp } from './m2/qvrp.js';
@@ -84,12 +85,25 @@ export function snapshotV3CreationLayout(entries, total) {
   return Object.freeze(layout);
 }
 
-async function prepareArchive({ sourceBytes, provider, recipients, selfCheckRecipient,
+// A padding floor must name a class that the in-memory sealed carrier can hold (classes 1-5, up to 16 MiB).
+export function assertV3PaddingFloorClass(classId) {
+  if (!Number.isSafeInteger(classId) || classId < 1
+    || !(V3_QVCS_PADDING_CAPACITIES[classId - 1] <= BigInt(V3_QVSP_LOCAL_MAXIMUM_BYTES))) {
+    throw new Error('unsupported padding floor class');
+  }
+}
+
+// `paddingFloorClassId` (sealed only) raises every carrier to at least that padding class, so that archives of
+// different sizes can share one visible class; without it the cohort takes the smallest class its largest sibling fits.
+async function prepareArchive({ sourceBytes, provider, recipients, selfCheckRecipient, paddingFloorClassId,
   disclosure = 'sealed', privateMetadata = V3_DEFAULT_PRIVATE_METADATA, entryLayout, signal }, geometry, archiveStateProfileId) {
   requireUnsharedBytes(sourceBytes);
   const transparent = disclosure === 'transparent';
   if (!transparent && disclosure !== 'sealed') throw new Error('disclosure must be sealed or transparent');
-  if (transparent && (recipients !== undefined || selfCheckRecipient !== undefined)) throw new Error('a transparent archive has no recipient');
+  if (transparent && (recipients !== undefined || selfCheckRecipient !== undefined || paddingFloorClassId !== undefined)) {
+    throw new Error('a transparent archive has no recipient or padding');
+  }
+  if (paddingFloorClassId !== undefined) assertV3PaddingFloorClass(paddingFloorClassId);
   const layout = entryLayout === undefined ? [{ ...assertExploratoryV3PrivateEntryMetadata(privateMetadata), length: sourceBytes.length }]
     : snapshotV3CreationLayout(entryLayout, sourceBytes.length);
   if (!transparent && (!Array.isArray(recipients) || recipients.length !== geometry.capsules)) throw new Error('one recipient per capsule required');
@@ -153,8 +167,8 @@ async function prepareArchive({ sourceBytes, provider, recipients, selfCheckReci
       representationProfileId: 'QV-PRIVATE-REPRESENTATION-v1', schema: 'quantum-vault-archive-state/v3', version: 3 });
     const state = readExploratoryV3ArchiveState({ bytes: stateBytes, digestProvider, signal });
     return await emitPersonalCohort({ archiveStateProfileId, archiveId, carrierOperations, digestProvider, distributionNonce,
-      envelope, envelopeBytes, geometry, payloadFrameBytes, recipients, recoverySecret, route, routeBytes, selfCheckRecipient,
-      state, stateBytes, transparent, shareEpoch: 0, signal });
+      envelope, envelopeBytes, geometry, paddingFloorClassId, payloadFrameBytes, recipients, recoverySecret, route, routeBytes,
+      selfCheckRecipient, state, stateBytes, transparent, shareEpoch: 0, signal });
   } finally {
     for (const bytes of transient) bytes.fill(0);
   }
@@ -190,8 +204,8 @@ export async function emitResharedPersonalCohort({ stateBytes, routeBytes, envel
 }
 
 async function emitPersonalCohort({ archiveStateProfileId, archiveId, carrierOperations, digestProvider, distributionNonce,
-  envelope, envelopeBytes, geometry, payloadFrameBytes, recipients, recoverySecret, route, routeBytes, selfCheckRecipient,
-  state, stateBytes, transparent, shareEpoch, signal }) {
+  envelope, envelopeBytes, geometry, paddingFloorClassId = 1, payloadFrameBytes, recipients, recoverySecret, route, routeBytes,
+  selfCheckRecipient, state, stateBytes, transparent, shareEpoch, signal }) {
   const transient = [];
   const capsules = [], selfCheckCapsules = [];
   let shares = [], fragments = [], complete = false;
@@ -228,6 +242,17 @@ async function emitPersonalCohort({ archiveStateProfileId, archiveId, carrierOpe
         schema: 'quantum-vault-archive-package-snapshot-manifest/v3',
         snapshotProfileId: 'QV-PACKAGE-SNAPSHOT-PRE-ACCEPTANCE-v1', snapshotStage: 'pre-acceptance', version: 3 }) });
     const closureBytes = closure.bytes; transient.push(closureBytes);
+    const descriptors = leaves.map((leaf, index) => canonical({ capsuleIndex: index,
+      closureRef: closure.verified.qvcl.closure.reference, cohortRef: cohort.reference,
+      fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1', merkleLeaf: leaf,
+      merkleProofHex: Array.from(merkle.proofs[index], (b) => b.toString(16).padStart(2, '0')).join(''),
+      packageSnapshotRef: closure.verified.qvcl.snapshot.reference, profileId: shareEpoch === 0 ? 'QV-INNER-CAPSULE-v1' : V3_RESHARED_CAPSULE_PROFILE,
+      recoveryRouteRef: route.reference, schema: 'quantum-vault-inner-capsule-descriptor/v3',
+      shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1', version: 3 }));
+    // Descriptors and Merkle proofs differ in length between siblings; one class for all keeps their carriers the same size.
+    const paddedSizeClassId = transparent ? undefined : Math.max(paddingFloorClassId, ...descriptors.map((descriptor, index) =>
+      exploratoryV3QvspPaddedSizeClassFor(exploratoryV3QvicEncodedLength({ closureLength: closureBytes.length,
+        descriptorLength: descriptor.length, fragmentLength: fragments[index].totalBytes }))));
     const creationTransaction = createExploratoryV3QvcsCreationTransaction();
     for (let index = 0; index < geometry.capsules; index++) {
       check(signal);
@@ -238,17 +263,11 @@ async function emitPersonalCohort({ archiveStateProfileId, archiveId, carrierOpe
         inner = await writeExploratoryV3Qvic({ carrierKind: transparent ? 'qvct' : 'qvcs', closureCarrierBytes: closureBytes,
           participantBinding: transparent ? null
             : { participantBindingKind: 0, participantId: new Uint8Array(32), participantSetReferenceDigest: new Uint8Array(64) },
-          descriptorBytes: canonical({ capsuleIndex: index, closureRef: closure.verified.qvcl.closure.reference,
-            cohortRef: cohort.reference, fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1',
-            merkleLeaf: leaves[index], merkleProofHex: Array.from(merkle.proofs[index], (b) => b.toString(16).padStart(2, '0')).join(''),
-            packageSnapshotRef: closure.verified.qvcl.snapshot.reference, profileId: shareEpoch === 0 ? 'QV-INNER-CAPSULE-v1' : V3_RESHARED_CAPSULE_PROFILE,
-            recoveryRouteRef: route.reference, schema: 'quantum-vault-inner-capsule-descriptor/v3',
-            shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1', version: 3 }),
-          digestProvider, fragmentBytes, shareBytes, signal });
+          descriptorBytes: descriptors[index], digestProvider, fragmentBytes, shareBytes, signal });
         innerBytes = inner.bytes;
         const seal = async ({ publicKey, publicKeyRef }) => (await createExploratoryV3Qvcs({
           authorizeCreation: async () => true, creationTransaction, digestProvider, innerCapsuleBytes: innerBytes,
-          operations: carrierOperations, participantBindingKind: 0, participantId: new Uint8Array(32),
+          operations: carrierOperations, paddedSizeClassId, participantBindingKind: 0, participantId: new Uint8Array(32),
           participantSetReferenceDigest: new Uint8Array(64), recipientPublicKey: publicKey,
           recipientPublicKeyRef: publicKeyRef, signal })).bytes;
         if (transparent) {

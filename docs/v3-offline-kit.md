@@ -347,6 +347,11 @@ not rewrite directory permissions. Output files must not exist.
   of physical custody. The same-owner-key concentration applies to this lane.
 - `logicalName` and `mediaType` (optional, together): the archive's private entry
   metadata; see [Private entry metadata](#private-entry-metadata).
+- `paddingFloorClassId` (optional): padding class 1, 2 or 3 (64 KiB, 256 KiB or 1 MiB of
+  padded plaintext). Every capsule is padded to at least that class, so archives of different
+  sizes up to that class produce capsules of one size. Without it, all three capsules take the
+  smallest class that holds the largest of them. See
+  [What the carrier size discloses](#what-the-carrier-size-discloses).
 
 `create --custody distinct-custodian` fields:
 
@@ -354,8 +359,8 @@ not rewrite directory permissions. Output files must not exist.
 - `publicKeys`: exactly three paths to custodian public keys (`*.public-key.der`). Capsule
   *i* is sealed to key *i*; each result output names, by key-reference digest, which key
   its capsule belongs to. Keys must be canonical, and no key may repeat.
-- `capsuleDirectory`, `pinOutputs`, `acknowledgeIndependentRetention`, and the optional
-  `logicalName` and `mediaType` pair: as for `create`.
+- `capsuleDirectory`, `pinOutputs`, `acknowledgeIndependentRetention`, the optional
+  `logicalName` and `mediaType` pair and the optional `paddingFloorClassId`: as for `create`.
 
 The creator cannot open what it delivers, so it checks differently: before anything is
 written it seals the same inner capsules to a throwaway key that is never stored or
@@ -598,7 +603,7 @@ Verify the signed handoff on the receiving machine with `qv check-reshare /absol
 
 ### What the carrier size discloses
 
-The encrypted representation contains each logical name and media type. A sealed capsule discloses its padded size class, its outer suite and its record framing. A transparent capsule exposes the inner capsule and a recovery share. Holders of a threshold quorum can recover the private representation. Local extraction can leave authorized names and bytes in a private stage until cleanup.
+The encrypted representation contains each logical name and media type. A sealed capsule discloses its padded size class, its outer suite and its record framing. All sealed capsules of one creation share one class, the smallest that holds the largest of them, or the `paddingFloorClassId` when that is larger; a rotated capsule keeps the class of the capsule it replaces. A transparent capsule exposes the inner capsule and a recovery share. Holders of a threshold quorum can recover the private representation. Local extraction can leave authorized names and bytes in a private stage until cleanup.
 
 The following byte counts were measured by passing synthetic inner byte strings through the pinned QVSP encoder. Each row includes the 184-byte prelude. Outer encrypted record headers and tags are additional.
 

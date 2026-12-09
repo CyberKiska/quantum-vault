@@ -9,7 +9,7 @@ import { buildV3M2SealedCarrierContextKats } from './generate-v3-m2-sealed-conte
 import { readJsonStrict } from './lib/strict-json.mjs';
 
 const PROFILE_SHA3_512 =
-  '22cda4ad0cae66cafa52b631a322795999ebde5b4bdff8d95fe0b3ce1ec71e5b8d4b219ba3aacf2ec1f7fde38215651307fee5fc355c1e5269df86a367bb083a';
+  '7161656536c90660d1231d8f46b1e0f30ad226b4ca7cc5a18dd6a169a05e5851f7b89eb197d709e779907b8f262bf6334baf8b4b183d688270e14d824646ef3b';
 const QVCL_RECORD_READERS_SHA3_512 =
   'b4d75b5936e503c3262f441ab5838e137e0ad37fc8142f28eb0a1171028cf7ab810b1172660ba3f3916fd3ba19338abda9bb5e47e059e5add4da4e46b42b0947';
 const QVCL_TRAVERSAL_SHA3_512 =

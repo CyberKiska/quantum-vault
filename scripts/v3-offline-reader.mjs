@@ -8,7 +8,7 @@ import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit,
   createExploratoryV3TransparentKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
 import { exploratoryV3AdapterEnvironment } from '../src/core/cli/lib/v3-platform-tuples.js';
 import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit,
-  V3_KIT_CAPSULE_MAXIMUM_BYTES } from '../src/core/cli/lib/v3-node-kit-recovery.js';
+  V3_KIT_CAPSULE_MAXIMUM_BYTES, V3_KIT_PADDING_FLOOR_MAXIMUM_CLASS } from '../src/core/cli/lib/v3-node-kit-recovery.js';
 import { withV3KitRecoveryFiles } from '../src/core/cli/lib/v3-node-kit-inputs.js';
 import { rotateExploratoryV3Capsule } from '../src/core/cli/lib/v3-node-kit-rotation.js';
 import { checkExploratoryV3PreservedReader, verifyV3ReaderInventory } from '../src/core/cli/lib/v3-offline-reader.js';
@@ -28,7 +28,7 @@ import { fingerprintExploratoryV3PublicKeyReference } from '../src/core/cli/lib/
 import { captureV3KitCreationSource, captureV3KitCreationSources } from '../src/core/cli/lib/v3-node-creator-source.js';
 import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/v3/archive-objects/archive-state.js';
 import { publishPersonalReshare, verifyPersonalReshareReceipt, readPersonalReshareSigningKey } from '../src/core/cli/lib/v3-node-kit-reshare.js';
-import { personalThresholdGeometry, reshareGeometry } from '../src/core/crypto/v3/create-archive.js';
+import { assertV3PaddingFloorClass, personalThresholdGeometry, reshareGeometry } from '../src/core/crypto/v3/create-archive.js';
 import { planV3PrivateDirectory, createV3DirectoryPublication, inspectV3DirectoryOrphan, V3_TREE_NAMESPACE } from '../src/core/cli/lib/v3-node-directory-publication.js';
 import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../src/core/crypto/v3/recipient-keys/external-backup.js';
 import { decodeExploratoryV3RecipientPublicKeySpki, V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES } from '../src/core/crypto/v3/recipient-keys/public-key-wrapper.js';
@@ -146,7 +146,13 @@ async function run() {
       const optional = new Set(bounds || command === 'clean-orphan' ? ['acknowledgeUnqualifiedEnvironment'] : creating && !multiple ? ['logicalName', 'mediaType'] : []);
       if (command === 'restore') optional.add('outputMode');
       if (Object.hasOwn(value, 'outputMode') && value.outputMode !== 'directory') throw new Error();
-      const present = Object.keys(value).filter((key) => optional.has(key));
+      // A sealed creation may raise every carrier to a padding class, so that archives of different sizes look alike.
+      if (command === 'create' || command === 'create-custodian') optional.add('paddingFloorClassId');
+      if (Object.hasOwn(value, 'paddingFloorClassId') && optional.has('paddingFloorClassId')) {
+        assertV3PaddingFloorClass(value.paddingFloorClassId);
+        if (value.paddingFloorClassId > V3_KIT_PADDING_FLOOR_MAXIMUM_CLASS) throw new Error();
+      }
+      const present = ['logicalName', 'mediaType'].filter((key) => Object.hasOwn(value, key) && optional.has(key));
       if (Object.hasOwn(value, 'acknowledgeUnqualifiedEnvironment') && optional.has('acknowledgeUnqualifiedEnvironment')
         && typeof value.acknowledgeUnqualifiedEnvironment !== 'boolean') throw new Error();
       if (creating && present.length > 0) {
@@ -337,7 +343,7 @@ async function run() {
           if (new Set(recipients.map(({ publicKeyRef }) => publicKeyRef.digestValue)).size !== recipients.length) throw new Error();
         });
         result = await createExploratoryV3CustodianKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate,
-          entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, recipients, provider, adapter, signal, privateMetadata,
+          entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, paddingFloorClassId: config.paddingFloorClassId, recipients, provider, adapter, signal, privateMetadata,
           capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs,
           acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
           preservedReader: await checkExploratoryV3PreservedReader(root) });
@@ -365,7 +371,7 @@ async function run() {
         try {
           passphrase = await stage('secret-input-invalid', {}, readSecret);
           result = await createExploratoryV3ArchiveKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate,
-          entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, recipientBackup: backups[0],
+          entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, paddingFloorClassId: config.paddingFloorClassId, recipientBackup: backups[0],
             recipientRef: keyRefs[0], passphrase, provider, adapter, signal, privateMetadata,
             capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs, keyBackupPath: config.keyBackupOutput,
             acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,

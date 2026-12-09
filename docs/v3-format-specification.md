@@ -2297,7 +2297,7 @@ The sealed carrier hides a QVIC under ML-KEM-1024. The outer header carries the 
   | 12 | 8589934592 |
   | 13 | 12884901888 |
 
-- `paddingRule`: `select the smallest class whose capacity is at least 184+innerCapsuleLength; paddedPlaintextLength equals that capacity and every byte after the inner capsule is zero`
+- `paddingRule`: `a writer selects one class for all sibling capsules of a distribution: the smallest class whose capacity is at least 184+innerCapsuleLength for the largest sibling, raised to an operator-selected floor when one is given; a reseal keeps the class of its source carrier; paddedPlaintextLength equals the selected capacity and every byte after the inner capsule is zero; a reader accepts any class whose capacity is at least 184+innerCapsuleLength`
 - `sealedPlaintext`
   - `fixedPreludeBytes`: 176
   - `bytesBeforeInnerCapsule`: 184

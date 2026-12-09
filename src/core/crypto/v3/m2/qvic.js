@@ -109,6 +109,11 @@ function writeUint(output, offset, width, value) {
   else view.setBigUint64(offset, BigInt(value), false);
 }
 
+// The encoded length of an inner capsule, so that a creator can size every sibling's carrier before writing any.
+export function exploratoryV3QvicEncodedLength({ closureLength, descriptorLength, fragmentLength }) {
+  return V3_QVIC_HEADER_BYTES + descriptorLength + V3_QVSH_BYTES + closureLength + fragmentLength;
+}
+
 export async function writeExploratoryV3Qvic({
   carrierKind = 'qvct',
   closureCarrierBytes: closureInput,
@@ -126,8 +131,8 @@ export async function writeExploratoryV3Qvic({
   const fragmentBytes = requireUnsharedBytes(fragmentInput);
   let output;
   try {
-    const total = V3_QVIC_HEADER_BYTES + descriptorBytes.byteLength + shareBytes.byteLength
-      + closureCarrierBytes.byteLength + fragmentBytes.byteLength;
+    const total = exploratoryV3QvicEncodedLength({ closureLength: closureCarrierBytes.byteLength,
+      descriptorLength: descriptorBytes.byteLength, fragmentLength: fragmentBytes.byteLength });
     if (descriptorBytes.byteLength < 1
       || descriptorBytes.byteLength > V3_QVIC_DESCRIPTOR_MAXIMUM_BYTES
       || V3_QVIC_HEADER_BYTES + descriptorBytes.byteLength

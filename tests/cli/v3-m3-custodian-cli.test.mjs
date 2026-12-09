@@ -286,6 +286,29 @@ test('private entry metadata is an explicit pair: chosen, validated before any w
   assert.equal(defaulted.result.privateMetadata, 'minimal-default');
 });
 
+test('a padding floor is an optional class the kit can read, checked before any work', async () => {
+  fs.mkdirSync(path.join(root, 'creator-floor'), { mode: 0o700 });
+  fs.writeFileSync(path.join(root, 'creator-floor', 'source.bin'), source);
+  const base = (d) => ({ acknowledgeIndependentRetention: true, capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs,
+    publicKeys: custodians.slice(0, 3).map((c) => c.publicKey), source: path.join(root, 'creator-floor', 'source.bin') });
+  const state = (d) => [d.capsuleDirectory, ...d.pinOutputs.map((p) => path.dirname(p))].map((p) => fs.readdirSync(p).length);
+  // Class 4 and above would make capsules larger than the kit reads back.
+  for (const [name, paddingFloorClassId] of [['zero', 0], ['above-kit', 4], ['text', '3'], ['fraction', 2.5], ['absent', null]]) {
+    const d = layout(`floor-${name}`);
+    const refused = await cli(['create', '--custody', 'distinct-custodian'], writeConfig(`floor-${name}.json`, { ...base(d), paddingFloorClassId }));
+    assert.equal(refused.code, 1, name); assert.equal(refused.result.error, 'invalid-configuration', name);
+    assert.deepEqual(state(d), [0, 0, 0], name);
+  }
+  const d = layout('floor-chosen');
+  const created = await cli(['create', '--custody', 'distinct-custodian'], writeConfig('floor-chosen.json', { ...base(d), paddingFloorClassId: 3 }));
+  assert.equal(created.code, 0, JSON.stringify(created));
+  const files = created.result.outputs.slice(0, 3).map((o) => o.outputPath);
+  assert.deepEqual(files.map((file) => fs.statSync(file).size), [1_050_268, 1_050_268, 1_050_268]);
+  const both = await cli('verify', writeConfig('floor-verify.json', { capsules: [files[0], files[2]], intent: d.pinOutputs[0], ...keys(0, 2) }),
+    { cold: true, secret: secretsOf(0, 2) });
+  assert.equal(both.code, 0, JSON.stringify(both)); assert.equal(both.result.recoverable, true);
+});
+
 test('sealed creation at exactly the lane cap recovers cold from two custodians, and one byte over is refused', async () => {
   const cap = 2_000_000;
   const big = Uint8Array.from({ length: cap }, (_, i) => (i * 131 + (i >> 8) * 7 + 3) & 0xff);

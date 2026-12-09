@@ -118,7 +118,7 @@ const subsetCheckResult = (plan, checks) => Object.freeze({ subsetSize: plan.sub
   cover: plan.cover, planned: plan.subsets.length, subsets: Object.freeze(checks.subsets), fullSet: checks.fullSet });
 
 // Local result only: never attach this shared inventory to recipient deliveries.
-export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSource, entryLayout, profileId, provider, adapter,
+export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSource, entryLayout, profileId, paddingFloorClassId, provider, adapter,
   recipientBackup, recipientRef, passphrase, capsuleDirectory, pinPaths, keyBackupPath,
   acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
@@ -154,7 +154,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
         try {
           keys = await provider.carrierOperations.seedExpand({ seed, signal });
           const owner = { publicKey: keys.publicKey, publicKeyRef: keyRef };
-          archive = await prepareExploratoryV3Archive({ sourceBytes: source, entryLayout, profileId, provider, privateMetadata,
+          archive = await prepareExploratoryV3Archive({ sourceBytes: source, entryLayout, profileId, paddingFloorClassId, provider, privateMetadata,
             recipients: Array.from({ length: KIT_CAPSULES }, () => owner), signal });
         } finally { seed.fill(0); keys?.publicKey.fill(0); }
         const selfCheck = createExploratoryV3SelfCheckPublication(source, entryLayout);
@@ -227,7 +227,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
 // The creator holds no opening key. Before anything is written, the same inner capsules are sealed to a
 // throwaway key and fully reconstructed from every minimal subset; the delivered files are then verified by
 // framing and by byte-for-byte readback, since only each custodian can open their own.
-export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateSource, entryLayout, profileId, provider, adapter, recipients, capsuleDirectory,
+export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateSource, entryLayout, profileId, paddingFloorClassId, provider, adapter, recipients, capsuleDirectory,
   pinPaths, acknowledgeIndependentRetention, preservedReader, privateMetadata, signal, testOnlyFault = () => {} }) {
   assertExploratoryV3PreservedReader(preservedReader);
   if (provider?.profile !== 'sealed' || preservedReader.profile !== 'sealed') {
@@ -251,7 +251,7 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateS
   let kitComplete = false, errorCode = null;
   try {
     await withExploratoryV3EphemeralRecipientKey({ provider, signal, consume: async (candidates, throwaway) => {
-      archive = await prepareExploratoryV3Archive({ sourceBytes: source, entryLayout, profileId, provider, recipients: custodians,
+      archive = await prepareExploratoryV3Archive({ sourceBytes: source, entryLayout, profileId, paddingFloorClassId, provider, recipients: custodians,
         selfCheckRecipient: throwaway, privateMetadata, signal });
       const recoveryIntent = archive.recoveryIntent;
       const complete = await runMinimalSubsetChecks({ checks, plan, sinks, signal, testOnlyFault, event: 'creator-subset-recovered',
