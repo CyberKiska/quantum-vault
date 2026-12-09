@@ -418,6 +418,18 @@ the exact profile and cohort. Select distinct QVCT inputs; any `threshold` of
 them restore via the ordinary verify and restore commands. A prior reader that does not recognize
 this profile will refuse its pin. Retain the appropriate reader with the kit.
 
+For an auditable variant of the same kit, run
+`qv create --profile QV-PERSONAL-TRANSPARENT-INVENTORY-v1 /absolute/config.json`
+with the same fields. Each capsule then also lists the Merkle leaf hash of
+every capsule in the cohort. A reader checks the list against the pinned
+cohort root before trusting it, so one authentic capsule can tell which other
+files belong to the same archive and which capsule indices are missing,
+without a key and without recovering anything. Every transparent capsule
+already names its cohort, so the list links no siblings that one capsule
+did not already link; where a capsule must not identify its archive, use
+sealed custody instead. The list does not show that a missing capsule still
+exists or is intact. An inventory archive cannot be reshared.
+
 `create --custody transparent` fields: `source`, `capsuleDirectory`, `pinOutputs`,
 `acknowledgeIndependentRetention` and the optional `logicalName` and `mediaType` pair, as for
 `create`, and nothing else: no recipient key, key reference or backup secret is supplied. The creator needs no recipient key to

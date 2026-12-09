@@ -52,3 +52,37 @@ test('an inventory cohort recovers from every threshold set, never from fewer an
   await assert.rejects(recoverExploratoryV3Kit({ provider, candidates: [], capsules: capsules.slice(0, 3),
     recoveryIntent: foreignPin, publication: createExploratoryV3DiscardPublication().operations }));
 });
+
+test('the creator lists the whole cohort in every capsule, and an inventory archive is not reshared', async () => {
+  const { prepareExploratoryV3PersonalThresholdArchive } = await import('../../src/core/crypto/v3/create-archive.js');
+  const { preparePersonalReshare } = await import('../../src/core/cli/lib/v3-node-kit-reshare.js');
+  const { selectExploratoryV3SelfCheckSubsets } = await import('../../src/core/cli/lib/v3-node-kit-transaction.js');
+  const provider = await createExploratoryV3NodeRecoveryProvider({ profile: 'transparent' });
+  const sourceBytes = new Uint8Array(5000).fill(7);
+  const archive = await prepareExploratoryV3PersonalThresholdArchive({ sourceBytes, provider,
+    profileId: 'QV-PERSONAL-TRANSPARENT-INVENTORY-v1', threshold: 3, capsules: 5 });
+  assert.equal(archive.recoveryIntent.expectedArchiveStateProfileId, 'QV-PERSONAL-TRANSPARENT-INVENTORY-v1');
+  const lists = [];
+  for (const bytes of archive.capsules) {
+    const verified = await verifyExploratoryV3Qvic({ bytes: Uint8Array.from(bytes.subarray(16)), digestProvider: provider.digestProvider });
+    try {
+      assert.equal(verified.orderedJoinTrace.at(-1), '20.4');
+      lists.push(JSON.stringify(verified.capsule.descriptor.cohortLeafHashesHex));
+    } finally { disposeExploratoryV3VerifiedQvic({ verifiedCapsule: verified }); }
+  }
+  assert.equal(new Set(lists).size, 1);
+  assert.equal(JSON.parse(lists[0]).length, 5);
+  for (const subset of selectExploratoryV3SelfCheckSubsets(5, 3).subsets) {
+    const sink = createExploratoryV3DiscardPublication();
+    await recoverExploratoryV3Kit({ provider, candidates: [], capsules: subset.map((i) => archive.capsules[i]),
+      recoveryIntent: archive.recoveryIntent, publication: sink.operations });
+    assert.equal(sink.complete, true);
+  }
+  await assert.rejects(async () => prepareExploratoryV3PersonalThresholdArchive({ sourceBytes, provider,
+    profileId: 'QV-PERSONAL-TRANSPARENT-INVENTORY-v1', threshold: 3, capsules: 17 }), /unsupported personal geometry/);
+  const { generateKeyPairSync } = await import('node:crypto');
+  const { publicKey, privateKey } = generateKeyPairSync('ml-dsa-87');
+  await assert.rejects(preparePersonalReshare({ capsules: archive.capsules.slice(0, 3), recoveryIntent: archive.recoveryIntent,
+    provider, ownerPublicKey: publicKey.export({ type: 'spki', format: 'der' }), privateKey, threshold: 2, count: 4 }),
+  /unusable predecessor/);
+});

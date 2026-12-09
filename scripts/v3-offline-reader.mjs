@@ -26,7 +26,7 @@ import { importExploratoryV3RecoveryIntent } from '../src/core/crypto/v3/m2/reco
 import { assertExploratoryV3PrivateEntryMetadata } from '../src/core/crypto/v3/m2/qvrp.js';
 import { fingerprintExploratoryV3PublicKeyReference } from '../src/core/cli/lib/v3-key-fingerprint.js';
 import { captureV3KitCreationSource, captureV3KitCreationSources } from '../src/core/cli/lib/v3-node-creator-source.js';
-import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/v3/archive-objects/archive-state.js';
+import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_INVENTORY_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/v3/archive-objects/archive-state.js';
 import { publishPersonalReshare, verifyPersonalReshareReceipt, readPersonalReshareSigningKey } from '../src/core/cli/lib/v3-node-kit-reshare.js';
 import { assertV3PaddingFloorClass, exploratoryV3PersonalGeometry, personalThresholdGeometry, reshareGeometry } from '../src/core/crypto/v3/create-archive.js';
 import { planV3PrivateDirectory, createV3DirectoryPublication, inspectV3DirectoryOrphan, V3_TREE_NAMESPACE } from '../src/core/cli/lib/v3-node-directory-publication.js';
@@ -80,8 +80,8 @@ function invocation(args) {
     }
     throw new Error();
   }
-  if (verb === 'create' && args.length === 4 && option === '--profile' && mode === V3_PERSONAL_THRESHOLD_PROFILE_ID
-    && path.isAbsolute(config)) return { command: 'create-threshold', profile: mode, configPath: config };
+  if (verb === 'create' && args.length === 4 && option === '--profile'
+    && [V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_INVENTORY_PROFILE_ID].includes(mode) && path.isAbsolute(config)) return { command: 'create-threshold', profile: mode, configPath: config };
   if (verb === 'create' && args.length === 4 && option === '--custody' && Object.hasOwn(custodyModes, mode)
       && path.isAbsolute(config)) return { command: custodyModes[mode], configPath: config };
   throw new Error();
@@ -96,7 +96,7 @@ async function run() {
     console.log(JSON.stringify({ ...DISABLED, commands: [...verbs, 'version', 'probe'], usage: [
       'qv provision-key|inspect|verify|restore|rotate|reshare|check-reshare|clean-orphan /absolute/config.json',
       'qv create [--custody owner-key|distinct-custodian|transparent] /absolute/config.json',
-      `qv create --profile ${V3_PERSONAL_THRESHOLD_PROFILE_ID} /absolute/config.json`,
+      `qv create --profile ${V3_PERSONAL_THRESHOLD_PROFILE_ID}|${V3_PERSONAL_INVENTORY_PROFILE_ID} /absolute/config.json`,
       `qv create --profile ${V3_PERSONAL_MULTI_ENTRY_PROFILE_ID} [--custody MODE] /absolute/config.json`,
       'qv version', 'qv probe [--profile transparent]',
     ], requiredFields: Object.fromEntries(verbs.map((verb) => [verb, verb === 'create'

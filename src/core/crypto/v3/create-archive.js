@@ -2,7 +2,7 @@ import { canonicalizeJsonToBytes as canonical } from '../manifest/jcs.js';
 import { concatBytes } from '../bytes.js';
 import { validateDeepArchiveCustodyPlan } from './deep-archive-custody.js';
 import { snapshotExploratoryV3RecoveryIntent } from './m2/recovery-intent.js';
-import { V3_ARCHIVE_STATE_PROFILE_ID, V3_DEEP_ARCHIVE_PROFILE_ID, V3_PERSONAL_MAXIMUM_CAPSULES, V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, readExploratoryV3ArchiveState } from './archive-objects/archive-state.js';
+import { V3_ARCHIVE_STATE_PROFILE_ID, V3_DEEP_ARCHIVE_PROFILE_ID, V3_PERSONAL_MAXIMUM_CAPSULES, V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_INVENTORY_PROFILE_ID, V3_INVENTORY_DESCRIPTOR_PROFILE_ID, readExploratoryV3ArchiveState } from './archive-objects/archive-state.js';
 import { readExploratoryV3CustodyCohort } from './archive-objects/custody-cohort.js';
 import { readExploratoryV3RecoveryRoute } from './archive-objects/recovery-route.js';
 import { buildExploratoryV3CohortMerkleTree } from './qcont/cohort-merkle.js';
@@ -57,8 +57,11 @@ export function prepareExploratoryV3Archive(options) {
   return prepareArchive(options, geometry, V3_ARCHIVE_STATE_PROFILE_ID);
 }
 
+// The personal transparent threshold, and its auditable inventory variant.
 export function personalThresholdGeometry({ profileId, threshold, capsules }) {
-  if (profileId !== V3_PERSONAL_THRESHOLD_PROFILE_ID) throw new TypeError('unsupported personal threshold geometry');
+  if (![V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_INVENTORY_PROFILE_ID].includes(profileId)) {
+    throw new TypeError('unsupported personal threshold geometry');
+  }
   return exploratoryV3PersonalGeometry({ threshold, capsules });
 }
 
@@ -247,11 +250,15 @@ async function emitPersonalCohort({ archiveStateProfileId, archiveId, carrierOpe
         schema: 'quantum-vault-archive-package-snapshot-manifest/v3',
         snapshotProfileId: 'QV-PACKAGE-SNAPSHOT-PRE-ACCEPTANCE-v1', snapshotStage: 'pre-acceptance', version: 3 }) });
     const closureBytes = closure.bytes; transient.push(closureBytes);
-    const descriptors = leaves.map((leaf, index) => canonical({ capsuleIndex: index,
+    // An inventory capsule lists every leaf hash of the cohort, so any one capsule can account for the others.
+    const listed = archiveStateProfileId === V3_PERSONAL_INVENTORY_PROFILE_ID
+      ? { cohortLeafHashesHex: merkle.leafHashes.map((hash) => Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('')) } : {};
+    const descriptors = leaves.map((leaf, index) => canonical({ ...listed, capsuleIndex: index,
       closureRef: closure.verified.qvcl.closure.reference, cohortRef: cohort.reference,
       fragmentProfileId: 'QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1', merkleLeaf: leaf,
       merkleProofHex: Array.from(merkle.proofs[index], (b) => b.toString(16).padStart(2, '0')).join(''),
-      packageSnapshotRef: closure.verified.qvcl.snapshot.reference, profileId: shareEpoch === 0 ? 'QV-INNER-CAPSULE-v1' : V3_RESHARED_CAPSULE_PROFILE,
+      packageSnapshotRef: closure.verified.qvcl.snapshot.reference, profileId: shareEpoch !== 0 ? V3_RESHARED_CAPSULE_PROFILE
+        : listed.cohortLeafHashesHex ? V3_INVENTORY_DESCRIPTOR_PROFILE_ID : 'QV-INNER-CAPSULE-v1',
       recoveryRouteRef: route.reference, schema: 'quantum-vault-inner-capsule-descriptor/v3',
       shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1', version: 3 }));
     // Descriptors and Merkle proofs differ in length between siblings; one class for all keeps their carriers the same size.
