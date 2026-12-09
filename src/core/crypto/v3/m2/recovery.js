@@ -1,4 +1,4 @@
-import { V3_ARCHIVE_STATE_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID } from '../archive-objects/archive-state.js';
+import { V3_ARCHIVE_STATE_PROFILE_ID, V3_STRICT_PERSONAL_PROFILES } from '../archive-objects/archive-state.js';
 import { snapshotExploratoryV3RecoveryIntent } from './recovery-intent.js';
 import { fromHex } from '../../bytes.js';
 import { compareV3TypedReferences } from '../digest-profile.js';
@@ -112,7 +112,7 @@ export function aggregateExploratoryV3RecoveryCapsules({
   if (snapshot.some((capsule) => !isExploratoryV3VerifiedQvic(capsule)
     || capsule.stage9Eligible !== true)) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   const { expectedCohortRef, expectedArchiveStateProfileId = V3_ARCHIVE_STATE_PROFILE_ID } = snapshotExploratoryV3RecoveryIntent(recoveryIntent);
-  const strictCoordinates = [V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID].includes(expectedArchiveStateProfileId);
+  const strictCoordinates = V3_STRICT_PERSONAL_PROFILES.includes(expectedArchiveStateProfileId);
   const coordinates = new Set();
   const anchored = [];
   for (const capsule of snapshot) {

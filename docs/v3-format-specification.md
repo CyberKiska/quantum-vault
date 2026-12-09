@@ -3665,6 +3665,11 @@ Under the stress-test scenario, a slot rewrap retains the old DEK and payload by
 The committed vectors make the statements above executable. An independent reader should be built against them in this order: the typed digest frames (21 vectors, parsed and closed by the checker), the mathematics vectors (every Shamir and Reed-Solomon subset), the structural readers for each carrier, the sealed-carrier context vectors, the inner-capsule joins, the recovery pipeline and the sealed recovery corpus, and finally a kit-level restore with the key backup. A reader is conforming only to the extent that its bytes and its rejection classes equal the vectors'; passing them is evidence about the reader, not proof of the construction.
 
 <!-- qv-block id=vector-index -->
+- `inventoryCorpus`
+  - `format`: `quantum-vault-v31-inventory-corpus/v1`
+  - `path`: `docs/schema/corpus/v3/m2/inventory/index.json`
+  - `sha3_512`: `1007953872f744c9c6a72380cfce438768039225beaffb564b8ad6bfbf8246ab9b0bf47643707ff1b1d9a20f8896d22e763f61572cc596cdcc6c6060b4f67497`
+  - `status`: `exploratory-disabled`
 - `personalReshareCorpus`
   - `format`: `quantum-vault-v31-personal-reshare-corpus/v1`
   - `path`: `docs/schema/corpus/v3/m2/personal-reshare/index.json`

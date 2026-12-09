@@ -169,7 +169,7 @@ test('stage 10 cancellation and aggregate caps are checked before secret work', 
 });
 
 test('strict pinned personal profiles reject an extra authenticated coordinate even with a full quorum', async () => {
-  for (const name of ['personal-threshold', 'multi-entry']) {
+  for (const name of ['personal-threshold', 'multi-entry', 'inventory']) {
     const root = 'docs/schema/corpus/v3/m2/' + name + '/';
     const intent = JSON.parse(await readFile(root + 'positive-pin.json'));
     const group = await Promise.all([0,1,2].map(async i => verifyExploratoryV3Qvic({

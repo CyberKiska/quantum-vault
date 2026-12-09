@@ -366,6 +366,25 @@ export function wrapExploratoryV3CohortMerkleRoot({ digestProvider, leafCount, t
   return descriptorFromRoot(leafCount, wrapRootBytes(digestProvider, leafCount, treeHash));
 }
 
+// The same tree over leaf hashes already computed: split at the largest power of two below the count.
+function treeHashFromLeafHashes(digestProvider, leafHashes, start, end) {
+  if (end - start === 1) return leafHashes[start];
+  const split = start + largestPowerOfTwoLessThan(end - start);
+  return hashNodeBytes(digestProvider, treeHashFromLeafHashes(digestProvider, leafHashes, start, split),
+    treeHashFromLeafHashes(digestProvider, leafHashes, split, end));
+}
+
+// The root descriptor that a complete list of leaf hashes, in capsule-index order, commits to.
+export function rootExploratoryV3CohortMerkleFromLeafHashes({ digestProvider, leafHashes }) {
+  if (!Array.isArray(leafHashes)) fail(V3_COHORT_MERKLE_ERROR_CODES.INVALID_LEAF);
+  const leafCount = assertLeafCount(leafHashes.length);
+  if (leafHashes.some((hash) => !(hash instanceof Uint8Array) || hash.byteLength !== V3_COHORT_MERKLE_HASH_BYTES)) {
+    fail(V3_COHORT_MERKLE_ERROR_CODES.INVALID_LEAF);
+  }
+  return descriptorFromRoot(leafCount, wrapRootBytes(digestProvider, leafCount,
+    treeHashFromLeafHashes(digestProvider, leafHashes, 0, leafCount)));
+}
+
 export function buildExploratoryV3CohortMerkleTree({
   canonicalLeafEntries,
   digestProvider,

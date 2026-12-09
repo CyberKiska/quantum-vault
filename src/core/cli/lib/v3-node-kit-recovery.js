@@ -1,4 +1,4 @@
-import { V3_PERSONAL_MAXIMUM_CAPSULES, V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../../crypto/v3/archive-objects/archive-state.js';
+import { V3_PERSONAL_MAXIMUM_CAPSULES, V3_STRICT_PERSONAL_PROFILES, V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID } from '../../crypto/v3/archive-objects/archive-state.js';
 import { createHash } from 'node:crypto';
 import { withExploratoryV3QvcsRecoveryBatch, withExploratoryV3QvcsSourceRecoveryBatch } from '../../crypto/v3/m2/qvcs.js';
 import { defineExploratoryV3QvctRecoveryOperations, withExploratoryV3QvctRecoveryBatch, withExploratoryV3QvctSourceRecoveryBatch } from '../../crypto/v3/m2/qvct.js';
@@ -122,7 +122,7 @@ export async function recoverExploratoryV3Kit({ provider, candidates, sourceCaps
       let status = kind === (transparent ? 'transparent-capsule' : 'sealed-capsule') ? 'opened' : reason ?? kind;
       const digest = sourceCapsules ? item.sha3_512 : createHash('sha3-512').update(item).digest('hex');
       if (status === 'opened' && seen.has(digest)) {
-        if ([V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID].includes(recoveryIntent.expectedArchiveStateProfileId)) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+        if (V3_STRICT_PERSONAL_PROFILES.includes(recoveryIntent.expectedArchiveStateProfileId)) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
         status = 'duplicate';
       }
       if (status === 'opened') { seen.add(digest); inputs.push(item); positions.push(position); }

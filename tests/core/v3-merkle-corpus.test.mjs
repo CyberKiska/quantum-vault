@@ -10,6 +10,7 @@ import {
   buildExploratoryV3CohortMerkleTree,
   createExploratoryV3CohortMerkleCapsuleCounter,
   hashExploratoryV3CohortMerkleNode,
+  rootExploratoryV3CohortMerkleFromLeafHashes,
   verifyExploratoryV3CohortMerkleProof,
   wrapExploratoryV3CohortMerkleRoot,
 } from '../../src/core/crypto/v3/qcont/cohort-merkle.js';
@@ -113,6 +114,10 @@ test('JavaScript matches every committed root and all 294 bottom-up proofs', asy
       });
       assert.equal(hex(tree.recursiveRoot), vector.recursiveRootHex);
       assert.equal(tree.descriptor.root, vector.rootHex);
+      // An inventory list rebuilds the same root from the leaf hashes alone.
+      assert.deepEqual(rootExploratoryV3CohortMerkleFromLeafHashes({ digestProvider, leafHashes: tree.leafHashes }), tree.descriptor);
+      assert.throws(() => rootExploratoryV3CohortMerkleFromLeafHashes({ digestProvider,
+        leafHashes: [...tree.leafHashes.slice(1), new Uint8Array(63)] }), { code: 'merkle-leaf-invalid' });
       assert.equal(tree.proofs.length, vector.proofs.length);
       for (const expected of vector.proofs) {
         assert.equal(hex(tree.proofs[expected.capsuleIndex]), expected.proofHex);

@@ -469,6 +469,10 @@ export async function buildV3M2RecoveryFixture({
   archiveStateProfileId = 'QV-ARCHIVE-STATE-v1',
   extraThresholdRoute = false,
   distributionNonce = '66'.repeat(32),
+  // Write QV-INNER-CAPSULE-INVENTORY-v1 descriptors. 'altered' or 'reordered' corrupts the listed leaf hashes;
+  // 'unprofiled' keeps the list under the ordinary profile and 'missing' drops it from the inventory profile.
+  listInventory = false,
+  inventoryTamper,
   entryByteLength,
   entryText = 'authenticated recovery output\n',
   multiEntry = false,
@@ -759,9 +763,14 @@ export async function buildV3M2RecoveryFixture({
   });
   const qvcl = encodeQvcl(closureBytes, snapshotBytes, records.map(({ bytes }) => bytes));
   const parsedClosure = readExploratoryV3Qvcl({ bytes: qvcl, digestProvider });
+  const listed = merkle.leafHashes.map((hash) => Buffer.from(hash).toString('hex'));
+  if (inventoryTamper === 'altered') listed[listed.length - 1] = listed[listed.length - 1].replace(/^./u, (c) => (c === '0' ? '1' : '0'));
+  else if (inventoryTamper === 'reordered') [listed[1], listed[2]] = [listed[2], listed[1]];
+  else if (![undefined, 'unprofiled', 'missing'].includes(inventoryTamper)) throw new TypeError('unknown inventory tamper');
   const capsules = leaves.map((leaf, index) => {
     checkFixtureCancellation(signal);
     const descriptor = canonicalizeJsonToBytes({
+      ...(listInventory && inventoryTamper !== 'missing' ? { cohortLeafHashesHex: listed } : {}),
       capsuleIndex: index,
       closureRef: parsedClosure.closure.reference,
       cohortRef: cohort.reference,
@@ -769,7 +778,7 @@ export async function buildV3M2RecoveryFixture({
       merkleLeaf: leaf,
       merkleProofHex: Buffer.from(merkle.proofs[index]).toString('hex'),
       packageSnapshotRef: parsedClosure.snapshot.reference,
-      profileId: 'QV-INNER-CAPSULE-v1',
+      profileId: listInventory && inventoryTamper !== 'unprofiled' ? 'QV-INNER-CAPSULE-INVENTORY-v1' : 'QV-INNER-CAPSULE-v1',
       recoveryRouteRef: route.reference,
       schema: 'quantum-vault-inner-capsule-descriptor/v3',
       shareProfileId: 'QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1',

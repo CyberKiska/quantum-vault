@@ -1,5 +1,6 @@
 import { V3_DISCLOSURE_PROFILE_IDS } from '../disclosure/profiles.js';
-import { V3_PERSONAL_MAXIMUM_CAPSULES, V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID } from '../archive-objects/archive-state.js';
+import { V3_INVENTORY_DESCRIPTOR_PROFILE_ID, V3_PERSONAL_INVENTORY_PROFILE_ID, V3_PERSONAL_MAXIMUM_CAPSULES, V3_PINNED_TRANSPARENT_PROFILES,
+  V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID } from '../archive-objects/archive-state.js';
 import { fromHex, timingSafeEqual } from '../../bytes.js';
 import {
   V3_DIGEST_ERROR_CODES,
@@ -23,6 +24,8 @@ import {
   V3_COHORT_MERKLE_MAXIMUM_SIBLINGS,
   V3_COHORT_MERKLE_TREE_PROFILE_ID,
   V3CohortMerkleError,
+  hashExploratoryV3CohortMerkleLeaf,
+  rootExploratoryV3CohortMerkleFromLeafHashes,
   verifyExploratoryV3CohortMerkleProof,
 } from '../qcont/cohort-merkle.js';
 import {
@@ -245,13 +248,15 @@ function parseDescriptor(bytes) {
   let decoded;
   try {
     decoded = decodeV3CanonicalJson(bytes, {
-      maximumArrayItems: 0,
+      // Only the inventory list is an array; the personal maximum bounds it.
+      maximumArrayItems: V3_PERSONAL_MAXIMUM_CAPSULES,
       maximumBytes: V3_QVIC_DESCRIPTOR_MAXIMUM_BYTES,
       maximumDepth: 4,
       maximumObjectMembers: LEAF_FIELDS.length,
       maximumStringUtf8Bytes: 1_026,
     });
-    assertV3ClosedObject(decoded.value, { required: DESCRIPTOR_FIELDS });
+    assertV3ClosedObject(decoded.value, { required: decoded.value?.profileId === V3_INVENTORY_DESCRIPTOR_PROFILE_ID
+      ? [...DESCRIPTOR_FIELDS, 'cohortLeafHashesHex'] : DESCRIPTOR_FIELDS });
   } catch (error) {
     if (error instanceof V3DecoderError) {
       failV3M2(error.code === V3_DECODER_ERROR_CODES.RESOURCE_LIMIT
@@ -263,7 +268,7 @@ function parseDescriptor(bytes) {
   const descriptor = decoded.value;
   if (descriptor.schema !== 'quantum-vault-inner-capsule-descriptor/v3'
     || descriptor.version !== 3
-    || !['QV-INNER-CAPSULE-v1', 'QV-PERSONAL-RESHARED-CAPSULE-v1'].includes(descriptor.profileId)
+    || !['QV-INNER-CAPSULE-v1', 'QV-PERSONAL-RESHARED-CAPSULE-v1', V3_INVENTORY_DESCRIPTOR_PROFILE_ID].includes(descriptor.profileId)
     || descriptor.shareProfileId !== V3_QVSH_PROFILE_ID
     || descriptor.fragmentProfileId !== V3_QVFR_PROFILE_ID
     || !Number.isSafeInteger(descriptor.capsuleIndex)
@@ -274,6 +279,11 @@ function parseDescriptor(bytes) {
   typedReference(descriptor.cohortRef, 'custody-cohort');
   typedReference(descriptor.recoveryRouteRef, 'recovery-route');
   parseLeaf(descriptor.merkleLeaf, descriptor.capsuleIndex);
+  if (descriptor.profileId === V3_INVENTORY_DESCRIPTOR_PROFILE_ID && (!Array.isArray(descriptor.cohortLeafHashesHex)
+    || descriptor.cohortLeafHashesHex.length < 3
+    || descriptor.cohortLeafHashesHex.some((hash) => typeof hash !== 'string' || !/^[0-9a-f]{128}$/u.test(hash)))) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
   if (typeof descriptor.merkleProofHex !== 'string'
     || !LOWER_HEX_PROOF.test(descriptor.merkleProofHex)
     || descriptor.merkleProofHex.length > 1_026) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
@@ -916,18 +926,24 @@ async function verifyParsedQvic({
   checked(12, 1, matchingSlots.length === 1);
   checked(12, 2, route.thresholdSlotSuiteId === matchingSlots[0].slotSuiteId);
   const reshared = descriptor.profileId === 'QV-PERSONAL-RESHARED-CAPSULE-v1';
-  if (V3_PINNED_TRANSPARENT_PROFILES.includes(state.archiveStateProfileId) || reshared) {
-    checked(12, 3, carrierKind === 'qvct' && envelope.manifest.slots.length === 1
-      && (state.archiveStateProfileId !== V3_PERSONAL_THRESHOLD_PROFILE_ID || cohort.shareThreshold === cohort.fragmentRecoveryCount)
+  const inventory = descriptor.profileId === V3_INVENTORY_DESCRIPTOR_PROFILE_ID;
+  const inventoryState = state.archiveStateProfileId === V3_PERSONAL_INVENTORY_PROFILE_ID;
+  const multiEntry = state.archiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID;
+  // One 12.3 evaluation for every pinned state and for the reshared and inventory descriptors.
+  if (V3_PINNED_TRANSPARENT_PROFILES.includes(state.archiveStateProfileId) || multiEntry || reshared || inventory) {
+    const transparentRequired = !multiEntry || reshared || inventory;
+    checked(12, 3, envelope.manifest.slots.length === 1
+      && (!multiEntry || (carrierKind === 'qvct') === (state.minimumDisclosureProfileId === V3_DISCLOSURE_PROFILE_IDS.transparentAudit))
+      && (!transparentRequired || carrierKind === 'qvct')
+      && (![V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_INVENTORY_PROFILE_ID].includes(state.archiveStateProfileId)
+        || cohort.shareThreshold === cohort.fragmentRecoveryCount)
+      // Either side of the inventory pairing admits only personal holders and at most 16 capsules.
+      && (!(inventory || inventoryState) || (cohort.participantSetRef === null && cohort.ceremonyResultRef === null
+        && cohort.shareCount <= V3_PERSONAL_MAXIMUM_CAPSULES))
       && (!reshared || (state.archiveStateProfileId === V3_PERSONAL_THRESHOLD_PROFILE_ID
         && cohort.participantSetRef === null && cohort.ceremonyResultRef === null
         && cohort.shareCount <= V3_PERSONAL_MAXIMUM_CAPSULES && cohort.shareThreshold >= 2 && cohort.shareThreshold < cohort.shareCount)),
     V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
-  }
-  if (state.archiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID) {
-    const transparent = state.minimumDisclosureProfileId === V3_DISCLOSURE_PROFILE_IDS.transparentAudit;
-    checked(12, 3, carrierKind === (transparent ? 'qvct' : 'qvcs') && envelope.manifest.slots.length === 1
-      && cohort.shareThreshold === cohort.fragmentRecoveryCount, V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
   }
   checked(13, 1, cohort.distributionNonce === descriptor.merkleLeaf.distributionNonce);
   checked(13, 2, cohort.rootDescriptor.leafCount === cohort.shareCount
@@ -952,7 +968,8 @@ async function verifyParsedQvic({
       && descriptor.merkleLeaf.participantSetRef === null
       && descriptor.merkleLeaf.participantId === null
       && descriptor.merkleLeaf.participantAuthenticationKeyRef === null);
-    checked(14, 3, cohort.shareEpoch === (reshared ? 1 : 0));
+    // The inventory descriptor and state require each other.
+    checked(14, 3, cohort.shareEpoch === (reshared ? 1 : 0) && inventory === inventoryState);
     if (carrierKind === 'qvcs') {
       checked(14, 4, participantBinding?.participantBindingKind === 0
         && participantBinding.participantSetReferenceDigest.every((byte) => byte === 0)
@@ -1028,6 +1045,24 @@ async function verifyParsedQvic({
     throw error;
   }
   trace.push('20.3');
+  if (inventory) {
+    // The list is outside the leaf's own proof: only rebuilding the pinned root authenticates it.
+    const hashes = descriptor.cohortLeafHashesHex.map((hash) => fromHex(hash));
+    let rebuilt, own;
+    try {
+      rebuilt = rootExploratoryV3CohortMerkleFromLeafHashes({ digestProvider, leafHashes: hashes });
+      own = hashExploratoryV3CohortMerkleLeaf({ canonicalLeafEntry: canonicalizeJsonToBytes(descriptor.merkleLeaf), digestProvider,
+        expectedCapsuleIndex: descriptor.capsuleIndex, leafCount: cohort.rootDescriptor.leafCount });
+    } catch (error) {
+      if (!(error instanceof V3CohortMerkleError)) throw error;
+      failV3M2(error.code === V3_COHORT_MERKLE_ERROR_CODES.RESOURCE_LIMIT
+        ? V3_M2_ERROR_CODES.RESOURCE_LIMIT : V3_M2_ERROR_CODES.FIXITY_FAILED);
+    }
+    checked(20, 4, hashes.length === cohort.rootDescriptor.leafCount
+      && rebuilt.root === cohort.rootDescriptor.root && rebuilt.leafCount === cohort.rootDescriptor.leafCount
+      && rebuilt.treeProfileId === cohort.rootDescriptor.treeProfileId && rebuilt.hashAlgorithmId === cohort.rootDescriptor.hashAlgorithmId
+      && timingSafeEqual(hashes[descriptor.capsuleIndex], own), V3_M2_ERROR_CODES.FIXITY_FAILED);
+  }
   const verified = disabledV3M2Result({
     carrierKind,
     capsule,

@@ -25,7 +25,12 @@ export const V3_PERSONAL_MULTI_ENTRY_PROFILE_ID = 'QV-PERSONAL-MULTI-ENTRY-v1';
 // Personal creation and personal resharing admit any threshold t of n capsules with 2 <= t < n <= 16. The wire
 // admits wider cohorts; personal profiles stop where every minimal subset can still be self-checked or windowed.
 export const V3_PERSONAL_MAXIMUM_CAPSULES = 16;
-export const V3_PINNED_TRANSPARENT_PROFILES = Object.freeze([V3_DEEP_ARCHIVE_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID]);
+// The auditable variant: every capsule lists the leaf hashes of the whole cohort (QV-INNER-CAPSULE-INVENTORY-v1).
+export const V3_PERSONAL_INVENTORY_PROFILE_ID = 'QV-PERSONAL-TRANSPARENT-INVENTORY-v1';
+export const V3_INVENTORY_DESCRIPTOR_PROFILE_ID = 'QV-INNER-CAPSULE-INVENTORY-v1';
+// Personal profiles whose recovery refuses a repeated coordinate and requires every selected capsule to authenticate.
+export const V3_STRICT_PERSONAL_PROFILES = Object.freeze([V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_INVENTORY_PROFILE_ID]);
+export const V3_PINNED_TRANSPARENT_PROFILES = Object.freeze([V3_DEEP_ARCHIVE_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_INVENTORY_PROFILE_ID]);
 export const V3_PINNED_ARCHIVE_PROFILES = Object.freeze([...V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID]);
 export const V3_ARCHIVE_STATE_SCHEMA = 'quantum-vault-archive-state/v3';
 export const V3_ARCHIVE_STATE_VERSION = 3;
