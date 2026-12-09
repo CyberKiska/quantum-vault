@@ -956,7 +956,7 @@ The registered purposes and their field grammars:
         - `type`: `CANONICAL_JCS`
     - `sourceContract`
       - `bundlePath`: `docs/schema/v3/preimage-sources/registry.json`
-      - `entrySha3_512`: `769c500de63027a5845446971a1c9efaeb670c9c635238eb9ee1885f041763eb8dac3c5d91111a6f7c6d514a0ba6325aeca4faf9603c729ed5d6d9922ab77762`
+      - `entrySha3_512`: `452c2bcef8499b4f669fe42a5dcf084a9301a322b451983a560472912a1dd7bcf825f08865d4a42d497181c8f95386a66630f3e219aa069a262b8fee0e74166c`
       - `format`: `quantum-vault-v3-preimage-source-registry/v1`
       - `preimageId`: `stateId`
     - `conformanceVector`
@@ -1719,7 +1719,7 @@ The closure carries the canonical recovery closure, the canonical package snapsh
         - `registryPath`: `docs/schema/v3/preimage-sources/registry.json`
         - `preimageId`: `stateId`
         - `semanticValidatorId`: `none`
-        - `entrySha3_512`: `769c500de63027a5845446971a1c9efaeb670c9c635238eb9ee1885f041763eb8dac3c5d91111a6f7c6d514a0ba6325aeca4faf9603c729ed5d6d9922ab77762`
+        - `entrySha3_512`: `452c2bcef8499b4f669fe42a5dcf084a9301a322b451983a560472912a1dd7bcf825f08865d4a42d497181c8f95386a66630f3e219aa069a262b8fee0e74166c`
       - `identityPurposeId`: `archive-state-id/v1`
       - `preimageId`: `stateId`
       - `referencePaths`
@@ -1856,7 +1856,7 @@ The inner capsule joins the descriptor, one share, the closure and one fragment.
 - `profileId`: `QV-INNER-CAPSULE-v1`
 - `descriptorSchemaPath`: `docs/schema/v3/m2/inner-capsule-descriptor.schema.json`
 - `descriptorSchema`: `quantum-vault-inner-capsule-descriptor/v3`
-- `descriptorSchemaSha3_512`: `270fd41d22e0ab87e3eadfdbb02dd020a894c8843c789882c2366e99f2b464b13311ec28afa9aa492b7dfe0bd18011c69c00e0bc70da8df46cd9254ee17b1daa`
+- `descriptorSchemaSha3_512`: `6175f262c89758d1283478a42c816f9606f1b72e3d4cc46545de93e1ebdf8bdb4f6716204b9131cf38c8661518d8506ad97e21c806f2ae574d5b0bcd200738b0`
 - `header`
   - `fixedBytes`: 32
   - `fields`
@@ -2003,7 +2003,7 @@ The inner capsule joins the descriptor, one share, the closure and one fragment.
       | --- | --- | --- | --- |
       | 1 | `authenticated-semantic-equality` | `context-mismatch` | `after standalone QVEN parsing has already rejected duplicate route slots, require exactly one threshold-recovery slot whose recoveryRouteRef equals descriptor.recoveryRouteRef` |
       | 2 | `authenticated-semantic-equality` | `context-mismatch` | `require recoveryRoute.thresholdSlotSuiteId = the unique threshold-recovery slot.slotSuiteId` |
-      | 3 | `authenticated-semantic-equality` | `policy-ineligible` | `require a QVCT carrier and a sole threshold slot for independently pinnable Deep Archive and personal threshold states; also require equal thresholds for the personal threshold state; for the multi-entry state require a sole threshold slot, equal thresholds and the carrier selected by its disclosure floor; the personal reshared descriptor additionally requires personal holders, a personal threshold state and 2 <= shareThreshold < shareCount <= 16` |
+      | 3 | `authenticated-semantic-equality` | `policy-ineligible` | `require a QVCT carrier and a sole threshold slot for independently pinnable Deep Archive, personal threshold and personal inventory states; also require equal thresholds for the personal threshold and inventory states, and personal holders and shareCount <= 16 for the inventory state or descriptor; for the multi-entry state require a sole threshold slot, equal thresholds and the carrier selected by its disclosure floor; the personal reshared descriptor additionally requires personal holders, a personal threshold state and 2 <= shareThreshold < shareCount <= 16` |
 
   - [12]
     - `order`: 13
@@ -2026,7 +2026,7 @@ The inner capsule joins the descriptor, one share, the closure and one fragment.
       | --- | --- | --- | --- |
       | 1 | `authenticated-semantic-equality` | `context-mismatch` | `for the personal branch require cohort.participantSetRef=null and cohort.ceremonyResultRef=null` |
       | 2 | `authenticated-semantic-equality` | `context-mismatch` | `for the personal branch require leaf.holderKind=personal and leaf.participantSetRef leaf.participantId leaf.participantAuthenticationKeyRef all null` |
-      | 3 | `profile-eligibility` | `context-mismatch` | `for personal QV-INNER-CAPSULE-v1 require cohort.shareEpoch=0; QV-PERSONAL-RESHARED-CAPSULE-v1 requires epoch 1 and the personal transparent threshold state with personal holders, equal thresholds and 2 <= shareThreshold < shareCount <= 16` |
+      | 3 | `profile-eligibility` | `context-mismatch` | `for personal QV-INNER-CAPSULE-v1 require cohort.shareEpoch=0; QV-PERSONAL-RESHARED-CAPSULE-v1 requires epoch 1 and the personal transparent threshold state with personal holders, equal thresholds and 2 <= shareThreshold < shareCount <= 16; QV-INNER-CAPSULE-INVENTORY-v1 requires epoch 0 and the personal transparent inventory state, which admits no other descriptor profile` |
       | 4 | `carrier-conditional-authenticated-equality` | `context-mismatch` | `for QVCS only require the already authenticated QVSP participantBindingKind=0 and participantSetReferenceDigest and participantId all zero; QVCT has no QVSP and this subcheck is skipped without synthesizing zero bytes` |
 
   - [14]
@@ -2085,6 +2085,7 @@ The inner capsule joins the descriptor, one share, the closure and one fragment.
       | 1 | `commitment-recomputation` | `fixity-failed` | `recompute the exact QVSH commitment and require descriptor.merkleLeaf.shareDigest equality` |
       | 2 | `commitment-recomputation` | `fixity-failed` | `recompute the exact QVFR commitment and require descriptor.merkleLeaf.fragmentDigest equality` |
       | 3 | `merkle-proof-recomputation` | `fixity-failed` | `recompute the canonical Merkle leaf and verify the exact proof against cohort.rootDescriptor` |
+      | 4 | `merkle-proof-recomputation` | `fixity-failed` | `for QV-INNER-CAPSULE-INVENTORY-v1 require descriptor.cohortLeafHashesHex to hold cohort.rootDescriptor.leafCount leaf hashes whose tree rebuilds cohort.rootDescriptor exactly and whose capsuleIndex entry equals this capsule's own recomputed leaf hash; other descriptor profiles skip this subcheck` |
 
     - `successEffect`: `only after all stage-9 preconditions and subchecks succeed is this capsule eligible for stage-10 disclosure-floor counting`
 - `limits`
@@ -2121,11 +2122,40 @@ The descriptor schema (JSON Schema, committed in the repository):
     "shareProfileId",
     "version"
   ],
+  "if": {
+    "properties": {
+      "profileId": {
+        "const": "QV-INNER-CAPSULE-INVENTORY-v1"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "cohortLeafHashesHex"
+    ]
+  },
+  "else": {
+    "not": {
+      "required": [
+        "cohortLeafHashesHex"
+      ]
+    }
+  },
   "properties": {
     "capsuleIndex": {
       "type": "integer",
       "minimum": 0,
       "maximum": 254
+    },
+    "cohortLeafHashesHex": {
+      "description": "Every Merkle leaf hash of the cohort in capsule-index order; only for QV-INNER-CAPSULE-INVENTORY-v1, whose reader rebuilds cohort.rootDescriptor from it.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 16,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{128}$"
+      }
     },
     "closureRef": {
       "$ref": "#/$defs/closureRef"
@@ -2151,7 +2181,8 @@ The descriptor schema (JSON Schema, committed in the repository):
     "profileId": {
       "enum": [
         "QV-INNER-CAPSULE-v1",
-        "QV-PERSONAL-RESHARED-CAPSULE-v1"
+        "QV-PERSONAL-RESHARED-CAPSULE-v1",
+        "QV-INNER-CAPSULE-INVENTORY-v1"
       ]
     },
     "recoveryRouteRef": {
@@ -3064,7 +3095,8 @@ Recovery takes explicit capsule files, an opening key for each sealed capsule, a
       "enum": [
         "QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1",
         "QV-PERSONAL-TRANSPARENT-THRESHOLD-v1",
-        "QV-PERSONAL-MULTI-ENTRY-v1"
+        "QV-PERSONAL-MULTI-ENTRY-v1",
+        "QV-PERSONAL-TRANSPARENT-INVENTORY-v1"
       ]
     },
     "expectedCohortRef": {
@@ -3593,6 +3625,21 @@ substituted profile. The stage-9 join requires the share and fragment
 thresholds to agree. A duplicate in the selected inputs is a refusal, even
 with a complete quorum. The existing ordinary state's recovery policy remains
 available for its own pins.
+
+### Personal transparent inventory
+
+The proposed-disabled `QV-PERSONAL-TRANSPARENT-INVENTORY-v1` archive state
+takes the personal transparent threshold rules, share epoch zero and at most
+sixteen capsules. Its capsules, and only its capsules, carry the descriptor
+profile `QV-INNER-CAPSULE-INVENTORY-v1`, whose `cohortLeafHashesHex` lists
+every leaf hash of the cohort in capsule-index order. Rebuild the tree from that
+list and require it to equal `cohort.rootDescriptor`, then require the entry at
+`capsuleIndex` to equal the capsule's own leaf hash (subcheck 20.4). The
+member is outside the leaf's own proof, so only the root rebuild, anchored by
+the pinned cohort, authenticates it. A holder can then classify other
+transparent files and list the missing coordinates without reconstructing
+anything. The list does not show that a missing capsule exists or is intact.
+See `docs/adr/2026-12-09-personal-transparent-inventory.md`.
 
 The experimental creator accepts an explicit profile option and writes one
 transparent share per distinct selected output directory. Any threshold of

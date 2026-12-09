@@ -18,8 +18,18 @@
     "shareProfileId",
     "version"
   ],
+  "if": { "properties": { "profileId": { "const": "QV-INNER-CAPSULE-INVENTORY-v1" } } },
+  "then": { "required": ["cohortLeafHashesHex"] },
+  "else": { "not": { "required": ["cohortLeafHashesHex"] } },
   "properties": {
     "capsuleIndex": { "type": "integer", "minimum": 0, "maximum": 254 },
+    "cohortLeafHashesHex": {
+      "description": "Every Merkle leaf hash of the cohort in capsule-index order; only for QV-INNER-CAPSULE-INVENTORY-v1, whose reader rebuilds cohort.rootDescriptor from it.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 16,
+      "items": { "type": "string", "pattern": "^[0-9a-f]{128}$" }
+    },
     "closureRef": { "$ref": "#/$defs/closureRef" },
     "cohortRef": { "$ref": "#/$defs/cohortRef" },
     "fragmentProfileId": { "const": "QV-RS-GF256-RFC5510-E4096-FRAGMENT-v1" },
@@ -31,7 +41,7 @@
       "pattern": "^(?:[0-9a-f]{2})+$"
     },
     "packageSnapshotRef": { "$ref": "#/$defs/packageSnapshotRef" },
-    "profileId": { "enum": ["QV-INNER-CAPSULE-v1", "QV-PERSONAL-RESHARED-CAPSULE-v1"] },
+    "profileId": { "enum": ["QV-INNER-CAPSULE-v1", "QV-PERSONAL-RESHARED-CAPSULE-v1", "QV-INNER-CAPSULE-INVENTORY-v1"] },
     "recoveryRouteRef": { "$ref": "#/$defs/recoveryRouteRef" },
     "schema": { "const": "quantum-vault-inner-capsule-descriptor/v3" },
     "shareProfileId": { "const": "QV-SHAMIR-GF256-AES-POLY-11B-SHARE-32-v1" },

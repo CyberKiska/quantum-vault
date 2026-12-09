@@ -365,7 +365,7 @@
         "kind": "fixed-schema",
         "maximumJsonBytes": 16384,
         "schemaBundlePath": "docs/schema/v3/archive-state.schema.json",
-        "schemaSha3_512": "5f8d100398fbe6400c16c48c9ad6073dd927d15d99991cee798ac840e4cb7a968d74d548ff9bdf8bb1770ffe313759b00915d150e3e389005e1a5d5b6d246c36"
+        "schemaSha3_512": "c5cac3bfca9f5362efe5e3d5f0de9cb28df64e55d0eb602771079f8314c042a28d38cbd426aff21cfda6b14cc4d80fe99b220bc5f34663e9eb9db340b4bfb07d"
       },
       "semanticValidator": "none",
       "fields": [
