@@ -42,9 +42,10 @@ Distinct-custodian recovery needs that material for two of the three recipients,
 or capsules resealed by them for the recovering recipient. Transparent kits require
 only the capsules, pin and reader.
 
-In owner-key mode one key for all capsules concentrates risk. Fewer than two capsules
-reveal nothing with or without the key, but the key is a single point of loss, and anyone
-who obtains the key backup, its secret and any two capsules can read the archive. In
+In the default owner-key kit, a single capsule supplies fewer shares and fragments than
+recovery requires. The carrier exposes its suite and padded size. Loss of the owner key
+blocks every opening. Anyone who obtains its backup, its secret and two capsules can
+recover the archive. In
 custodian-key mode each custodian is responsible for their own key, secret and reference,
 and losing one key costs one capsule.
 
@@ -66,8 +67,8 @@ recipient's sealed capsule. Fresh UUID filenames reveal no private source name.
 Readback and acknowledgement establish local observations; they do not prove
 separate media, durable custody, recipient delivery, anonymity, or future survival.
 For owner-key and transparent creation, the creator reopens the delivered
-capsules and checks every minimum quorum and the complete set with a discard
-sink. Consult `deliveryCheck` for the individual results. In distinct-custodian
+capsules and checks the complete set with a discard sink. It checks all minimum quorums
+when there are at most 35, and deterministic cyclic windows above that limit. Consult `deliveryCheck` for the individual results. In distinct-custodian
 mode the creator checks reconstruction with throwaway-key copies, then verifies
 the framing and bytes of the delivered capsules. Each custodian must confirm
 their own opening key. Until then the result reports a pending custodian confirmation. A later cold restore tests the actual retained media and keys.
@@ -131,7 +132,7 @@ The default kits in this table use a two-of-three threshold. Keep the pin, reade
 | Mode | Command | Opening keys | If a key is lost or compromised |
 | --- | --- | --- | --- |
 | Owner key | `create` | one key opens every capsule | Lost: every capsule is lost. Compromised: every capsule becomes readable at once |
-| Custodian keys | `create --custody distinct-custodian` | exactly one distinct key per capsule | Lost: one capsule. Compromised: one capsule; fewer than two capsules still reveal nothing |
+| Custodian keys | `create --custody distinct-custodian` | exactly one distinct key per capsule | Lost: one capsule. Compromised: one capsule can be opened, exposing its inner metadata, share and fragment. Default recovery still requires two distinct coordinates |
 | Transparent | `create --custody transparent` | no recipient opening key | Each capsule exposes one recovery share. Any two capsule files recover the archive, so protection is custody of the files alone |
 
 Transparent mode is a deliberate disclosure choice, not a fallback: each capsule is a public
@@ -447,7 +448,9 @@ the written files and from all three. The result reports `custodyMode: transpare
   from the current key.
 - `output`: one new destination for the new carrier; an existing file is never replaced.
 
-Rotation opens the old carrier with the old key and seals the same authenticated inner
+Rotation accepts an ordinary sealed capsule with a cohort-only pin. The launcher refuses
+rotation for a pin that also names an archive-state profile. It opens the old carrier with
+the old key and seals the same authenticated inner
 capsule to the new key. The archive, state and cohort do not change, so the old pin, the
 other capsules and the old carrier keep working: recovery counts the old and the new carrier
 once (`duplicate`). The result reports `rotated`, the publication outcome and a readback
@@ -481,7 +484,8 @@ only whether the kit is recoverable. Use it as a periodic drill; it writes no pl
 `inspect` takes `artifacts`, one to sixteen explicit paths. It reads the clear
 outer framing only and opens nothing. A sealed capsule reports its format
 generation, suite, padded size class, record count and byte length; nothing inside
-it is shown, and capsules of one distribution are indistinguishable. Other files
+it is shown. Siblings use one padding class. A matching size can narrow an observer’s
+search, and recipient-key privacy has not been established. Other files
 report `unsupported`, `invalid` with a framing reason, or `unreadable`.
 
 `audit` takes `capsules`, one to sixteen explicit paths, and an optional
@@ -509,7 +513,7 @@ must produce the expected output digest. No alternate route is ever tried.
 | `opened` | the supplied key opened and authenticated it |
 | `locked-or-corrupt` | it did not open; a wrong key and damage are deliberately not distinguished |
 | `format-invalid`, `unsupported`, `resource-limit` | its outer framing is not a usable sealed capsule; `resource-limit` also names a file over the 17 MiB capsule bound, which is never read |
-| `duplicate` | An earlier input already supplied this authenticated coordinate. Default kits count it once. Named personal threshold and multi-entry kits refuse the selection. |
+| `duplicate` | An earlier input already supplied this authenticated coordinate. Default kits count it once. Named personal threshold, transparent inventory and multi-entry kits refuse the selection. |
 | `unreadable` | the file could not be opened or read |
 | `fixity-failed`, `format-invalid`, `context-mismatch` and the other public classes | a transparent capsule that does not verify; unlike a sealed one it needs no key, so its failure is named |
 

@@ -1,8 +1,8 @@
 # Quantum Vault V3
 
-By default, Quantum Vault stores a file in three independently held capsules. Any two intact capsules can recover it with the archive's independently retained cohort pin. The default mode seals all three capsules to one owner key. Distinct-custodian mode seals each capsule to a different key. Transparent mode allows anyone with two capsule files to reconstruct the content. Retain the protected key backups, their references and secrets when using either sealed mode.
+By default, Quantum Vault creates three capsules. Their holders arrange independent storage and custody. Any two intact capsules can recover it with the archive's independently retained cohort pin. The default mode seals all three capsules to one owner key. Distinct-custodian mode seals each capsule to a different key. Transparent mode allows anyone with two capsule files to reconstruct the content. Retain the protected key backups, their references and secrets when using either sealed mode.
 
-An explicit personal transparent profile can instead write four shares with a threshold of two or three. The launcher checks each minimum subset before and after publishing to distinct directories.
+The named personal transparent profiles support 3–16 capsules and thresholds from 2 up to one less than the capsule count. The creator checks every minimum subset when there are at most 35, and cyclic windows for larger combinations. It also checks the full set.
 
 The self-contained `qv` launcher accepts one source file by default. With the named personal multi-entry profile it accepts 2–16 files totalling up to 2,000,000 bytes. Its operations and format are experimental and validated with synthetic data. Formal acceptance, provider qualification and release approval are pending. Power-loss durability has not been established.
 
@@ -30,6 +30,14 @@ The builder copies the runtime, native adapter, JS entry point, launcher, recove
 | Recover a predecessor archive | Preserve its original evidence and use the pinned historical tools below |
 
 For a recovery drill, select the capsules, independent pin and applicable key material in a canonical JSON configuration and run `qv verify /absolute/config.json`. For file recovery, supply an explicit new output path and run `qv restore /absolute/config.json`. The launcher accepts secrets on anonymous descriptor 3 or through a hidden controlling-terminal prompt. The guide documents the configuration fields, custodian confirmation and separate publication outcomes. [Offline kit and recovery guide](docs/v3-offline-kit.md) · [Public format specification](docs/v3-format-specification.md) · [Documentation and test vectors](docs/README.md)
+
+## Privacy, audit and algorithm selection
+
+| Operator question | What this build supports | Evidence boundary |
+| --- | --- | --- |
+| What can a recipient see before opening a sealed capsule? | Clear generation, suite, padded size class, record count and file length. Siblings share a padding class. | Storage location, timing and matching lengths can correlate deliveries. Recipient-key privacy remains unestablished. |
+| What can an auditor check without keys? | The named transparent inventory profile exposes the cohort commitments. `audit` verifies membership and identifies present, repeated and missing indices. | Possession and successful decryption of a recoverable quorum require a separate recovery drill. |
+| Can a personal creator select a second-family sealed suite? | The product currently creates sealed carriers with ML-KEM-1024. | Research KATs measure specific implementations. They grant no production eligibility, acceptance or authority to change a retained pin. |
 
 ## Algorithm policy
 
