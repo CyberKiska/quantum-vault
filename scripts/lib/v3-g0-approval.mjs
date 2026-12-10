@@ -134,6 +134,8 @@ function verifyPolicy(policy) {
       assert(keyIdForSpki(spki) === key.keyId, `${key.keyId} does not bind its SPKI bytes`);
       const publicKey = createPublicKey({ key: spki, format: 'der', type: 'spki' });
       assert(publicKey.asymmetricKeyType === 'ml-dsa-87', `${key.keyId} is not an ML-DSA-87 public key`);
+      const canonicalSpki = publicKey.export({ format: 'der', type: 'spki' });
+      assert(canonicalSpki.equals(spki), `${key.keyId} public key must be canonical DER SPKI`);
       assert(['active', 'revoked'].includes(key.status), `${key.keyId} status is invalid`);
       assert(Number.isSafeInteger(key.validFromSequence) && key.validFromSequence >= 0, `${key.keyId} validFromSequence is invalid`);
       assert(key.validThroughSequence === null || (Number.isSafeInteger(key.validThroughSequence) && key.validThroughSequence >= key.validFromSequence), `${key.keyId} validThroughSequence is invalid`);
