@@ -393,3 +393,21 @@ and reopen the delivered carriers for all four checks. Publish the pins after
 those checks. A qualified packaged cold run recovered the first and third
 carriers after deleting the original 2,200,001-byte source, backup and
 reference. The recovered entry matched byte for byte.
+
+### Single-entry distinct-custodian creator
+
+Admit exactly three distinct public recipients and 2-of-3 recovery. Budget
+six sealed ciphertext stores, three for delivery and three for independent
+recovery using a temporary key. Each pair and the full set recover the
+source using the temporary copies of the same QVICs. Re-read the confirmed
+physical releases and compare framing and SHA3-512 for every intended
+recipient, then publish the pins. Retain public fingerprints in the
+operator’s report. The creator has no custodian opening key and reports
+`kitDelivered: true`, `kitComplete: false` and pending confirmation.
+
+Independent cold Rust recovery of newly created 37,748,189-byte JS owner
+and distinct-custodian entries opened the first and third of three
+67,112,068-byte QVCS carriers with the retained keys. Source digests matched.
+Owner recovery took 7.461 s at 22,511,616 bytes maximum RSS.
+Distinct-custodian recovery took 4.457 s at 24,674,304 bytes maximum RSS.
+Both used a fresh private home with network and repository reads denied.

@@ -13,10 +13,11 @@ import { assertExploratoryV3PreservedReader, checkExploratoryV3PreservedReader }
 import { exploratoryV3AdapterEnvironment } from './v3-platform-tuples.js';
 import { createExploratoryV3FileSpoolOperations, createV3StreamedCreatorStorage, publishV3StreamedKitFile, readExploratoryV3File } from './v3-node-file-transaction.js';
 import { V3_EXTERNAL_BACKUP_BYTES } from '../../crypto/v3/recipient-keys/external-backup.js';
-import { withExploratoryV3ExternalRecipientKey, exportExploratoryV3ExternalRecipientKey } from './v3-pkcs8-backup.js';
+import { withExploratoryV3EphemeralRecipientKey, withExploratoryV3ExternalRecipientKey, exportExploratoryV3ExternalRecipientKey } from './v3-pkcs8-backup.js';
 import { withV3KitRecoveryFiles } from './v3-node-kit-inputs.js';
 import { recoverExploratoryV3Kit, createExploratoryV3DigestSelfCheckPublication } from './v3-node-kit-recovery.js';
-import { captureRetentionDirectories, verifyDeliveredPin, runMinimalSubsetChecks,
+import { fingerprintExploratoryV3PublicKeyReference } from './v3-key-fingerprint.js';
+import { captureRetentionDirectories, verifyDeliveredPin, runMinimalSubsetChecks, validateCustodianRecipients,
   selectExploratoryV3SelfCheckSubsets, subsetCheckResult } from './v3-node-kit-transaction.js';
 
 export function createV3StreamedTransparentKit(options) {
@@ -24,10 +25,14 @@ export function createV3StreamedTransparentKit(options) {
 }
 
 export async function createV3StreamedKit({ adapter, heldSource, makeProvider, capsuleDirectory, personalThreshold,
-  custody, ownerKey, paddingFloorClassId, pinPaths, acknowledgeIndependentRetention, preservedReader, privateMetadata, signal,
+  custody, ownerKey, custodianKeys, paddingFloorClassId, pinPaths, acknowledgeIndependentRetention, preservedReader, privateMetadata, signal,
   testOnlyFault = () => {} }) {
-  const owner = custody === 'owner-key', profile = owner ? 'sealed' : 'transparent';
-  if (owner ? (!ownerKey || personalThreshold) : custody !== 'transparent' || ownerKey) throw new Error('unsupported streamed custody');
+  const owner = custody === 'owner-key', distinct = custody === 'distinct-custodian', transparent = custody === 'transparent';
+  const profile = transparent ? 'transparent' : 'sealed';
+  if (!(owner || distinct || transparent) || owner !== Boolean(ownerKey) || distinct !== Boolean(custodianKeys)
+    || (!transparent && personalThreshold) || (distinct && (capsuleDirectory !== undefined || custodianKeys.directories?.length !== 3))) {
+    throw new Error('unsupported streamed custody');
+  }
   assertExploratoryV3PreservedReader(preservedReader);
   if (exploratoryV3AdapterEnvironment(adapter) !== 'qualified' || preservedReader.profile !== profile
     || acknowledgeIndependentRetention !== true || !Array.isArray(pinPaths) || pinPaths.length !== 2) {
@@ -38,8 +43,9 @@ export async function createV3StreamedKit({ adapter, heldSource, makeProvider, c
   if (geometry.threshold !== 2 || geometry.capsules !== 3 || (personalThreshold && capsuleDirectory !== undefined)) {
     throw new Error('unsupported streamed creator geometry');
   }
-  const pins = [...pinPaths], independent = personalThreshold ? [...personalThreshold.capsuleDirectories] : [capsuleDirectory];
-  const directories = personalThreshold ? independent : Array(geometry.capsules).fill(capsuleDirectory);
+  const pins = [...pinPaths], perRecipient = personalThreshold?.capsuleDirectories ?? custodianKeys?.directories;
+  const independent = perRecipient ? [...perRecipient] : [capsuleDirectory];
+  const directories = perRecipient ? independent : Array(geometry.capsules).fill(capsuleDirectory);
   const parents = captureRetentionDirectories({ adapter, directories: [...independent, ...pins.map(p => path.dirname(p)), ...(owner ? [path.dirname(ownerKey.outputPath)] : [])] });
   const budget = planExploratoryV3StreamedCreation({ entryBytes: heldSource.byteLength, custody, paddingFloorClassId, fragmentCount: geometry.capsules, recoveryCount: geometry.threshold });
   const retentionFiles = pins.map(pin => ({ directoryPath: path.dirname(pin), bytes: 4096 }));
@@ -50,19 +56,19 @@ export async function createV3StreamedKit({ adapter, heldSource, makeProvider, c
   const captured = await heldSource.verifiedEntrySource(provider.digestProvider);
   const layout = [{ ...(privateMetadata ?? V3_DEFAULT_PRIVATE_METADATA), length: heldSource.byteLength }];
   const plan = selectExploratoryV3SelfCheckSubsets(geometry.capsules, geometry.threshold);
-  const delivery = { subsets: [], fullSet: null }, outputs = [];
+  const prepublication = { subsets: [], fullSet: null }, delivery = { subsets: [], fullSet: null }, outputs = [];
   const readback = { framing: 0, byteIdentical: 0, capsules: geometry.capsules };
-  const expectedKind = owner ? 'sealed-capsule' : 'transparent-capsule';
-  let kitComplete = false, intentBytes, key;
+  const expectedKind = transparent ? 'transparent-capsule' : 'sealed-capsule';
+  let kitComplete = false, intentBytes, key, custodians, protectedBackupDigest;
   const checkSmall = (kind, outputPath, bytes) => publish(kind, outputPath, createExploratoryV3MemoryByteSource(bytes),
     createHash('sha3-512').update(bytes).digest('hex'));
   const spool = admission => createExploratoryV3FileSpoolOperations({ adapter, admission, directoryPath: storage.scratchDirectory,
     expectedParentIdentity: storage.scratchIdentity, cryptographicOperations: provider.spoolCryptography });
-  async function publish(kind, outputPath, source, expectedSha3) {
+  async function publish(kind, outputPath, source, expectedSha3, details) {
     testOnlyFault(`before-${kind}`);
     const outcome = await publishV3StreamedKitFile({ adapter, budget, outputPath, source, expectedSha3,
       expectedParentIdentity: parents.get(path.dirname(outputPath)), signal, testOnlyFault });
-    outputs.push(Object.freeze({ kind, ...outcome }));
+    outputs.push(Object.freeze({ kind, ...details, ...outcome }));
     testOnlyFault(`after-${kind}`, outcome);
     if (outcome.visibility !== 'committed' || outcome.pathConfirmed !== true || outcome.durability !== 'full-sync-confirmed'
       || outcome.cleanup !== 'complete') throw new Error('incomplete kit file delivery');
@@ -77,30 +83,41 @@ export async function createV3StreamedKit({ adapter, heldSource, makeProvider, c
           transactionalSpoolOperations: spool(admission), recoveryIntent, publication, signal });
       } })) throw new Error('streamed subset recovery failed');
   }
-  async function runArchive(candidates, recipients) {
-    await withExploratoryV3StreamedArchive({ ...storage, custody, recipients, paddingFloorClassId, source: captured.source, geometry, provider,
-      profileId: personalThreshold?.profileId, privateMetadata, signal }, async ({ capsules, recoveryIntent }) => {
-      const snapshots = [];
-      for (const capsule of capsules) {
-        const item = await createExploratoryV3VerifiedSnapshotByteSource({ source: capsule, digestProvider: provider.digestProvider,
-          resourceProfile: 'large', signal });
-        const facts = await classifyExploratoryV3ArtifactSource({ source: item.source, signal });
-        if (facts.kind !== expectedKind) throw new Error('unexpected staged carrier');
-        snapshots.push({ ...item, facts });
-      }
-      await checkSet(snapshots, recoveryIntent, { subsets: [], fullSet: null }, 'creator-subset-recovered', candidates);
+  async function snapshotCapsules(capsules) {
+    const snapshots = [];
+    for (const capsule of capsules) {
+      const item = await createExploratoryV3VerifiedSnapshotByteSource({ source: capsule, digestProvider: provider.digestProvider,
+        resourceProfile: 'large', signal });
+      const facts = await classifyExploratoryV3ArtifactSource({ source: item.source, signal });
+      if (facts.kind !== expectedKind) throw new Error('unexpected staged carrier');
+      snapshots.push({ ...item, facts });
+    }
+    return snapshots;
+  }
+  async function runArchive(candidates, recipients, selfCheckRecipient) {
+    await withExploratoryV3StreamedArchive({ ...storage, custody, recipients, selfCheckRecipient, paddingFloorClassId,
+      source: captured.source, geometry, provider, profileId: personalThreshold?.profileId, privateMetadata, signal },
+    async ({ capsules, selfCheckCapsules, recoveryIntent }) => {
+      const snapshots = await snapshotCapsules(capsules);
+      const checking = distinct ? await snapshotCapsules(selfCheckCapsules) : snapshots;
+      await checkSet(checking, recoveryIntent, prepublication, 'creator-subset-recovered', candidates);
       intentBytes = exportExploratoryV3RecoveryIntent(recoveryIntent, { signal });
       testOnlyFault('self-checked');
       if (await heldSource.scan() !== captured.sha3_512) throw new Error('creator source changed');
       heldSource.close();
       for (const [index, snapshot] of snapshots.entries()) {
-        const outputPath = path.join(directories[index], randomUUID() + (owner ? '.qvcs' : '.qvct'));
-        await publish('capsule', outputPath, snapshot.source, snapshot.sha3_512);
+        const outputPath = path.join(directories[index], randomUUID() + (transparent ? '.qvct' : '.qvcs'));
+        const ref = custodians?.[index].publicKeyRef;
+        const details = ref ? { custodianKeyRef: ref.digestValue, custodianKeyFingerprint: fingerprintExploratoryV3PublicKeyReference(ref) } : undefined;
+        await publish('capsule', outputPath, snapshot.source, snapshot.sha3_512, details);
       }
       const paths = outputs.map(output => output.outputPath);
       if (owner) {
         const backup = await exportExploratoryV3ExternalRecipientKey({ provider, recipient: candidates[0], passphrase: key.passphrase, signal });
-        try { await checkSmall('protected-key', ownerKey.outputPath, backup); } finally { backup.fill(0); }
+        try {
+          protectedBackupDigest = createHash('sha3-512').update(backup).digest('hex');
+          await publish('protected-key', ownerKey.outputPath, createExploratoryV3MemoryByteSource(backup), protectedBackupDigest);
+        } finally { backup.fill(0); }
         const reference = canonicalizeJsonToBytes(key.claimedPublicKeyRef);
         const refPath = ownerKey.outputPath + '.public-ref.json';
         await checkSmall('public-key-reference', refPath, reference);
@@ -116,11 +133,16 @@ export async function createV3StreamedKit({ adapter, heldSource, makeProvider, c
             readback.framing++;
             readback.byteIdentical++;
           }
+          // A distinct custodian holds the only opening key for the delivered capsule.
+          if (distinct) return;
           const verify = keys => checkSet(sourceCapsules, importExploratoryV3RecoveryIntent(intentBytes, { signal }),
             delivery, 'delivery-subset-recovered', keys);
           if (!owner) return verify([]);
           const backup = readExploratoryV3File({ adapter, filePath: ownerKey.outputPath, maximum: V3_EXTERNAL_BACKUP_BYTES });
-          try { await withExploratoryV3ExternalRecipientKey({ ...key, backup, provider, consume: verify, signal }); }
+          try {
+            if (createHash('sha3-512').update(backup).digest('hex') !== protectedBackupDigest) throw new Error('delivered owner backup differs');
+            await withExploratoryV3ExternalRecipientKey({ ...key, backup, provider, consume: verify, signal });
+          }
           finally { backup.fill(0); }
         });
     });
@@ -137,6 +159,10 @@ export async function createV3StreamedKit({ adapter, heldSource, makeProvider, c
           await runArchive(candidates, Array(geometry.capsules).fill(recipient));
         } finally { seed.fill(0); expanded?.publicKey.fill(0); }
       } });
+    } else if (distinct) {
+      custodians = validateCustodianRecipients({ recipients: await custodianKeys.load(provider), provider, count: geometry.capsules });
+      await withExploratoryV3EphemeralRecipientKey({ provider, signal,
+        consume: (candidates, throwaway) => runArchive(candidates, custodians, throwaway) });
     } else await runArchive([], undefined);
     const pinSource = createExploratoryV3MemoryByteSource(intentBytes);
     const expectedPin = createHash('sha3-512').update(intentBytes).digest('hex');
@@ -152,13 +178,20 @@ export async function createV3StreamedKit({ adapter, heldSource, makeProvider, c
     if (error.reader) throw error;
     // Keep the observed per-file commits and completed subset results.
   }
-  finally { intentBytes?.fill(0); key?.passphrase.fill(0); key?.backup.fill(0); }
+  finally {
+    intentBytes?.fill(0); key?.passphrase.fill(0); key?.backup.fill(0);
+    for (const item of custodians ?? []) item.publicKey.fill(0);
+  }
   return Object.freeze({ status: 'exploratory-disabled', conformingBytesEnabled: false, productionEligible: false, releaseEligible: false,
-    kitComplete, outputs: Object.freeze(outputs), errorCode: kitComplete ? null : signal?.aborted ? 'cancelled' : 'kit-incomplete',
+    kitComplete: kitComplete && !distinct, outputs: Object.freeze(outputs), errorCode: kitComplete ? null : signal?.aborted ? 'cancelled' : 'kit-incomplete',
     resourceProfile: 'large', independentRetention: 'acknowledged-not-proven', durableCustody: 'not-established',
-    deliveryCheck: subsetCheckResult(plan, delivery), custodyMode: custody,
-    ...(owner ? { openingKeyConcentration: 'one-owner-key-for-every-capsule' } : { disclosure: 'complete-inner-capsule-public',
-      openingKeyConcentration: 'none-no-recipient-private-key', thresholdShareDisclosure: 'one-unsealed-share-per-capsule-threshold-custody-required' }),
+    ...(distinct ? { kitDelivered: kitComplete, custodianConfirmation: kitComplete ? 'pending' : 'not-applicable',
+      custodyMode: 'custodian-keys', openingKeyConcentration: 'one-distinct-key-per-capsule', creatorHoldsOpeningKey: false,
+      reconstructionCheck: { basis: 'throwaway-key-copies-of-the-same-inner-capsules', ...subsetCheckResult(plan, prepublication) } }
+      : { deliveryCheck: subsetCheckResult(plan, delivery), custodyMode: custody }),
+    ...(owner ? { openingKeyConcentration: 'one-owner-key-for-every-capsule' } : {}),
+    ...(transparent ? { disclosure: 'complete-inner-capsule-public', openingKeyConcentration: 'none-no-recipient-private-key',
+      thresholdShareDisclosure: 'one-unsealed-share-per-capsule-threshold-custody-required' } : {}),
     privateMetadata: privateMetadata === undefined ? 'minimal-default' : 'operator-chosen', readback: Object.freeze(readback),
     ...(personalThreshold ? { archiveStateProfileId: personalThreshold.profileId } : {}),
     pinLoss: 'loss-of-all-copies-blocks-anchored-recovery', reader: preservedReader.identity });

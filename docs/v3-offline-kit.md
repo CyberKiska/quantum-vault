@@ -115,16 +115,19 @@ limit each attempt.
 
 The same resource option selects source-backed creation for a single 2-of-3
 entry. Use `create --custody transparent`, either personal transparent
-threshold/inventory profile, or `create --custody owner-key` (the default
-custody). Owner mode takes the same encrypted backup, key reference, secret,
+threshold/inventory profile, `create --custody owner-key` (the default
+custody), or `create --custody distinct-custodian`. Owner mode takes the same encrypted backup, key reference, secret,
 and separate retention directory as ordinary creation. It checks every pair
 and the full set again with the delivered backup. The source cap is
 1,000,000,000 bytes. The creator reserves space for temporary ciphertext,
 complete carriers, pins and recovery scratch before opening the backup.
-Distinct custodian creation requires independent public-key delivery and
-same-inner throwaway-key checks. The large option currently refuses this
-mode. Other creation geometries and multi-entry directories require separate
-subset and extraction qualification and also refuse the option.
+The distinct-custodian creator takes three different public keys and three
+private delivery directories. It checks every pair and the full set using
+ephemeral-key copies of the same inner capsules, then checks the physical
+recipients’ files for complete ciphertext and framing. Each custodian can
+confirm opening with their own key. Other creation geometries and multi-entry
+directories require separate subset and extraction qualification and refuse
+the large option.
 
 In the default profile, if any admitted file exceeds 1,050,268 bytes, the reader holds the input
 descriptors and checks the SHA3-512 of each block it rereads. During

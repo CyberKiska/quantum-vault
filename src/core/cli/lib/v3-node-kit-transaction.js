@@ -317,7 +317,7 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateS
 }
 
 // One validated key per capsule: each public key must be canonical and equal its own reference, and no key repeats.
-function validateCustodianRecipients({ recipients, provider, count }) {
+export function validateCustodianRecipients({ recipients, provider, count }) {
   if (!Array.isArray(recipients) || recipients.length !== count) throw new Error('one custodian key per capsule required');
   const seen = new Set(), custodians = [];
   try {

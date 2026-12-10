@@ -166,10 +166,11 @@ async function run() {
         }
       }
       if (command === 'restore') optional.add('outputMode');
-      if (command === 'restore' || command === 'verify' || (!multiple && ['create', 'create-transparent', 'create-threshold'].includes(command))) {
+      if (command === 'restore' || command === 'verify' || (creating && !multiple)) {
         optional.add('resourceProfile');
         if (Object.hasOwn(value, 'resourceProfile') && (value.resourceProfile !== 'large'
           || (command === 'create' && Object.hasOwn(value, 'threshold') && (value.threshold !== 2 || value.capsuleCount !== 3))
+          || (command === 'create-custodian' && (custodians !== 3 || (value.threshold ?? 2) !== 2))
           || (command === 'create-threshold' && (value.threshold !== 2 || value.capsuleDirectories?.length !== 3)))) throw new Error();
       }
       // audit may compare the capsules with an independently retained pin.
@@ -385,8 +386,8 @@ async function run() {
       ok = result.kitComplete === true;
     } else if (command === 'create-custodian') {
       // The creator holds no opening key: it takes each custodian's public key and no secret.
-      const source = await captureSource();
-      try {
+      const source = await captureCreationSource();
+      async function loadRecipients(provider) {
         const recipients = [];
         for (const filePath of config.publicKeys) {
           recipients.push(await readInput(filePath, 'publicKeys', V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES, (spki) => {
@@ -398,12 +399,18 @@ async function run() {
         await stage('input-unusable', { input: 'publicKeys' }, () => {
           if (new Set(recipients.map(({ publicKeyRef }) => publicKeyRef.digestValue)).size !== recipients.length) throw new Error();
         });
-        result = await createExploratoryV3CustodianKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate,
-          entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, paddingFloorClassId: config.paddingFloorClassId, recipients, provider, adapter, signal, privateMetadata,
-          geometry: config.threshold === undefined ? undefined : { threshold: config.threshold, capsules: config.publicKeys.length },
-          capsuleDirectories: config.capsuleDirectories, pinPaths: config.pinOutputs,
-          acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
-          preservedReader: await checkExploratoryV3PreservedReader(root) });
+        return recipients;
+      }
+      try {
+        const options = { adapter, signal, privateMetadata, paddingFloorClassId: config.paddingFloorClassId,
+          pinPaths: config.pinOutputs, acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
+          preservedReader: await checkExploratoryV3PreservedReader(root) };
+        result = config.resourceProfile === 'large' ? await createV3StreamedKit({ ...options, custody: 'distinct-custodian',
+          heldSource: source, makeProvider, custodianKeys: { directories: config.capsuleDirectories, load: loadRecipients } })
+          : await createExploratoryV3CustodianKit({ ...options, sourceBytes: source.bytes, revalidateSource: source.revalidate,
+            entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, recipients: await loadRecipients(provider), provider,
+            geometry: config.threshold === undefined ? undefined : { threshold: config.threshold, capsules: config.publicKeys.length },
+            capsuleDirectories: config.capsuleDirectories });
       } finally { source.close(); }
       result = { ...result, environment };
       ok = result.kitDelivered === true;

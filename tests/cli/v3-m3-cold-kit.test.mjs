@@ -1,4 +1,5 @@
-import { captureV3KitCreationSource } from '../../src/core/cli/lib/v3-node-creator-source.js';
+import { createV3StreamedKit } from '../../src/core/cli/lib/v3-node-streamed-transparent-kit.js';
+import { captureV3KitCreationSource, openV3CreatorSourceFile } from '../../src/core/cli/lib/v3-node-creator-source.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -101,6 +102,27 @@ test('cold sandbox rejects original-runtime reads and loopback networking', asyn
   child.stdout.on('data', (b) => { output += b; }); child.stderr.on('data', (b) => { error += b; });
   const status = await new Promise((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
   assert.equal(status, 0, error); assert.equal(output.trim(), 'original-runtime-denied network-denied');
+});
+
+test('large owner-key readback requires the exact protected ciphertext before opening', async () => {
+  const d = dirs('large-owner-ciphertext'), file = path.join(d.r, 'input');
+  fs.writeFileSync(file, Buffer.alloc(32768, 0x54));
+  const heldSource = openV3CreatorSourceFile({ adapter, filePath: file, maximum: 32768 });
+  try {
+    let different = false;
+    const result = await createV3StreamedKit({ adapter, heldSource, makeProvider: () => provider, custody: 'owner-key',
+      ownerKey: { outputPath: d.keyBackupPath, load: () => ({ backup: Uint8Array.from(backup), claimedPublicKeyRef: recipientRef,
+        passphrase: Uint8Array.from(passphrase) }) }, capsuleDirectory: d.capsuleDirectory, pinPaths: d.pinPaths,
+      acknowledgeIndependentRetention: true, preservedReader, testOnlyFault(phase) {
+        if (phase === 'after-protected-key') {
+          different = !fs.readFileSync(d.keyBackupPath).equals(backup);
+          fs.writeFileSync(d.keyBackupPath, backup);
+        }
+      } });
+    assert.equal(different, true);
+    assert.equal(result.kitComplete, false); assert.equal(result.errorCode, 'kit-incomplete');
+    assert.deepEqual(result.deliveryCheck.subsets, []); assert.ok(d.pinPaths.every(pin => !fs.existsSync(pin)));
+  } finally { heldSource.close(); }
 });
 
 test('large owner-key creation reopens every delivered quorum with the retained backup', async () => {
