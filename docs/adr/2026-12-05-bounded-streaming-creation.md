@@ -496,3 +496,22 @@ The distinct two-commit case retained two complete carriers in the specified
 custodian directories and no pins. SIGTERM removed its unfinished stores.
 The packaged orphan cleaner removed the empty private namespaces left after
 SIGKILL. Together with the transparent cases, 16 process interruptions ran.
+
+### Sealed owner measurement and mixed-generation recovery
+
+On the same local APFS platform, the Rust creator at `7964a24` delivered a
+2-of-3 sealed owner kit with a 1,000,000,000-byte entry. All three pairs and
+the full set passed before and after delivery. Creation took 491.50 seconds,
+with 32,833,536 bytes peak RSS and 4,188,041,216 bytes of simultaneously
+observed allocated disk space. The standalone Rust reader recovered
+coordinates 0 and 2 in 67.97 seconds, reached 23,822,336 bytes RSS and
+matched the independent source SHA3-512. An attempted packaged JS restore
+opened both carriers and stopped at the operator's disk reserve before
+publication. These observations establish a full-size native owner round
+trip and leave the full-size sealed cross-reader case open.
+
+For portable large recovery, select capsules from the pinned generation.
+Given an additional sealed carrier of another generation, the explicit
+large Rust reader refuses the invocation during public header preflight.
+The packaged JavaScript reader can exclude that position and continue when
+the remaining inputs independently authenticate the required quorum.
