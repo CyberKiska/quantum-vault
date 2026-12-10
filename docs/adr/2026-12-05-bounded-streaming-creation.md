@@ -385,7 +385,7 @@ On local arm64 macOS APFS, the independently generated 2-of-3 inventory containe
 
 Rust creator interruption tests on the smaller input covered QVPL generation, QVFR construction, after two published capsules and during the first pin. Both SIGKILL and SIGTERM were observed at all four boundaries. During crypto stages the unlinked descriptors left no visible capsules, pins or named stage. At the two-capsule boundary both published capsules survived. SIGKILL before the first pin link left three capsules and zero pins. The SIGTERM handler could complete the current pin before stopping. Each named SIGKILL remnant was removed by the normal cleanup command.
 
-### Single-entry owner-key creator
+### Single-entry JS owner-key creator
 
 The large owner-key creator accepts the initial 2-of-3 geometry and the same
 explicit padding floors as the ordinary command. The three carriers share the
@@ -428,7 +428,7 @@ the expected source digest before issuance and again from the delivered
 files. Both independently published pins were byte-identical. The five
 output directories held three carriers and two pins. The creator took
 1,331.82 s and reached 534,396,928 bytes maximum RSS. This run used the
-reader built at `f821dcf`, before the separate anonymous pin clone change.
+reader built at `f821dcf`, before the pin writer began cloning from an unlinked file descriptor.
 The earlier 2.50 GB scratch figure describes logical core writer stores.
 The host free space delta during the packaged run included concurrent
 smaller tests and cannot isolate the creator’s disk peak.
@@ -462,3 +462,8 @@ and any throwaway copies have completed encryption and plaintext readback.
 Transparent carriers borrow their fragment until delivery. After all
 carrier files are published, the creator closes every writer store before
 opening the delivered files for their independent checks.
+
+
+### Paired transparent 2-of-3 delivery at the entry limit
+
+The packaged JS creator took 1,331.82 s to write and verify a 1,000,000,000-byte synthetic entry. Its largest resident set was 534,396,928 bytes. The standalone Rust reader restored that exact delivery from capsules 0 and 2 in 60.65 s, with a peak RSS of 20,758,528 bytes. The native Rust creator took 328.05 s with 31,031,296 bytes RSS. Its peak observed allocation across its own simultaneous scratch and visible outputs was 4,046,471,168 bytes. Packaged JS recovered that separate Rust delivery in 124.961 s with 232,488,960 bytes RSS. Both recoveries matched the independent source SHA3-512. Measurements used local APFS on the recorded macOS ARM64 tuple. A volume-wide change measured during concurrent small jobs is unsuitable as an allocation limit for an individual creator.
