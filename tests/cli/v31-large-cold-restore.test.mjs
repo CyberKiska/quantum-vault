@@ -12,6 +12,7 @@ import { exportExploratoryV3RecoveryIntent } from '../../src/core/crypto/v3/m2/r
 import { writeExploratoryV3Qvct } from '../../src/core/crypto/v3/m2/qvct.js';
 import { buildV3M2MaximumSealedRecoveryCorpusFixture, buildV3M2RecoveryFixture } from '../helpers/v3-m2-recovery-fixture.mjs';
 import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
+import { V3_PERSONAL_INVENTORY_PROFILE_ID } from '../../src/core/crypto/v3/archive-objects/archive-state.js';
 
 test('packaged restore selects its spool from the whole kit and enforces the default representation limit', {
   skip: (process.platform !== 'darwin' || process.arch !== 'arm64' || process.version !== 'v26.14.0'
@@ -34,8 +35,10 @@ test('packaged restore selects its spool from the whole kit and enforces the def
   ]) {
     await t.test(name, async () => {
       const dir = fs.mkdtempSync(path.join(root, 'case-'));
+      const inventory = qvrpByteLength > 8_388_608;
       const fixture = await buildV3M2RecoveryFixture({ qvrpByteLength, shareCount: k + 1, shareThreshold: k,
-        fragmentRecoveryCount: k });
+        fragmentRecoveryCount: k, ...(inventory ? { archiveStateProfileId: V3_PERSONAL_INVENTORY_PROFILE_ID,
+          listInventory: true } : {}) });
       const intent = path.join(dir, 'pin');
       const output = path.join(dir, 'restored');
       const config = path.join(dir, 'config');
@@ -59,22 +62,34 @@ test('packaged restore selects its spool from the whole kit and enforces the def
           assert.ok(total > 2 * 1024 * 1024);
         }
         assert.equal(fixture.qvrpByteLength, qvrpByteLength);
-        fs.writeFileSync(intent, exportExploratoryV3RecoveryIntent({ expectedCohortRef: fixture.expectedCohortRef }));
-        fs.writeFileSync(config, canonical({ capsules, intent, keyBackup: [], keyRef: [], output,
-          acknowledgeUnqualifiedEnvironment: true }));
-        const result = await cli('restore', config);
+        fs.writeFileSync(intent, exportExploratoryV3RecoveryIntent({ expectedCohortRef: fixture.expectedCohortRef,
+          ...(inventory ? { expectedArchiveStateProfileId: V3_PERSONAL_INVENTORY_PROFILE_ID } : {}) }));
+        const request = { capsules, intent, keyBackup: [], keyRef: [], output, acknowledgeUnqualifiedEnvironment: true };
+        fs.writeFileSync(config, canonical(request));
+        let result = await cli('restore', config);
         assert.deepEqual(result.result.inputs, Array(k).fill('opened'));
         if (qvrpByteLength > 8_388_608) {
           assert.equal(result.code, 1, JSON.stringify(result));
           assert.equal(result.result.error, 'locked-or-incomplete');
           assert.equal(result.result.publication.visibility, 'not-committed');
           assert.equal(fs.existsSync(output), false);
-        } else {
-          assert.equal(result.code, 0, JSON.stringify(result));
-          const confirmed = result.result.environment === 'qualified' ? true : 'unqualified-environment';
-          assert.equal(result.result.publication.pathConfirmed, confirmed);
-          assert.equal(result.result.publication.cleanup, 'complete');
-          assert.ok(fs.readFileSync(output).equals(fixture.expectedEntry));
+          fs.writeFileSync(config, canonical({ ...request, resourceProfile: 'large' }));
+          result = await cli('restore', config);
+        }
+        assert.equal(result.code, 0, JSON.stringify(result));
+        const confirmed = result.result.environment === 'qualified' ? true : 'unqualified-environment';
+        assert.equal(result.result.publication.pathConfirmed, confirmed);
+        assert.equal(result.result.publication.cleanup, 'complete');
+        assert.ok(fs.readFileSync(output).equals(fixture.expectedEntry));
+        if (qvrpByteLength > 8_388_608) {
+          fs.unlinkSync(output);
+          for (const resourceProfile of ['LARGE', null, {}]) {
+            fs.writeFileSync(config, canonical({ ...request, resourceProfile }));
+            const refused = await cli('restore', config);
+            assert.equal(refused.code, 1);
+            assert.equal(refused.result.error, 'invalid-configuration');
+            assert.equal(fs.existsSync(output), false);
+          }
         }
         assert.ok(fs.readdirSync(dir).every(name => !name.startsWith('.qv-v3-')));
       } finally {
@@ -168,6 +183,43 @@ if (process.env.QV_M3_QUALIFY !== '1') {
   const listStages = () => fs.readdirSync(outputDirectory).filter(name => name.startsWith('.qv-v3-transaction-'));
   const clean = namespace => launch('clean-orphan', { directory: outputDirectory, namespace }).done;
 
+  test('large profile cold-restores audit capsules above the ordinary per-input ceiling', async t => {
+    const qvrpByteLength = 36 * 1024 * 1024;
+    const fixture = await buildV3M2RecoveryFixture({ qvrpByteLength, archiveStateProfileId: V3_PERSONAL_INVENTORY_PROFILE_ID,
+      listInventory: true });
+    const selected = [], pin = path.join(root, 'large-audit-pin');
+    try {
+      // The synthetic outer uses the published QVCT prefix and an exact u64 inner length.
+      // This fixture is independent of the product's bounded QVCT writer.
+      const corpus = path.join(sourceTree, 'docs/schema/corpus/v3/m2/deep-archive/positive-0.qvct');
+      const header = fs.readFileSync(corpus).subarray(0, 16);
+      for (const index of [0, 2]) {
+        const inner = fixture.capsules[index], file = path.join(root, `large-audit-${index}.qvct`);
+        header.writeBigUInt64BE(BigInt(inner.length), 8);
+        fs.writeFileSync(file, header, { mode: 0o600 });
+        fs.appendFileSync(file, inner);
+        assert.ok(fs.statSync(file).size > 17 * 1024 * 1024);
+        selected.push(file);
+      }
+      fs.writeFileSync(pin, exportExploratoryV3RecoveryIntent({ expectedCohortRef: fixture.expectedCohortRef,
+        expectedArchiveStateProfileId: V3_PERSONAL_INVENTORY_PROFILE_ID }));
+      const request = { capsules: selected, intent: pin, output, keyRef: [], keyBackup: [] };
+      const refused = await launch('restore', request).done;
+      assert.equal(refused.code, 1);
+      assert.equal(fs.existsSync(output), false);
+      const restored = await launch('restore', { ...request, resourceProfile: 'large' }, { measure: true }).done;
+      assert.equal(restored.code, 0, JSON.stringify(restored));
+      assert.equal(restored.result.publication.cleanup, 'complete');
+      assert.equal(digest(fs.readFileSync(output)), digest(fixture.expectedEntry));
+      t.diagnostic(`QVPL=${fixture.payloadFrameByteLength}, QVRP=${qvrpByteLength}, capsules=${selected.map(f => fs.statSync(f).size)}, peak RSS=${restored.peakRssBytes}`);
+      fs.unlinkSync(output);
+      assert.deepEqual(fs.readdirSync(outputDirectory), []);
+    } finally {
+      for (const capsule of fixture.capsules) capsule.fill(0);
+      fixture.expectedEntry.fill(0);
+    }
+  });
+
   test('all three maximum-file pairs cold-restore through the packaged reader with measured RSS', async t => {
     for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
       const result = await launch('restore', config([capsules[a], capsules[b]], { output }), { measure: true }).done;
@@ -188,6 +240,10 @@ if (process.env.QV_M3_QUALIFY !== '1') {
     assert.deepEqual(verified.result.inputs, ['opened', 'opened', 'opened']);
     t.diagnostic(`all-three verify peakRssBytes=${verified.peakRssBytes}`);
     assert.ok(verified.peakRssBytes > 0 && verified.peakRssBytes <= 256 * 1024 * 1024, `peak RSS ${verified.peakRssBytes} bytes`);
+    assert.deepEqual(fs.readdirSync(childHome), []);
+    const large = await launch('verify', config(capsules, { resourceProfile: 'large' })).done;
+    assert.equal(large.code, 0, JSON.stringify(large));
+    assert.deepEqual(large.result.inputs, ['opened', 'opened', 'opened']);
     assert.deepEqual(fs.readdirSync(childHome), []);
   });
 

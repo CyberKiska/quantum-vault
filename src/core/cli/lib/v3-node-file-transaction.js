@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setImmediate as yieldToSignal } from 'node:timers/promises';
 import { checkV3M2Cancellation as check } from '../../crypto/v3/m2/common.js';
+import { checkLargeRecoveryAdmission } from '../../crypto/v3/m2/recovery-resource-limits.js';
 import { defineExploratoryV3TransactionalSpoolOperations, defineExploratoryV3Stage12QvrpPublicationOperations,
   V3_TRANSACTIONAL_SPOOL_RECORD_BYTES } from '../../crypto/v3/m2/transactional-spool.js';
 import { V3_QUALIFIED_PLATFORM_TUPLES, exploratoryV3AdapterEnvironment } from './v3-platform-tuples.js';
@@ -45,12 +46,25 @@ function namedIdentity(adapter, directory, name, mode = 1) {
   try { return fs.fstatSync(fd); } finally { fs.closeSync(fd); }
 }
 
+export function preflightLargeRecoveryDisk({ adapter, directoryPath, admission, restore }) {
+  checkLargeRecoveryAdmission(admission);
+  const { fd, identity } = privateDirectory(adapter, directoryPath);
+  try {
+    const available = adapter.availableDiskBytes(fd);
+    const needed = BigInt(admission.spoolBytes + (restore ? admission.entry : 0));
+    if (typeof available !== 'bigint' || available < needed) throw new Error('insufficient space for recovery');
+    return identity;
+  } finally { fs.closeSync(fd); }
+}
+
 // Recovery scratch uses the core's authenticated record format and ephemeral keys.
 // Unlink the empty 0600 file before the first ciphertext write. The kernel
 // releases the inode on last close, including SIGKILL. Keep the empty 0700
 // namespace locked until cleanup so the operator can recognize an interrupted
 // operation. At any earlier interruption only an empty stage can be named.
-export function createExploratoryV3FileSpoolOperations({ adapter, cryptographicOperations, directoryPath, report = {} }) {
+export function createExploratoryV3FileSpoolOperations({ adapter, cryptographicOperations, directoryPath, admission,
+  expectedParentIdentity, report = {} }) {
+  if (admission !== undefined) checkLargeRecoveryAdmission(admission);
   exploratoryV3AdapterEnvironment(adapter);
   const stores = new Set();
   let allocated = 0;
@@ -93,9 +107,12 @@ export function createExploratoryV3FileSpoolOperations({ adapter, cryptographicO
   return defineExploratoryV3TransactionalSpoolOperations({ ...cryptographicOperations,
     createStore: ({ signal }) => {
       check(signal);
-      if (stores.size >= 8) throw new Error('too many recovery spools');
+      if (stores.size >= (admission?.maximumStores ?? 8)) throw new Error('too many recovery spools');
       const dir = directoryPath ?? adapter.userTemporaryDirectory();
-      const { fd: parentFd } = privateDirectory(adapter, dir);
+      const { fd: parentFd, identity } = privateDirectory(adapter, dir);
+      if (expectedParentIdentity && !same(expectedParentIdentity, identity)) {
+        fs.closeSync(parentFd); throw new Error('scratch volume or directory changed after preflight');
+      }
       const store = { parentFd, name: PREFIX + randomUUID(), size: 0, finished: false };
       try {
         adapter.mkdirAt(parentFd, store.name);
@@ -128,7 +145,8 @@ export function createExploratoryV3FileSpoolOperations({ adapter, cryptographicO
       check(signal);
       assertFile(store);
       if (store.finished || !(bytes instanceof Uint8Array) || bytes.length > V3_TRANSACTIONAL_SPOOL_RECORD_BYTES
-        || bytes.length > MAXIMUM - store.size || bytes.length > 64 * 1024 * 1024 - allocated) return false;
+        || bytes.length > (admission?.spoolFileBytes ?? MAXIMUM) - store.size
+        || bytes.length > (admission?.spoolBytes ?? 64 * 1024 * 1024) - allocated) return false;
       report.maximumWriteBytes = Math.max(report.maximumWriteBytes, bytes.length);
       let offset = 0;
       while (offset < bytes.length) {
@@ -178,9 +196,10 @@ export function createExploratoryV3FileSpoolOperations({ adapter, cryptographicO
 // A private namespace is trusted against content modification. Ancestor renames
 // and symlink replacement cannot redirect *at operations away from held handles.
 export function createExploratoryV3FileTransaction({ adapter, outputPath, expectedByteLength,
-  signal, expectedParentIdentity, testOnlyFault = () => {} }) {
+  signal, admission, expectedParentIdentity, testOnlyFault = () => {} }) {
   check(signal);
-  if (!Number.isSafeInteger(expectedByteLength) || expectedByteLength < 0 || expectedByteLength > MAXIMUM) {
+  if (admission !== undefined) checkLargeRecoveryAdmission(admission);
+  if (!Number.isSafeInteger(expectedByteLength) || expectedByteLength < 0 || expectedByteLength > (admission?.entry ?? MAXIMUM)) {
     throw new Error('file publication bound exceeded');
   }
   // Every check below is identical in both states; only the claims differ.
@@ -377,13 +396,13 @@ export function publishExploratoryV3File({ bytes: input, ...options }) {
   } finally { bytes.fill(0); }
 }
 
-export function createExploratoryV3SingleEntryPublication({ adapter, outputPath, testOnlyFault }) {
+export function createExploratoryV3SingleEntryPublication({ adapter, outputPath, admission, expectedParentIdentity, testOnlyFault }) {
   let transaction, initialFailure;
   const operations = defineExploratoryV3Stage12QvrpPublicationOperations({
     begin: ({ entryCount, aggregateEntryBytes, signal }) => {
       if (entryCount !== 1) throw new Error('only single-entry restoration is qualified');
       try {
-        transaction = createExploratoryV3FileTransaction({ adapter, outputPath,
+        transaction = createExploratoryV3FileTransaction({ adapter, outputPath, admission, expectedParentIdentity,
           expectedByteLength: Number(aggregateEntryBytes), signal, testOnlyFault });
       } catch (error) { initialFailure = error.publication; throw error; }
       return transaction;

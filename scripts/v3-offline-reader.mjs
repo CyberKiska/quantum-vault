@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertExploratoryV3NodeRuntime, createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-node-recovery-provider.js';
 import { loadExploratoryV3PosixAdapter, readExploratoryV3File, createExploratoryV3SingleEntryPublication,
-  V3_FILE_NAMESPACE, publishExploratoryV3File, inspectExploratoryV3FileOrphan, createExploratoryV3FileSpoolOperations } from '../src/core/cli/lib/v3-node-file-transaction.js';
+  V3_FILE_NAMESPACE, publishExploratoryV3File, inspectExploratoryV3FileOrphan, createExploratoryV3FileSpoolOperations,
+  preflightLargeRecoveryDisk } from '../src/core/cli/lib/v3-node-file-transaction.js';
 import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit,
   createExploratoryV3TransparentKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
 import { exploratoryV3AdapterEnvironment } from '../src/core/cli/lib/v3-platform-tuples.js';
@@ -155,6 +156,10 @@ async function run() {
       const fields = multiple ? FIELDS[command].map((name) => name === 'source' ? 'sources' : name) : FIELDS[command];
       const optional = new Set(bounds || command === 'clean-orphan' ? ['acknowledgeUnqualifiedEnvironment'] : creating && !multiple ? ['logicalName', 'mediaType'] : []);
       if (command === 'restore') optional.add('outputMode');
+      if (command === 'restore' || command === 'verify') {
+        optional.add('resourceProfile');
+        if (Object.hasOwn(value, 'resourceProfile') && value.resourceProfile !== 'large') throw new Error();
+      }
       // audit may compare the capsules with an independently retained pin.
       if (command === 'audit') optional.add('intent');
       if (command === 'audit' && Object.hasOwn(value, 'intent') && !(typeof value.intent === 'string'
@@ -223,13 +228,19 @@ async function run() {
       || (command === 'audit' && Object.hasOwn(config, 'intent'))) ? await stage('input-unusable', { input: 'intent' }, () =>
       importExploratoryV3RecoveryIntent(readExploratoryV3File({ adapter, filePath: config.intent, maximum: 4096 }), { signal })) : null;
     const pinnedProfile = recoveryPin?.expectedArchiveStateProfileId !== undefined;
+    if (config.resourceProfile === 'large' && (config.outputMode === 'directory'
+      || recoveryPin?.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID)) {
+      throw Object.assign(new Error(), { reader: { error: 'invalid-configuration' } });
+    }
     if (command === 'restore' && recoveryPin.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID
       && config.outputMode !== 'directory') throw new Error('multi-entry recovery requires directory output');
     if (pinnedProfile && (command === 'rotate' || (V3_PINNED_TRANSPARENT_PROFILES.includes(recoveryPin.expectedArchiveStateProfileId) && !transparent))) {
       throw new Error('unsupported command or custody for pinned profile');
     }
-    const provider = ['inspect', 'check-reshare', 'clean-orphan'].includes(command) ? null : await stage('unsupported-environment', { component: 'runtime' },
+    const makeProvider = () => stage('unsupported-environment', { component: 'runtime' },
       () => createExploratoryV3NodeRecoveryProvider({ profile: transparent ? 'transparent' : 'sealed', signal }));
+    let provider = ['inspect', 'check-reshare', 'clean-orphan'].includes(command) || config.resourceProfile === 'large'
+      ? null : await makeProvider();
     const readInput = (filePath, name, maximum, parse = (bytes) => bytes) => stage('input-unusable', { input: name },
       () => parse(readExploratoryV3File({ adapter, filePath, maximum })));
     const input = (name, maximum, parse) => readInput(config[name], name, maximum, parse);
@@ -380,14 +391,17 @@ async function run() {
       const keyPaths = command === 'create' ? [config.keyBackup] : asList(config.keyBackup);
       const refPaths = command === 'create' ? [config.keyRef] : asList(config.keyRef);
       const backups = [], keyRefs = [];
-      for (const filePath of keyPaths) {
-        const backup = await readInput(filePath, 'keyBackup', V3_EXTERNAL_BACKUP_BYTES, (bytes) => { validateExploratoryV3ExternalBackup(bytes); return bytes; });
-        backups.push(backup); keyContainers.push(backup);
+      async function loadKeyInputs() {
+        for (const filePath of keyPaths) {
+          const backup = await readInput(filePath, 'keyBackup', V3_EXTERNAL_BACKUP_BYTES, (bytes) => { validateExploratoryV3ExternalBackup(bytes); return bytes; });
+          backups.push(backup); keyContainers.push(backup);
+        }
+        for (const filePath of refPaths) keyRefs.push(await readInput(filePath, 'keyRef', 4096, reference));
+        await stage('input-unusable', { input: 'keyRef' }, () => {
+          if (new Set(keyRefs.map((ref) => ref.digestValue)).size !== keyRefs.length) throw new Error();
+        });
       }
-      for (const filePath of refPaths) keyRefs.push(await readInput(filePath, 'keyRef', 4096, reference));
-      await stage('input-unusable', { input: 'keyRef' }, () => {
-        if (new Set(keyRefs.map((ref) => ref.digestValue)).size !== keyRefs.length) throw new Error();
-      });
+      if (config.resourceProfile !== 'large') await loadKeyInputs();
       if (command === 'create') {
         const source = await captureSource();
         try {
@@ -403,7 +417,20 @@ async function run() {
         result = { ...result, environment };
         ok = result.kitComplete === true;
       } else {
-        await withV3KitRecoveryFiles({ adapter, paths: config.capsules, digestProvider: provider.digestProvider, signal },
+        let scratchDirectory, expectedParentIdentity;
+        await withV3KitRecoveryFiles({ adapter, paths: config.capsules, digestProvider: provider?.digestProvider,
+          resourceProfile: config.resourceProfile, signal, preflightLarge: async (admission, readable) => {
+            await stage('input-unusable', { input: 'capsules' }, () => {
+              if (readable.filter(Boolean).length < (command === 'restore' ? 2 : 1)
+                || (pinnedProfile && readable.includes(false))) throw new Error();
+            });
+            scratchDirectory = command === 'restore' ? path.dirname(config.output) : adapter.userTemporaryDirectory();
+            expectedParentIdentity = await stage('resource-limit', {}, () => preflightLargeRecoveryDisk({
+              adapter, directoryPath: scratchDirectory, admission, restore: command === 'restore' }));
+            await loadKeyInputs();
+            provider = await makeProvider();
+            return provider.digestProvider;
+          } },
           async (selection, readable) => {
           const report = {};
           capsuleStatus = () => {
@@ -419,13 +446,15 @@ async function run() {
             if (new Set(carriers.filter(Boolean)).size > 1) throw new Error();
           });
           publication = command === 'restore'
-            ? (config.outputMode === 'directory' ? createV3DirectoryPublication : createExploratoryV3SingleEntryPublication)({ adapter, outputPath: config.output })
+            ? (config.outputMode === 'directory' ? createV3DirectoryPublication : createExploratoryV3SingleEntryPublication)({
+              adapter, outputPath: config.output, admission: selection.admission, expectedParentIdentity })
             : createExploratoryV3DiscardPublication(recoveryPin.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID ? planV3PrivateDirectory : undefined);
           // No keys is the transparent case: nothing to read on fd 3, and sealed capsules then simply report locked.
           passphrases = backups.length === 0 ? [] : await stage('secret-input-invalid', {}, () => readSecrets(backups.length));
           const transactionalSpoolOperations = v3KitNeedsFileSpool(selection) ? createExploratoryV3FileSpoolOperations({
             adapter, cryptographicOperations: provider.spoolCryptography,
-            directoryPath: command === 'restore' ? path.dirname(config.output) : undefined,
+            admission: selection.admission, expectedParentIdentity,
+            directoryPath: scratchDirectory ?? (command === 'restore' ? path.dirname(config.output) : undefined),
           }) : undefined;
           const attempt = (candidates) => recoverExploratoryV3Kit({ provider, candidates, ...selection, recoveryIntent: intent,
             transactionalSpoolOperations,

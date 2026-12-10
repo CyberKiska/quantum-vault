@@ -1,3 +1,4 @@
+import { sourceRecoveryLimits } from './recovery-resource-limits.js';
 import { timingSafeEqual, toHex } from '../../bytes.js';
 import { assertV3ExploratoryDigestProvider } from '../providers/digest-operation.js';
 import {
@@ -16,7 +17,6 @@ const READERS = new WeakMap();
 const STABLE_SNAPSHOT_SOURCES = new WeakSet();
 const VERIFIED_SOURCES = new WeakMap();
 const SNAPSHOT_BLOCK_BYTES = 64 * 1024;
-const SNAPSHOT_MAXIMUM_BYTES = 17n * 1024n * 1024n;
 
 function unsignedLength(value) {
   if (typeof value !== 'bigint' && !Number.isSafeInteger(value)) {
@@ -78,7 +78,7 @@ export function isExploratoryV3StableSnapshotByteSource(value, digestProvider) {
 // the same bounded buffer that was just hashed; a separate check-then-read
 // would reintroduce a race. Retain only 64 bytes of digest per 64 KiB block.
 export function createExploratoryV3VerifiedSnapshotByteSource(args) {
-  return verifySnapshot(args, SNAPSHOT_MAXIMUM_BYTES, true);
+  return verifySnapshot(args, BigInt(sourceRecoveryLimits(args.resourceProfile).carrier), true);
 }
 
 // A creator-owned QVFR can exceed the capsule admission cap. Its checked
@@ -99,16 +99,23 @@ async function verifySnapshot({ source, digestProvider, signal }, maximumBytes, 
   const { oneShot, createStream } = digestProvider;
   const stream = createStream.call(digestProvider, { signal });
   const size = Number(source.byteLength);
-  const blockHashes = new Uint8Array(Math.ceil(size / SNAPSHOT_BLOCK_BYTES) * 64);
+  const blocks = Math.ceil(size / SNAPSHOT_BLOCK_BYTES);
+  const hashesPerPage = V3_BYTE_SOURCE_READ_MAXIMUM_BYTES / 64;
+  const pages = Array.from({ length: Math.ceil(blocks / hashesPerPage) },
+    (_, i) => new Uint8Array(Math.min(hashesPerPage, blocks - i * hashesPerPage) * 64));
+  const blockHash = index => {
+    const start = (index % hashesPerPage) * 64;
+    return pages[Math.floor(index / hashesPerPage)].subarray(start, start + 64);
+  };
   const blockLength = (start) => Math.min(size - start, SNAPSHOT_BLOCK_BYTES);
   for (let start = 0; start < size; start += SNAPSHOT_BLOCK_BYTES) {
     const block = await readExploratoryV3ByteSource({ length: blockLength(start), offset: BigInt(start), signal, source });
     try {
       stream.update(block);
       const hash = oneShot.call(digestProvider, block, { signal });
-      blockHashes.set(requireUnsharedBytes(hash, 64), start / SNAPSHOT_BLOCK_BYTES * 64);
+      blockHash(start / SNAPSHOT_BLOCK_BYTES).set(requireUnsharedBytes(hash, 64));
     } finally { block.fill(0); }
-    if (!admitCapsule && (start + blockLength(start)) % (4 * 1024 * 1024) === 0) {
+    if ((!admitCapsule || size > 17 * 1024 * 1024) && (start + blockLength(start)) % (4 * 1024 * 1024) === 0) {
       await new Promise(resolve => setTimeout(resolve, 0));
       checkV3M2Cancellation(signal);
     }
@@ -130,7 +137,7 @@ async function verifySnapshot({ source, digestProvider, signal }, maximumBytes, 
           });
           try {
             const observed = oneShot.call(digestProvider, block, { signal: readSignal });
-            if (!timingSafeEqual(requireUnsharedBytes(observed, 64), blockHashes.subarray(index * 64, (index + 1) * 64))) {
+            if (!timingSafeEqual(requireUnsharedBytes(observed, 64), blockHash(index))) {
               failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
             }
             const within = position - start;

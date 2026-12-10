@@ -245,3 +245,40 @@ an RS matrix or opening a reconstruction spool. The spool must receive the same
 ceiling. Check the encrypted representation's authenticated length as soon as the
 reconstructed payload header is available, before share reconstruction. A sealed
 carrier hides the fragment header until the carrier has been authenticated.
+
+### Explicit large recovery resource envelope
+
+The single-entry restore and verify commands may select `"resourceProfile": "large"`
+in their local configuration. This option changes resource admission
+only. It carries no wire value, grants no new disclosure permission and does
+not enable creation. Use descriptor-backed snapshots and encrypted file spools
+for every selected input. Refuse an unknown profile or a multi-entry directory
+request in this lane.
+
+Before reading a passphrase or invoking a secret operation, admit one through
+sixteen held carrier lengths (at least two for restore), each at most
+1,073,768,068 bytes. Bound their sum by sixteen times that cap. The sum of the
+supplied lengths bounds the reconstructed QVPL since each selected fragment
+includes its zero-padded share of the frame. Limit both QVPL and QVRP to the
+smaller of that sum and 1,100,000,000 bytes. An independent 1,000,000,000-byte
+ceiling applies to the output entry.
+
+Reserve a work budget from this public length bound and the submitted count.
+Include the final partial stripe, the matrix cost and every extra fragment.
+Enforce the exact authenticated charge again before performing RS work. The
+9 MiB live-secret ceiling still applies; a full-record basis of seven or more
+currently exceeds it. The profile can refuse a geometry on resource grounds.
+
+Preflight the local scratch volume before reading secrets. Account for encrypted
+fragment, QVPL and QVRP stores, 24-byte record overheads, and the temporary
+final entry for restore. Read free space via Darwin `fstatfs` on the held
+directory descriptor. The virtual `/dev/fd` pathname reports devfs capacity.
+Keep the per-file and aggregate write limits and fail closed if another process
+uses the space after admission.
+
+A packaged, network-denied Darwin 27.2 arm64/APFS drill on 2026-12-10 recovered
+a 37,748,736-byte encoded QVRP from audit QVCT files of 18,890,096 and
+18,889,968 bytes. The ordinary reader refused the inputs, and the explicit
+large reader recovered the expected SHA3-512 with a peak child RSS of
+189,497,344 bytes. This sample covers a 2-of-3 transparent inventory with a
+single entry. The 1,000,000,000-byte ceiling requires its own cold drills.

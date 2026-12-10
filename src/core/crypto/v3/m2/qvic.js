@@ -1,3 +1,4 @@
+import { sourceRecoveryLimits } from './recovery-resource-limits.js';
 import { V3_DISCLOSURE_PROFILE_IDS } from '../disclosure/profiles.js';
 import { V3_INVENTORY_DESCRIPTOR_PROFILE_ID, V3_PERSONAL_INVENTORY_PROFILE_ID, V3_PERSONAL_MAXIMUM_CAPSULES, V3_PINNED_TRANSPARENT_PROFILES,
   V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID } from '../archive-objects/archive-state.js';
@@ -1105,6 +1106,7 @@ export async function verifyExploratoryV3Qvic({
 
 export async function verifyExploratoryV3QvicSource({
   source,
+  resourceProfile,
   carrierKind = 'qvct',
   digestProvider,
   participantBinding = null,
@@ -1120,7 +1122,7 @@ export async function verifyExploratoryV3QvicSource({
   if (!isExploratoryV3SeekableImmutableByteSource(source)) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
-  if (source.byteLength > BigInt(V3_QVIC_LOCAL_MAXIMUM_BYTES)) {
+  if (source.byteLength > BigInt(sourceRecoveryLimits(resourceProfile).carrier)) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
   const capsule = await readExploratoryV3QvicSource({ source, digestProvider, signal });

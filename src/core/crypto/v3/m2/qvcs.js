@@ -1,3 +1,4 @@
+import { sourceRecoveryLimits } from './recovery-resource-limits.js';
 import { V3_ARCHIVE_STATE_PROFILE_ID } from '../archive-objects/archive-state.js';
 import { fromHex, timingSafeEqual, toHex } from '../../bytes.js';
 import {
@@ -1730,6 +1731,7 @@ export function disposeExploratoryV3SourceBackedQvcsShare({ verifiedCapsule }) {
 
 export async function openExploratoryV3QvcsSource({
   _recoveryBatch,
+  resourceProfile,
   authorizeSecretWork,
   candidates,
   digestProvider,
@@ -1751,7 +1753,7 @@ export async function openExploratoryV3QvcsSource({
   if (!isExploratoryV3SeekableImmutableByteSource(source)) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
-  if (source.byteLength > BigInt(V3_QVCS_LOCAL_MAXIMUM_BYTES)) {
+  if (source.byteLength > BigInt(sourceRecoveryLimits(resourceProfile).carrier)) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
   const structure = await readExploratoryV3QvcsStructureSource({ source, signal });
@@ -2236,6 +2238,7 @@ export async function withExploratoryV3QvcsRecoveryBatch({
 
 export async function withExploratoryV3QvcsSourceRecoveryBatch({
   authorizeSecretWork,
+  resourceProfile,
   candidates,
   consume,
   digestProvider,
@@ -2255,19 +2258,21 @@ export async function withExploratoryV3QvcsSourceRecoveryBatch({
   );
   if (typeof consume !== 'function') failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   const structures = [];
+  const limits = sourceRecoveryLimits(resourceProfile);
+  if (resourceProfile === 'large' && sourceSnapshot.length > 16) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   let aggregateBytes = 0n;
   for (const source of sourceSnapshot) {
     if (!isExploratoryV3SeekableImmutableByteSource(source)) {
       failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
     }
-    if (source.byteLength > BigInt(V3_QVCS_LOCAL_MAXIMUM_BYTES)) {
+    if (source.byteLength > BigInt(limits.carrier)) {
       failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
     }
     if (!isExploratoryV3StableSnapshotByteSource(source, digestProvider)) {
       failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
     }
     aggregateBytes += source.byteLength;
-    if (aggregateBytes > BigInt(V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES)) {
+    if (aggregateBytes > BigInt(limits.batch)) {
       failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
     }
   }
@@ -2332,7 +2337,7 @@ export async function withExploratoryV3QvcsSourceRecoveryBatch({
       let opening;
       try {
         opening = await openExploratoryV3QvcsSource({
-          _recoveryBatch: batch, digestProvider, maximumAuthenticatedQvfrBytes,
+          _recoveryBatch: batch, digestProvider, maximumAuthenticatedQvfrBytes, resourceProfile,
           operations, signal, source, spoolOperations: stableSpoolOperations, testOnlyWorkCounter,
         });
       } catch (error) {

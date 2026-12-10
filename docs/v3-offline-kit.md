@@ -100,19 +100,27 @@ Default creation accepts a single entry of up to 2,000,000 bytes in each custody
 mode. At 2,000,001 bytes it reports `input-unusable` for `source` before
 publishing any kit files.
 
-For a single-entry restore or verify, the packaged JS reader admits up to sixteen
+By default, for a single-entry restore or verify the packaged JS reader admits up to sixteen
 capsule paths, at most 17 MiB per input and 64 MiB in total. The encoded
 representation limit is 8 MiB, including the manifest and framing. The
 genuine maximum-size test has an 8,388,062-byte entry and 16,779,268-byte
 sealed capsules. A pair suffices with the matching backup, secret and pin.
 
-If any admitted file exceeds 1,050,268 bytes, the reader holds the input
+Single-entry `restore` and `verify` accept the optional configuration member
+`"resourceProfile": "large"`. It selects descriptor-backed inputs and encrypted
+disk scratch. This exploratory profile admits up to 1,073,768,068 bytes per
+carrier, 1,100,000,000 bytes per encoded QVPL or QVRP and 1,000,000,000 bytes
+per output entry. Free space and the stage 11 memory and work budgets also
+limit each attempt. The packaged creator retains its 2,000,000-byte limit.
+Large-file capacity across every geometry and custody mode is under evaluation.
+
+In the default profile, if any admitted file exceeds 1,050,268 bytes, the reader holds the input
 descriptors and checks the SHA3-512 of each block it rereads. During
 reconstruction it stores authenticated ciphertext in private temporary files.
 It unlinks each one before writing ciphertext; the spool key lives in the
 process. Restore places scratch beside the destination. Verify uses the
 macOS per-user temporary directory. Both require space for encrypted scratch,
-bounded to 64 MiB per operation, plus space for the final entry on restore.
+bounded to 64 MiB per operation in the default profile, plus space for the final entry on restore.
 The existing small-kit path keeps its rollback storage in memory.
 For the file-backed path, an ambiguous error from the pinned provider while
 decrypting a record stops the current selection. Select an intact pair and

@@ -8,6 +8,8 @@ import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
 import { sharedKitCases } from '../helpers/rust-companion.mjs';
 
 import { withV3KitRecoveryFiles } from '../../src/core/cli/lib/v3-node-kit-inputs.js';
+import { admitLargeRecovery, checkLargeRecoveryAdmission, sourceRecoveryLimits } from '../../src/core/crypto/v3/m2/recovery-resource-limits.js';
+import { preflightLargeRecoveryDisk } from '../../src/core/cli/lib/v3-node-file-transaction.js';
 import { V3_KIT_MEMORY_SPOOL_MAXIMUM_BYTES, v3KitNeedsFileSpool, withV3KitCapsuleSnapshots } from '../../src/core/cli/lib/v3-node-kit-recovery.js';
 
 test('capsule snapshots are wiped on early refusal and on successful recovery', async () => {
@@ -73,6 +75,58 @@ test('file admission rejects an oversized batch before reading capsules or invok
     () => assert.fail('oversized batch admitted')), /batch exceeds/);
   assert.equal(opened.length, 4);
   for (const fd of opened) assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' });
+});
+
+test('large recovery admits carrier and disk bounds before hashing or opening keys', async t => {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'qv-large-admission-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'sparse');
+  fs.writeFileSync(file, '');
+  const cap = 1_073_768_068;
+  let available = 0n, diskProbes = 0;
+  const adapter = {
+    openDirectory: () => fs.openSync(dir, 'r'),
+    openAt: () => fs.openSync(file, 'r'),
+    assertPrivate() {},
+    availableDiskBytes(fd) { assert.ok(fs.fstatSync(fd).isDirectory()); diskProbes++; return available; },
+  };
+  const limit = error => error.code === 'resource-limit';
+  const attempt = () => withV3KitRecoveryFiles({ adapter, paths: [file], resourceProfile: 'large',
+    preflightLarge: admission => {
+      preflightLargeRecoveryDisk({ adapter, directoryPath: dir, admission, restore: true });
+      assert.fail('admission should refuse before hashing');
+    } }, assert.fail);
+  fs.truncateSync(file, cap + 1);
+  await assert.rejects(attempt(), limit);
+  assert.equal(diskProbes, 0);
+  fs.truncateSync(file, cap);
+  const admission = admitLargeRecovery([cap]);
+  available = BigInt(admission.spoolBytes + admission.entry) - 1n;
+  await assert.rejects(attempt(), /insufficient space/);
+  assert.equal(diskProbes, 1);
+  available++;
+  const identity = preflightLargeRecoveryDisk({ adapter, directoryPath: dir, admission, restore: true });
+  assert.equal(identity.ino, fs.statSync(dir).ino);
+  assert.throws(() => preflightLargeRecoveryDisk({ adapter, directoryPath: dir, admission: { ...admission }, restore: true }), limit);
+  assert.equal(diskProbes, 2);
+  assert.doesNotThrow(() => checkLargeRecoveryAdmission(admission, [{ source: { byteLength: BigInt(cap) } }]));
+  assert.throws(() => checkLargeRecoveryAdmission(admission, [{ source: { byteLength: BigInt(cap - 1) } }]), limit);
+  assert.throws(() => checkLargeRecoveryAdmission(admission, []), limit);
+  for (const invalid of [undefined, null, [], [0], [-1], [1.1], [NaN], ['1'], [cap + 1], Array(17).fill(1)]) {
+    assert.throws(() => admitLargeRecovery(invalid), limit);
+  }
+  for (const profile of [null, 'default', 'LARGE', {}, ['large']]) assert.throws(() => sourceRecoveryLimits(profile));
+  for (let count = 1; count <= 16; count++) {
+    for (const length of [1, 4096, 1_048_576, cap]) {
+      const limits = admitLargeRecovery(Array(count).fill(length));
+      assert.equal(limits.qvpl, Math.min(count * length, 1_100_000_000));
+      assert.equal(limits.entry, Math.min(count * length, 1_000_000_000));
+      for (let k = 2; k <= Math.min(count, 15); k++) {
+        const blocks = Math.ceil(limits.qvpl / (4096 * k));
+        assert.ok(limits.maximumRsWorkUnits >= BigInt(blocks * 4096 * k * count + 2 * k ** 3));
+      }
+    }
+  }
 });
 
 test('packaged Deep Archive recovery binds the pin, every carrier and the entire slot set',

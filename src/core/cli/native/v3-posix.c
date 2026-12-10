@@ -111,6 +111,21 @@ static napi_value open_directory(napi_env e, napi_callback_info info) {
   }
   return number(e, fd);
 }
+static napi_value available_disk_bytes(napi_env e, napi_callback_info info) {
+  size_t n = 1; napi_value a[1], result;
+  napi_get_cb_info(e, info, &n, a, NULL, NULL);
+  if (n != 1) { errno = EINVAL; return fail(e); }
+  int fd = integer(e, a[0]); if (fd < 0) return NULL;
+  struct statfs volume;
+  if (fstatfs(fd, &volume)) return fail(e);
+  if (!volume.f_bsize || volume.f_bavail > UINT64_MAX / volume.f_bsize) {
+    errno = EOVERFLOW; return fail(e);
+  }
+  if (napi_create_bigint_uint64(e, volume.f_bavail * (uint64_t)volume.f_bsize, &result) != napi_ok) {
+    errno = EINVAL; return fail(e);
+  }
+  return result;
+}
 static napi_value open_at(napi_env e, napi_callback_info info) {
   size_t n = 3; napi_value a[3]; char name[MAX_PATH];
   napi_get_cb_info(e, info, &n, a, NULL, NULL);
@@ -260,7 +275,7 @@ static napi_value init(napi_env e, napi_value exports) {
   }
   struct { const char *name; napi_callback fn; } f[] = {
     {"userTemporaryDirectory", user_temporary_directory}, {"openDirectory", open_directory}, {"openAt", open_at}, {"mkdirAt", mkdir_at},
-    {"renameExclusiveAt", rename_exclusive_at}, {"listAt", list_at}, {"linkAt", link_at}, {"unlinkAt", unlink_at}, {"lock", lock}, {"assertPrivate", assert_private},
+    {"availableDiskBytes", available_disk_bytes}, {"renameExclusiveAt", rename_exclusive_at}, {"listAt", list_at}, {"linkAt", link_at}, {"unlinkAt", unlink_at}, {"lock", lock}, {"assertPrivate", assert_private},
     {"fullSync", full_sync}, {"assertSecretPipe", assert_secret_pipe}, {"exchangeTerminalEcho", exchange_terminal_echo}
   };
   for (size_t i = 0; i < sizeof(f)/sizeof(f[0]); i++) {
