@@ -25,3 +25,12 @@ positions and the optional pin comparison. The command takes no passphrase,
 private key, recovery or publication argument. It uses no reconstruction,
 temporary spool or output stage. Its storage use is independent of entry
 size apart from bounded in-memory verification metadata.
+
+A held regular file of one to three bytes cannot contain a supported magic.
+JS can report it as invalid from its length. Rust can report unreadable if
+a read of that short file fails after open. Both outcomes reject the input.
+After a QVCT magic, JS may read and hash the full admitted file before
+rejecting an invalid inner header. Rust checks the complete header earlier.
+The work remains bounded by the explicit per-input and batch limits. Callers
+can cancel the JS operation while it is reading; cancellation yields one
+error, with no partial input list, cohort result or pin comparison.
