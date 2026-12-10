@@ -152,6 +152,7 @@ export async function recoverExploratoryV3Kit({ provider, candidates, sourceCaps
     return await open(inputs, async (verified) => {
       const stage10 = aggregateExploratoryV3RecoveryCapsules({ capsules: verified, recoveryIntent, signal });
       return reconstructExploratoryV3ArchiveToTransactionalPublication({ ...provider, stage10,
+        maximumQvplBytes: 17 * 1024 * 1024,
         maximumRepresentationBytes: V3_QVRP_LOCAL_MAXIMUM_BYTES,
         authorizeSecretWork: async () => true, authorizePlaintextRelease: async ({ entryCount }) => {
           const multiple = recoveryIntent.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID;

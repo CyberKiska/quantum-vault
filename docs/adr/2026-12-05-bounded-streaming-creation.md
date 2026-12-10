@@ -235,3 +235,13 @@ and 64 Mi-unit RS budgets. A successor profile must admit all coexisting
 inputs and disk spools, authenticate rereads, enforce total work before
 secret handling and publish the full output transactionally. Measure every
 custody mode through both packaged readers before enabling creation.
+
+### Stage 11 admission in the packaged reader
+
+The ordinary reader admits at most 17 MiB of reconstructed QVPL and 8 MiB of
+encoded QVRP. Once stage 10 supplies authenticated fragment headers, check
+their declared QVPL lengths before requesting stage 11 secret work, constructing
+an RS matrix or opening a reconstruction spool. The spool must receive the same
+ceiling. Check the encrypted representation's authenticated length as soon as the
+reconstructed payload header is available, before share reconstruction. A sealed
+carrier hides the fragment header until the carrier has been authenticated.

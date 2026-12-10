@@ -177,7 +177,9 @@ function spoolHarness({
 
 async function recoverBoundaryFixture(boundaryFixture, {
   authorizePlaintextRelease = async () => true,
+  authorizeSecretWork = async () => true,
   controller,
+  maximumQvplBytes,
   maximumRepresentationBytes,
   publication: suppliedPublication,
   spool: suppliedSpool,
@@ -202,9 +204,10 @@ async function recoverBoundaryFixture(boundaryFixture, {
   });
   spool.armAfterPreflight();
   const result = await reconstructExploratoryV3ArchiveToTransactionalPublication({
+    maximumQvplBytes,
     maximumRepresentationBytes,
     authorizePlaintextRelease,
-    authorizeSecretWork: async () => true,
+    authorizeSecretWork,
     digestProvider: boundaryFixture.digestProvider,
     payloadOperations: boundaryFixture.payloadOperations,
     signal: controller?.signal,
@@ -337,6 +340,27 @@ test('a product representation ceiling rejects cap plus one before any plaintext
   }), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
   assert.deepEqual(eventLog, []);
   const { result } = await recoverBoundaryFixture(small, { maximumRepresentationBytes: small.qvrpByteLength });
+  assert.equal(result.committed, true);
+});
+
+test('stage 11 admits the authenticated QVPL length before authorizing reconstruction', async () => {
+  const small = await buildV3M2RecoveryFixture();
+  let authorizations = 0;
+  const authorizeSecretWork = () => { authorizations++; return true; };
+  const spool = spoolHarness();
+  const work = { rs: {}, shamir: {}, payload: {} };
+  for (const maximumQvplBytes of [0, 1.5, '4096', Number.MAX_SAFE_INTEGER]) {
+    await assert.rejects(recoverBoundaryFixture(small, { authorizeSecretWork, maximumQvplBytes }),
+      m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+  }
+  await assert.rejects(recoverBoundaryFixture(small, { authorizeSecretWork, spool, work,
+    maximumQvplBytes: small.payloadFrameByteLength - 1 }), m2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT));
+  assert.equal(authorizations, 0);
+  assert.deepEqual(spool.events, []);
+  assert.deepEqual(work, { rs: {}, shamir: {}, payload: {} });
+  const { result } = await recoverBoundaryFixture(small, { authorizeSecretWork,
+    maximumQvplBytes: small.payloadFrameByteLength });
+  assert.equal(authorizations, 1);
   assert.equal(result.committed, true);
 });
 
