@@ -253,7 +253,7 @@ async function run() {
     }
     const makeProvider = () => stage('unsupported-environment', { component: 'runtime' },
       () => createExploratoryV3NodeRecoveryProvider({ profile: transparent ? 'transparent' : 'sealed', signal }));
-    let provider = ['inspect', 'check-reshare', 'clean-orphan'].includes(command) || config.resourceProfile === 'large'
+    let provider = recovery || ['inspect', 'check-reshare', 'clean-orphan'].includes(command) || config.resourceProfile === 'large'
       ? null : await makeProvider();
     const readInput = (filePath, name, maximum, parse = (bytes) => bytes) => stage('input-unusable', { input: name },
       () => parse(readExploratoryV3File({ adapter, filePath, maximum })));
@@ -434,7 +434,7 @@ async function run() {
           if (new Set(keyRefs.map((ref) => ref.digestValue)).size !== keyRefs.length) throw new Error();
         });
       }
-      if (config.resourceProfile !== 'large') await loadKeyInputs();
+      if (!recovery && config.resourceProfile !== 'large') await loadKeyInputs();
       if (command === 'create') {
         const source = await captureCreationSource();
         try {
@@ -463,15 +463,16 @@ async function run() {
       } else {
         let scratchDirectory, expectedParentIdentity;
         await withV3KitRecoveryFiles({ adapter, paths: config.capsules, digestProvider: provider?.digestProvider,
-          resourceProfile: config.resourceProfile, signal, preflightLarge: async (admission, readable) => {
+          resourceProfile: config.resourceProfile, signal, prepareRecovery: async (admission, readable) => {
             await stage('input-unusable', { input: 'capsules' }, () => {
               if (readable.filter(Boolean).length < (command === 'restore' ? 2 : 1)
                 || (pinnedProfile && readable.includes(false))) throw new Error();
             });
-            scratchDirectory = command === 'restore' ? path.dirname(config.output) : adapter.userTemporaryDirectory();
-            expectedParentIdentity = await stage('resource-limit', {}, () => preflightLargeRecoveryDisk({
-              adapter, directoryPath: scratchDirectory, admission, restore: command === 'restore' }));
-            await loadKeyInputs();
+            if (admission) {
+              scratchDirectory = command === 'restore' ? path.dirname(config.output) : adapter.userTemporaryDirectory();
+              expectedParentIdentity = await stage('resource-limit', {}, () => preflightLargeRecoveryDisk({
+                adapter, directoryPath: scratchDirectory, admission, restore: command === 'restore' }));
+            }
             provider = await makeProvider();
             return provider.digestProvider;
           } },
@@ -489,6 +490,7 @@ async function run() {
               ?? selection.capsules.map((bytes) => classifyExploratoryV3Artifact({ bytes, signal }).carrier);
             if (new Set(carriers.filter(Boolean)).size > 1) throw new Error();
           });
+          await loadKeyInputs();
           publication = command === 'restore'
             ? (config.outputMode === 'directory' ? createV3DirectoryPublication : createExploratoryV3SingleEntryPublication)({
               adapter, outputPath: config.output, admission: selection.admission, expectedParentIdentity })

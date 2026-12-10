@@ -5,7 +5,7 @@ import { checkV3M2Cancellation as check, failV3M2, V3_M2_ERROR_CODES } from '../
 import { admitLargeRecovery, sourceRecoveryLimits } from '../../crypto/v3/m2/recovery-resource-limits.js';
 import { createExploratoryV3VerifiedSnapshotByteSource, defineExploratoryV3ImmutableByteSource,
   V3_BYTE_SOURCE_READ_MAXIMUM_BYTES } from '../../crypto/v3/m2/byte-source.js';
-import { classifyExploratoryV3ArtifactSource } from '../../crypto/v3/artifact-classification.js';
+import { classifyExploratoryV3Artifact, classifyExploratoryV3ArtifactSource } from '../../crypto/v3/artifact-classification.js';
 import { V3_KIT_CAPSULE_MAXIMUM_BYTES, V3_KIT_RECOVERY_MAXIMUM_INPUTS, withV3KitCapsuleSnapshots } from './v3-node-kit-recovery.js';
 
 const read = promisify(fs.read);
@@ -49,9 +49,18 @@ function openCapsule(adapter, filePath, maximum) {
   } finally { fs.closeSync(dir); }
 }
 
+// Only a refusal from the clear outer grammar reaches the public CLI.
+async function recoveryFacts(classify, options) {
+  try { return await classify({ ...options, requireSupportedSealedSuite: true }); }
+  catch (error) {
+    if (error.code !== V3_M2_ERROR_CODES.UNSUPPORTED_SUITE) throw error;
+    throw Object.assign(new Error('unsupported sealed suite'), { reader: { error: error.code, detail: error.detail } });
+  }
+}
+
 // Each input is reported to consume as true (read) or as the status of an unused input: 'resource-limit' for a file
 // over the capsule bound, which is never read, and 'unreadable' for one that cannot be opened or read.
-export async function withV3KitRecoveryFiles({ adapter, paths, digestProvider, resourceProfile, preflightLarge, signal }, consume) {
+export async function withV3KitRecoveryFiles({ adapter, paths, digestProvider, resourceProfile, preflightLarge, prepareRecovery, signal }, consume) {
   const limits = sourceRecoveryLimits(resourceProfile);
   if (!Array.isArray(paths) || !paths.length || paths.length > V3_KIT_RECOVERY_MAXIMUM_INPUTS) {
     throw new Error('invalid capsule count');
@@ -76,25 +85,43 @@ export async function withV3KitRecoveryFiles({ adapter, paths, digestProvider, r
     if (files.reduce((sum, f) => sum + (f?.size ?? 0), 0) > limits.batch) {
       throw new Error('capsule batch exceeds local maximum');
     }
-    let admission;
-    if (resourceProfile === 'large') {
-      admission = admitLargeRecovery(files.filter(Boolean).map(file => file.size));
-      digestProvider = await preflightLarge(admission, files.map(Boolean));
-    }
-    if (!admission && !files.some((file) => file && file.size > V3_KIT_CAPSULE_MAXIMUM_BYTES)) {
+    if (resourceProfile !== 'large' && !files.some(file => file && file.size > V3_KIT_CAPSULE_MAXIMUM_BYTES)) {
       return await withV3KitCapsuleSnapshots(files,
-        (file) => file.range({ offset: 0n, length: file.size, signal }),
-        (capsules, readable) => {
+        file => file.range({ offset: 0n, length: file.size, signal }),
+        async (capsules, readable) => {
           closeInputs(); check(signal);
+          if (prepareRecovery) {
+            for (const bytes of capsules) await recoveryFacts(classifyExploratoryV3Artifact, { bytes, signal });
+            await prepareRecovery(undefined, readable);
+          }
           return consume({ capsules }, readable.map((read, index) => read || unused[index]));
         });
     }
+    const inputs = [];
+    // All clear suite selectors must be admitted before initializing a recovery
+    // provider. Each source keeps the same descriptor and checks its metadata
+    // on every read until its verified snapshot is released.
+    for (const [index, file] of files.entries()) {
+      if (!file) { inputs.push(null); continue; }
+      const source = defineExploratoryV3ImmutableByteSource({ byteLength: file.size, read: file.range });
+      if (prepareRecovery) {
+        try { await recoveryFacts(classifyExploratoryV3ArtifactSource, { source, signal }); }
+        catch (error) {
+          if (error.code !== V3_M2_ERROR_CODES.STAGING_FAILED) throw error;
+          file.close(); files[index] = null; inputs.push(null); continue;
+        }
+      }
+      inputs.push(source);
+    }
+    const admission = resourceProfile === 'large' ? admitLargeRecovery(files.filter(Boolean).map(file => file.size)) : undefined;
+    if (prepareRecovery) digestProvider = await prepareRecovery(admission, files.map(Boolean));
+    else if (admission) digestProvider = await preflightLarge(admission, files.map(Boolean));
     const sourceCapsules = [], readable = [];
     for (const [index, file] of files.entries()) {
       if (!file) { readable.push(unused[index]); continue; }
-      const input = defineExploratoryV3ImmutableByteSource({ byteLength: file.size, read: file.range });
-      const { source, sha3_512 } = await createExploratoryV3VerifiedSnapshotByteSource({ source: input, digestProvider, resourceProfile, signal });
-      const facts = await classifyExploratoryV3ArtifactSource({ source, signal });
+      const { source, sha3_512 } = await createExploratoryV3VerifiedSnapshotByteSource({ source: inputs[index], digestProvider, resourceProfile, signal });
+      const facts = prepareRecovery ? await recoveryFacts(classifyExploratoryV3ArtifactSource, { source, signal })
+        : await classifyExploratoryV3ArtifactSource({ source, signal });
       sourceCapsules.push({ source, sha3_512, facts });
       readable.push(true);
     }

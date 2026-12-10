@@ -1,3 +1,6 @@
+import { V3_CORE_DIGEST_ALGORITHM_ID } from '../../src/core/crypto/constants.js';
+import { withV3KitRecoveryFiles } from '../../src/core/cli/lib/v3-node-kit-inputs.js';
+import { loadExploratoryV3PosixAdapter } from '../../src/core/cli/lib/v3-node-file-transaction.js';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -28,6 +31,31 @@ test('packaged restore selects its spool from the whole kit and enforces the def
     assert.equal(build.status, 0, build.stdout + build.stderr);
   }
   const cli = createReaderCli({ reader, cwd: root, home: root });
+  await t.test('public sealed suite refusal precedes provider setup, backup and fd 3 in packaged verify and restore', async () => {
+    const adapter = loadExploratoryV3PosixAdapter(path.join(reader, 'v3-posix.node'));
+    const pin = path.join(root, 'ordinary-pin.json'), unsupported = path.join(root, 'unsupported.qvcs'), config = path.join(root, 'suite-config');
+    const absent = path.join(root, 'absent'), output = path.join(root, 'no-release');
+    fs.writeFileSync(pin, exportExploratoryV3RecoveryIntent({ expectedCohortRef: {
+      objectType: 'custody-cohort', digestAlgorithm: V3_CORE_DIGEST_ALGORITHM_ID, digestValue: 'ab'.repeat(64) } }));
+    const corpus = fs.readFileSync(path.resolve(import.meta.dirname, '../../docs/schema/corpus/v3/m2/structural-readers/qvcs-positive.qvcs'));
+    for (const [code, detail] of [[2, 'provider-unavailable'], [23, 'unknown']]) {
+      const capsule = Buffer.from(corpus); capsule.writeUInt16BE(code, 8); fs.writeFileSync(unsupported, capsule);
+      for (const resourceProfile of [undefined, 'large']) {
+        const paths = [absent, unsupported];
+        let calls = 0;
+        await assert.rejects(withV3KitRecoveryFiles({ adapter, paths, resourceProfile, prepareRecovery() { calls++; } }, () => { calls++; }),
+          error => error.reader?.error === 'unsupported-suite' && error.reader.detail === detail);
+        assert.equal(calls, 0);
+        for (const command of ['verify', 'restore']) {
+          fs.writeFileSync(config, canonical({ capsules: paths, intent: pin, keyBackup: absent + '.p8', keyRef: absent + '.ref',
+            ...(command === 'restore' ? { output } : {}), ...(resourceProfile ? { resourceProfile } : {}) }));
+          const result = await cli(command, config, { secret: Buffer.from('invalid-secret') });
+          assert.equal(result.code, 1); assert.equal(result.result.error, 'unsupported-suite', JSON.stringify(result));
+          assert.equal(result.result.detail, detail); assert.equal(fs.existsSync(output), false);
+        }
+      }
+    }
+  });
   for (const [name, qvrpByteLength, k] of [
     ['small carriers, QVPL one byte over the memory spool', 2_096_365, 3],
     ['maximum encoded QVRP', 8_388_608, 2],
