@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Public synthetic composite-KEM response vector",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "suiteId",
+    "fixture",
+    "mlPublicKeySha3_512",
+    "mlCiphertextSha3_512",
+    "cases"
+  ],
+  "properties": {
+    "format": {
+      "const": "qv-composite-kem-kat/v1"
+    },
+    "suiteId": {
+      "const": "QV-CAPSULE-ML-KEM-1024-HQC-5-KMAC256-AES-256-GCM-RECORDS-v1"
+    },
+    "fixture": {
+      "const": "test-only-seeded-ml-kem-1024-and-synthetic-hqc5-v1"
+    },
+    "mlPublicKeySha3_512": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{128}$"
+    },
+    "mlCiphertextSha3_512": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{128}$"
+    },
+    "cases": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "base",
+        "ml-secret",
+        "hqc-secret",
+        "ml-ciphertext",
+        "hqc-ciphertext",
+        "ml-key",
+        "hqc-key",
+        "carrier-salt",
+        "both-ciphertexts"
+      ],
+      "properties": {
+        "base": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "ml-secret": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "hqc-secret": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "ml-ciphertext": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "hqc-ciphertext": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "ml-key": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "hqc-key": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "carrier-salt": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "both-ciphertexts": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    }
+  }
+}
