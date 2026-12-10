@@ -15,14 +15,28 @@ test('large creator handles process signals during payload, fragment, capsule an
   const worker = fileURLToPath(new URL('../helpers/v31-streamed-creator-signal.mjs', import.meta.url));
   const root = fs.mkdtempSync('/private/tmp/qv-creator-signals-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const provision = createReaderCli({ reader, cwd: root, home: root });
+  for (let i = 0; i < 3; i++) {
+    const dir = path.join(root, 'provisioned-' + i); fs.mkdirSync(dir, { mode: 0o700 });
+    const config = path.join(dir, 'request'); fs.writeFileSync(config, canonicalizeJsonToBytes({ keyBackupOutput: path.join(dir, 'key.p8') }));
+    assert.equal((await provision('provision-key', config, { secret: Buffer.from(String(i + 1).repeat(64)) })).code, 0);
+  }
+  const phases = [
+    ['transparent','payload-write',0], ['transparent','fragment-write',0], ['transparent','two-capsules',2], ['transparent','pin-write',3],
+    ['owner-key','sealed-ciphertext-write',0], ['owner-key','protected-key-write',3],
+    ['distinct-custodian','sealed-ciphertext-write',0], ['distinct-custodian','two-capsules',2],
+  ];
   for (const signal of ['SIGKILL', 'SIGTERM']) {
-    for (const [phase, expected] of [['payload-write',0], ['fragment-write',0], ['two-capsules',2], ['pin-write',3]]) {
-      await t.test(`${signal} at ${phase}`, async () => {
+    for (const [custody, phase, expected] of phases) {
+      await t.test(`${signal} at ${custody} ${phase}`, async () => {
         const dir = fs.mkdtempSync(path.join(root, 'case-'));
-        const dirs = ['caps','pin-a','pin-b'].map(name => path.join(dir, name));
+        const capsuleDirs = (custody === 'distinct-custodian' ? ['caps','caps-1','caps-2'] : ['caps']).map(name => path.join(dir, name));
+        const pinDirs = ['pin-a','pin-b'].map(name => path.join(dir, name));
+        const keyDirs = custody === 'owner-key' ? [path.join(dir, 'retained')] : [];
+        const dirs = [...capsuleDirs, ...pinDirs, ...keyDirs];
         for (const d of dirs) fs.mkdirSync(d, { mode: 0o700 });
         fs.writeFileSync(path.join(dir, 'source'), Buffer.alloc(512 * 1024, 0xa3));
-        const child = spawn(process.execPath, [worker, dir, reader, phase], { stdio: ['ignore','pipe','pipe','pipe'] });
+        const child = spawn(process.execPath, [worker, dir, reader, phase, custody], { stdio: ['ignore','pipe','pipe','pipe'] });
         let stdout = '', stderr = '';
         child.stdout.on('data', b => { stdout += b; }); child.stderr.on('data', b => { stderr += b; });
         const done = new Promise((resolve, reject) => {
@@ -54,11 +68,10 @@ test('large creator handles process signals during payload, fragment, capsule an
             assert.equal(outcome.result.cleanup, 'complete');
           }
         }
-        const capsules = fs.readdirSync(dirs[0]);
+        const capsules = capsuleDirs.flatMap(d => fs.readdirSync(d));
         assert.equal(capsules.length, expected);
-        assert.ok(capsules.every(name => name.endsWith('.qvct')));
-        assert.deepEqual(fs.readdirSync(dirs[1]), []);
-        assert.deepEqual(fs.readdirSync(dirs[2]), []);
+        assert.ok(capsules.every(name => name.endsWith(custody === 'transparent' ? '.qvct' : '.qvcs')));
+        for (const d of [...pinDirs, ...keyDirs]) assert.deepEqual(fs.readdirSync(d), []);
       });
     }
   }

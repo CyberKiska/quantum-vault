@@ -485,3 +485,14 @@ The JS producer run used the integration with clear public suite preflight;
 the Rust consumer included the 16-key large adapter. Separately, a genuine
 8-of-16 inventory had a 9,000,001-byte entry and fragments exceeding 1 MiB.
 The packaged JS full-set restore took 4.230 s at 217,153,536 bytes peak RSS. Rust recovered the same full set in 1.919 s and the parity-only selection in 0.953 s; both outputs matched the independently recorded SHA3-512.
+
+The qualified JS process-signal suite also interrupted the first QVCS
+ciphertext write for both owner and independent custodian keys, the owner
+protected-backup write, and distinct delivery immediately after the second
+capsule commit. Both SIGTERM and SIGKILL were delivered at each boundary.
+No carrier survived either interrupted first seal. The backup-write case
+retained three complete carriers, an empty backup directory and no pins.
+The distinct two-commit case retained two complete carriers in the specified
+custodian directories and no pins. SIGTERM removed its unfinished stores.
+The packaged orphan cleaner removed the empty private namespaces left after
+SIGKILL. Together with the transparent cases, 16 process interruptions ran.
