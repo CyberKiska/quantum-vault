@@ -408,10 +408,10 @@ async function run() {
           const report = {};
           capsuleStatus = () => {
             let next = 0;
-            return readable.map((present) => present ? report.inputs?.[next++] ?? 'not-evaluated' : 'unreadable');
+            return readable.map((read) => read === true ? report.inputs?.[next++] ?? 'not-evaluated' : read);
           };
           await stage('input-unusable', { input: 'capsules' }, () => {
-            if (pinnedProfile && readable.includes(false)) throw new Error();
+            if (pinnedProfile && readable.some((read) => read !== true)) throw new Error();
             if ((selection.sourceCapsules ?? selection.capsules).length < (command === 'restore' ? 2 : 1)) throw new Error();
             // A sealed and a transparent capsule are never recovered together.
             const carriers = selection.sourceCapsules?.map(({ facts }) => facts.carrier)

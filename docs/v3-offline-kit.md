@@ -508,9 +508,9 @@ must produce the expected output digest. No alternate route is ever tried.
 | --- | --- |
 | `opened` | the supplied key opened and authenticated it |
 | `locked-or-corrupt` | it did not open; a wrong key and damage are deliberately not distinguished |
-| `format-invalid`, `unsupported`, `resource-limit` | its outer framing is not a usable sealed capsule |
+| `format-invalid`, `unsupported`, `resource-limit` | its outer framing is not a usable sealed capsule; `resource-limit` also names a file over the 17 MiB capsule bound, which is never read |
 | `duplicate` | An earlier input already supplied this authenticated coordinate. Default kits count it once. Named personal threshold and multi-entry kits refuse the selection. |
-| `unreadable` | the file could not be read |
+| `unreadable` | the file could not be opened or read |
 | `fixity-failed`, `format-invalid`, `context-mismatch` and the other public classes | a transparent capsule that does not verify; unlike a sealed one it needs no key, so its failure is named |
 
 Choose carriers of a single kind. Mixing sealed and transparent capsules yields

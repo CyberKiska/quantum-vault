@@ -199,6 +199,10 @@ test('unreadable, non-V3 and repeated inputs are excluded, not refused', async (
   assert.deepEqual(await restoredEntry(kit, 'exclusion-magic', [one, two, input('magic.qvcs', flipMagic)], [0]), ['opened', 'opened', 'unsupported']);
   assert.deepEqual(await restoredEntry(kit, 'exclusion-empty', [one, two, input('empty.qvcs', () => Buffer.alloc(0))], [0]), ['opened', 'opened', 'unsupported']);
   assert.deepEqual(await restoredEntry(kit, 'exclusion-missing', [one, two, path.join(scratch(), 'missing.qvcs')], [0]), ['opened', 'opened', 'unreadable']);
+  // A file over the 17 MiB capsule bound is never read: it is a resource limit, not an unreadable file.
+  const oversize = path.join(scratch(), 'oversize.qvcs');
+  fs.writeFileSync(oversize, ''); fs.truncateSync(oversize, 17 * 1024 * 1024 + 1);
+  assert.deepEqual(await restoredEntry(kit, 'exclusion-oversize', [one, two, oversize], [0]), ['opened', 'opened', 'resource-limit']);
   // The superuser reads a mode 000 file; there is then nothing to show.
   const locked = input('locked.qvcs', (bytes) => bytes);
   fs.chmodSync(locked, 0o000);

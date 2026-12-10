@@ -31,6 +31,24 @@ test('capsule snapshots are wiped on early refusal and on successful recovery', 
   }
 });
 
+test('an unused input is reported as a resource limit when over the capsule bound and as unreadable otherwise', async (t) => {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'qv-unused-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'small.qvcs'), Uint8Array.of(7));
+  fs.writeFileSync(path.join(dir, 'oversize.qvcs'), '');
+  fs.truncateSync(path.join(dir, 'oversize.qvcs'), 17 * 1024 * 1024 + 1);
+  const adapter = {
+    openDirectory: () => fs.openSync(dir, 'r'),
+    openAt: (_, name) => fs.openSync(path.join(dir, name), 'r'),
+  };
+  const paths = ['small.qvcs', 'oversize.qvcs', 'missing.qvcs'].map((name) => path.join(dir, name));
+  const seen = await withV3KitRecoveryFiles({ adapter, paths }, ({ capsules }, readable) => {
+    assert.deepEqual(capsules.map((bytes) => [...bytes]), [[7]]);
+    return readable;
+  });
+  assert.deepEqual(seen, [true, 'resource-limit', 'unreadable']);
+});
+
 test('file admission rejects an oversized batch before reading capsules or invoking a provider', async (t) => {
   const dir = fs.mkdtempSync(path.join(tmpdir(), 'qv-admission-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

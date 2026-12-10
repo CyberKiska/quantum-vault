@@ -17,7 +17,7 @@ function openCapsule(adapter, filePath) {
   try {
     fd = adapter.openAt(dir, path.basename(filePath), 1);
     const initial = fs.fstatSync(fd, { bigint: true });
-    if (initial.size > BigInt(V3_QVCS_LOCAL_MAXIMUM_BYTES)) throw new Error('capsule exceeds local maximum');
+    if (initial.size > BigInt(V3_QVCS_LOCAL_MAXIMUM_BYTES)) throw Object.assign(new Error('capsule exceeds local maximum'), { status: 'resource-limit' });
     const size = Number(initial.size);
     function unchanged() {
       const current = fs.fstatSync(fd, { bigint: true });
@@ -49,11 +49,13 @@ function openCapsule(adapter, filePath) {
   } finally { fs.closeSync(dir); }
 }
 
+// Each input is reported to consume as true (read) or as the status of an unused input: 'resource-limit' for a file
+// over the capsule bound, which is never read, and 'unreadable' for one that cannot be opened or read.
 export async function withV3KitRecoveryFiles({ adapter, paths, digestProvider, signal }, consume) {
   if (!Array.isArray(paths) || !paths.length || paths.length > V3_KIT_RECOVERY_MAXIMUM_INPUTS) {
     throw new Error('invalid capsule count');
   }
-  const files = [];
+  const files = [], unused = [];
   function closeInputs() {
     let failure;
     for (const file of files.splice(0)) {
@@ -64,7 +66,10 @@ export async function withV3KitRecoveryFiles({ adapter, paths, digestProvider, s
   try {
     for (const path of paths) {
       check(signal);
-      try { files.push(openCapsule(adapter, path)); } catch { files.push(null); }
+      try { files.push(openCapsule(adapter, path)); unused.push('unreadable'); } catch (error) {
+        files.push(null);
+        unused.push(error?.status === 'resource-limit' ? 'resource-limit' : 'unreadable');
+      }
     }
     if (files.reduce((sum, f) => sum + (f?.size ?? 0), 0) > V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES) {
       throw new Error('capsule batch exceeds local maximum');
@@ -72,11 +77,14 @@ export async function withV3KitRecoveryFiles({ adapter, paths, digestProvider, s
     if (!files.some((file) => file && file.size > V3_KIT_CAPSULE_MAXIMUM_BYTES)) {
       return await withV3KitCapsuleSnapshots(files,
         (file) => file.range({ offset: 0n, length: file.size, signal }),
-        (capsules, readable) => { closeInputs(); check(signal); return consume({ capsules }, readable); });
+        (capsules, readable) => {
+          closeInputs(); check(signal);
+          return consume({ capsules }, readable.map((read, index) => read || unused[index]));
+        });
     }
     const sourceCapsules = [], readable = [];
-    for (const file of files) {
-      if (!file) { readable.push(false); continue; }
+    for (const [index, file] of files.entries()) {
+      if (!file) { readable.push(unused[index]); continue; }
       const input = defineExploratoryV3ImmutableByteSource({ byteLength: file.size, read: file.range });
       const { source, sha3_512 } = await createExploratoryV3VerifiedSnapshotByteSource({ source: input, digestProvider, signal });
       const facts = await classifyExploratoryV3ArtifactSource({ source, signal });
