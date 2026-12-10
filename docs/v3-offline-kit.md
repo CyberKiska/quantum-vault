@@ -12,7 +12,7 @@ at all (see [Custody modes](#custody-modes)).
 
 | Archive and operation | JavaScript | Rust |
 | --- | --- | --- |
-| Create a V3 kit, provision a key or rotate a capsule | Built `qv` on the recorded macOS arm64 / local APFS tuple | The V3 CLI provides reader operations only |
+| Create a V3 kit, provision a key, rotate a capsule or reshare | Built `qv` on the recorded macOS arm64 / local APFS tuple | `qvault-cli v3 provision-key`, `create`, `rotate`, `reshare` or `check-reshare` with the same configuration, on the same tuple |
 | Inspect, verify or restore a V3 kit | Built `qv inspect`, `verify` or `restore`; another macOS arm64 build requires explicit acknowledgement | Unix `qvault-cli v3 inspect`, `verify` or `restore` |
 | Restore a predecessor QVqcont-7 archive | Historical `qv restore` | Historical `qvault-cli restore` |
 
@@ -589,7 +589,9 @@ a sibling `qv-rs` or `qv-cli` checkout. They use the binary named by
 `QV_M3_RUST_BIN`, or else that checkout's `target/debug/qvault-cli`, built with
 `cargo build --locked --offline -p qvault-cli`. A missing binary skips those
 cases and prints the reason. Set `QV_REQUIRE_RUST=1` to make a missing binary
-fail the run instead.
+fail the run instead. `tests/cli/v31-cross-creation.test.mjs` drives both creators against
+each other: each restores, rotates, reshares and checks the other's kits, and both
+refuse the same mismatched or damaged inputs.
 
 On a different macOS arm64 build, the shared recovery cases can run separately.
 Set `QV_M2_RUST_ROOT` to the companion checkout and `QV_M3_READER` to a fresh

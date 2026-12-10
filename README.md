@@ -26,6 +26,7 @@ The builder copies the runtime, native adapter, JS entry point, launcher, recove
 | Provision keys, create any of the three custody modes or rotate a sealed capsule | Bundled `qv` on macOS arm64 build 26B131 with local APFS |
 | Inspect, verify or restore | Bundled `qv` on that tuple. Other macOS arm64 builds on local APFS require the explicit per-invocation recovery acknowledgement |
 | Independently inspect, verify or restore | Unix Rust companion, `qvault-cli v3 inspect`, `verify` and `restore` |
+| Independently provision, create, rotate, reshare or check a reshare | Rust companion `qvault-cli v3 provision-key`, `create`, `rotate`, `reshare` and `check-reshare` on macOS arm64 build 26B131, with the same configuration |
 | Recover a predecessor archive | Preserve its original evidence and use the pinned historical tools below |
 
 For a recovery drill, select the capsules, independent pin and applicable key material in a canonical JSON configuration and run `qv verify /absolute/config.json`. For file recovery, supply an explicit new output path and run `qv restore /absolute/config.json`. The launcher accepts secrets on anonymous descriptor 3 or through a hidden controlling-terminal prompt. The guide documents the configuration fields, custodian confirmation and separate publication outcomes. [Offline kit and recovery guide](docs/v3-offline-kit.md) · [Public format specification](docs/v3-format-specification.md) · [Documentation and test vectors](docs/README.md)
