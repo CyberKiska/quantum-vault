@@ -9,10 +9,14 @@ import { buildV3M2RecoveryFixture } from '../tests/helpers/v3-m2-recovery-fixtur
 assertV3M2QualifiedFixtureRuntime({ node: process.version, openssl: process.versions.openssl });
 const root = 'docs/schema/corpus/v3';
 const mode = process.argv[2];
-if (process.argv.length > 3 || ![undefined, '--personal-threshold', '--multi-entry', '--inventory'].includes(mode)) throw new Error('unknown corpus option');
+if (process.argv.length > 3 || ![undefined, '--personal-threshold', '--multi-entry', '--inventory', '--creation'].includes(mode)) throw new Error('unknown corpus option');
 const personal = mode === '--personal-threshold', multi = mode === '--multi-entry', inventory = mode === '--inventory';
 if (inventory) {
   await generateInventory();
+  process.exit(0);
+}
+if (mode === '--creation') {
+  await generateCreation();
   process.exit(0);
 }
 const directory = root + '/m2/' + (multi ? 'multi-entry' : personal ? 'personal-threshold' : 'deep-archive');
@@ -88,4 +92,62 @@ async function generateInventory() {
   if (positiveTrace.at(-1) !== '20.4') throw new Error('inventory subcheck did not run');
   const index = JSON.stringify({ format: 'quantum-vault-v31-inventory-corpus/v1', status: 'exploratory-disabled', vectors }, null, 2) + '\n';
   await writeFile(directory + '/index.json', index);
+}
+
+// Seeded transparent creation: the product creator draws every random byte, in order, from one test stream
+// of the case seed (SHA3-512 of seed || 64-bit big-endian counter, blocks concatenated), so the kit is fixed by the seed and the source. Each draw takes the next bytes.
+// Sealed kits are not covered: ML-KEM encapsulation draws its own randomness inside the provider.
+async function generateCreation() {
+  const { createExploratoryV3NodeRecoveryProvider } = await import('../src/core/cli/lib/v3-node-recovery-provider.js');
+  const { prepareExploratoryV3Archive, prepareExploratoryV3PersonalThresholdArchive } = await import('../src/core/crypto/v3/create-archive.js');
+  const { V3_ARCHIVE_STATE_PROFILE_ID } = await import('../src/core/crypto/v3/archive-objects/archive-state.js');
+  const hex = (bytes) => Buffer.from(bytes).toString('hex');
+  const digest = (bytes) => createHash('sha3-512').update(bytes).digest('hex');
+  const base = await createExploratoryV3NodeRecoveryProvider({ profile: 'transparent' });
+  // byte i of a case's source is (197 i + 29 floor(i / 256) + salt) mod 256.
+  const source = (length, salt) => Uint8Array.from({ length }, (_, i) => (197 * i + 29 * Math.floor(i / 256) + salt) & 255);
+  const single = [{ logicalName: 'recovered.bin', mediaType: 'application/octet-stream' }];
+  const cases = [
+    { caseId: 'default-2-of-3', archiveStateProfileId: V3_ARCHIVE_STATE_PROFILE_ID, threshold: 2, capsules: 3, entries: single, lengths: [5000] },
+    { caseId: 'default-4-of-7-two-records', archiveStateProfileId: V3_ARCHIVE_STATE_PROFILE_ID, threshold: 4, capsules: 7, entries: single, lengths: [1_500_000] },
+    { caseId: 'personal-threshold-3-of-5', archiveStateProfileId: V3_PERSONAL_THRESHOLD_PROFILE_ID, threshold: 3, capsules: 5, entries: single, lengths: [20_000] },
+    { caseId: 'inventory-3-of-5', archiveStateProfileId: V3_PERSONAL_INVENTORY_PROFILE_ID, threshold: 3, capsules: 5, entries: single, lengths: [20_000] },
+    { caseId: 'multi-entry-2-of-4', archiveStateProfileId: V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, threshold: 2, capsules: 4,
+      entries: [{ logicalName: 'a/empty.txt', mediaType: 'text/plain' }, { logicalName: 'a/notes.txt', mediaType: 'text/plain' },
+        { logicalName: 'z.bin', mediaType: 'application/octet-stream' }], lengths: [0, 1234, 9000] },
+  ];
+  const output = [];
+  for (const [salt, kat] of cases.entries()) {
+    const seed = createHash('sha3-256').update('QV-v3.1 creation KAT ' + kat.caseId).digest();
+    let counter = 0n, pool = Buffer.alloc(0);
+    const take = (bytes) => {
+      while (pool.length < bytes) {
+        const block = Buffer.alloc(8);
+        block.writeBigUInt64BE(counter++);
+        pool = Buffer.concat([pool, createHash('sha3-512').update(seed).update(block).digest()]);
+      }
+      const output = Uint8Array.from(pool.subarray(0, bytes));
+      pool = pool.subarray(bytes);
+      return output;
+    };
+    const draws = [];
+    const provider = { ...base, carrierOperations: { ...base.carrierOperations,
+      randomBytes: async ({ bytes }) => { draws.push(bytes); return take(bytes); } } };
+    const sourceBytes = source(kat.lengths.reduce((a, b) => a + b, 0), salt);
+    const entryLayout = kat.entries.map((entry, index) => ({ ...entry, length: kat.lengths[index] }));
+    const geometry = { threshold: kat.threshold, capsules: kat.capsules };
+    const archive = [V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_INVENTORY_PROFILE_ID].includes(kat.archiveStateProfileId)
+      ? await prepareExploratoryV3PersonalThresholdArchive({ sourceBytes, provider, profileId: kat.archiveStateProfileId, ...geometry })
+      : await prepareExploratoryV3Archive({ sourceBytes, provider, disclosure: 'transparent', geometry,
+        ...(kat.archiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID ? { profileId: kat.archiveStateProfileId, entryLayout } : {}) });
+    output.push({ caseId: kat.caseId, archiveStateProfileId: kat.archiveStateProfileId, threshold: kat.threshold, capsules: kat.capsules,
+      seedHex: hex(seed), sourceSalt: salt, entries: entryLayout, sourceSha3_512: digest(sourceBytes), drawBytes: draws,
+      pin: new TextDecoder().decode(exportExploratoryV3RecoveryIntent(archive.recoveryIntent)),
+      capsuleSha3_512: archive.capsules.map(digest), capsuleBytes: archive.capsules.map((bytes) => bytes.length) });
+  }
+  const directory = root + '/m2/creation';
+  await mkdir(directory, { recursive: true });
+  await writeFile(directory + '/transparent.kat.json', JSON.stringify({ format: 'quantum-vault-v31-creation-kat/v1',
+    status: 'exploratory-disabled', randomness: 'SHA3-512(seed || uint64be(counter)) for counter 0, 1, ..., concatenated; draw i takes the next drawBytes[i] bytes',
+    source: 'byte i of the concatenated entries is (197 i + 29 floor(i / 256) + sourceSalt) mod 256', cases: output }, null, 2) + '\n');
 }
