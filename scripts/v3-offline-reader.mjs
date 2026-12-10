@@ -27,7 +27,9 @@ import { deriveExploratoryV3RecipientPublicKeyReference, V3_QVCS_LOCAL_MAXIMUM_B
 import { importExploratoryV3RecoveryIntent } from '../src/core/crypto/v3/m2/recovery-intent.js';
 import { assertExploratoryV3PrivateEntryMetadata } from '../src/core/crypto/v3/m2/qvrp.js';
 import { fingerprintExploratoryV3PublicKeyReference } from '../src/core/cli/lib/v3-key-fingerprint.js';
-import { captureV3KitCreationSource, captureV3KitCreationSources } from '../src/core/cli/lib/v3-node-creator-source.js';
+import { createV3StreamedTransparentKit } from '../src/core/cli/lib/v3-node-streamed-transparent-kit.js';
+import { V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES } from '../src/core/crypto/v3/m2/qvrp.js';
+import { captureV3KitCreationSource, captureV3KitCreationSources, openV3CreatorSourceFile } from '../src/core/cli/lib/v3-node-creator-source.js';
 import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_INVENTORY_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/v3/archive-objects/archive-state.js';
 import { publishPersonalReshare, verifyPersonalReshareReceipt, readPersonalReshareSigningKey } from '../src/core/cli/lib/v3-node-kit-reshare.js';
 import { assertV3PaddingFloorClass, exploratoryV3PersonalGeometry, personalThresholdGeometry, reshareGeometry } from '../src/core/crypto/v3/create-archive.js';
@@ -156,9 +158,10 @@ async function run() {
       const fields = multiple ? FIELDS[command].map((name) => name === 'source' ? 'sources' : name) : FIELDS[command];
       const optional = new Set(bounds || command === 'clean-orphan' ? ['acknowledgeUnqualifiedEnvironment'] : creating && !multiple ? ['logicalName', 'mediaType'] : []);
       if (command === 'restore') optional.add('outputMode');
-      if (command === 'restore' || command === 'verify') {
+      if (command === 'restore' || command === 'verify' || (!multiple && ['create-transparent', 'create-threshold'].includes(command))) {
         optional.add('resourceProfile');
-        if (Object.hasOwn(value, 'resourceProfile') && value.resourceProfile !== 'large') throw new Error();
+        if (Object.hasOwn(value, 'resourceProfile') && (value.resourceProfile !== 'large'
+          || (command === 'create-threshold' && (value.threshold !== 2 || value.capsuleDirectories?.length !== 3)))) throw new Error();
       }
       // audit may compare the capsules with an independently retained pin.
       if (command === 'audit') optional.add('intent');
@@ -347,15 +350,18 @@ async function run() {
       ok = result.rotated === true;
     } else if (command === 'create-transparent' || command === 'create-threshold') {
       // No recipient opening key; custody of the public capsule files protects the recovery secret and DEK.
-      const source = await captureSource();
+      const large = config.resourceProfile === 'large';
+      const source = large ? await stage('input-unusable', { input: 'source' }, () =>
+        openV3CreatorSourceFile({ adapter, filePath: config.source, maximum: V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES, signal })) : await captureSource();
       try {
-        result = await createExploratoryV3TransparentKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate,
-          entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, provider, adapter, signal, privateMetadata,
-          capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs,
+        const options = { adapter, signal, privateMetadata, capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs,
           personalThreshold: command === 'create-threshold' ? { profileId: profile, threshold: config.threshold,
             capsuleDirectories: config.capsuleDirectories } : undefined,
           acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
-          preservedReader: await checkExploratoryV3PreservedReader(root, { profile: 'transparent' }) });
+          preservedReader: await checkExploratoryV3PreservedReader(root, { profile: 'transparent' }) };
+        result = large ? await createV3StreamedTransparentKit({ ...options, heldSource: source, makeProvider })
+          : await createExploratoryV3TransparentKit({ ...options, sourceBytes: source.bytes, revalidateSource: source.revalidate,
+            entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, provider });
       } finally { source.close(); }
       result = { ...result, environment };
       ok = result.kitComplete === true;

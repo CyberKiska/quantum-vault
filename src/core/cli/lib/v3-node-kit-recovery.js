@@ -192,8 +192,13 @@ export function createExploratoryV3DiscardPublication(validateDirectory) {
 }
 
 export function createExploratoryV3SelfCheckPublication(expectedBytes, layout) {
-  const expectedLength = expectedBytes.length;
-  const expectedDigest = createHash('sha3-512').update(expectedBytes).digest('hex');
+  return createExploratoryV3DigestSelfCheckPublication(expectedBytes.length, createHash('sha3-512').update(expectedBytes).digest('hex'), layout);
+}
+
+export function createExploratoryV3DigestSelfCheckPublication(expectedLength, expectedDigest, layout) {
+  if (!Number.isSafeInteger(expectedLength) || expectedLength < 0 || !/^[0-9a-f]{128}$/.test(expectedDigest)) {
+    throw new Error('invalid expected entry digest or length');
+  }
   let hash, entryIndex = 0, length = 0, complete = false;
   return { get complete() { return complete; },
     operations: defineExploratoryV3Stage12QvrpPublicationOperations({

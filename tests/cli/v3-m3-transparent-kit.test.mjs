@@ -1,4 +1,4 @@
-import { captureV3KitCreationSource } from '../../src/core/cli/lib/v3-node-creator-source.js';
+import { openV3CreatorSourceFile, captureV3KitCreationSource } from '../../src/core/cli/lib/v3-node-creator-source.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,6 +13,8 @@ import { createExploratoryV3SelfCheckPublication, recoverExploratoryV3Kit }
 import { importExploratoryV3RecoveryIntent } from '../../src/core/crypto/v3/m2/recovery-intent.js';
 import { checkExploratoryV3PreservedReader } from '../../src/core/cli/lib/v3-offline-reader.js';
 import { loadExploratoryV3PosixAdapter } from '../../src/core/cli/lib/v3-node-file-transaction.js';
+import { createV3StreamedTransparentKit } from '../../src/core/cli/lib/v3-node-streamed-transparent-kit.js';
+import { V3_PERSONAL_INVENTORY_PROFILE_ID } from '../../src/core/crypto/v3/archive-objects/archive-state.js';
 import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
 
 // Platform suite: transparent mode needs no recipient opening key input. It still creates archive secrets.
@@ -47,6 +49,55 @@ before(async () => {
   preservedReader = await checkExploratoryV3PreservedReader(reader, { profile: 'transparent' });
 });
 after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+test('large transparent creation publishes all checked carriers and preserves both independent pins', async () => {
+  const d = layout('streamed'), sourcePath = path.join(d.r, 'entry.bin');
+  const entry = Buffer.alloc(2_000_001, 0x52);
+  fs.writeFileSync(sourcePath, entry);
+  const request = { acknowledgeIndependentRetention: true, capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs,
+    source: sourcePath, resourceProfile: 'large' };
+  const created = await cli(['create', '--custody', 'transparent'], writeConfig('large-create.json', request));
+  assert.equal(created.code, 0, JSON.stringify(created));
+  assert.equal(created.result.kitComplete, true);
+  assert.deepEqual(created.result.deliveryCheck.subsets.map(s => s.recovered), [true,true,true]);
+  assert.equal(created.result.deliveryCheck.fullSet, true);
+  assert.deepEqual(created.result.readback, { capsules: 3, framing: 3, byteIdentical: 3 });
+  assert.deepEqual(state(d), [3,1,1]);
+  assert.ok(fs.readFileSync(d.pinOutputs[0]).equals(fs.readFileSync(d.pinOutputs[1])));
+  const capsules = created.result.outputs.filter(o => o.kind === 'capsule').map(o => o.outputPath);
+  const output = path.join(d.r, 'restore', 'entry');
+  const restored = await cli('restore', writeConfig('large-created-restore.json', { capsules: [capsules[0],capsules[2]],
+    intent: d.pinOutputs[1], keyBackup: [], keyRef: [], output, resourceProfile: 'large' }));
+  assert.equal(restored.code, 0, JSON.stringify(restored));
+  assert.ok(fs.readFileSync(output).equals(entry));
+
+  const refused = layout('large-refusals');
+  const bad = { ...request, capsuleDirectory: refused.capsuleDirectory, pinOutputs: refused.pinOutputs };
+  fs.truncateSync(sourcePath, 1_000_000_001);
+  const over = await cli(['create', '--custody', 'transparent'], writeConfig('large-over.json', bad));
+  assert.equal(over.code, 1);
+  assert.equal(over.result.error, 'input-unusable');
+  assert.deepEqual(state(refused), [0,0,0]);
+  const unsupported = await cli(['create', '--profile', V3_PERSONAL_INVENTORY_PROFILE_ID], writeConfig('large-geometry.json',
+    { acknowledgeIndependentRetention: true, threshold: 3, capsuleDirectories: Array(5).fill(refused.capsuleDirectory),
+      source: sourcePath, resourceProfile: 'large', pinOutputs: refused.pinOutputs }));
+  assert.equal(unsupported.code, 1);
+  assert.equal(unsupported.result.error, 'invalid-configuration');
+  assert.deepEqual(state(refused), [0,0,0]);
+});
+
+test('large creation refuses insufficient disk before provider setup and any tentative store', async () => {
+  const d = layout('streamed-disk'), sourcePath = path.join(d.r, 'entry.bin');
+  fs.writeFileSync(sourcePath, 'bounded');
+  const held = openV3CreatorSourceFile({ adapter, filePath: sourcePath, maximum: 1_000_000_000 });
+  let calls = 0;
+  try {
+    await assert.rejects(createV3StreamedTransparentKit({ ...options(d), heldSource: held,
+      adapter: { ...adapter, availableDiskBytes: () => 0n }, makeProvider() { calls++; return provider; } }), /disk preflight/);
+  } finally { held.close(); }
+  assert.equal(calls, 0);
+  assert.deepEqual(state(d), [0,0,0]);
+});
 
 test('source replacement after self-check prevents the first transparent kit output', async () => {
   const d = layout('source-changed');

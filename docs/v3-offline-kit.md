@@ -111,8 +111,15 @@ Single-entry `restore` and `verify` accept the optional configuration member
 disk scratch. This exploratory profile admits up to 1,073,768,068 bytes per
 carrier, 1,100,000,000 bytes per encoded QVPL or QVRP and 1,000,000,000 bytes
 per output entry. Free space and the stage 11 memory and work budgets also
-limit each attempt. The packaged creator retains its 2,000,000-byte limit.
-Large-file capacity across every geometry and custody mode is under evaluation.
+limit each attempt. Ordinary creation retains its 2,000,000-byte limit. For single-entry 2-of-3
+transparent creation, the same resource option selects source-backed creation.
+Use the existing `create --custody transparent` or personal transparent
+threshold/inventory command, with its usual retention directories and pins.
+The source cap is 1,000,000,000 bytes. Sealed creation, other geometries and
+directory creation do not accept this option. Large creation performs
+recovery checks on every pair and the full set before and after delivery.
+Allow for encrypted temporary stores, staged deliveries and these checks on
+the selected volumes.
 
 In the default profile, if any admitted file exceeds 1,050,268 bytes, the reader holds the input
 descriptors and checks the SHA3-512 of each block it rereads. During

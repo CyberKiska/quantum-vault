@@ -331,3 +331,23 @@ allocated APFS bytes. The process, including synthetic source generation,
 took 88.493 s and reached 240,877,568 bytes RSS. The separately measured
 2,500,000-byte 3-of-5 cohort completed in 0.364 s with a 6,679,466-byte
 scratch peak. Neither run exercises packaged creator publication.
+
+### Opt-in transparent file delivery on APFS
+
+For a streamed transparent carrier, create an empty 0600 file inside the
+private locked namespace and unlink it before writing the share or any other
+carrier byte. Check the complete staged digest, sync the descriptor, and use
+Darwin `fclonefileat` to install the complete inode contents at a new name.
+This operation requires both descriptors to refer to the same volume. Stage
+each delivery on its own output volume. Treat `EEXIST` as a refusal and keep
+the existing file. Confirm the delivered digest, parent identity, access
+mode, and file and directory full sync before confirming delivery. A kill
+before the clone can leave the existing empty scratch namespace; a kill
+after it can also leave a complete delivered carrier. Use the ordinary
+private pin transaction after all capsule checks.
+
+A separate packaged restore took the first and third carrier from the
+full-size inventory cohort. On the qualified Darwin/APFS tuple, with network
+and source-tree access denied, the child published exactly 1,000,000,000
+bytes with the expected digest, confirmed full sync and complete cleanup.
+It took 128.004 s and peaked at 233,259,008 bytes RSS.

@@ -4,7 +4,9 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setImmediate as yieldToSignal } from 'node:timers/promises';
 import { checkV3M2Cancellation as check } from '../../crypto/v3/m2/common.js';
-import { checkLargeRecoveryAdmission } from '../../crypto/v3/m2/recovery-resource-limits.js';
+import { defineExploratoryV3ImmutableByteSource, readExploratoryV3ByteSource, V3_BYTE_SOURCE_READ_MAXIMUM_BYTES } from '../../crypto/v3/m2/byte-source.js';
+import { isExploratoryV3StreamedCreationBudget } from '../../crypto/v3/m2/qvfr.js';
+import { admitLargeRecovery, checkLargeRecoveryAdmission } from '../../crypto/v3/m2/recovery-resource-limits.js';
 import { defineExploratoryV3TransactionalSpoolOperations, defineExploratoryV3Stage12QvrpPublicationOperations,
   V3_TRANSACTIONAL_SPOOL_RECORD_BYTES } from '../../crypto/v3/m2/transactional-spool.js';
 import { V3_QUALIFIED_PLATFORM_TUPLES, exploratoryV3AdapterEnvironment } from './v3-platform-tuples.js';
@@ -65,6 +67,11 @@ export function preflightLargeRecoveryDisk({ adapter, directoryPath, admission, 
 export function createExploratoryV3FileSpoolOperations({ adapter, cryptographicOperations, directoryPath, admission,
   expectedParentIdentity, report = {} }) {
   if (admission !== undefined) checkLargeRecoveryAdmission(admission);
+  return defineExploratoryV3TransactionalSpoolOperations({ ...cryptographicOperations,
+    ...fileStoreOperations({ adapter, directoryPath, limits: admission, expectedParentIdentity, report }) });
+}
+
+function fileStoreOperations({ adapter, directoryPath, limits, expectedParentIdentity, report = {} }) {
   exploratoryV3AdapterEnvironment(adapter);
   const stores = new Set();
   let allocated = 0;
@@ -104,10 +111,10 @@ export function createExploratoryV3FileSpoolOperations({ adapter, cryptographicO
     if (stat.nlink !== 0 || stat.size !== store.size) throw new Error('spool file changed');
   }
 
-  return defineExploratoryV3TransactionalSpoolOperations({ ...cryptographicOperations,
+  return {
     createStore: ({ signal }) => {
       check(signal);
-      if (stores.size >= (admission?.maximumStores ?? 8)) throw new Error('too many recovery spools');
+      if (stores.size >= (limits?.maximumStores ?? 8)) throw new Error('too many recovery spools');
       const dir = directoryPath ?? adapter.userTemporaryDirectory();
       const { fd: parentFd, identity } = privateDirectory(adapter, dir);
       if (expectedParentIdentity && !same(expectedParentIdentity, identity)) {
@@ -145,8 +152,8 @@ export function createExploratoryV3FileSpoolOperations({ adapter, cryptographicO
       check(signal);
       assertFile(store);
       if (store.finished || !(bytes instanceof Uint8Array) || bytes.length > V3_TRANSACTIONAL_SPOOL_RECORD_BYTES
-        || bytes.length > (admission?.spoolFileBytes ?? MAXIMUM) - store.size
-        || bytes.length > (admission?.spoolBytes ?? 64 * 1024 * 1024) - allocated) return false;
+        || bytes.length > (limits?.spoolFileBytes ?? MAXIMUM) - store.size
+        || bytes.length > (limits?.spoolBytes ?? 64 * 1024 * 1024) - allocated) return false;
       report.maximumWriteBytes = Math.max(report.maximumWriteBytes, bytes.length);
       let offset = 0;
       while (offset < bytes.length) {
@@ -190,7 +197,115 @@ export function createExploratoryV3FileSpoolOperations({ adapter, cryptographicO
     },
     removeStore: ({ store }) => stores.has(store) && close(store),
     quarantineStore: () => false,
-  });
+  };
+}
+
+// The scratch volume holds one QVPL, the QVFR set and a complete recovery
+// self-check. Each delivery volume must also hold its own complete carriers.
+export function createV3StreamedCreatorStorage({ adapter, budget, directories, expectedParents, signal }) {
+  if (!isExploratoryV3StreamedCreationBudget(budget) || !Array.isArray(directories) || directories.length !== budget.n) {
+    throw new Error('invalid streamed creator budget');
+  }
+  const scratchDirectory = directories[0], repeated = new Map();
+  for (const directoryPath of directories) {
+    const expected = expectedParents.get(directoryPath);
+    if (!expected) throw new Error('missing delivery parent');
+    repeated.set(expected.dev, (repeated.get(expected.dev) ?? 0) + budget.carrier);
+  }
+  const scratch = expectedParents.get(scratchDirectory);
+  const recovery = admitLargeRecovery(Array(budget.n).fill(budget.carrier));
+  repeated.set(scratch.dev, repeated.get(scratch.dev) + budget.spoolBytes + recovery.spoolBytes);
+  for (const directoryPath of new Set(directories)) {
+    const { fd, identity } = privateDirectory(adapter, directoryPath);
+    try {
+      const required = repeated.get(identity.dev);
+      const available = adapter.availableDiskBytes(fd);
+      if (!same(identity, expectedParents.get(directoryPath)) || !Number.isSafeInteger(required)
+        || typeof available !== 'bigint' || available < BigInt(required)) throw new Error('streamed creator disk preflight failed');
+    } finally { fs.closeSync(fd); }
+  }
+  const pool = fileStoreOperations({ adapter, directoryPath: scratchDirectory, expectedParentIdentity: scratch,
+    limits: { maximumStores: budget.maximumStores, spoolBytes: budget.spoolBytes, spoolFileBytes: budget.qvpl } });
+  function open(limit) {
+    const store = pool.createStore({ signal });
+    return { write(bytes) {
+      if (bytes.length > limit - store.size) throw new Error('creator store exceeds admitted size');
+      return pool.writeStore({ store, bytes, signal });
+    }, finish() {
+      if (!pool.finishStore({ store, expectedByteLength: BigInt(store.size), signal })) throw new Error('creator store finish failed');
+      return defineExploratoryV3ImmutableByteSource({ byteLength: store.size,
+        read: args => pool.readStore({ ...args, store }) });
+    }, remove() { return pool.removeStore({ store }); } };
+  }
+  return { scratchDirectory, scratchIdentity: scratch, openPayloadStore: () => open(budget.qvpl),
+    openTemporaryFragment: ({ byteLength }) => {
+      if (byteLength > budget.fragment) throw new Error('fragment exceeds admitted size');
+      return open(byteLength);
+    } };
+}
+
+export async function publishV3StreamedCarrier({ adapter, outputPath, source, expectedSha3, budget, expectedParentIdentity,
+  signal, testOnlyFault = () => {} }) {
+  if (!isExploratoryV3StreamedCreationBudget(budget) || source.byteLength < 1n || source.byteLength > BigInt(budget.carrier)
+    || !/^[0-9a-f]{128}$/.test(expectedSha3)) throw new Error('invalid streamed carrier publication');
+  const environment = exploratoryV3AdapterEnvironment(adapter);
+  if (environment !== 'qualified') throw new Error('streamed creation requires a qualified platform');
+  const directory = parent(adapter, outputPath), name = path.basename(outputPath);
+  const outcome = { environment, outputPath, visibility: 'not-committed', durability: 'not-requested',
+    cleanup: 'not-needed', pathConfirmed: false };
+  const operations = fileStoreOperations({ adapter, directoryPath: path.dirname(outputPath), expectedParentIdentity,
+    limits: { maximumStores: 1, spoolBytes: budget.carrier, spoolFileBytes: budget.carrier } });
+  let store;
+  try {
+    if (!same(directory.identity, expectedParentIdentity)) throw new Error('delivery directory changed');
+    store = operations.createStore({ signal });
+    outcome.namespace = store.name;
+    outcome.cleanup = 'pending';
+    const written = createHash('sha3-512');
+    for (let offset = 0n; offset < source.byteLength;) {
+      const length = Math.min(Number(source.byteLength - offset), V3_BYTE_SOURCE_READ_MAXIMUM_BYTES);
+      const bytes = await readExploratoryV3ByteSource({ source, offset, length, signal });
+      try {
+        written.update(bytes);
+        if (!await operations.writeStore({ store, bytes, signal })) throw new Error('short carrier write');
+      } finally { bytes.fill(0); }
+      offset += BigInt(length);
+    }
+    if (written.digest('hex') !== expectedSha3 || !operations.finishStore({ store, expectedByteLength: source.byteLength, signal })) {
+      throw new Error('staged carrier differs');
+    }
+    const staged = createHash('sha3-512');
+    for (let offset = 0; offset < store.size;) {
+      const bytes = await operations.readStore({ store, offset, length: Math.min(store.size - offset, V3_BYTE_SOURCE_READ_MAXIMUM_BYTES), signal });
+      try { staged.update(bytes); offset += bytes.length; } finally { bytes.fill(0); }
+    }
+    if (staged.digest('hex') !== expectedSha3) throw new Error('carrier readback differs');
+    testOnlyFault('before-carrier-clone');
+    check(signal);
+    adapter.assertPrivate(directory.fd, 0o700);
+    adapter.cloneUnlinkedAt(store.fileFd, directory.fd, name);
+    outcome.visibility = 'committed';
+    outcome.durability = 'unconfirmed';
+    testOnlyFault('after-carrier-clone');
+    const dest = adapter.openAt(directory.fd, name, 1);
+    try {
+      adapter.assertPrivate(dest, 0o600);
+      const identity = fs.fstatSync(dest);
+      if (identity.size !== store.size || identity.nlink !== 1) throw new Error('delivered carrier size or links changed');
+      adapter.fullSync(dest);
+      adapter.fullSync(directory.fd);
+      const confirmed = parent(adapter, outputPath);
+      try { outcome.pathConfirmed = same(confirmed.identity, directory.identity)
+        && same(namedIdentity(adapter, confirmed.fd, name), identity); } finally { fs.closeSync(confirmed.fd); }
+      if (!outcome.pathConfirmed) throw new Error('delivered path changed');
+      outcome.durability = 'full-sync-confirmed';
+    } finally { fs.closeSync(dest); }
+  } catch { /* Retain the truthful per-file commit state on any failure. */ }
+  finally {
+    if (store) outcome.cleanup = operations.removeStore({ store }) ? 'complete' : 'incomplete';
+    fs.closeSync(directory.fd);
+  }
+  return Object.freeze(outcome);
 }
 
 // A private namespace is trusted against content modification. Ancestor renames

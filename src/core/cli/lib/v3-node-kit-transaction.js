@@ -96,7 +96,7 @@ export function publishPins({ publish, adapter, pins, intentBytes, signal }) {
 
 // Recovers from every planned subset and then from the full set, recording each outcome in `checks` as it
 // happens so a cancellation leaves the truthful partial record. `recover(positions, operations)` throws on failure.
-async function runMinimalSubsetChecks({ checks, plan, sinks, recover, signal, testOnlyFault, event, count }) {
+export async function runMinimalSubsetChecks({ checks, plan, sinks, recover, signal, testOnlyFault, event, count }) {
   const attempt = async (positions, sink) => {
     check(signal);
     try { await recover(positions, sink.operations); } catch (error) {
@@ -114,7 +114,7 @@ async function runMinimalSubsetChecks({ checks, plan, sinks, recover, signal, te
   return checks.subsets.every((r) => r.recovered) && checks.fullSet === true;
 }
 
-const subsetCheckResult = (plan, checks) => Object.freeze({ subsetSize: plan.subsets[0].length, cap: V3_KIT_SELF_CHECK_SUBSET_CAP,
+export const subsetCheckResult = (plan, checks) => Object.freeze({ subsetSize: plan.subsets[0].length, cap: V3_KIT_SELF_CHECK_SUBSET_CAP,
   cover: plan.cover, planned: plan.subsets.length, subsets: Object.freeze(checks.subsets), fullSet: checks.fullSet });
 
 // Local result only: never attach this shared inventory to recipient deliveries.
