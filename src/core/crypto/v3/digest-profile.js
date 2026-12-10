@@ -317,6 +317,26 @@ function inlineFrameChunks(purposeDefinition, entries) {
   return chunks;
 }
 
+// These candidate KDF purpose descriptors are deliberately absent from the
+// identity registry. Only this framing operation can address them.
+const compositeKdfFields = Object.freeze({
+  'composite-kem-combiner/v1': ['ASCII_ID', 'OCTETS', 'OCTETS', 'CANONICAL_JCS', 'CANONICAL_JCS', 'OCTETS'],
+  'composite-kem-carrier-context/v1': ['UINT64', 'UINT64', 'OCTETS', 'CANONICAL_JCS'],
+});
+
+export function encodeExploratoryCompositeKemFrame(purposeId, values) {
+  if (typeof purposeId !== 'string' || !Object.hasOwn(compositeKdfFields, purposeId) || !Array.isArray(values)) fail(V3_DIGEST_ERROR_CODES.INVALID_FRAME);
+  const types = compositeKdfFields[purposeId];
+  if (values.length !== types.length) fail(V3_DIGEST_ERROR_CODES.INVALID_FRAME);
+  const parts = [frameHeader(purposeId, types.length)];
+  for (const [i, type] of types.entries()) {
+    const bytes = encodeInlineValue(type, values[i]);
+    if (bytes.byteLength > 16_384) fail(V3_DIGEST_ERROR_CODES.RESOURCE_LIMIT);
+    parts.push(fieldHeader(i + 1, type, bytes.byteLength), bytes);
+  }
+  return concatenate(parts);
+}
+
 export function encodeExploratoryV3HashFrame({ purpose: purposeDefinition, fields }) {
   assertPurpose(purposeDefinition, { allowSelfTest: true });
   const frame = concatenate(inlineFrameChunks(purposeDefinition, fields));
