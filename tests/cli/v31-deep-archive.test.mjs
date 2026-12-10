@@ -8,7 +8,7 @@ import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
 import { sharedKitCases } from '../helpers/rust-companion.mjs';
 
 import { withV3KitRecoveryFiles } from '../../src/core/cli/lib/v3-node-kit-inputs.js';
-import { withV3KitCapsuleSnapshots } from '../../src/core/cli/lib/v3-node-kit-recovery.js';
+import { V3_KIT_MEMORY_SPOOL_MAXIMUM_BYTES, v3KitNeedsFileSpool, withV3KitCapsuleSnapshots } from '../../src/core/cli/lib/v3-node-kit-recovery.js';
 
 test('capsule snapshots are wiped on early refusal and on successful recovery', async () => {
   for (const refuse of [false, true]) {
@@ -47,6 +47,15 @@ test('an unused input is reported as a resource limit when over the capsule boun
     return readable;
   });
   assert.deepEqual(seen, [true, 'resource-limit', 'unreadable']);
+});
+
+test('a selection whose capsules could rebuild more than the memory budget spools to a file', () => {
+  const of = (...lengths) => ({ capsules: lengths.map((length) => ({ byteLength: length })) });
+  // Many small capsules can rebuild a large representation; their total length is the bound, not the largest one.
+  assert.equal(v3KitNeedsFileSpool(of(V3_KIT_MEMORY_SPOOL_MAXIMUM_BYTES / 2, V3_KIT_MEMORY_SPOOL_MAXIMUM_BYTES / 2)), false);
+  assert.equal(v3KitNeedsFileSpool(of(...Array(15).fill(560_000))), true);
+  assert.equal(v3KitNeedsFileSpool(of(V3_KIT_MEMORY_SPOOL_MAXIMUM_BYTES / 2, V3_KIT_MEMORY_SPOOL_MAXIMUM_BYTES / 2 + 1)), true);
+  assert.equal(v3KitNeedsFileSpool({ sourceCapsules: [] }), true);
 });
 
 test('file admission rejects an oversized batch before reading capsules or invoking a provider', async (t) => {

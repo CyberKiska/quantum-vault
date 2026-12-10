@@ -9,7 +9,7 @@ import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit,
   createExploratoryV3TransparentKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
 import { exploratoryV3AdapterEnvironment } from '../src/core/cli/lib/v3-platform-tuples.js';
 import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit,
-  V3_KIT_CAPSULE_MAXIMUM_BYTES, V3_KIT_PADDING_FLOOR_MAXIMUM_CLASS, V3_KIT_RECOVERY_MAXIMUM_INPUTS } from '../src/core/cli/lib/v3-node-kit-recovery.js';
+  V3_KIT_CAPSULE_MAXIMUM_BYTES, V3_KIT_PADDING_FLOOR_MAXIMUM_CLASS, V3_KIT_RECOVERY_MAXIMUM_INPUTS, v3KitNeedsFileSpool } from '../src/core/cli/lib/v3-node-kit-recovery.js';
 import { withV3KitRecoveryFiles } from '../src/core/cli/lib/v3-node-kit-inputs.js';
 import { rotateExploratoryV3Capsule } from '../src/core/cli/lib/v3-node-kit-rotation.js';
 import { checkExploratoryV3PreservedReader, verifyV3ReaderInventory } from '../src/core/cli/lib/v3-offline-reader.js';
@@ -423,7 +423,7 @@ async function run() {
             : createExploratoryV3DiscardPublication(recoveryPin.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID ? planV3PrivateDirectory : undefined);
           // No keys is the transparent case: nothing to read on fd 3, and sealed capsules then simply report locked.
           passphrases = backups.length === 0 ? [] : await stage('secret-input-invalid', {}, () => readSecrets(backups.length));
-          const transactionalSpoolOperations = selection.sourceCapsules ? createExploratoryV3FileSpoolOperations({
+          const transactionalSpoolOperations = v3KitNeedsFileSpool(selection) ? createExploratoryV3FileSpoolOperations({
             adapter, cryptographicOperations: provider.spoolCryptography,
             directoryPath: command === 'restore' ? path.dirname(config.output) : undefined,
           }) : undefined;

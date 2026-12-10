@@ -10,8 +10,18 @@ import { checkV3M2Cancellation as check, failV3M2, V3_M2_ERROR_CODES } from '../
 import { V3_QVRP_LOCAL_MAXIMUM_BYTES } from '../../crypto/v3/m2/qvrp.js';
 import { classifyExploratoryV3Artifact } from '../../crypto/v3/artifact-classification.js';
 
-// The initial CLI has a small explicit cap, so encrypted rollback storage stays
-// in process memory; there is no persistent intermediate spool or spool key.
+// Encrypted rollback storage for a small reconstruction stays in process memory, with no persistent intermediate
+// spool or spool key, within this budget.
+export const V3_KIT_MEMORY_SPOOL_MAXIMUM_BYTES = 2 * 1024 * 1024;
+
+// Whether a selection needs the encrypted file spool. A reconstructed representation is at most the k fragments it
+// is rebuilt from, each inside one supplied capsule, so the supplied capsules' total length bounds it before any
+// secret work. Source-backed selections always spool to a file.
+export function v3KitNeedsFileSpool({ capsules, sourceCapsules }) {
+  return Boolean(sourceCapsules)
+    || capsules.reduce((total, bytes) => total + bytes.byteLength, 0) > V3_KIT_MEMORY_SPOOL_MAXIMUM_BYTES;
+}
+
 export function createExploratoryV3KitMemorySpool(provider) {
   const stores = new Set();
   let total = 0;
@@ -19,7 +29,7 @@ export function createExploratoryV3KitMemorySpool(provider) {
     createStore: () => { const store = { chunks: [], length: 0 }; stores.add(store); return store; },
     writeStore: ({ bytes, signal, store }) => {
       check(signal);
-      if (!stores.has(store) || total + bytes.length > 2 * 1024 * 1024) return false;
+      if (!stores.has(store) || total + bytes.length > V3_KIT_MEMORY_SPOOL_MAXIMUM_BYTES) return false;
       store.chunks.push(Uint8Array.from(bytes)); store.length += bytes.length; total += bytes.length; return true;
     },
     finishStore: ({ expectedByteLength, store }) => stores.has(store) && store.length === Number(expectedByteLength),
