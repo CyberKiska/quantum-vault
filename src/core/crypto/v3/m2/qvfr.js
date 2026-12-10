@@ -1,3 +1,4 @@
+import { V3_QVCS_HEADER_BYTES, V3_QVCS_RECORD_PLAINTEXT_MAXIMUM_BYTES, V3_QVCS_PADDING_CAPACITIES } from './qvcs-geometry.js';
 import { timingSafeEqual, toHex } from '../../bytes.js';
 import {
   V3_DIGEST_ERROR_CODES,
@@ -493,7 +494,7 @@ const creationBudgets = new WeakSet();
 
 // Public geometry before keys, randomness or temporary storage. Allow the two
 // bounded control regions, final partial stripe and exact record overhead.
-export function planExploratoryV3StreamedCreation({ entryBytes, fragmentCount: n, recoveryCount: k }) {
+export function planExploratoryV3StreamedCreation({ entryBytes, fragmentCount: n, recoveryCount: k, custody = 'transparent', paddingFloorClassId }) {
   if (!Number.isSafeInteger(entryBytes) || entryBytes < 0 || entryBytes > 1_000_000_000
     || !Number.isSafeInteger(k) || !Number.isSafeInteger(n) || k < 2 || k >= n || n > 16) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
@@ -502,10 +503,22 @@ export function planExploratoryV3StreamedCreation({ entryBytes, fragmentCount: n
   const qvpl = 24 + 1_048_576 + qvrp + 24 * Math.ceil(qvrp / 1_048_576);
   const blocks = Math.ceil(qvpl / (V3_QVFR_SYMBOL_BYTES * k));
   const fragment = V3_QVFR_HEADER_BYTES + blocks * V3_QVFR_SYMBOL_BYTES;
-  const carrier = fragment + 1_048_576 + 16;
+  let carrier = fragment + 1_048_576 + 16;
+  let sealedStores = 0;
+  if (custody === 'owner-key' || custody === 'distinct-custodian') {
+    const required = BigInt(fragment + 1_048_576 + 184);
+    const smallest = V3_QVCS_PADDING_CAPACITIES.findIndex(length => length >= required);
+    const floor = paddingFloorClassId ?? 1;
+    const padded = V3_QVCS_PADDING_CAPACITIES[Math.max(floor - 1, smallest)];
+    if (smallest < 0 || !Number.isSafeInteger(floor) || floor < 1 || padded === undefined || padded > 512n * 1024n ** 2n) {
+      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    }
+    carrier = V3_QVCS_HEADER_BYTES + Number(padded) + 24 * Math.ceil(Number(padded) / V3_QVCS_RECORD_PLAINTEXT_MAXIMUM_BYTES);
+    sealedStores = custody === 'owner-key' ? n : 2 * n;
+  } else if (custody !== 'transparent' || paddingFloorClassId !== undefined) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
   const rsWork = BigInt(blocks * V3_QVFR_SYMBOL_BYTES * k * n + 2 * k ** 3 + k * k * n);
   const budget = Object.freeze({ entryBytes, k, n, qvpl, fragment, carrier, rsWork,
-    spoolBytes: qvpl + n * fragment, maximumStores: n + 1 });
+    spoolBytes: qvpl + n * fragment + sealedStores * carrier, maximumStores: n + 1 + sealedStores });
   creationBudgets.add(budget);
   return budget;
 }

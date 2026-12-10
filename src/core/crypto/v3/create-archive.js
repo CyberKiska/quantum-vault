@@ -10,8 +10,8 @@ import { writeExploratoryV3Qvcl } from './m2/qvcl.js';
 import { exploratoryV3QvicEncodedLength, writeExploratoryV3Qvic } from './m2/qvic.js';
 import { withExploratoryV3QvctCreationSource, writeExploratoryV3Qvct } from './m2/qvct.js';
 import { V3_DISCLOSURE_PROFILE_IDS } from './disclosure/profiles.js';
-import { V3_QVCS_PADDING_CAPACITIES, createExploratoryV3Qvcs, createExploratoryV3QvcsCreationTransaction } from './m2/qvcs.js';
-import { V3_QVSP_LOCAL_MAXIMUM_BYTES, exploratoryV3QvspPaddedSizeClassFor } from './m2/qvsp.js';
+import { V3_QVCS_PADDING_CAPACITIES, createExploratoryV3Qvcs, createExploratoryV3QvcsCreationTransaction, withExploratoryV3QvcsCreationSource } from './m2/qvcs.js';
+import { V3_QVSP_LOCAL_MAXIMUM_BYTES, exploratoryV3QvspPaddedSizeClassFor, exploratoryV3QvspCreatorSizeClassFor } from './m2/qvsp.js';
 import { planExploratoryV3StreamedCreation, withExploratoryV3EncodedQvfrSet, writeExploratoryV3QvfrSet, disposeExploratoryV3Qvfr } from './m2/qvfr.js';
 import { writeExploratoryV3QvshSet, disposeExploratoryV3Qvsh } from './m2/qvsh.js';
 import { isExploratoryV3StableSnapshotByteSource } from './m2/byte-source.js';
@@ -323,11 +323,16 @@ async function emitPersonalCohort({ archiveStateProfileId, archiveId, carrierOpe
 
 // Scoped engineering entry point. Store callbacks own private ciphertext only.
 // The consumer must finish its checks before these capsule views expire.
-export async function withExploratoryV3StreamedTransparentArchive({ source, privateMetadata = V3_DEFAULT_PRIVATE_METADATA,
-  provider, profileId = V3_ARCHIVE_STATE_PROFILE_ID, geometry = V3_INITIAL_CREATION_GEOMETRY,
-  openPayloadStore, openTemporaryFragment, signal }, consume) {
+export function withExploratoryV3StreamedTransparentArchive(options, consume) {
+  return withExploratoryV3StreamedArchive({ ...options, custody: 'transparent' }, consume);
+}
+
+export async function withExploratoryV3StreamedArchive({ source, privateMetadata = V3_DEFAULT_PRIVATE_METADATA,
+  provider, profileId = V3_ARCHIVE_STATE_PROFILE_ID, geometry = V3_INITIAL_CREATION_GEOMETRY, custody,
+  recipients, selfCheckRecipient, paddingFloorClassId, openCarrierStore, openPayloadStore, openTemporaryFragment, signal }, consume) {
   check(signal);
-  if (provider?.profile !== 'transparent' || typeof consume !== 'function' || typeof openPayloadStore !== 'function'
+  const transparent = custody === 'transparent';
+  if (provider?.profile !== (transparent ? 'transparent' : 'sealed') || typeof consume !== 'function' || typeof openPayloadStore !== 'function'
     || typeof openTemporaryFragment !== 'function' || !isExploratoryV3StableSnapshotByteSource(source, provider.digestProvider)) {
     throw new Error('verified source, transparent provider and tentative stores required');
   }
@@ -335,7 +340,11 @@ export async function withExploratoryV3StreamedTransparentArchive({ source, priv
   privateMetadata = assertExploratoryV3PrivateEntryMetadata(privateMetadata);
   geometry = profileId === V3_ARCHIVE_STATE_PROFILE_ID ? exploratoryV3PersonalGeometry(geometry)
     : personalThresholdGeometry({ ...geometry, profileId });
-  const creationBudget = planExploratoryV3StreamedCreation({ entryBytes: Number(source.byteLength),
+  if (transparent ? (recipients !== undefined || selfCheckRecipient !== undefined) :
+    (!['owner-key', 'distinct-custodian'].includes(custody) || profileId !== V3_ARCHIVE_STATE_PROFILE_ID
+      || !Array.isArray(recipients) || recipients.length !== geometry.capsules || typeof openCarrierStore !== 'function'
+      || (custody === 'distinct-custodian') !== Boolean(selfCheckRecipient))) throw new Error('unsupported streamed custody options');
+  const creationBudget = planExploratoryV3StreamedCreation({ entryBytes: Number(source.byteLength), custody, paddingFloorClassId,
     fragmentCount: geometry.capsules, recoveryCount: geometry.recoveryCount });
   const { digestProvider, carrierOperations, payloadOperations, slotOperations } = provider;
   const secrets = [];
@@ -361,7 +370,7 @@ export async function withExploratoryV3StreamedTransparentArchive({ source, priv
         return { frame, representationRootRef };
       });
     const state = await prepareInitialArchiveState({ archiveId, archiveStateProfileId: profileId, dek, digestProvider, hexRandom,
-      payloadFrame: payload.frame, recoverySecret, representationRootRef: payload.representationRootRef, signal, slotOperations, transparent: true });
+      payloadFrame: payload.frame, recoverySecret, representationRootRef: payload.representationRootRef, signal, slotOperations, transparent });
     return await withExploratoryV3EncodedQvfrSet({ source: payload.frame.source, expectedPayloadRef: payload.frame.reference,
       creationBudget, digestProvider, fragmentCount: geometry.capsules, recoveryCount: geometry.recoveryCount, openTemporaryFragment, signal,
       async consume(fragments) {
@@ -375,16 +384,31 @@ export async function withExploratoryV3StreamedTransparentArchive({ source, priv
           const expectedCohortRef = controls.cohort.reference;
           const recoveryIntent = snapshotExploratoryV3RecoveryIntent({ expectedCohortRef,
             ...(profileId === V3_ARCHIVE_STATE_PROFILE_ID ? {} : { expectedArchiveStateProfileId: profileId }) });
-          const capsules = [];
+          const capsules = [], selfCheckCapsules = [];
+          const paddedSizeClassId = transparent ? undefined : Math.max(paddingFloorClassId ?? 1, ...controls.descriptors.map((descriptor, i) =>
+            exploratoryV3QvspCreatorSizeClassFor(exploratoryV3QvicEncodedLength({ closureLength: closureBytes.length,
+              descriptorLength: descriptor.length, fragmentLength: fragments[i].totalBytes }))));
+          const creationTransaction = createExploratoryV3QvcsCreationTransaction();
           async function openNext(index) {
             check(signal);
-            if (index === fragments.length) return consume(Object.freeze({ capsules: Object.freeze([...capsules]), recoveryIntent, expectedCohortRef }));
+            if (index === fragments.length) return consume(Object.freeze({ capsules: Object.freeze([...capsules]),
+              selfCheckCapsules: Object.freeze([...selfCheckCapsules]), recoveryIntent, expectedCohortRef }));
             const shareBytes = shares[index].bytes;
+            const options = { fragmentSource: fragments[index].source, shareBytes, closureCarrierBytes: closureBytes,
+              descriptorBytes: controls.descriptors[index], digestProvider, signal };
             try {
-              return await withExploratoryV3QvctCreationSource({ fragmentSource: fragments[index].source, shareBytes,
-                closureCarrierBytes: closureBytes, descriptorBytes: controls.descriptors[index], digestProvider, signal }, capsule => {
+              if (transparent) return await withExploratoryV3QvctCreationSource(options, capsule => {
                 capsules.push(capsule);
                 return openNext(index + 1);
+              });
+              const seal = (recipient, accept) => withExploratoryV3QvcsCreationSource({ ...options, creationTransaction,
+                authorizeCreation: () => true, operations: carrierOperations, paddedSizeClassId, openCarrierStore, participantBindingKind: 0,
+                participantId: new Uint8Array(32), participantSetReferenceDigest: new Uint8Array(64),
+                recipientPublicKey: recipient.publicKey, recipientPublicKeyRef: recipient.publicKeyRef }, accept);
+              return await seal(recipients[index], ({ source }) => {
+                capsules.push(source);
+                if (!selfCheckRecipient) return openNext(index + 1);
+                return seal(selfCheckRecipient, ({ source: checked }) => { selfCheckCapsules.push(checked); return openNext(index + 1); });
               });
             } finally { shareBytes.fill(0); }
           }

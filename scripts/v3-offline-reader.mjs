@@ -27,7 +27,7 @@ import { deriveExploratoryV3RecipientPublicKeyReference, V3_QVCS_LOCAL_MAXIMUM_B
 import { importExploratoryV3RecoveryIntent } from '../src/core/crypto/v3/m2/recovery-intent.js';
 import { assertExploratoryV3PrivateEntryMetadata } from '../src/core/crypto/v3/m2/qvrp.js';
 import { fingerprintExploratoryV3PublicKeyReference } from '../src/core/cli/lib/v3-key-fingerprint.js';
-import { createV3StreamedTransparentKit } from '../src/core/cli/lib/v3-node-streamed-transparent-kit.js';
+import { createV3StreamedKit, createV3StreamedTransparentKit } from '../src/core/cli/lib/v3-node-streamed-transparent-kit.js';
 import { V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES } from '../src/core/crypto/v3/m2/qvrp.js';
 import { captureV3KitCreationSource, captureV3KitCreationSources, openV3CreatorSourceFile } from '../src/core/cli/lib/v3-node-creator-source.js';
 import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_INVENTORY_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/v3/archive-objects/archive-state.js';
@@ -166,9 +166,10 @@ async function run() {
         }
       }
       if (command === 'restore') optional.add('outputMode');
-      if (command === 'restore' || command === 'verify' || (!multiple && ['create-transparent', 'create-threshold'].includes(command))) {
+      if (command === 'restore' || command === 'verify' || (!multiple && ['create', 'create-transparent', 'create-threshold'].includes(command))) {
         optional.add('resourceProfile');
         if (Object.hasOwn(value, 'resourceProfile') && (value.resourceProfile !== 'large'
+          || (command === 'create' && Object.hasOwn(value, 'threshold') && (value.threshold !== 2 || value.capsuleCount !== 3))
           || (command === 'create-threshold' && (value.threshold !== 2 || value.capsuleDirectories?.length !== 3)))) throw new Error();
       }
       // audit may compare the capsules with an independently retained pin.
@@ -258,6 +259,10 @@ async function run() {
     const captureSource = () => stage('input-unusable', { input: 'source' },
       () => profile === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID ? captureV3KitCreationSources({ adapter, sources: config.sources, signal })
         : captureV3KitCreationSource({ adapter, filePath: config.source, signal }));
+    const captureCreationSource = () => config.resourceProfile === 'large'
+      ? stage('input-unusable', { input: 'source' }, () =>
+        openV3CreatorSourceFile({ adapter, filePath: config.source, maximum: V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES, signal }))
+      : captureSource();
     const reference = (bytes) => {
       const value = validateV3TypedReference(decodeV3CanonicalJson(bytes, { maximumBytes: 4096 }).value);
       if (value.objectType !== 'public-key') throw new Error();
@@ -365,8 +370,7 @@ async function run() {
     } else if (command === 'create-transparent' || command === 'create-threshold') {
       // No recipient opening key; custody of the public capsule files protects the recovery secret and DEK.
       const large = config.resourceProfile === 'large';
-      const source = large ? await stage('input-unusable', { input: 'source' }, () =>
-        openV3CreatorSourceFile({ adapter, filePath: config.source, maximum: V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES, signal })) : await captureSource();
+      const source = await captureCreationSource();
       try {
         const options = { adapter, signal, privateMetadata, capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs,
           personalThreshold: command === 'create-threshold' ? { profileId: profile, threshold: config.threshold,
@@ -423,16 +427,26 @@ async function run() {
       }
       if (config.resourceProfile !== 'large') await loadKeyInputs();
       if (command === 'create') {
-        const source = await captureSource();
+        const source = await captureCreationSource();
         try {
-          passphrase = await stage('secret-input-invalid', {}, readSecret);
-          result = await createExploratoryV3ArchiveKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate,
-          entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, paddingFloorClassId: config.paddingFloorClassId, recipientBackup: backups[0],
-            geometry: config.threshold === undefined ? undefined : { threshold: config.threshold, capsules: config.capsuleCount },
-            recipientRef: keyRefs[0], passphrase, provider, adapter, signal, privateMetadata,
-            capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs, keyBackupPath: config.keyBackupOutput,
+          const options = { adapter, signal, privateMetadata, capsuleDirectory: config.capsuleDirectory,
+            paddingFloorClassId: config.paddingFloorClassId, pinPaths: config.pinOutputs,
             acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
-            preservedReader: await checkExploratoryV3PreservedReader(root) });
+            preservedReader: await checkExploratoryV3PreservedReader(root) };
+          if (config.resourceProfile === 'large') {
+            result = await createV3StreamedKit({ ...options, custody: 'owner-key', heldSource: source, makeProvider,
+              ownerKey: { outputPath: config.keyBackupOutput, async load() {
+                await loadKeyInputs();
+                passphrase = await stage('secret-input-invalid', {}, readSecret);
+                return { backup: backups[0], claimedPublicKeyRef: keyRefs[0], passphrase };
+              } } });
+          } else {
+            passphrase = await stage('secret-input-invalid', {}, readSecret);
+            result = await createExploratoryV3ArchiveKit({ ...options, sourceBytes: source.bytes, revalidateSource: source.revalidate,
+              entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined,
+              geometry: config.threshold === undefined ? undefined : { threshold: config.threshold, capsules: config.capsuleCount },
+              recipientBackup: backups[0], recipientRef: keyRefs[0], passphrase, provider, keyBackupPath: config.keyBackupOutput });
+          }
         } finally { source.close(); }
         result = { ...result, environment };
         ok = result.kitComplete === true;

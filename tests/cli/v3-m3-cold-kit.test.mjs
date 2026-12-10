@@ -103,6 +103,28 @@ test('cold sandbox rejects original-runtime reads and loopback networking', asyn
   assert.equal(status, 0, error); assert.equal(output.trim(), 'original-runtime-denied network-denied');
 });
 
+test('large owner-key creation reopens every delivered quorum with the retained backup', async () => {
+  const d = dirs('large-owner'), source = Buffer.alloc(2_200_001, 0x97);
+  const file = path.join(d.r, 'input'), key = path.join(d.r, 'original.p8'), ref = path.join(d.r, 'original-ref');
+  fs.writeFileSync(file, source); fs.writeFileSync(key, backup); fs.writeFileSync(ref, canonical(recipientRef));
+  const config = { acknowledgeIndependentRetention: true, capsuleDirectory: d.capsuleDirectory,
+    keyBackup: key, keyBackupOutput: d.keyBackupPath, keyRef: ref, pinOutputs: d.pinPaths, source: file, resourceProfile: 'large' };
+  const refused = await cli('create', writeConfig('large-owner-geometry.json', { ...config, threshold: 3, capsuleCount: 4, keyBackup: file + '.missing' }));
+  assert.equal(refused.result.error, 'invalid-configuration');
+  const created = await cli(['create', '--custody', 'owner-key'], writeConfig('large-owner.json', config));
+  assert.equal(created.code, 0, JSON.stringify(created));
+  const { outputs, kitComplete, deliveryCheck, custodyMode } = created.result;
+  assert.equal(kitComplete, true); assert.equal(custodyMode, 'owner-key');
+  assert.equal(outputs.length, 7); assert.deepEqual(deliveryCheck.subsets.map(row => row.recovered), [true, true, true]);
+  assert.equal(deliveryCheck.fullSet, true);
+  fs.unlinkSync(file); fs.unlinkSync(key); fs.unlinkSync(ref);
+  const capsules = outputs.filter(o => o.kind === 'capsule').map(o => o.outputPath);
+  const output = path.join(d.r, 'restore', 'entry');
+  const read = await cli('restore', writeConfig('large-owner-recover.json', { capsules: [capsules[0], capsules[2]], intent: d.pinPaths[1],
+    keyBackup: d.keyBackupPath, keyRef: d.keyBackupPath + '.public-ref.json', output, resourceProfile: 'large' }), { cold: true });
+  assert.equal(read.code, 0, JSON.stringify(read)); assert.deepEqual(fs.readFileSync(output), source);
+});
+
 let good, goodResult, restoreConfig;
 test('CLI creates seven read-back outputs; fresh offline process recovers after original machine loss', async () => {
   good = dirs('complete');

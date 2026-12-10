@@ -379,3 +379,17 @@ No raw QVSP or inner capsule may be written to a named stage.
 On local arm64 macOS APFS, the independently generated 2-of-3 inventory contained a single 1,000,000,000-byte synthetic entry. Fresh offline copies recovered from positions 0 and 2 and matched the independently computed full SHA3-512. Rust took 62.88 s and peaked at 19,595,264 bytes RSS. Packaged JS took 128.004 s and peaked at 233,259,008 bytes RSS. These measurements cover this exact geometry, carrier and platform. Filesystem read caching was not controlled. For a 37,748,189-byte entry the Rust verify and restore observations were 2.29 s / 18,628,608 bytes and 2.38 s / 18,530,304 bytes respectively.
 
 Rust creator interruption tests on the smaller input covered QVPL generation, QVFR construction, after two published capsules and during the first pin. Both SIGKILL and SIGTERM were observed at all four boundaries. During crypto stages the unlinked descriptors left no visible capsules, pins or named stage. At the two-capsule boundary both published capsules survived. SIGKILL before the first pin link left three capsules and zero pins. The SIGTERM handler could complete the current pin before stopping. Each named SIGKILL remnant was removed by the normal cleanup command.
+
+### Single-entry owner-key creator
+
+The large owner-key creator accepts the initial 2-of-3 geometry and the same
+explicit padding floors as the ordinary command. The three carriers share the
+smallest permitted class that contains every inner capsule. Reserve one
+extra encrypted store per carrier and up to 512 MiB padded plaintext per
+carrier. Keep the source and all stores scoped through the prepublication
+recovery of all three pairs and the full set. Re-export the protected backup
+to its retention directory, read it back with the checked public reference,
+and reopen the delivered carriers for all four checks. Publish the pins after
+those checks. A qualified packaged cold run recovered the first and third
+carriers after deleting the original 2,200,001-byte source, backup and
+reference. The recovered entry matched byte for byte.

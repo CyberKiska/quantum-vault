@@ -202,20 +202,22 @@ function fileStoreOperations({ adapter, directoryPath, limits, expectedParentIde
 
 // The scratch volume holds one QVPL, the QVFR set and a complete recovery
 // self-check. Each delivery volume must also hold its own complete carriers.
-export function createV3StreamedCreatorStorage({ adapter, budget, directories, expectedParents, signal }) {
+export function createV3StreamedCreatorStorage({ adapter, budget, directories, retentionFiles = [], expectedParents, signal }) {
   if (!isExploratoryV3StreamedCreationBudget(budget) || !Array.isArray(directories) || directories.length !== budget.n) {
     throw new Error('invalid streamed creator budget');
   }
   const scratchDirectory = directories[0], repeated = new Map();
-  for (const directoryPath of directories) {
+  const files = [...directories.map(directoryPath => ({ directoryPath, bytes: budget.carrier })), ...retentionFiles];
+  for (const { directoryPath, bytes } of files) {
+    if (!Number.isSafeInteger(bytes) || bytes < 1) throw new Error('invalid delivery reservation');
     const expected = expectedParents.get(directoryPath);
     if (!expected) throw new Error('missing delivery parent');
-    repeated.set(expected.dev, (repeated.get(expected.dev) ?? 0) + budget.carrier);
+    repeated.set(expected.dev, (repeated.get(expected.dev) ?? 0) + bytes);
   }
   const scratch = expectedParents.get(scratchDirectory);
   const recovery = admitLargeRecovery(Array(budget.n).fill(budget.carrier));
   repeated.set(scratch.dev, repeated.get(scratch.dev) + budget.spoolBytes + recovery.spoolBytes);
-  for (const directoryPath of new Set(directories)) {
+  for (const directoryPath of new Set(files.map(file => file.directoryPath))) {
     const { fd, identity } = privateDirectory(adapter, directoryPath);
     try {
       const required = repeated.get(identity.dev);
@@ -225,7 +227,7 @@ export function createV3StreamedCreatorStorage({ adapter, budget, directories, e
     } finally { fs.closeSync(fd); }
   }
   const pool = fileStoreOperations({ adapter, directoryPath: scratchDirectory, expectedParentIdentity: scratch,
-    limits: { maximumStores: budget.maximumStores, spoolBytes: budget.spoolBytes, spoolFileBytes: budget.qvpl } });
+    limits: { maximumStores: budget.maximumStores, spoolBytes: budget.spoolBytes, spoolFileBytes: Math.max(budget.qvpl, budget.carrier) } });
   function open(limit) {
     const store = pool.createStore({ signal });
     return { write(bytes) {
@@ -238,6 +240,10 @@ export function createV3StreamedCreatorStorage({ adapter, budget, directories, e
     }, remove() { return pool.removeStore({ store }); } };
   }
   return { scratchDirectory, scratchIdentity: scratch, openPayloadStore: () => open(budget.qvpl),
+    openCarrierStore: ({ byteLength }) => {
+      if (byteLength > budget.carrier) throw new Error('sealed carrier exceeds admitted size');
+      return open(byteLength);
+    },
     openTemporaryFragment: ({ byteLength }) => {
       if (byteLength > budget.fragment) throw new Error('fragment exceeds admitted size');
       return open(byteLength);
