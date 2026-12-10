@@ -1,8 +1,8 @@
 // V3 product commands run from the self-contained launcher.
-import { auditExploratoryV3Kit, V3_KIT_AUDIT_MAXIMUM_INPUTS } from '../src/core/cli/lib/v3-node-kit-audit.js';
+import { auditExploratoryV3Kit, auditExploratoryV3LargeKit, V3_KIT_AUDIT_MAXIMUM_INPUTS } from '../src/core/cli/lib/v3-node-kit-audit.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertExploratoryV3NodeRuntime, createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-node-recovery-provider.js';
+import { assertExploratoryV3NodeRuntime, createExploratoryV3NodeAuditDigestProvider, createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-node-recovery-provider.js';
 import { loadExploratoryV3PosixAdapter, readExploratoryV3File, createExploratoryV3SingleEntryPublication,
   V3_FILE_NAMESPACE, publishExploratoryV3File, inspectExploratoryV3FileOrphan, createExploratoryV3FileSpoolOperations,
   preflightLargeRecoveryDisk } from '../src/core/cli/lib/v3-node-file-transaction.js';
@@ -166,7 +166,7 @@ async function run() {
         }
       }
       if (command === 'restore') optional.add('outputMode');
-      if (command === 'restore' || command === 'verify' || (creating && !multiple)) {
+      if (command === 'audit' || command === 'restore' || command === 'verify' || (creating && !multiple)) {
         optional.add('resourceProfile');
         if (Object.hasOwn(value, 'resourceProfile')) {
           if (value.resourceProfile !== 'large') throw new Error();
@@ -242,7 +242,7 @@ async function run() {
       || (command === 'audit' && Object.hasOwn(config, 'intent'))) ? await stage('input-unusable', { input: 'intent' }, () =>
       importExploratoryV3RecoveryIntent(readExploratoryV3File({ adapter, filePath: config.intent, maximum: 4096 }), { signal })) : null;
     const pinnedProfile = recoveryPin?.expectedArchiveStateProfileId !== undefined;
-    if (config.resourceProfile === 'large' && (config.outputMode === 'directory'
+    if (command !== 'audit' && config.resourceProfile === 'large' && (config.outputMode === 'directory'
       || recoveryPin?.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID)) {
       throw Object.assign(new Error(), { reader: { error: 'invalid-configuration' } });
     }
@@ -299,9 +299,17 @@ async function run() {
       }
     } else if (command === 'audit') {
       // Keyless: transparent capsules are authenticated, never opened. Inputs are reported by position, cohorts by ordinal.
-      result = { ...DISABLED, environment, ...await auditExploratoryV3Kit({ count: config.capsules.length, signal,
-        read: (index) => readExploratoryV3File({ adapter, filePath: config.capsules[index], maximum: V3_QVCS_LOCAL_MAXIMUM_BYTES }),
-        recoveryIntent: recoveryPin ?? undefined, digestProvider: provider.digestProvider }) };
+      const audit = config.resourceProfile === 'large'
+        ? await auditExploratoryV3LargeKit({ adapter, paths: config.capsules, signal, recoveryIntent: recoveryPin,
+          makeDigestProvider: () => stage('unsupported-environment', { component: 'runtime' }, () => createExploratoryV3NodeAuditDigestProvider({ signal })) })
+          .catch(error => {
+            if (error.code === V3_M2_ERROR_CODES.RESOURCE_LIMIT) throw Object.assign(error, { reader: { error: 'resource-limit' } });
+            throw error;
+          })
+        : await auditExploratoryV3Kit({ count: config.capsules.length, signal,
+          read: index => readExploratoryV3File({ adapter, filePath: config.capsules[index], maximum: V3_QVCS_LOCAL_MAXIMUM_BYTES }),
+          recoveryIntent: recoveryPin, digestProvider: provider.digestProvider });
+      result = { ...DISABLED, environment, ...audit };
     } else if (command === 'inspect') {
       // Outer grammar only, by the operator's own positions: no key, no opening.
       result = { ...DISABLED, environment, artifacts: config.artifacts.map((filePath) => {

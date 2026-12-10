@@ -527,6 +527,14 @@ present ones meet the threshold, whether it carries an inventory and, with an
 appearance; the report names no archive, cohort or path. Meeting the threshold
 here does not show that the payload is recoverable; `verify` does that.
 
+For a large transparent inventory set, add `"resourceProfile":"large"` to the
+same audit configuration. Audit holds the regular input files, admits their
+sizes before reading carrier content, and checks each complete transparent
+capsule by bounded reads. It accepts at most 1,073,768,068 bytes per input and
+16 such inputs in total. An oversized input refuses the request. The ordinary
+audit retains its 17 MiB local input limit. Both modes accept the same optional
+pin and return the same positional report.
+
 ## Results and refusals
 
 Recovery needs only the inputs above, the secret, the complete reader and a

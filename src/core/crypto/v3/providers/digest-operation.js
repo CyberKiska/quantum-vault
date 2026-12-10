@@ -14,7 +14,7 @@ export const V3_SHA3_512_ONE_SHOT_MAXIMUM_BYTES = 16 * 1024 * 1024;
 export const V3_SHA3_512_STREAM_MAXIMUM_BYTES = 64n * 1024n * 1024n * 1024n;
 export const V3_SHA3_512_UPDATE_MAXIMUM_BYTES = 1024 * 1024;
 
-const DIGEST_OPERATION_IDS = Object.freeze([
+export const V3_DIGEST_OPERATION_IDS = Object.freeze([
   'sha3-512-one-shot',
   'sha3-512-stream',
 ]);
@@ -68,7 +68,7 @@ export function assertResolvedDigestProvider(resolved, expectedProviderId) {
   );
   if (!adapter) fail(V3_PROVIDER_ERROR_CODES.INVALID_CONTRACT);
   assertExploratoryRuntimeAdapter(adapter);
-  for (const operationId of DIGEST_OPERATION_IDS) {
+  for (const operationId of V3_DIGEST_OPERATION_IDS) {
     const assignment = plan.assignments.find((entry) => entry.operationId === operationId);
     if (assignment?.providerId !== expectedProviderId) {
       fail(V3_PROVIDER_ERROR_CODES.INVALID_CONTRACT);
@@ -80,7 +80,7 @@ export function assertResolvedDigestProvider(resolved, expectedProviderId) {
 
 export function defineExploratoryDigestProvider({ descriptor, digestOneShot, createDigestState }) {
   assertExploratoryProviderDescriptor(descriptor);
-  if (!DIGEST_OPERATION_IDS.every((operationId) => descriptor.operationIds.includes(operationId))
+  if (!V3_DIGEST_OPERATION_IDS.every((operationId) => descriptor.operationIds.includes(operationId))
     || typeof digestOneShot !== 'function'
     || typeof createDigestState !== 'function') {
     fail(V3_PROVIDER_ERROR_CODES.INVALID_CONTRACT);

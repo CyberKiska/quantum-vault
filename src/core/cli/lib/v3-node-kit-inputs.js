@@ -17,6 +17,7 @@ function openCapsule(adapter, filePath, maximum) {
   try {
     fd = adapter.openAt(dir, path.basename(filePath), 1);
     const initial = fs.fstatSync(fd, { bigint: true });
+    if (!initial.isFile()) throw new Error('regular capsule file required');
     if (initial.size > BigInt(maximum)) throw Object.assign(new Error('capsule exceeds local maximum'), { status: 'resource-limit' });
     const size = Number(initial.size);
     function unchanged() {
@@ -58,11 +59,9 @@ async function recoveryFacts(classify, options) {
   }
 }
 
-// Each input is reported to consume as true (read) or as the status of an unused input: 'resource-limit' for a file
-// over the capsule bound, which is never read, and 'unreadable' for one that cannot be opened or read.
-export async function withV3KitRecoveryFiles({ adapter, paths, digestProvider, resourceProfile, preflightLarge, prepareRecovery, signal }, consume) {
+export async function withV3HeldCapsuleFiles({ adapter, paths, resourceProfile, maximumInputs, signal }, consume) {
   const limits = sourceRecoveryLimits(resourceProfile);
-  if (!Array.isArray(paths) || !paths.length || paths.length > V3_KIT_RECOVERY_MAXIMUM_INPUTS) {
+  if (!Array.isArray(paths) || !paths.length || paths.length > maximumInputs) {
     throw new Error('invalid capsule count');
   }
   const files = [], unused = [];
@@ -83,8 +82,16 @@ export async function withV3KitRecoveryFiles({ adapter, paths, digestProvider, r
       }
     }
     if (files.reduce((sum, f) => sum + (f?.size ?? 0), 0) > limits.batch) {
+      if (resourceProfile === 'large') failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
       throw new Error('capsule batch exceeds local maximum');
     }
+    return await consume(files, unused, closeInputs);
+  } finally { closeInputs(); }
+}
+
+// A successful open retains the descriptor until verification or explicit close.
+export async function withV3KitRecoveryFiles({ adapter, paths, digestProvider, resourceProfile, preflightLarge, prepareRecovery, signal }, consume) {
+  return withV3HeldCapsuleFiles({ adapter, paths, resourceProfile, maximumInputs: V3_KIT_RECOVERY_MAXIMUM_INPUTS, signal }, async (files, unused, closeInputs) => {
     if (resourceProfile !== 'large' && !files.some(file => file && file.size > V3_KIT_CAPSULE_MAXIMUM_BYTES)) {
       return await withV3KitCapsuleSnapshots(files,
         file => file.range({ offset: 0n, length: file.size, signal }),
@@ -126,5 +133,5 @@ export async function withV3KitRecoveryFiles({ adapter, paths, digestProvider, r
       readable.push(true);
     }
     return await consume({ sourceCapsules, closeInputs, resourceProfile, admission }, readable);
-  } finally { closeInputs(); }
+  });
 }

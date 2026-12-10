@@ -231,6 +231,40 @@ if (process.env.QV_M3_QUALIFY !== '1') {
       }
       fs.writeFileSync(pin, exportExploratoryV3RecoveryIntent({ expectedCohortRef: fixture.expectedCohortRef,
         expectedArchiveStateProfileId: V3_PERSONAL_INVENTORY_PROFILE_ID }));
+      const audit = { capsules: selected, intent: pin };
+      const ordinaryAudit = await launch('audit', audit).done;
+      assert.equal(ordinaryAudit.code, 0);
+      assert.deepEqual(ordinaryAudit.result.inputs.map(item => item.status), ['unreadable', 'unreadable']);
+      const largeAudit = await launch('audit', { ...audit, resourceProfile: 'large' }).done;
+      assert.equal(largeAudit.code, 0, JSON.stringify(largeAudit));
+      assert.equal(largeAudit.result.pinMatched, true);
+      assert.deepEqual(largeAudit.result.cohorts[0].present, [0, 2]);
+      assert.equal(largeAudit.result.cohorts[0].inventory, 'listed');
+      const corrupt = path.join(root, 'audit-corrupt-tail');
+      fs.copyFileSync(selected[0], corrupt);
+      const fd = fs.openSync(corrupt, 'r+');
+      try {
+        const byte = Buffer.alloc(1), offset = fs.fstatSync(fd).size - 1;
+        fs.readSync(fd, byte, 0, 1, offset); byte[0] ^= 1;
+        fs.writeSync(fd, byte, 0, 1, offset);
+      } finally { fs.closeSync(fd); }
+      const other = path.join(root, 'other-public-cohort.qvct');
+      fs.copyFileSync(path.join(sourceTree, 'docs/schema/corpus/v3/m2/personal-threshold/positive-0.qvct'), other);
+      const inputs = [corrupt, selected[1], path.join(root, 'absent-audit-file'), capsules[0], selected[1], other];
+      const mixed = await launch('audit', { ...audit, capsules: inputs, resourceProfile: 'large' }).done;
+      assert.deepEqual(mixed.result.inputs.map(item => item.status), ['invalid', 'authentic', 'unreadable', 'sealed', 'authentic', 'authentic']);
+      assert.deepEqual(mixed.result.cohorts[0].repeated, [2]);
+      assert.deepEqual(mixed.result.cohorts.map(c => c.pinned), [true, false]);
+      assert.doesNotMatch(JSON.stringify(mixed.result), /[0-9a-f]{32}|qvct|qvcs|\//u);
+      const oversized = path.join(root, 'audit-over-cap');
+      fs.writeFileSync(oversized, ''); fs.truncateSync(oversized, 1_073_768_069);
+      const over = await launch('audit', { capsules: [selected[1], oversized], resourceProfile: 'large' }).done;
+      assert.equal(over.code, 1);
+      assert.equal(over.result.error, 'resource-limit');
+      for (const options of [{ keyBackup: [] }, { output }, { resourceProfile: 'future' }]) {
+        const denied = await launch('audit', { ...audit, resourceProfile: 'large', ...options }).done;
+        assert.equal(denied.code, 1); assert.equal(denied.result.error, 'invalid-configuration');
+      }
       const request = { capsules: selected, intent: pin, output, keyRef: [], keyBackup: [] };
       const refused = await launch('restore', request).done;
       assert.equal(refused.code, 1);
