@@ -35,7 +35,7 @@ const M2_MATHEMATICS_KAT_PATH = 'docs/schema/corpus/v3/m2/mathematics.kat.json';
 const M2_LOCAL_SPOOL_CONTEXT_KAT_PATH = 'docs/schema/corpus/v3/m2/local-spool-contexts.kat.json';
 const M2_PROVIDER_PREFLIGHT_KAT_PATH = 'docs/schema/corpus/v3/m2/provider-preflight.kat.json';
 const M2_SEALED_CONTEXT_KAT_PATH = 'docs/schema/corpus/v3/m2/sealed-carrier-contexts.kat.json';
-const M2_CREATION_KAT_PATH = 'docs/schema/corpus/v3/m2/creation/transparent.kat.json';
+const M2_CREATION_KAT_PATH = 'docs/schema/corpus/v3/m2/creation/kits.kat.json';
 const M2_BINARY_CORPORA = Object.freeze([
   {
     count: 35,
@@ -929,6 +929,11 @@ export async function runV3CorpusManifestCheck({
     && m2CreationKat.cases?.length === 5
     && m2CreationKat.cases.every((entry) => entry.capsuleSha3_512?.length === entry.capsules
       && entry.capsuleSha3_512.every((value) => SHA3_512_HEX.test(value))
+      && typeof entry.pin === 'string' && /^[0-9a-f]{64}$/.test(entry.seedHex))
+    && m2CreationKat.sealedCases?.length === 2
+    && m2CreationKat.sealedCases.every((entry) => entry.capsuleQvspSha3_512?.length === entry.capsules
+      && entry.recipientOfCapsule?.length === entry.capsules
+      && [...entry.capsuleQvspSha3_512, ...entry.selfCheckQvspSha3_512].every((value) => SHA3_512_HEX.test(value))
       && typeof entry.pin === 'string' && /^[0-9a-f]{64}$/.test(entry.seedHex)),
   'v3 M2 creation KAT identity/status/case inventory mismatch');
   const m2SealedContextKatBytes = await readFile(resolve(
