@@ -314,3 +314,20 @@ checking the same joins as the recovery reader. The creator owns the small
 control region and wipes it at scope exit. A transparent outer carrier adds
 only its 16-byte QVCT header. Writing and verifying deliveries must use
 bounded ranges and compare the complete readback before accepting the kit.
+
+The transparent creator can assemble a tentative cohort by combining these
+sources with the existing envelope, state, Shamir shares and Merkle tree.
+The ordinary and streamed writers must use the same state and descriptor
+builders. Tentative storage may hold QVPL and QVFR ciphertext only. Reparse
+the complete QVPL reference before using it, and remove every fragment and
+payload store after the consumer returns, including cancellation and refusal.
+
+A 2-of-3 transparent inventory cohort was generated from the same
+1,000,000,000-byte entry using this core entry point. A private harness wrote
+the three capsule views as files and exported the cohort pin. The carriers
+contained 500,026,737, 500,026,737 and 500,026,609 bytes. QVPL plus three
+QVFR stores peaked at 2,500,069,618 logical bytes and used 2,529,837,056
+allocated APFS bytes. The process, including synthetic source generation,
+took 88.493 s and reached 240,877,568 bytes RSS. The separately measured
+2,500,000-byte 3-of-5 cohort completed in 0.364 s with a 6,679,466-byte
+scratch peak. Neither run exercises packaged creator publication.

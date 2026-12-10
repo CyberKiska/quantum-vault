@@ -489,6 +489,31 @@ export async function writeExploratoryV3QvfrSet({
   }
 }
 
+const creationBudgets = new WeakSet();
+
+// Public geometry before keys, randomness or temporary storage. Allow the two
+// bounded control regions, final partial stripe and exact record overhead.
+export function planExploratoryV3StreamedCreation({ entryBytes, fragmentCount: n, recoveryCount: k }) {
+  if (!Number.isSafeInteger(entryBytes) || entryBytes < 0 || entryBytes > 1_000_000_000
+    || !Number.isSafeInteger(k) || !Number.isSafeInteger(n) || k < 2 || k >= n || n > 16) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  const qvrp = entryBytes + 1_048_576 + 8;
+  const qvpl = 24 + 1_048_576 + qvrp + 24 * Math.ceil(qvrp / 1_048_576);
+  const blocks = Math.ceil(qvpl / (V3_QVFR_SYMBOL_BYTES * k));
+  const fragment = V3_QVFR_HEADER_BYTES + blocks * V3_QVFR_SYMBOL_BYTES;
+  const carrier = fragment + 1_048_576 + 16;
+  const rsWork = BigInt(blocks * V3_QVFR_SYMBOL_BYTES * k * n + 2 * k ** 3 + k * k * n);
+  const budget = Object.freeze({ entryBytes, k, n, qvpl, fragment, carrier, rsWork,
+    spoolBytes: qvpl + n * fragment, maximumStores: n + 1 });
+  creationBudgets.add(budget);
+  return budget;
+}
+
+export function isExploratoryV3StreamedCreationBudget(value) {
+  return creationBudgets.has(value);
+}
+
 const encodedFragmentSources = new WeakSet();
 export function isExploratoryV3EncodedFragmentSource(source) {
   return encodedFragmentSources.has(source);
@@ -497,7 +522,7 @@ export function isExploratoryV3EncodedFragmentSource(source) {
 // This writer is a private staging primitive. It verifies each fragment's
 // readback and removes all temporary stores after the consumer returns.
 export async function withExploratoryV3EncodedQvfrSet({ source, expectedPayloadRef, digestProvider,
-  fragmentCount: n, recoveryCount: k, openTemporaryFragment, consume, signal }) {
+  fragmentCount: n, recoveryCount: k, creationBudget, openTemporaryFragment, consume, signal }) {
   checkV3M2Cancellation(signal);
   if (!isExploratoryV3SeekableImmutableByteSource(source)
     || !Number.isSafeInteger(n) || !Number.isSafeInteger(k) || k < 2 || k >= n || n > 255
@@ -506,7 +531,11 @@ export async function withExploratoryV3EncodedQvfrSet({ source, expectedPayloadR
   const blocks = (source.byteLength + BigInt(sourceBlockBytes) - 1n) / BigInt(sourceBlockBytes);
   const fragmentBytes = BigInt(V3_QVFR_HEADER_BYTES) + blocks * BigInt(V3_QVFR_SYMBOL_BYTES);
   const work = blocks * BigInt(V3_QVFR_SYMBOL_BYTES * k * n) + BigInt(2 * k ** 3 + k * k * n);
-  if (n > 6 || source.byteLength > 1025n * 1024n ** 2n
+  if (creationBudget !== undefined) {
+    if (!creationBudgets.has(creationBudget) || creationBudget.n !== n || creationBudget.k !== k
+      || source.byteLength > BigInt(creationBudget.qvpl) || fragmentBytes > BigInt(creationBudget.fragment)
+      || work > creationBudget.rsWork) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  } else if (n > 6 || source.byteLength > 1025n * 1024n ** 2n
     || fragmentBytes * BigInt(n) > 2n ** 31n || work > 2n ** 32n) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   const parsedPayload = await readExploratoryV3PayloadFrameSource({ source, digestProvider, signal });
   if (!compareV3TypedReferences(parsedPayload.reference, expectedPayloadRef)) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
