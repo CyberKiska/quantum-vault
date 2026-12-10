@@ -2,6 +2,7 @@ import { createHash, createPublicKey, verify } from 'node:crypto';
 import { canonicalizeJsonToBytes as canonical } from '../../src/core/crypto/manifest/jcs.js';
 import { V3_G0_AUTHORITY_POLICY_FORMAT, V3_G0_AUTHORITY_POLICY_PROFILE, verifyV3G0PolicyRecord } from './v3-g0-approval.mjs';
 import { describeChangeSet } from './v3-m1-change-set.mjs';
+import { captureV3CandidateGitRevision, verifyV3SuccessorWorkingTree } from '../capture-v3-groundwork-baseline.mjs';
 
 const hash = data => createHash('sha3-512').update(data).digest('hex');
 const digest = obj => hash(canonical(obj));
@@ -89,37 +90,31 @@ export async function verifySuccessorChain({ root, repository, startingCommit, e
   return previousDigest;
 }
 
+export async function verifyAcceptedSuccessorHistory(historicalRoot, candidateRoot, acceptedRepository) {
+  const historical = await captureV3CandidateGitRevision(historicalRoot, acceptedRepository.gitCommit);
+  requireValue(historical.gitCommit === acceptedRepository.gitCommit && historical.gitTree === acceptedRepository.gitTree,
+    'historical checkout differs from signed acceptance snapshot');
+  return captureV3CandidateGitRevision(candidateRoot, acceptedRepository.gitCommit);
+}
+
 // Binds the change chain to an independently authenticated G0 parent. The
 // caller must supply the external checkpoint, policy and final decision pins.
-export async function verifySuccessorCheckpoint(root, bundle, pins) {
-  const { verifyV3G0AcceptanceCheckpoint } = await import('./v3-g0-checkpoint.mjs');
-  const { captureV3CandidateGitRevision, verifyV3SuccessorWorkingTree } = await import('../capture-v3-groundwork-baseline.mjs');
+export async function verifySuccessorCheckpoint(root, bundle, externalPins) {
+  const pins = Object.freeze(structuredClone(externalPins));
   closed(pins, ['checkpointDigest', 'policyDigest', 'expectedTip']);
   requireValue(Object.values(pins).every(hex), 'independent M1 pins are required');
   const evidence = structuredClone(bundle);
   closed(evidence, ['checkpointInputs', 'policy', 'decisions']);
   const { checkpointInputs, policy, decisions } = evidence;
   requireValue(checkpointInputs.checkpoint?.digestValue === pins.checkpointDigest, 'unexpected G0 checkpoint');
+  const { verifyV3G0AcceptanceCheckpoint } = await import('./v3-g0-checkpoint.mjs');
   const result = await verifyV3G0AcceptanceCheckpoint(checkpointInputs);
   requireValue(result.result === 'verified-initial-g0-acceptance-root', 'predecessor checkpoint is not verified');
   const historical = checkpointInputs.readinessOptions.rootDir;
-  const first = decisions?.[0];
-  requireValue(first && typeof first === 'object', 'missing milestone proposals');
-  const { readBoundedV3ReviewFile } = await import('../build-v3-private-review-bundle.mjs');
-  const { parseJsonBytesStrict } = await import('./strict-json.mjs');
-  const { verifyV3GroundworkBaselineRecord } = await import('./v3-groundwork-baseline.mjs');
-  const baselineBytes = await readBoundedV3ReviewFile(checkpointInputs.readinessOptions.groundworkBaselinePath,
-    128 * 1024 * 1024, 'checkpoint groundwork baseline');
-  requireValue(hash(baselineBytes) === checkpointInputs.readinessOptions.groundworkBaselineSha3_512, 'baseline file pin mismatch');
-  const baseline = parseJsonBytesStrict(baselineBytes, { maxBytes: 128 * 1024 * 1024, maxDepth: 64 });
-  verifyV3GroundworkBaselineRecord(baseline);
-  requireValue(baseline.digestValue === checkpointInputs.checkpoint.subject.groundworkBaselineRef.digestValue,
-    'current baseline is unrelated to the G0 checkpoint');
-  await captureV3CandidateGitRevision(historical, baseline.subject.source.gitCommit);
-  const current = await captureV3CandidateGitRevision(root, baseline.subject.source.gitCommit);
-  await verifySuccessorChain({ root, repository: 'quantum-vault', startingCommit: baseline.subject.source.gitCommit,
+  const current = await verifyAcceptedSuccessorHistory(historical, root, result.acceptedRepository);
+  await verifySuccessorChain({ root, repository: 'quantum-vault', startingCommit: result.acceptedRepository.gitCommit,
     endingCommit: current.gitCommit, policy, decisions, ...pins });
   const liveManifestDigest = digest(await verifyV3SuccessorWorkingTree(root, current));
-  return Object.freeze({ liveManifestDigest, checkpointDigest: pins.checkpointDigest, baselineDigest: baseline.digestValue,
+  return Object.freeze({ liveManifestDigest, checkpointDigest: pins.checkpointDigest, baselineDigest: checkpointInputs.checkpoint.subject.groundworkBaselineRef.digestValue,
     expectedTip: pins.expectedTip, currentGitCommit: current.gitCommit, currentGitTree: current.gitTree });
 }

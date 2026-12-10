@@ -7,6 +7,8 @@ import test from 'node:test';
 import { canonicalizeJsonToBytes as canonical } from '../../src/core/crypto/manifest/jcs.js';
 import { describeChangeSet, verifyProposedChangeSet } from '../../scripts/lib/v3-m1-change-set.mjs';
 
+import { verifyAcceptedSuccessorHistory } from '../../scripts/lib/v3-m1-authorization.mjs';
+
 test('a proposed change set binds its task, ancestry, file modes and exact path set', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'qv-successor-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -34,4 +36,27 @@ test('a proposed change set binds its task, ancestry, file modes and exact path 
   }
   await assert.rejects(describeChangeSet(dir, 'quantum-vault', 'M1', after, before), /ancestor/);
   await assert.rejects(describeChangeSet(dir, 'quantum-vault', 'M1', before, 'HEAD'), /full commit IDs/);
+});
+
+test('a successor must descend from the accepted revision after the recorded groundwork', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'qv-acceptance-parent-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = join(dir, 'current'), history = join(dir, 'accepted');
+  const run = (cwd, ...args) => execFileSync('git', ['-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
+    '-c','commit.gpgSign=false', ...args], { cwd, encoding: 'utf8' }).trim();
+  run(dir, 'init', '-q', root);
+  function commit(content) {
+    writeFileSync(join(root, 'document'), content);
+    run(root, 'add', 'document'); run(root, 'commit', '-qm', content);
+    return run(root, 'rev-parse', 'HEAD');
+  }
+  const groundwork = commit('groundwork');
+  const accepted = { gitCommit: commit('reviewed documentation'), gitTree: run(root, 'rev-parse', 'HEAD^{tree}') };
+  run(root, 'worktree', 'add', '--quiet', '--detach', history, accepted.gitCommit);
+  const successor = commit('successor');
+  assert.equal((await verifyAcceptedSuccessorHistory(history, root, accepted)).gitCommit, successor);
+  await assert.rejects(verifyAcceptedSuccessorHistory(history, root, { ...accepted, gitTree: '0'.repeat(40) }));
+  run(root, 'checkout', '--quiet', '--detach', groundwork);
+  commit('different descendant');
+  await assert.rejects(verifyAcceptedSuccessorHistory(history, root, accepted), /ancestor/);
 });

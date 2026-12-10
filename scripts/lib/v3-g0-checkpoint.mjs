@@ -601,6 +601,7 @@ export async function verifyV3G0AcceptanceCheckpoint(options) {
     'G0 checkpoint differs from independently recomputed raw evidence',
   );
   return {
+    acceptedRepository: { ...evidence.acceptanceSnapshot.subject.repository },
     authorityPolicySha3_512: normalized.expectedAuthorityPolicyDigest,
     checkpointDigest: normalized.checkpoint.digestValue,
     result: 'verified-initial-g0-acceptance-root',
