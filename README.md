@@ -46,14 +46,17 @@ Quantum Vault uses only post-quantum public-key algorithms and 256-bit symmetric
 | Purpose | Algorithm |
 | --- | --- |
 | Recipient and provider keys | ML-KEM-1024, held as 64-byte seeds |
-| Authority approvals and signature envelopes | ML-DSA-87 |
+| Ordinary continuity receipts | ML-DSA-87 under the independently retained owner public key |
+| Explicit composite receipt verification | ML-DSA-87 and SLH-DSA-SHA2-256s, with both external public keys |
 | Payload and key wrapping | AES-256-GCM, AES-256-KW |
 | Keyed derivation and digests | KMAC256, SHA3-512 |
 | Protected key backup | 198-byte PKCS#8 PBES2 container (PBKDF2-HMAC-SHA-256, AES-256-CBC) under a generated 256-bit secret |
 
 RSA, elliptic-curve cryptography (including Ed25519 and X25519), finite-field Diffie-Hellman and DSA are not supported. The test `tests/core/pq-only-scan.test.mjs` fails when product code (`src/`, `scripts/`) generates a non-ML key, calls a Diffie-Hellman or ECDH API, names a classical WebCrypto algorithm, or imports any package outside a short allow-list, which excludes `@noble/curves` and the `@noble/post-quantum` hybrid module. Every place that imports an asymmetric key checks the exact post-quantum key type and fails closed; `tests/core/pq-only-key-refusal.test.mjs` and the key-backup tests present Ed25519 and X25519 keys to those boundaries. The JavaScript lane runs on Node's bundled OpenSSL, which cannot be reduced, so it relies on this scan and these checks. The Rust reader additionally builds OpenSSL without EC, DH and DSA.
 
-PBKDF2-HMAC-SHA-256 stays inside the key backup because the secret is 256 random bits, not a password, and symmetric hashing is not what a quantum computer breaks. Replacing it would migrate the key-backup format. SLH-DSA-SHA2-256s exists only as a disabled research suite; it is not part of CNSA 2.0. The policy follows the NSA's advice to transition to post-quantum cryptography: [NSA press release of 2026-12-02](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/).
+PBKDF2-HMAC-SHA-256 stays inside the key backup because the secret is 256 random bits, not a password, and symmetric hashing is not what a quantum computer breaks. Replacing it would migrate the key-backup format. SLH-DSA-SHA2-256s is available for explicitly selected experimental receipt verification. Administrative approval remains disabled. The policy follows the NSA's advice to transition to post-quantum cryptography: [NSA press release of 2026-12-02](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/).
+
+The sealed carrier creator uses ML-KEM-1024 suite 1. Suite 2 (ML-KEM-1024 + HQC-5) is reserved. Both readers return `unsupported-suite` with detail `provider-unavailable`. Suite identifiers and header lengths are public. See the [candidate suite specification](docs/v3-format-specification.md#candidate-suite-admission-and-successor-objects).
 
 ## Predecessor archives
 

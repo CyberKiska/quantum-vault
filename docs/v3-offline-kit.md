@@ -696,3 +696,14 @@ The current QVRP binds exact lengths and rejects trailing bytes. Finer represent
 For portable automation, record success or refusal, the explicit result and the state of the destination. The JS wrapper exits 1 on a refused restore or incomplete cleanup. The Rust wrapper has dedicated refusal exit codes, including 9 for certain output-transaction refusals. Before recovery the wrappers may report different diagnostic classes because they validate different configuration representations. Preserve the established per-CLI mappings. Both readers must preserve existing destinations and disclose any incomplete cleanup after a committed result. A successful link can leave output visible even when the process exits unsuccessfully.
 
 An ordinary envelope admits a matching threshold route alongside further registered slots. Product-generated kits currently write a single threshold slot. For archives requiring a sole threshold opening path, select the named personal profile that enforces that cardinality in its reader.
+
+### Suite selection during recovery
+
+| Input | Reader action |
+| --- | --- |
+| Ordinary sealed kit | Restore a suite-1 capsule using its ML-KEM-1024 owner or designated custodian key and the independent cohort pin. |
+| Sealed suite code 2 | The diagnostic is `unsupported-suite` with `provider-unavailable`. The reader stops before requesting secret work. |
+| Newly created reshare receipt | Verify its ML-DSA-87 QSIG with the independent owner public key and both retained cohort pins. |
+| Explicit composite receipt | Supply the exact composite `receiptSuiteId` and the independently retained SLH SPKI file in `ownerSlhPublicKey`, in addition to the ML owner key. Both signatures must verify. |
+
+Ordinary kit creation selects suite 1. A development HQC or FrodoKEM build does not change this choice. The sealed suite code and outer header size remain visible. Keep the original historical reader and independent pin for each historical kit.
