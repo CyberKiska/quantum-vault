@@ -23,11 +23,13 @@ export async function generate() {
   try {
     const raw = Buffer.concat(keys.map(k => k.publicKey));
     const refs = compositeSignerReferences({ publicKeyBytes: raw, digestProvider });
+    const { record } = JSON.parse(await readFile(new URL('../../../docs/schema/corpus/v3/m2/personal-reshare/receipt.json', import.meta.url)));
+    record.profile = 'QV-PERSONAL-RESHARE-CONTINUITY-QSIG-v1';
     const signatureInputBytes = canonicalizeJsonToBytes({
       authorizationContext: { actionContextRef: null, governanceRootRef: null, policyRef: null },
-      componentSignerKeyRefs: refs.componentRefs, formatGeneration: 3, purpose: 'personal-reshare-continuity',
+      continuityRecord: record, componentSignerKeyRefs: refs.componentRefs, formatGeneration: 3, purpose: 'personal-reshare-continuity',
       schema: 'quantum-vault-signature-input/v3', signatureSuite: candidateSuiteId, signerKeyRef: refs.reference,
-      target: { digestAlgorithm: 'QV-DIGEST-SHA3-512-v1', digestValue: 'a5'.repeat(64), objectType: 'reshare-continuity' }, version: 3,
+      target: record.successor.cohortRef, version: 3,
     });
     const sigs = algorithms.map((alg, i) => alg.sign(signatureInputBytes, keys[i].secretKey, { extraEntropy: false }));
     return encodeExploratoryV3QsigVector({ candidateSuiteId, suiteCode: 3, embeddedPublicKeyBytes: raw,

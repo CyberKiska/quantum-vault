@@ -31,7 +31,7 @@ import { createV3StreamedTransparentKit } from '../src/core/cli/lib/v3-node-stre
 import { V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES } from '../src/core/crypto/v3/m2/qvrp.js';
 import { captureV3KitCreationSource, captureV3KitCreationSources, openV3CreatorSourceFile } from '../src/core/cli/lib/v3-node-creator-source.js';
 import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_INVENTORY_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/v3/archive-objects/archive-state.js';
-import { publishPersonalReshare, verifyPersonalReshareReceipt, readPersonalReshareSigningKey } from '../src/core/cli/lib/v3-node-kit-reshare.js';
+import { publishPersonalReshare, verifyPersonalReshareReceipt, RESHARE_RECEIPT_MAXIMUM_BYTES, readPersonalReshareSigningKey } from '../src/core/cli/lib/v3-node-kit-reshare.js';
 import { assertV3PaddingFloorClass, exploratoryV3PersonalGeometry, personalThresholdGeometry, reshareGeometry } from '../src/core/crypto/v3/create-archive.js';
 import { planV3PrivateDirectory, createV3DirectoryPublication, inspectV3DirectoryOrphan, V3_TREE_NAMESPACE } from '../src/core/cli/lib/v3-node-directory-publication.js';
 import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../src/core/crypto/v3/recipient-keys/external-backup.js';
@@ -157,6 +157,14 @@ async function run() {
       const multiple = profile === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID;
       const fields = multiple ? FIELDS[command].map((name) => name === 'source' ? 'sources' : name) : FIELDS[command];
       const optional = new Set(bounds || command === 'clean-orphan' ? ['acknowledgeUnqualifiedEnvironment'] : creating && !multiple ? ['logicalName', 'mediaType'] : []);
+      if (command === 'check-reshare') {
+        optional.add('receiptSuiteId'); optional.add('ownerSlhPublicKey');
+        if (Object.hasOwn(value, 'receiptSuiteId') || Object.hasOwn(value, 'ownerSlhPublicKey')) {
+          if (value.receiptSuiteId !== 'QV-QSIG-ML-DSA-87-SLH-DSA-SHA2-256s-PURE-v1'
+            || typeof value.ownerSlhPublicKey !== 'string' || !path.isAbsolute(value.ownerSlhPublicKey)
+            || path.normalize(value.ownerSlhPublicKey) !== value.ownerSlhPublicKey || value.ownerSlhPublicKey.includes('\0')) throw new Error();
+        }
+      }
       if (command === 'restore') optional.add('outputMode');
       if (command === 'restore' || command === 'verify' || (!multiple && ['create-transparent', 'create-threshold'].includes(command))) {
         optional.add('resourceProfile');
@@ -269,8 +277,11 @@ async function run() {
       const ownerPublicKey = await input('ownerPublicKey', 4096);
       if (command === 'check-reshare') {
         const successorIntent = await input('successorIntent', 4096, importExploratoryV3RecoveryIntent);
-        const receiptBytes = await input('receipt', 16_384);
-        result = { ...DISABLED, environment, continuityVerified: verifyPersonalReshareReceipt({ receiptBytes,
+        const receiptBytes = await input('receipt', RESHARE_RECEIPT_MAXIMUM_BYTES);
+        const digestProvider = receiptBytes[0] === 0x7b ? undefined : (await createExploratoryV3NodeRecoveryProvider({ profile: 'transparent', signal })).digestProvider;
+        const ownerSlhPublicKey = config.ownerSlhPublicKey ? await input('ownerSlhPublicKey', 82) : null;
+        result = { ...DISABLED, environment, continuityVerified: verifyPersonalReshareReceipt({ receiptBytes, digestProvider,
+          receiptSuiteId: config.receiptSuiteId, ownerSlhPublicKey,
           ownerPublicKey, predecessorIntent: recoveryPin, successorIntent }) };
       } else {
         const preservedReader = await checkExploratoryV3PreservedReader(root, { profile: 'transparent' });

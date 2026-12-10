@@ -1,3 +1,4 @@
+import * as cryptoModule from 'node:crypto';
 import { createPrivateKey, createPublicKey, randomUUID, sign, verify } from 'node:crypto';
 import { Socket } from 'node:net';
 import path from 'node:path';
@@ -17,6 +18,14 @@ import { captureRetentionDirectories, createKitPublisher, publishPins, selectExp
 import { readExploratoryV3File } from './v3-node-file-transaction.js';
 import { assertExploratoryV3PreservedReader } from './v3-offline-reader.js';
 import { exploratoryV3AdapterEnvironment } from './v3-platform-tuples.js';
+
+import { V3_SIGNATURE_SUITE_ID, V3_COMPOSITE_SIGNATURE_SUITE_ID, RESHARE_QSIG_RECORD_PROFILE } from '../../crypto/v3/archive-objects/signature-input.js';
+import { inspectExploratoryV3Qsig, encodeExploratoryV3QsigVector, compositeSignerReferences } from '../../crypto/v3/auth/qsig.js';
+import { deriveExploratoryV3MlDsa87PublicKeyReference, parseExploratoryV3MlDsa87Spki } from '../../crypto/v3/auth/ml-dsa-87-key.js';
+import { parseExploratoryV3SlhDsaSha2_256sSpki } from '../../crypto/v3/auth/slh-dsa-sha2-256s-key.js';
+import { signCandidateCompositeQsig } from '../../crypto/v3/providers/node-native-slh-dsa.js';
+
+export const RESHARE_RECEIPT_MAXIMUM_BYTES = 53_483;
 
 const PROFILE = 'QV-PERSONAL-RESHARE-CONTINUITY-ML-DSA-87-v1';
 const CONTEXT = Buffer.from(PROFILE, 'ascii');
@@ -68,7 +77,56 @@ function readOwner(ownerPublicKey) {
   return key;
 }
 
-export function verifyPersonalReshareReceipt({ receiptBytes, ownerPublicKey, predecessorIntent, successorIntent }) {
+function receiptSigner(suiteId, ownerPublicKey, ownerSlhPublicKey, digestProvider) {
+  const ml = parseExploratoryV3MlDsa87Spki(ownerPublicKey);
+  if (suiteId === V3_SIGNATURE_SUITE_ID && ownerSlhPublicKey === null) {
+    return { raw: ml, signerKeyRef: deriveExploratoryV3MlDsa87PublicKeyReference({ publicKeyBytes: ml, digestProvider }).reference };
+  }
+  if (suiteId !== V3_COMPOSITE_SIGNATURE_SUITE_ID || !ownerSlhPublicKey) throw new Error('unsupported receipt owner profile');
+  const raw = Buffer.concat([ml, parseExploratoryV3SlhDsaSha2_256sSpki(ownerSlhPublicKey)]);
+  const refs = compositeSignerReferences({ publicKeyBytes: raw, digestProvider });
+  return { raw, signerKeyRef: refs.reference, componentSignerKeyRefs: refs.componentRefs };
+}
+
+export async function signPersonalReshareQsig({ record, digestProvider, ownerPublicKey, privateKey,
+  suiteId = V3_SIGNATURE_SUITE_ID, ownerSlhPublicKey = null, slhPrivateKey = null }) {
+  const { raw, signerKeyRef, componentSignerKeyRefs } = receiptSigner(suiteId, ownerPublicKey, ownerSlhPublicKey, digestProvider);
+  if (!equal(createPublicKey(privateKey).export({ type: 'spki', format: 'der' }), ownerPublicKey)) throw new Error('wrong owner signing key');
+  const signatureInputBytes = canonical({ authorizationContext: { actionContextRef: null, governanceRootRef: null, policyRef: null },
+    continuityRecord: record, ...(componentSignerKeyRefs ? { componentSignerKeyRefs } : {}), formatGeneration: 3,
+    purpose: 'personal-reshare-continuity', schema: 'quantum-vault-signature-input/v3', signatureSuite: suiteId,
+    signerKeyRef, target: record.successor.cohortRef, version: 3 });
+  if (suiteId === V3_COMPOSITE_SIGNATURE_SUITE_ID) return signCandidateCompositeQsig({
+    candidateSuiteId: suiteId, signatureInputBytes, cryptoModule, digestProvider, privateKeys: [privateKey, slhPrivateKey] });
+  if (slhPrivateKey !== null) throw new Error('unexpected SLH signing key');
+  const { readExploratoryV3SignatureInput } = await import('../../crypto/v3/archive-objects/signature-input.js');
+  readExploratoryV3SignatureInput({ bytes: signatureInputBytes, candidateSuiteId: suiteId, digestProvider });
+  return encodeExploratoryV3QsigVector({ suiteCode: 1, candidateSuiteId: suiteId, signatureInputBytes, embeddedPublicKeyBytes: raw,
+    signatureBytes: sign(null, signatureInputBytes, { key: privateKey, context: Buffer.alloc(0) }) });
+}
+
+export function verifyPersonalReshareReceipt({ receiptBytes, ownerPublicKey, predecessorIntent, successorIntent,
+  digestProvider, receiptSuiteId = V3_SIGNATURE_SUITE_ID, ownerSlhPublicKey = null }) {
+  if (receiptBytes?.[0] !== 0x7b) {
+    const owner = receiptSigner(receiptSuiteId, ownerPublicKey, ownerSlhPublicKey, digestProvider);
+    const inspected = inspectExploratoryV3Qsig({ bytes: receiptBytes, digestProvider, candidateSuiteId: receiptSuiteId });
+    if (!inspected.embeddedPublicKeyBytes || !equal(owner.raw, inspected.embeddedPublicKeyBytes)) throw new Error('wrong receipt owner');
+    const body = inspected.signatureInput.value.continuityRecord;
+    for (const [branch, pin] of [[body.predecessor, predecessorIntent], [body.successor, successorIntent]]) {
+      if (pin.expectedArchiveStateProfileId !== V3_PERSONAL_THRESHOLD_PROFILE_ID
+        || !compareV3TypedReferences(branch.cohortRef, pin.expectedCohortRef)) throw new Error('unanchored continuity');
+    }
+    const sig = inspected.signatureBytes, msg = inspected.signatureInputBytes;
+    const checks = [[readOwner(ownerPublicKey), sig.subarray(0, 4627)]];
+    if (ownerSlhPublicKey) checks.push([createPublicKey({ key: ownerSlhPublicKey, type: 'spki', format: 'der' }), sig.subarray(4627)]);
+    const results = checks.map(([key, component]) => {
+      try { return verify(null, msg, { key, context: Buffer.alloc(0) }, component); }
+      catch { return false; }
+    });
+    if (!results.every(Boolean)) throw new Error('invalid signed continuity');
+    return true;
+  }
+  if (receiptSuiteId !== V3_SIGNATURE_SUITE_ID || ownerSlhPublicKey !== null) throw new Error('legacy receipt does not satisfy the selected suite');
   const { value } = decodeV3CanonicalJson(receiptBytes, { maximumBytes: 16_384 });
   if (!exact(value, ['record', 'signatureHex']) || typeof value.signatureHex !== 'string'
     || !/^[0-9a-f]{9254}$/.test(value.signatureHex)) throw new Error('invalid continuity signature framing');
@@ -99,7 +157,7 @@ async function authenticateSet({ capsules, recoveryIntent, provider, signal }) {
   if (!sink.complete) throw new Error('recovery did not complete');
 }
 
-export async function preparePersonalReshare({ capsules, recoveryIntent, provider, threshold, count, ownerPublicKey, privateKey, signal }) {
+export async function preparePersonalReshare({ capsules, recoveryIntent, provider, threshold, count, ownerPublicKey, privateKey, signal, receiptSuiteId = V3_SIGNATURE_SUITE_ID, ownerSlhPublicKey = null, slhPrivateKey = null }) {
   const geometry = reshareGeometry(threshold, count);
   if (recoveryIntent.expectedArchiveStateProfileId !== V3_PERSONAL_THRESHOLD_PROFILE_ID || provider.profile !== 'transparent'
     || !Array.isArray(capsules) || capsules.length < 2 || capsules.length > V3_PERSONAL_MAXIMUM_CAPSULES || privateKey?.type !== 'private' || privateKey.asymmetricKeyType !== 'ml-dsa-87'
@@ -146,11 +204,12 @@ export async function preparePersonalReshare({ capsules, recoveryIntent, provide
     for (const subset of [...subsets, archive.capsules.map((_, i) => i)]) {
       await authenticateSet({ capsules: subset.map((i) => archive.capsules[i]), recoveryIntent: archive.recoveryIntent, provider, signal });
     }
-    const statement = { profile: PROFILE, envelopeRef: envelope.reference, stateRef: state.reference, payloadRef: state.value.payloadRef,
+    const statement = { profile: RESHARE_QSIG_RECORD_PROFILE, envelopeRef: envelope.reference, stateRef: state.reference, payloadRef: state.value.payloadRef,
       recoveryRouteRef: route.reference, predecessor: { cohortRef: cohort.reference, shareEpoch: 0, threshold: original.shareThreshold, capsules: original.shareCount },
       successor: { cohortRef: archive.expectedCohortRef, shareEpoch: 1, threshold, capsules: count } };
-    const receiptBytes = canonical({ record: statement, signatureHex: sign(null, canonical(statement), { key: privateKey, context: CONTEXT }).toString('hex') });
-    verifyPersonalReshareReceipt({ receiptBytes, ownerPublicKey, predecessorIntent: recoveryIntent, successorIntent: archive.recoveryIntent });
+    const receiptBytes = await signPersonalReshareQsig({ record: statement, digestProvider, ownerPublicKey, privateKey,
+      suiteId: receiptSuiteId, ownerSlhPublicKey, slhPrivateKey });
+    verifyPersonalReshareReceipt({ receiptBytes, digestProvider, receiptSuiteId, ownerSlhPublicKey, ownerPublicKey, predecessorIntent: recoveryIntent, successorIntent: archive.recoveryIntent });
     check(signal);
     complete = true;
     return { ...archive, receiptBytes, subsets };
@@ -190,8 +249,8 @@ export async function publishPersonalReshare({ adapter, provider, preservedReade
       }
     } finally { for (const bytes of delivered) bytes.fill(0); }
     publish('continuity-receipt', config.receiptOutput, archive.receiptBytes);
-    const readback = readExploratoryV3File({ adapter, filePath: config.receiptOutput, maximum: 16_384 });
-    verifyPersonalReshareReceipt({ receiptBytes: readback, ownerPublicKey, predecessorIntent: recoveryIntent, successorIntent: archive.recoveryIntent });
+    const readback = readExploratoryV3File({ adapter, filePath: config.receiptOutput, maximum: RESHARE_RECEIPT_MAXIMUM_BYTES });
+    verifyPersonalReshareReceipt({ receiptBytes: readback, digestProvider: provider.digestProvider, ownerPublicKey, predecessorIntent: recoveryIntent, successorIntent: archive.recoveryIntent });
     publishPins({ publish, adapter, pins: config.pinOutputs, intentBytes: exportExploratoryV3RecoveryIntent(archive.recoveryIntent), signal });
     return { reshared: true, subsetsChecked: archive.subsets.length, outputs };
   } catch {

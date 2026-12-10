@@ -115,14 +115,36 @@ function resolvePurposeRow(input, context) {
   return matches[0];
 }
 
+export const RESHARE_QSIG_RECORD_PROFILE = 'QV-PERSONAL-RESHARE-CONTINUITY-QSIG-v1';
+
+export function validateQsigReshareRecord(record) {
+  requireExactKeys(record, ['profile', 'stateRef', 'envelopeRef', 'payloadRef', 'recoveryRouteRef', 'predecessor', 'successor']);
+  requireV3ExactValue(record.profile, RESHARE_QSIG_RECORD_PROFILE, V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID);
+  for (const [field, type] of Object.entries({ stateRef: 'archive-state', envelopeRef: 'envelope',
+    payloadRef: 'immutable-payload', recoveryRouteRef: 'recovery-route' })) requireV3TypedReference(record[field], type);
+  for (const [epoch, branch] of [record.predecessor, record.successor].entries()) {
+    requireExactKeys(branch, ['cohortRef', 'shareEpoch', 'threshold', 'capsules']);
+    requireV3TypedReference(branch.cohortRef, 'custody-cohort');
+    if (branch.shareEpoch !== epoch || !Number.isInteger(branch.threshold) || !Number.isInteger(branch.capsules)
+      || branch.threshold < 2 || branch.threshold >= branch.capsules || branch.capsules > 16) {
+      failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID);
+    }
+  }
+  if (compareV3TypedReferences(record.predecessor.cohortRef, record.successor.cohortRef)
+    || (record.predecessor.threshold === record.successor.threshold && record.predecessor.capsules === record.successor.capsules)) {
+    failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.RELATIONSHIP_INVALID);
+  }
+}
+
 export function readExploratoryV3SignatureInput({ bytes, digestProvider, candidateSuiteId = null }) {
   const composite = candidateSuiteId === V3_COMPOSITE_SIGNATURE_SUITE_ID;
-  if (candidateSuiteId !== null && !composite) failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_SUITE);
-  const fieldsForSuite = composite ? [...REQUIRED_FIELDS, 'componentSignerKeyRefs'] : REQUIRED_FIELDS;
+  const receipt = candidateSuiteId !== null;
+  if (receipt && !composite && candidateSuiteId !== V3_SIGNATURE_SUITE_ID) failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_SUITE);
+  const fieldsForSuite = receipt ? [...REQUIRED_FIELDS, 'continuityRecord', ...(composite ? ['componentSignerKeyRefs'] : [])] : REQUIRED_FIELDS;
   const decoded = decodeV3ArchiveObject(bytes, {
     maximumArrayItems: composite ? 2 : 0,
     maximumBytes: V3_DECODER_LIMITS.controlObjectMaximumBytes,
-    maximumDepth: 3,
+    maximumDepth: receipt ? 5 : 3,
     maximumObjectMembers: fieldsForSuite.length,
     maximumStringUtf8Bytes: 128,
     requiredFields: fieldsForSuite,
@@ -144,10 +166,13 @@ export function readExploratoryV3SignatureInput({ bytes, digestProvider, candida
     V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID,
   );
   requireV3AsciiId(input.purpose);
-  if (composite) {
+  if (receipt) {
     if (input.signatureSuite !== candidateSuiteId || input.purpose !== 'personal-reshare-continuity') {
       failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_SUITE);
     }
+    validateQsigReshareRecord(input.continuityRecord);
+  }
+  if (composite) {
     if (!Array.isArray(input.componentSignerKeyRefs) || input.componentSignerKeyRefs.length !== 2) {
       failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID);
     }
@@ -165,8 +190,8 @@ export function readExploratoryV3SignatureInput({ bytes, digestProvider, candida
     policyRef: normalizeNullableReference(input.authorizationContext.policyRef),
   });
   let purposeRow;
-  if (composite) {
-    if (input.target.objectType !== 'reshare-continuity' || Object.values(context).some(value => value !== null)) {
+  if (receipt) {
+    if (!compareV3TypedReferences(input.target, input.continuityRecord.successor.cohortRef) || Object.values(context).some(value => value !== null)) {
       failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.RELATIONSHIP_INVALID);
     }
     purposeRow = { contextMode: 'independently-retained-owner', eligibility: 'reserved-disabled' };

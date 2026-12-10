@@ -74,6 +74,7 @@ const COMPOSITE = Object.freeze({ id: V3_COMPOSITE_SIGNATURE_SUITE_ID, signature
 
 function selectedSuite(code, selector) {
   if (selector === null) return SUITES[code];
+  if (selector === SUITES[1].id && code === 1) return SUITES[1];
   if (selector === COMPOSITE.id && code === 3) return COMPOSITE;
   return undefined;
 }
