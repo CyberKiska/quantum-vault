@@ -19,6 +19,7 @@ import {
   createExploratoryV3QvrpValidationSink,
   readExploratoryV3QvrpSource,
   withExploratoryV3ValidatedQvrpEntrySources,
+  withExploratoryV3SingleEntryQvrpSource,
   writeExploratoryV3Qvrp,
 } from '../../src/core/crypto/v3/m2/qvrp.js';
 import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
@@ -73,6 +74,38 @@ async function sourceBytes(source) {
     source,
   });
 }
+
+test('streaming creator matches the existing single-entry wire format and expires borrowed views', async () => {
+  for (const bytes of [new Uint8Array(), Uint8Array.from({ length: 65_537 }, (_, i) => i & 255)]) {
+    const manifest = manifestFor([bytes]);
+    const buffered = writeExploratoryV3Qvrp({ entries: [bytes], manifest, digestProvider });
+    let escaped, hash;
+    try {
+      await withExploratoryV3SingleEntryQvrpSource({ source: createExploratoryV3MemoryByteSource(bytes),
+        privateMetadata: { logicalName: '0.bin', mediaType: null }, salt: manifest.salt, digestProvider }, async representation => {
+        escaped = representation.source;
+        hash = representation.expectedPlaintextSha3_512;
+        assert.deepEqual(representation.representationRootRef, buffered.representationReference);
+        const actual = await sourceBytes(escaped);
+        assert.deepEqual(actual, buffered.bytes);
+        assert.equal(Buffer.from(hash).toString('hex'), nodeCrypto.createHash('sha3-512').update(actual).digest('hex'));
+        const prefixLength = actual.length - bytes.length;
+        for (const [start, length] of [[0, 10], [prefixLength - 4, Math.min(8, bytes.length + 4)],
+          ...(bytes.length ? [[prefixLength + 17, 32]] : [])]) {
+          assert.deepEqual(await readExploratoryV3ByteSource({ source: escaped, offset: BigInt(start), length }),
+            actual.slice(start, start + length));
+        }
+      });
+      assert.ok(hash.every(b => b === 0));
+      await assert.rejects(readExploratoryV3ByteSource({ source: escaped, offset: 0n, length: 1 }),
+        m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+    } finally { buffered.dispose(); }
+  }
+  const unverified = defineExploratoryV3ImmutableByteSource({ byteLength: 1, read() { assert.fail(); } });
+  await assert.rejects(withExploratoryV3SingleEntryQvrpSource({ source: unverified,
+    privateMetadata: { logicalName: '0.bin', mediaType: null }, salt: 'a5'.repeat(32), digestProvider }, assert.fail),
+  m2Error(V3_M2_ERROR_CODES.FORMAT_INVALID));
+});
 
 test('streamed QVRP validation matches whole-buffer identities and exposes entries only afterward', async () => {
   const entries = [new Uint8Array(), new Uint8Array([0x00, 0x80, 0xff])];

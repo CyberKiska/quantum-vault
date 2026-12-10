@@ -282,3 +282,26 @@ a 37,748,736-byte encoded QVRP from audit QVCT files of 18,890,096 and
 large reader recovered the expected SHA3-512 with a peak child RSS of
 189,497,344 bytes. This sample covers a 2-of-3 transparent inventory with a
 single entry. The 1,000,000,000-byte ceiling requires its own cold drills.
+
+### Single-entry creator representation
+
+Build a single-entry QVRP from the held source in bounded passes. Validate its
+private metadata and 1,000,000,000-byte cap before reading the file. Compute
+the domain-separated entry reference from the captured ranges, then form the
+canonical manifest, 24-byte QVRP header and eight-byte entry-length prefix.
+Only these small control bytes may be retained. Hash the complete encoded
+stream and require the payload encryptor to reproduce that digest while
+encrypting it. The representation view expires with its consumer. The creator
+must revalidate the original descriptor and pathname before publication.
+
+The `--with-representation` mode of the creator benchmark exercised a
+1,000,000,000-byte generated entry on the same Darwin/APFS tuple. The source
+occupied 1,007,681,536 bytes on disk. Its SHA3-512 matched an independent
+Python hashlib computation over the published SHAKE fixture recipe. The
+creator generated a 1,000,000,529-byte QVRP and parsed it back, encrypted it
+into a 1,000,024,170-byte QVPL and reread its payload reference. Capture,
+representation validation, encryption, sync and source revalidation took
+32.589 s in this run. The final frame readback took 5.751 s. The unlinked
+ciphertext file occupied 1,006,637,056 bytes and the worker peaked at
+192,724,992 bytes RSS. These measurements stop before RS and carrier
+assembly and do not qualify a delivered kit.

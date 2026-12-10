@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
+import { readExploratoryV3ByteSource } from '../../src/core/crypto/v3/m2/byte-source.js';
+import { createExploratoryV3NodeRecoveryProvider } from '../../src/core/cli/lib/v3-node-recovery-provider.js';
 import { loadExploratoryV3PosixAdapter } from '../../src/core/cli/lib/v3-node-file-transaction.js';
 import { captureV3KitCreationSource, captureV3KitCreationSources, openV3CreatorSourceFile } from '../../src/core/cli/lib/v3-node-creator-source.js';
 
@@ -73,6 +75,26 @@ if (process.env.QV_M3_QUALIFY !== '1') {
         await assert.rejects(snapshot.revalidate());
       } finally { snapshot.close(); }
     }
+  });
+
+  test('a verified creator range binds every reread and enforces the decimal entry cap', async t => {
+    const { digestProvider } = await createExploratoryV3NodeRecoveryProvider({ profile: 'transparent' });
+    const { filePath } = fixture(t, Buffer.alloc(65_537, 17));
+    const held = openV3CreatorSourceFile({ adapter, filePath, maximum: 1_000_000_000 });
+    try {
+      const { source, sha3_512 } = await held.verifiedEntrySource(digestProvider);
+      assert.equal(await held.scan(), sha3_512);
+      const read = () => readExploratoryV3ByteSource({ source, offset: 65_535n, length: 2 });
+      assert.deepEqual(await read(), Uint8Array.of(17, 17));
+      const writer = fs.openSync(filePath, 'r+');
+      try { fs.writeSync(writer, Uint8Array.of(42), 0, 1, 65_536); } finally { fs.closeSync(writer); }
+      await assert.rejects(read(), { code: 'staging-failed' });
+      await assert.rejects(held.scan());
+    } finally { held.close(); }
+    fs.truncateSync(filePath, 1_000_000_001);
+    const large = openV3CreatorSourceFile({ adapter, filePath, maximum: 1_000_000_001 });
+    try { await assert.rejects(large.verifiedEntrySource(digestProvider), /creator source unavailable/); }
+    finally { large.close(); }
   });
 
   test('an unlinked, exchanged, truncated or rewritten input fails before publication', async t => {
