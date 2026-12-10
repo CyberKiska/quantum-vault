@@ -1125,16 +1125,27 @@ export async function withExploratoryV3StreamedReconstructedQvpl({
   const maximumOutputRecordBytes = Math.min(
     first.originalLength, V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES,
   );
-  // Keep one complete source record available while borrowing smaller ranges
-  // from each basis fragment. All output records retain their wire framing.
-  const fixedBytes = maximumOutputRecordBytes + basis.length * V3_QVFR_SYMBOL_BYTES + maximumRecordBytes;
+  const stripeBytes = basis.length * V3_QVFR_SYMBOL_BYTES;
   const liveInputRanges = basis.length + (extras.length ? 1 : 0);
   let inputRangeBytes = maximumRecordBytes;
+  let scratchPreflight = stripeBytes + maximumOutputRecordBytes
+    + maximumRecordBytes + liveInputRanges * inputRangeBytes;
   if (largeAdmission) {
-    while (fixedBytes + liveInputRanges * inputRangeBytes > V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES
-      && inputRangeBytes >= 2 * V3_QVFR_SYMBOL_BYTES) inputRangeBytes = Math.floor(inputRangeBytes / 2);
+    for (;;) {
+      // A spool read decrypts a whole record and snapshots it. The range
+      // returned from that spool is also snapshotted by the scoped byte source.
+      const readBytes = 2 * maximumRecordBytes + 2 * maximumOutputRecordBytes
+        + (liveInputRanges + 1) * inputRangeBytes;
+      // While the generator yields, its basis ranges remain live. Staging
+      // holds the emitted record, input snapshot, assembly record, two
+      // encryptAndStoreRecord copies and WebCrypto's encryption input.
+      const stageBytes = 6 * maximumOutputRecordBytes + basis.length * inputRangeBytes;
+      scratchPreflight = stripeBytes + Math.max(readBytes, stageBytes);
+      if (scratchPreflight <= V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES
+        || inputRangeBytes < 2 * V3_QVFR_SYMBOL_BYTES) break;
+      inputRangeBytes = Math.floor(inputRangeBytes / 2);
+    }
   }
-  const scratchPreflight = fixedBytes + liveInputRanges * inputRangeBytes;
   if (!Number.isSafeInteger(scratchPreflight)
     || scratchPreflight > V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);

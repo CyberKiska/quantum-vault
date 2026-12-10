@@ -246,27 +246,65 @@ test('scratch preflight rejects oversized live geometry before body or tentative
   assert.equal(rollbackCalls, 0);
 });
 
-test('large 8-of-16 reconstruction splits basis ranges and checks every spare within nine MiB', async () => {
-  const recoveryCount = 8, fragmentCount = 16, originalLength = 8n * 1024n ** 2n + 13n;
-  const stripe = BigInt(recoveryCount * 4096), blockCount = (originalLength + stripe - 1n) / stripe;
-  const byteLength = BigInt(V3_QVFR_HEADER_BYTES) + blockCount * 4096n, fragments = [];
-  let largestRead = 0;
-  for (let index = 0; index < fragmentCount; index++) {
-    const header = qvfrHeader({ recoveryCount, fragmentCount, originalLength, blockCount, fragmentIndex: index });
-    fragments.push(await readExploratoryV3QvfrSource({ source: virtualQvfrSource({ header, byteLength,
-      onRead: ({ length }) => { largestRead = Math.max(largestRead, length); } }) }));
-  }
-  const largeAdmission = admitLargeRecovery(Array(fragmentCount).fill(Number(byteLength) + 4096));
+for (const [recoveryCount, fragmentCount, maximumRange] of [
+  [8, 16, 256 * 1024],
+  [12, 13, 128 * 1024],
+]) {
+  test(`large ${recoveryCount}-of-${fragmentCount} bounds actual reads of every basis and spare fragment`, async () => {
+    const originalLength = BigInt(recoveryCount) * 1024n ** 2n + 13n;
+    const stripe = BigInt(recoveryCount * 4096);
+    const blockCount = (originalLength + stripe - 1n) / stripe;
+    const byteLength = BigInt(V3_QVFR_HEADER_BYTES) + blockCount * 4096n;
+    const fragments = [];
+    const largestReads = Array(fragmentCount).fill(0);
+    for (let fragmentIndex = 0; fragmentIndex < fragmentCount; fragmentIndex++) {
+      const header = qvfrHeader({ recoveryCount, fragmentCount, originalLength, blockCount, fragmentIndex });
+      const source = virtualQvfrSource({ header, byteLength, onRead({ length }) {
+        assert.ok(length <= maximumRange, `fragment ${fragmentIndex} requested ${length} bytes`);
+        largestReads[fragmentIndex] = Math.max(largestReads[fragmentIndex], length);
+      } });
+      fragments.push(await readExploratoryV3QvfrSource({ source }));
+    }
+    const largeAdmission = admitLargeRecovery(Array(fragmentCount).fill(Number(byteLength) + 4096));
+    const { operations } = memoryTentativeOutput();
+    const result = await withExploratoryV3StreamedReconstructedQvpl({
+      authenticatedFragments: fragments, largeAdmission,
+      maximumRsWorkUnits: largeAdmission.maximumRsWorkUnits, operations,
+      consume({ chunks }, context) {
+        assert.equal(chunks.reduce((sum, chunk) => sum + chunk.length, 0), Number(originalLength));
+        assert.ok(chunks.every(chunk => chunk.every(byte => byte === 0)));
+        return context;
+      },
+    });
+    assert.deepEqual(largestReads, Array(fragmentCount).fill(maximumRange));
+    assert.equal(result.extraFragments, fragmentCount - recoveryCount);
+    assert.equal(result.extraBodyComparisons, Number(blockCount) * 4096 * result.extraFragments);
+    assert.ok(result.scratchPreflightBytes <= V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES);
+    assert.ok(result.peakTrackedSecretBytes <= result.scratchPreflightBytes);
+  });
+}
+
+test('large scratch preflight counts both decrypted records and the scoped range snapshot', async () => {
+  const vector = mathematics.erasure.qvfrCases.find(({ caseId }) => caseId === 'k2-n3-mod-one');
+  const fragments = vector.fragments.map(({ frameHex }) => fromHex(frameHex));
+  const largeAdmission = admitLargeRecovery(fragments.map(bytes => bytes.length + 4096));
   const { operations } = memoryTentativeOutput();
-  const result = await withExploratoryV3StreamedReconstructedQvpl({ authenticatedFragments: fragments, largeAdmission,
-    maximumRsWorkUnits: largeAdmission.maximumRsWorkUnits, operations, consume({ chunks }, context) {
-      assert.equal(chunks.reduce((s, c) => s + c.length, 0), Number(originalLength));
-      assert.ok(chunks.every(chunk => chunk.every(byte => byte === 0)));
+  const result = await withExploratoryV3StreamedReconstructedQvpl({
+    authenticatedFragments: fragments, largeAdmission, operations,
+    maximumRsWorkUnits: largeAdmission.maximumRsWorkUnits,
+    consume: ({ chunks }, context) => {
+      assert.equal(toHex(concatenate(chunks)), vector.originalHex);
       return context;
-    } });
-  assert.equal(result.extraFragments, 8); assert.equal(result.extraBodyComparisons, Number(blockCount) * 4096 * 8);
-  assert.ok(largestRead <= 524288); assert.ok(result.scratchPreflightBytes <= V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES);
-  assert.ok(result.peakTrackedSecretBytes <= result.scratchPreflightBytes);
+    },
+  });
+  // The padded fragments are slightly longer than the output, so the input
+  // peak is independently observable even with the output staging reserve.
+  const record = fragments[0].length;
+  const range = record;
+  const output = vector.originalHex.length / 2;
+  const stripe = 2 * 4096;
+  assert.ok(record > output);
+  assert.equal(result.scratchPreflightBytes, stripe + 2 * output + 2 * record + 4 * range);
 });
 
 test('streaming QVFR recovery preserves exact bytes, fixed work, and scoped rollback', async () => {

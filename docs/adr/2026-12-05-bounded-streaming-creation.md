@@ -266,13 +266,19 @@ ceiling applies to the output entry.
 Reserve a work budget from this public length bound and the submitted count.
 Include the final partial stripe, the matrix cost and every extra fragment.
 Enforce the exact authenticated charge again before performing RS work. The
-9 MiB live-secret ceiling still applies. For opted-in large recoveries the
-RS reader halves the range borrowed from each basis and extra fragment until
-the full live budget fits. It still reserves one complete source record,
-one output record, the current decoded stripe and at most one extra input
-range. The ordinary profile keeps its existing full-record preflight. A
-source-backed 8-of-16 full-set test covers all eight extra rows, a partial
-final stripe and a partial final output record under the same allocation cap.
+9 MiB live-secret ceiling still applies. The JS large RS reader halves its
+input range until both phases fit. During a fragment read, reserve the
+decoded stripe, the QVPL output and spool assembly records, one range per
+basis fragment, at most one extra fragment range and a range-sized snapshot
+at the byte-source handoff. Reserve two full QVFR records for the AES-GCM
+provider's plaintext and the spool's validated copy, even for a short read.
+During QVPL staging the basis ranges and stripe remain live across the yield.
+Reserve six output records for the yielded record, the spool input snapshot,
+the assembly record, the two encryption input copies and the WebCrypto input
+copy. Use the larger of the read and output bounds. The ordinary profile
+keeps its existing full-record preflight. Source-backed tests cover all
+extra rows in an 8-of-16 full set and enforce the actual 128 KiB read limit
+on every fragment of a 12-of-13 full set with full-sized spool records.
 
 Preflight the local scratch volume before reading secrets. Account for encrypted
 fragment, QVPL and QVRP stores, 24-byte record overheads, and the temporary
@@ -348,9 +354,10 @@ each delivery on its own output volume. Treat `EEXIST` as a refusal and keep
 the existing file. Confirm the delivered digest, parent identity, access
 mode, and file and directory full sync before confirming delivery. A kill
 before the clone can leave the existing empty scratch namespace; a kill
-after it can also leave a complete delivered carrier. Publish each independently retained
-pin through the same unlinked-file primitive after all capsule checks, so an
-interruption during a pin write leaves an empty private namespace.
+after it can also leave a complete delivered carrier. The JS creator
+publishes each independently retained pin through the same unlinked-file
+primitive after all capsule checks. An interruption during the JS pin write,
+before publication, leaves an empty private namespace.
 
 A separate packaged restore took the first and third carrier from the
 full-size inventory cohort. On the qualified Darwin/APFS tuple, with network
@@ -383,7 +390,7 @@ No raw QVSP or inner capsule may be written to a named stage.
 
 On local arm64 macOS APFS, the independently generated 2-of-3 inventory contained a single 1,000,000,000-byte synthetic entry. Fresh offline copies recovered from positions 0 and 2 and matched the independently computed full SHA3-512. Rust took 62.88 s and peaked at 19,595,264 bytes RSS. Packaged JS took 128.004 s and peaked at 233,259,008 bytes RSS. These measurements cover this exact geometry, carrier and platform. Filesystem read caching was not controlled. For a 37,748,189-byte entry the Rust verify and restore observations were 2.29 s / 18,628,608 bytes and 2.38 s / 18,530,304 bytes respectively.
 
-Rust creator interruption tests on the smaller input covered QVPL generation, QVFR construction, after two published capsules and during the first pin. Both SIGKILL and SIGTERM were observed at all four boundaries. During crypto stages the unlinked descriptors left no visible capsules, pins or named stage. At the two-capsule boundary both published capsules survived. SIGKILL before the first pin link left three capsules and zero pins. The SIGTERM handler could complete the current pin before stopping. Each named SIGKILL remnant was removed by the normal cleanup command.
+Rust creator interruption tests on the smaller input covered QVPL generation, QVFR construction, after two published capsules and during the first pin. Both SIGKILL and SIGTERM were observed at all four boundaries. During crypto stages the unlinked descriptors left no visible capsules, pins or named stage. At the two-capsule boundary both published capsules survived. Rust writes the public pin bytes into a named mode-0600 `output.stage` inside a private directory. SIGKILL before the first pin link left three capsules and zero published pins and can leave a partial or complete public pin in that stage. The SIGTERM handler could complete the current pin before stopping. Each named SIGKILL remnant was removed by the normal cleanup command.
 
 ### Single-entry JS owner-key creator
 
