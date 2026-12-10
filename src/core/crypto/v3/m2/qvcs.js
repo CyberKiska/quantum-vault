@@ -1056,9 +1056,15 @@ export async function readExploratoryV3QvcsStructureSource({ source, signal }) {
   }
 }
 
+function admitQvcsCreationSuite(suiteId = V3_SUITES.sealed1.id) {
+  const refusal = admitV3Suite('sealed', suiteId, 'create');
+  if (refusal) failV3M2(V3_M2_ERROR_CODES.UNSUPPORTED_SUITE, refusal);
+}
+
 export function createExploratoryV3Qvcs(options) { return createQvcs(options); }
 
 export async function withExploratoryV3QvcsCreationSource(options, consume) {
+  admitQvcsCreationSuite(options.suiteId);
   if (typeof options.openCarrierStore !== 'function' || typeof consume !== 'function') failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   const { participantBindingKind, participantId, participantSetReferenceDigest } = options;
   const participantBinding = { participantBindingKind, participantId, participantSetReferenceDigest };
@@ -1083,8 +1089,7 @@ async function createQvcs({
   testOnlyWorkCounter,
 }, streamed) {
   checkV3M2Cancellation(signal);
-  const refusal = admitV3Suite('sealed', suiteId, 'create');
-  if (refusal) failV3M2(V3_M2_ERROR_CODES.UNSUPPORTED_SUITE, refusal);
+  admitQvcsCreationSuite(suiteId);
   if (typeof authorizeCreation !== 'function'
     || !CREATION_TRANSACTIONS.has(creationTransaction)) {
     failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);

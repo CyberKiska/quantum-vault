@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { admitV3Suite, suiteOperationRefusal, V3_SUITES } from '../../src/core/crypto/v3/suite-registry.js';
-import { createExploratoryV3Qvcs, openExploratoryV3Qvcs, openExploratoryV3QvcsSource } from '../../src/core/crypto/v3/m2/qvcs.js';
+import { createExploratoryV3Qvcs, openExploratoryV3Qvcs, openExploratoryV3QvcsSource, withExploratoryV3QvcsCreationSource } from '../../src/core/crypto/v3/m2/qvcs.js';
 import { createExploratoryV3MemoryByteSource } from '../../src/core/crypto/v3/m2/byte-source.js';
 
 const cases = JSON.parse(readFileSync(new URL('../experiments/suite-registry/refusals.json', import.meta.url)));
@@ -41,6 +41,9 @@ test('reserved sealed suite is refused by both reader paths and before any creat
     }
   }
   await assert.rejects(createExploratoryV3Qvcs({ suiteId: V3_SUITES.sealed2.id, authorizeCreation: touch, operations: observed }),
+    { code: 'unsupported-suite', detail: 'provider-unavailable' });
+  await assert.rejects(withExploratoryV3QvcsCreationSource({ suiteId: V3_SUITES.sealed2.id,
+    get openCarrierStore() { return touch(); }, authorizeCreation: touch, operations: observed }, touch),
     { code: 'unsupported-suite', detail: 'provider-unavailable' });
   assert.equal(work, 0);
 });
