@@ -150,7 +150,11 @@ function verifyPolicy(policy) {
   return { digestValue: digestJson(policy), principalIndex };
 }
 
-function verifyClaimsShape(claims) {
+export function verifyV3G0PolicyRecord(policy) {
+  return verifyPolicy(snapshotCallerData(policy, 'G0 authority policy')).digestValue;
+}
+
+export function verifyClaimsShape(claims) {
   exactKeys(claims, [
     'authorityPolicySha3_512', 'decision', 'dispositionDigest', 'format', 'gate', 'principal',
     'policySequence', 'purpose', 'role', 'subjectReviewRevisionDigest', 'transitionContext',

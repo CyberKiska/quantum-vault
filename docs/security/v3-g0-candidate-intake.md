@@ -46,3 +46,21 @@ node scripts/verify-v3-candidate-intake.mjs verify "$rust_root" "$intake/review.
 A successful verification establishes reproducible intake of that pair and
 packet. The resulting blocker codes still require the evidence named by the
 ordinary G0 gate. Keep the manifest, packet and detailed gate output private.
+
+### Local G0 authority commands
+
+Run the pinned Node runtime in a private local directory under the operator's control. Set the shell's core dump limit to zero. The generator creates a mode-0600 standard encrypted PKCS#8 PEM with exclusive creation. On a write or sync error inspect and retire any incomplete output before starting again. The encrypted key never goes to stdout. Keep the standard output, which contains the ciphertext digest and public policy key record. Both key generation and signing read exactly 64 lowercase hexadecimal characters followed by LF from a private pipe on fd 3. Supply a freshly generated 256-bit secret from a secure local source. Never put that value in a command, environment variable, request or report.
+
+Run `node scripts/v3-g0-authority.mjs` with the following arguments. Public JSON output is canonical, with no trailing newline. Paths here designate local files.
+
+| Arguments | Inputs and result |
+| --- | --- |
+| `keygen UNUSED.pem` | Generate one owner-held ML-DSA-87 key. Each principal needs its own key. |
+| `policy ROSTER.json` | Supply policySequence, quorum and sorted principals including roles and public key records. Retain the canonical policy digest separately. |
+| `request POLICY.json POLICY_DIGEST SUBJECT.json PRINCIPAL ROLE` | Subject contains subjectReviewRevisionDigest, dispositionDigest and the complete transitionContext. Derive these from independent review of the exact predecessor inputs. Review the canonical claims and transfer their digest independently to the signer. |
+| `sign CLAIMS.json CLAIMS_DIGEST KEY.pem ENCRYPTED_KEY_DIGEST` | Run only on the key custodian's machine following a decision on the exact claims. Both pins precede private-key use. |
+| `verify INPUTS.json POLICY_DIGEST` | Supply the policy, envelopes, expectedTransitionContext, dispositionDigest and subjectReviewRevisionDigest. The original verifier checks applicability, independent principal roles, quorum and signatures. |
+| `checkpoint-build READINESS.json POLICY_DIGEST` | Supply rootDir and all pinned packet, baseline, policy and envelope inputs required by the historical G0 verifier. Every readiness requirement applies. |
+| `checkpoint-verify READINESS.json POLICY_DIGEST CHECKPOINT.json` | Recompute the historical checkpoint twice from raw sources. |
+
+The automated CLI dry run generates disposable synthetic principals and deletes its temporary directory. Its self-generated subject has no release authority. The policy format records principal roles and keys. Document actual custody and reviewer provenance separately.
