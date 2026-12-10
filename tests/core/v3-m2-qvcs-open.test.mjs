@@ -46,6 +46,7 @@ import {
   V3_QVCS_LOCAL_MAXIMUM_BYTES,
   V3_QVCS_RECORD_PLAINTEXT_MAXIMUM_BYTES,
   createExploratoryV3Qvcs,
+  withExploratoryV3QvcsCreationSource,
   createExploratoryV3QvcsCreationTransaction,
   defineExploratoryV3QvcsOperations,
   openExploratoryV3Qvcs,
@@ -2081,4 +2082,40 @@ test('real sealed replacement distribution requires explicit portable cohort ado
   }
   assert.equal(secretAuthorizations, 1);
   assert.equal(releases, 1);
+});
+
+test('sealed creator reads bounded QVSP records, checks ciphertext readback and expires the source', async () => {
+  const fixture = await buildV3M2RecoveryFixture({});
+  const inner = fixture.capsules[0], view = new DataView(inner.buffer, inner.byteOffset, inner.byteLength);
+  const descEnd = 32 + view.getUint32(8), shareEnd = descEnd + view.getUint16(12), closureEnd = shareEnd + Number(view.getBigUint64(16));
+  for (const corrupt of [false, true]) {
+    let closed = 0, calls = 0, escaped;
+    const chunks = [];
+    const attempt = withExploratoryV3QvcsCreationSource({
+      authorizeCreation: () => true, creationTransaction: createExploratoryV3QvcsCreationTransaction(),
+      descriptorBytes: inner.subarray(32, descEnd), shareBytes: inner.subarray(descEnd, shareEnd),
+      closureCarrierBytes: inner.subarray(shareEnd, closureEnd), fragmentSource: createExploratoryV3MemoryByteSource(inner.subarray(closureEnd)),
+      digestProvider, operations, recipientPublicKey, recipientPublicKeyRef: candidate.claimedPublicKeyRef, paddedSizeClassId: 3,
+      participantBindingKind: 0, participantId: new Uint8Array(32), participantSetReferenceDigest: new Uint8Array(64),
+      openCarrierStore() {
+        return { write(bytes) { assert.ok(bytes.length <= 1048576); chunks.push(Uint8Array.from(bytes)); return true; },
+          finish() { if (corrupt) chunks.at(-1)[0] ^= 1; return createExploratoryV3MemoryByteSource(Buffer.concat(chunks)); },
+          remove() { closed++; chunks.forEach(chunk => chunk.fill(0)); return true; } };
+      },
+    }, async ({ source, sha3_512 }) => {
+      calls++; escaped = source;
+      assert.equal(source.byteLength, 1_050_268n);
+      const combined = Buffer.concat(chunks);
+      assert.equal(nodeCrypto.createHash('sha3-512').update(combined).digest('hex'), sha3_512);
+      const opened = await openExploratoryV3Qvcs({ bytes: combined, candidates: [candidate], authorizeSecretWork: () => true,
+        digestProvider, operations });
+      disposeExploratoryV3VerifiedQvic({ verifiedCapsule: opened.verifiedCapsule });
+    });
+    if (corrupt) await assert.rejects(attempt, m2Error(V3_M2_ERROR_CODES.FIXITY_FAILED));
+    else await attempt;
+    assert.equal(calls, corrupt ? 0 : 1);
+    assert.equal(closed, 1);
+    if (escaped) await assert.rejects(readExploratoryV3ByteSource({ source: escaped, length: 1, offset: 0n }),
+      m2Error(V3_M2_ERROR_CODES.STAGING_FAILED));
+  }
 });

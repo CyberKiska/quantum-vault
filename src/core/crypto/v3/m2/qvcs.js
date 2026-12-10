@@ -31,15 +31,19 @@ import {
   exploratoryV3VerifiedQvicIdentity,
   isExploratoryV3VerifiedQvic,
   verifyExploratoryV3Qvic,
+  withExploratoryV3QvicCreationSource,
   verifyExploratoryV3QvicStreamedControl,
 } from './qvic.js';
 import {
+  createExploratoryV3QvspCreationSource,
   createExploratoryV3QvspStreamCollector,
   createExploratoryV3QvspStreamRouter,
   writeExploratoryV3Qvsp,
 } from './qvsp.js';
 import {
   V3_BYTE_SOURCE_READ_MAXIMUM_BYTES,
+  createExploratoryV3VerifiedSnapshotByteSource,
+  withExploratoryV3PrefixedByteSource,
   isExploratoryV3SeekableImmutableByteSource,
   isExploratoryV3StableSnapshotByteSource,
   readExploratoryV3ByteSource,
@@ -1054,7 +1058,17 @@ export async function readExploratoryV3QvcsStructureSource({ source, signal }) {
   }
 }
 
-export async function createExploratoryV3Qvcs({
+export function createExploratoryV3Qvcs(options) { return createQvcs(options); }
+
+export async function withExploratoryV3QvcsCreationSource(options, consume) {
+  if (typeof options.openCarrierStore !== 'function' || typeof consume !== 'function') failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const { participantBindingKind, participantId, participantSetReferenceDigest } = options;
+  const participantBinding = { participantBindingKind, participantId, participantSetReferenceDigest };
+  return withExploratoryV3QvicCreationSource({ ...options, carrierKind: 'qvcs', participantBinding },
+    inner => createQvcs(options, { inner, open: options.openCarrierStore, consume }));
+}
+
+async function createQvcs({
   authorizeCreation,
   creationTransaction,
   digestProvider,
@@ -1068,13 +1082,13 @@ export async function createExploratoryV3Qvcs({
   recipientPublicKeyRef,
   signal,
   testOnlyWorkCounter,
-}) {
+}, streamed) {
   checkV3M2Cancellation(signal);
   if (typeof authorizeCreation !== 'function'
     || !CREATION_TRANSACTIONS.has(creationTransaction)) {
     failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
   }
-  requireUnsharedBytes(innerCapsuleBytes);
+  if (!streamed) requireUnsharedBytes(innerCapsuleBytes);
   const publicKey = Uint8Array.from(requireUnsharedBytes(recipientPublicKey, 1_568));
   validatePublicKey(publicKey);
   let publicReference;
@@ -1109,6 +1123,15 @@ export async function createExploratoryV3Qvcs({
   let keys;
   let carrierPublicKeyInput;
   const encryptedRecords = [];
+  let qvsp, store, emitted;
+  async function stage(bytes) {
+    checkV3M2Cancellation(signal);
+    emitted.update(bytes);
+    const copy = Uint8Array.from(bytes);
+    try {
+      if (await store.write(copy) !== true || !timingSafeEqual(copy, bytes)) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    } finally { copy.fill(0); }
+  }
   try {
     try {
       bump(testOnlyWorkCounter, 'preflightCalls');
@@ -1118,28 +1141,37 @@ export async function createExploratoryV3Qvcs({
       if (signal?.aborted) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
       failV3M2(V3_M2_ERROR_CODES.PROVIDER_FAILURE);
     }
-    const checkedInner = await verifyExploratoryV3Qvic({
-      bytes: innerCapsuleBytes,
-      carrierKind: 'qvcs',
-      digestProvider,
-      participantBinding: {
-        participantBindingKind,
-        participantId,
-        participantSetReferenceDigest,
-      },
-      signal,
-    });
-    disposeExploratoryV3VerifiedQvic({ verifiedCapsule: checkedInner });
-    const qvsp = writeExploratoryV3Qvsp({
-      innerCapsuleBytes,
+    if (!streamed) {
+      const checkedInner = await verifyExploratoryV3Qvic({
+        bytes: innerCapsuleBytes,
+        carrierKind: 'qvcs',
+        digestProvider,
+        participantBinding: {
+          participantBindingKind,
+          participantId,
+          participantSetReferenceDigest,
+        },
+        signal,
+      });
+      disposeExploratoryV3VerifiedQvic({ verifiedCapsule: checkedInner });
+    }
+    const qvspOptions = {
       paddedSizeClassId,
       participantBindingKind,
       participantId,
       participantSetReferenceDigest,
       recipientPublicKeyReferenceDigest: fromHex(publicReference.digestValue),
       signal,
-    });
-    try { plaintext = qvsp.bytes; } finally { qvsp.dispose(); }
+    };
+    if (streamed) qvsp = createExploratoryV3QvspCreationSource({ ...qvspOptions, innerCapsuleSource: streamed.inner });
+    else {
+      qvsp = writeExploratoryV3Qvsp({ ...qvspOptions, innerCapsuleBytes });
+      try { plaintext = qvsp.bytes; } finally { qvsp.dispose(); }
+    }
+    const paddedLength = streamed ? Number(qvsp.source.byteLength) : plaintext.length;
+    const readPlain = (start, length) => streamed
+      ? readExploratoryV3ByteSource({ source: qvsp.source, offset: BigInt(start), length, signal })
+      : plaintext.slice(start, start + length);
     bump(testOnlyWorkCounter, 'randomBytesCalls');
     carrierSalt = await operations.randomBytes({ bytes: 32, signal });
     checkV3M2Cancellation(signal);
@@ -1156,8 +1188,8 @@ export async function createExploratoryV3Qvcs({
     exactKeys(encapsulated, ['ciphertext', 'sharedSecret']);
     requireUnsharedBytes(encapsulated.ciphertext, 1_568);
     requireUnsharedBytes(encapsulated.sharedSecret, 32);
-    const recordCount = Math.ceil(plaintext.byteLength / V3_QVCS_RECORD_PLAINTEXT_MAXIMUM_BYTES);
-    const recordAreaLength = plaintext.byteLength + (24 * recordCount);
+    const recordCount = Math.ceil(paddedLength / V3_QVCS_RECORD_PLAINTEXT_MAXIMUM_BYTES);
+    const recordAreaLength = paddedLength + (24 * recordCount);
     const headerBytes = new Uint8Array(V3_QVCS_HEADER_BYTES);
     const view = new DataView(headerBytes.buffer);
     headerBytes.set(MAGIC);
@@ -1166,7 +1198,7 @@ export async function createExploratoryV3Qvcs({
     view.setUint16(10, qvsp.paddedSizeClassId, false);
     view.setUint32(12, recordCount, false);
     view.setUint32(16, V3_QVCS_RECORD_PLAINTEXT_MAXIMUM_BYTES, false);
-    view.setBigUint64(20, BigInt(plaintext.byteLength), false);
+    view.setBigUint64(20, BigInt(paddedLength), false);
     view.setBigUint64(28, BigInt(recordAreaLength), false);
     headerBytes.set(encapsulated.ciphertext, 36);
     headerBytes.set(carrierSalt, 1_604);
@@ -1182,11 +1214,14 @@ export async function createExploratoryV3Qvcs({
     headerBytes.set(keyCheck, V3_QVCS_OUTER_CORE_BYTES);
     keys = await deriveCarrierKeys({ keyContextBytes, operations,
       sharedSecret: encapsulated.sharedSecret, signal, workCounter: testOnlyWorkCounter });
+    if (streamed) {
+      store = await streamed.open({ byteLength: V3_QVCS_HEADER_BYTES + recordAreaLength, signal });
+      emitted = digestProvider.createStream({ signal });
+      await stage(headerBytes);
+    }
     for (let index = 0; index < recordCount; index += 1) {
       const start = index * V3_QVCS_RECORD_PLAINTEXT_MAXIMUM_BYTES;
-      const plainInput = plaintext.slice(
-        start, Math.min(plaintext.byteLength, start + V3_QVCS_RECORD_PLAINTEXT_MAXIMUM_BYTES),
-      );
+      const plainInput = await readPlain(start, Math.min(paddedLength - start, V3_QVCS_RECORD_PLAINTEXT_MAXIMUM_BYTES));
       const record = { ciphertextLength: plainInput.byteLength, index };
       const keyInput = recordContext(contextStructure, record, 'sealedCarrierRecordKeyContext');
       const aad = recordContext(contextStructure, record, 'sealedCarrierRecordAad');
@@ -1211,7 +1246,14 @@ export async function createExploratoryV3Qvcs({
         exactKeys(encrypted, ['ciphertext', 'tag']);
         requireUnsharedBytes(encrypted.ciphertext, plainInput.byteLength);
         requireUnsharedBytes(encrypted.tag, 16);
-        encryptedRecords.push({
+        if (streamed) {
+          const prefix = new Uint8Array(8), view = new DataView(prefix.buffer);
+          view.setUint32(0, index, false);
+          view.setUint32(4, encrypted.ciphertext.length, false);
+          await stage(prefix);
+          await stage(encrypted.ciphertext);
+          await stage(encrypted.tag);
+        } else encryptedRecords.push({
           ciphertext: Uint8Array.from(encrypted.ciphertext),
           index,
           tag: Uint8Array.from(encrypted.tag),
@@ -1220,6 +1262,27 @@ export async function createExploratoryV3Qvcs({
         wipe(aad, encrypted?.ciphertext, encrypted?.tag, keyInput, plainInput, recordKey,
           recordKeyInput, recordNonce);
       }
+    }
+    if (streamed) {
+      const stored = await store.finish();
+      if (stored.byteLength !== BigInt(V3_QVCS_HEADER_BYTES + recordAreaLength)) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+      const snapshot = await createExploratoryV3VerifiedSnapshotByteSource({ source: stored, digestProvider, resourceProfile: 'large', signal });
+      if (snapshot.sha3_512 !== toHex(requireUnsharedBytes(emitted.finalize(), 64))) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+      const structure = await readExploratoryV3QvcsStructureSource({ source: snapshot.source, signal });
+      if (!timingSafeEqual(structure.headerBytes, headerBytes)) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+      let position = 0;
+      const passResult = {};
+      for await (const plain of decryptSourceRecords({ digestProvider, operations, passResult, signal, structure, keys, workCounter: testOnlyWorkCounter })) {
+        const expected = await readPlain(position, plain.length);
+        try { if (!timingSafeEqual(plain, expected)) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED); }
+        finally { expected.fill(0); }
+        position += plain.length;
+      }
+      if (!passResult.completed || position !== paddedLength || toHex(passResult.identity) !== snapshot.sha3_512) {
+        failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+      }
+      return await withExploratoryV3PrefixedByteSource({ prefix: new Uint8Array(), source: snapshot.source, signal },
+        source => streamed.consume(Object.freeze({ source, sha3_512: snapshot.sha3_512 })));
     }
     const output = new Uint8Array(V3_QVCS_HEADER_BYTES + recordAreaLength);
     output.set(headerBytes);
@@ -1306,6 +1369,10 @@ export async function createExploratoryV3Qvcs({
       encapsulated?.sharedSecret, plaintext, keyCheck, keys?.noncePrefix, keys?.recordRootKey,
       carrierPublicKeyInput);
     for (const record of encryptedRecords) wipe(record.ciphertext, record.tag);
+    if (streamed) {
+      qvsp?.dispose();
+      if (store && await store.remove() !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    }
   }
 }
 

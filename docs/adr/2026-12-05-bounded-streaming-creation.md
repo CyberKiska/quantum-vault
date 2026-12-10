@@ -362,3 +362,14 @@ each empty namespace after SIGKILL. SIGTERM rolled back every incomplete
 store. The four final carrier counts were respectively 0, 0, 2 and 3 for
 both signals. Both pin directories were empty in all eight cases. This drill
 used a 524,288-byte synthetic entry to target the commit boundaries.
+
+### Source-backed sealed carrier
+
+The creator retains the same QVSP prelude, common padding class, ML-KEM
+recipient binding and per-record key/AAD contexts as the ordinary writer.
+Read the inner capsule in at most 1 MiB ranges, generate the zero padding for
+each record on demand, and keep ciphertext in private tentative storage.
+Before a carrier can leave the creator, reparse its framing, decrypt the
+staged records with the creation keys and compare each plaintext range to
+the independently checked QVSP source, including every zero-padding byte.
+No raw QVSP or inner capsule may be written to a named stage.
