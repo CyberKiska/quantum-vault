@@ -1,6 +1,8 @@
-import { V3_SUITES, admitV3Suite } from '../suite-registry.js';
+import { canonicalizeJsonToBytes } from '../../manifest/jcs.js';
+import { V3_SUITES, admitV3Suite, findV3Suite } from '../suite-registry.js';
 import {
   V3_DIGEST_PURPOSES,
+  compareV3TypedReferences,
   createExploratoryV3TypedReference,
   digestExploratoryV3HashFrame,
   encodeExploratoryV3HashFrame,
@@ -134,14 +136,24 @@ function validateGovernanceMode(state) {
   }
 }
 
-export function readExploratoryV3ArchiveState({ bytes, digestProvider }) {
+export function readExploratoryV3ArchiveState(args) {
+  return readState(args, REQUIRED_FIELDS);
+}
+
+const FLOOR_FIELDS = Object.freeze([...REQUIRED_FIELDS, 'sealedCarrierSuiteFloorId']);
+
+export function readCandidateV3FloorArchiveState(args) {
+  return readState(args, FLOOR_FIELDS);
+}
+
+function readState({ bytes, digestProvider }, requiredFields) {
   const decoded = decodeV3ArchiveObject(bytes, {
     maximumArrayItems: 0,
     maximumBytes: V3_ARCHIVE_STATE_MAXIMUM_BYTES,
     maximumDepth: 4,
-    maximumObjectMembers: REQUIRED_FIELDS.length,
+    maximumObjectMembers: requiredFields.length,
     maximumStringUtf8Bytes: 128,
-    requiredFields: REQUIRED_FIELDS,
+    requiredFields,
   });
   const state = decoded.value;
 
@@ -162,6 +174,9 @@ export function readExploratoryV3ArchiveState({ bytes, digestProvider }) {
   );
   requireV3Hex32(state.archiveId);
   validateProfiles(state);
+  if (requiredFields === FLOOR_FIELDS) {
+    requireV3ExactValue(state.sealedCarrierSuiteFloorId, V3_SUITES.sealed1.id, V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_SUITE);
+  }
   requireV3TypedReference(state.envelopeRef, 'envelope');
   requireV3TypedReference(state.payloadRef, 'immutable-payload');
   requireV3TypedReference(state.publicDescriptionRef, 'public-description', { nullable: true });
@@ -193,4 +208,38 @@ export function readExploratoryV3ArchiveState({ bytes, digestProvider }) {
     reference,
     value: state,
   });
+}
+
+
+// The explicit successor codec binds the floor through the complete canonical state.
+function checkSealedCohort(suiteIds, floorId) {
+  if (!Array.isArray(suiteIds) || suiteIds.length === 0 || suiteIds.length > 255) {
+    failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID);
+  }
+  const floor = findV3Suite('sealed', floorId);
+  for (let i = 0; i < suiteIds.length; i++) {
+    const descriptor = Object.getOwnPropertyDescriptor(suiteIds, i);
+    if (!descriptor || !Object.hasOwn(descriptor, 'value')) failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID);
+    const suite = descriptor.value;
+    const selected = findV3Suite('sealed', suite);
+    if (typeof suite !== 'string' || admitV3Suite('sealed', suite, 'create') || selected.id !== floor.id || selected.rank < floor.rank) {
+      failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_SUITE);
+    }
+  }
+}
+
+export function createCandidateV3FloorArchiveState({ historicalBytes, suiteIds, digestProvider }) {
+  const historical = readExploratoryV3ArchiveState({ bytes: historicalBytes, digestProvider });
+  const floorId = V3_SUITES.sealed1.id;
+  checkSealedCohort(suiteIds, floorId);
+  const bytes = canonicalizeJsonToBytes({ ...historical.value, sealedCarrierSuiteFloorId: floorId });
+  return readCandidateV3FloorArchiveState({ bytes, digestProvider });
+}
+
+export function checkCandidateV3FloorReseal({ bytes, expectedStateRef, suiteIds, digestProvider }) {
+  const state = readCandidateV3FloorArchiveState({ bytes, digestProvider });
+  const pin = requireV3TypedReference(expectedStateRef, 'archive-state');
+  if (!compareV3TypedReferences(state.reference, pin)) failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.RELATIONSHIP_INVALID);
+  checkSealedCohort(suiteIds, state.value.sealedCarrierSuiteFloorId);
+  return state;
 }
