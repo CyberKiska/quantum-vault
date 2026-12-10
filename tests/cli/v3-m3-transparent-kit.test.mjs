@@ -68,6 +68,23 @@ for (const threshold of [2, 3]) test(`large transparent inventory reopens all ${
   assert.equal(opened.code, 0, JSON.stringify(opened)); assert.deepEqual(fs.readFileSync(output), input);
 });
 
+test('large eight-of-sixteen transparent inventory checks cyclic quorums and independently restores its parity half', async () => {
+  const d = layout('large-eight-sixteen'), file = path.join(d.r, 'source'), input = Buffer.alloc(80_193, 0x86);
+  fs.writeFileSync(file, input);
+  const capsuleDirectories = Array.from({ length: 16 }, (_, i) => path.join(d.r, 'capsule-' + i));
+  for (const dir of capsuleDirectories) fs.mkdirSync(dir, { mode: 0o700 });
+  const created = await cli(['create', '--profile', V3_PERSONAL_INVENTORY_PROFILE_ID], writeConfig('eight-sixteen-create', {
+    acknowledgeIndependentRetention: true, capsuleDirectories, threshold: 8, pinOutputs: d.pinOutputs, source: file, resourceProfile: 'large' }));
+  assert.equal(created.code, 0, JSON.stringify(created));
+  const checks = created.result.deliveryCheck;
+  assert.equal(checks.cover, 'cyclic-windows'); assert.equal(checks.subsets.length, 16);
+  assert.ok(checks.subsets.every(s => s.recovered)); assert.equal(checks.fullSet, true);
+  const output = path.join(d.r, 'restore', 'entry');
+  const restored = await cli('restore', writeConfig('eight-sixteen-parity', { capsules: created.result.outputs.slice(8, 16).map(o => o.outputPath),
+    keyBackup: [], keyRef: [], intent: d.pinOutputs[0], resourceProfile: 'large', output }));
+  assert.equal(restored.code, 0, JSON.stringify(restored)); assert.deepEqual(fs.readFileSync(output), input);
+});
+
 test('large transparent creation publishes all checked carriers and preserves both independent pins', async () => {
   const d = layout('streamed'), sourcePath = path.join(d.r, 'entry.bin');
   const entry = Buffer.alloc(2_000_001, 0x52);
@@ -97,7 +114,7 @@ test('large transparent creation publishes all checked carriers and preserves bo
   assert.equal(over.result.error, 'input-unusable');
   assert.deepEqual(state(refused), [0,0,0]);
   const unsupported = await cli(['create', '--profile', V3_PERSONAL_INVENTORY_PROFILE_ID], writeConfig('large-geometry.json',
-    { acknowledgeIndependentRetention: true, threshold: 3, capsuleDirectories: Array(5).fill(refused.capsuleDirectory),
+    { acknowledgeIndependentRetention: true, threshold: 3, capsuleDirectories: Array(17).fill(refused.capsuleDirectory),
       source: sourcePath, resourceProfile: 'large', pinOutputs: refused.pinOutputs }));
   assert.equal(unsupported.code, 1);
   assert.equal(unsupported.result.error, 'invalid-configuration');

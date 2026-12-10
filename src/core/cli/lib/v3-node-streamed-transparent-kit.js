@@ -20,12 +20,6 @@ import { fingerprintExploratoryV3PublicKeyReference } from './v3-key-fingerprint
 import { captureRetentionDirectories, verifyDeliveredPin, runMinimalSubsetChecks, validateCustodianRecipients,
   selectExploratoryV3SelfCheckSubsets, subsetCheckResult } from './v3-node-kit-transaction.js';
 
-export function streamedKitGeometry(requested = V3_INITIAL_CREATION_GEOMETRY) {
-  const geometry = exploratoryV3PersonalGeometry(requested);
-  if (geometry.capsules > 4) throw new Error('unsupported streamed creator geometry');
-  return geometry;
-}
-
 export function createV3StreamedTransparentKit(options) {
   return createV3StreamedKit({ ...options, custody: 'transparent' });
 }
@@ -44,7 +38,7 @@ export async function createV3StreamedKit({ adapter, heldSource, makeProvider, c
     || acknowledgeIndependentRetention !== true || !Array.isArray(pinPaths) || pinPaths.length !== 2) {
     throw new Error('qualified reader and independent retention required');
   }
-  const geometry = streamedKitGeometry(personalThreshold === undefined ? requestedGeometry
+  const geometry = exploratoryV3PersonalGeometry(personalThreshold === undefined ? (requestedGeometry ?? V3_INITIAL_CREATION_GEOMETRY)
     : personalThresholdGeometry({ ...personalThreshold, capsules: personalThreshold.capsuleDirectories?.length }));
   if (distinct && custodianKeys.directories?.length !== geometry.capsules) throw new Error('one delivery directory per custodian required');
   const pins = [...pinPaths], perRecipient = personalThreshold?.capsuleDirectories ?? custodianKeys?.directories;

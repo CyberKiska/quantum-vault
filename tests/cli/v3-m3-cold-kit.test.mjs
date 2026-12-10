@@ -132,7 +132,7 @@ test('large owner-key creation reopens every delivered quorum with the retained 
   fs.writeFileSync(file, source); fs.writeFileSync(key, backup); fs.writeFileSync(ref, canonical(recipientRef));
   const config = { acknowledgeIndependentRetention: true, capsuleDirectory: d.capsuleDirectory,
     keyBackup: key, keyBackupOutput: d.keyBackupPath, keyRef: ref, pinOutputs: d.pinPaths, source: file, resourceProfile: 'large' };
-  const refused = await cli('create', writeConfig('large-owner-geometry.json', { ...config, threshold: 3, capsuleCount: 5, keyBackup: file + '.missing' }));
+  const refused = await cli('create', writeConfig('large-owner-geometry.json', { ...config, threshold: 3, capsuleCount: 17, keyBackup: file + '.missing' }));
   assert.equal(refused.result.error, 'invalid-configuration');
   const created = await cli(['create', '--custody', 'owner-key'], writeConfig('large-owner.json', config));
   assert.equal(created.code, 0, JSON.stringify(created));

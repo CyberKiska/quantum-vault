@@ -15,7 +15,7 @@ import { withV3KitRecoveryFiles } from '../src/core/cli/lib/v3-node-kit-inputs.j
 import { rotateExploratoryV3Capsule } from '../src/core/cli/lib/v3-node-kit-rotation.js';
 import { checkExploratoryV3PreservedReader, verifyV3ReaderInventory } from '../src/core/cli/lib/v3-offline-reader.js';
 import { protectedBackupSha3_512, provisionExploratoryV3ExternalRecipientKey,
-  V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT, withExploratoryV3ExternalRecipientKey,
+  V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT, V3_LARGE_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT, withExploratoryV3ExternalRecipientKey,
   withExploratoryV3ExternalRecipientKeys } from '../src/core/cli/lib/v3-pkcs8-backup.js';
 import { readV3BackupSecrets } from '../src/core/cli/lib/v3-secret-input.js';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
@@ -27,7 +27,7 @@ import { deriveExploratoryV3RecipientPublicKeyReference, V3_QVCS_LOCAL_MAXIMUM_B
 import { importExploratoryV3RecoveryIntent } from '../src/core/crypto/v3/m2/recovery-intent.js';
 import { assertExploratoryV3PrivateEntryMetadata } from '../src/core/crypto/v3/m2/qvrp.js';
 import { fingerprintExploratoryV3PublicKeyReference } from '../src/core/cli/lib/v3-key-fingerprint.js';
-import { createV3StreamedKit, createV3StreamedTransparentKit, streamedKitGeometry } from '../src/core/cli/lib/v3-node-streamed-transparent-kit.js';
+import { createV3StreamedKit, createV3StreamedTransparentKit } from '../src/core/cli/lib/v3-node-streamed-transparent-kit.js';
 import { V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES } from '../src/core/crypto/v3/m2/qvrp.js';
 import { captureV3KitCreationSource, captureV3KitCreationSources, openV3CreatorSourceFile } from '../src/core/cli/lib/v3-node-creator-source.js';
 import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_INVENTORY_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/v3/archive-objects/archive-state.js';
@@ -116,7 +116,7 @@ async function run() {
     environment = exploratoryV3AdapterEnvironment(loaded);
     return loaded;
   });
-  const readSecrets = (count) => readV3BackupSecrets(count, { terminal: process.env.QV_SECRET_SOURCE === 'tty', signal, adapter });
+  const readSecrets = (count, admission) => readV3BackupSecrets(count, { admission, terminal: process.env.QV_SECRET_SOURCE === 'tty', signal, adapter });
   const readSecret = async () => (await readSecrets(1))[0];
   if (command === 'version') {
     const inventory = await stage('unsupported-environment', { component: 'reader-manifest' },
@@ -170,7 +170,7 @@ async function run() {
         optional.add('resourceProfile');
         if (Object.hasOwn(value, 'resourceProfile')) {
           if (value.resourceProfile !== 'large') throw new Error();
-          if (creating) streamedKitGeometry({ threshold: value.threshold ?? 2, capsules: value.capsuleCount ?? value.capsuleDirectories?.length ?? 3 });
+          if (creating) exploratoryV3PersonalGeometry({ threshold: value.threshold ?? 2, capsules: value.capsuleCount ?? value.capsuleDirectories?.length ?? 3 });
         }
       }
       // audit may compare the capsules with an independently retained pin.
@@ -228,7 +228,8 @@ async function run() {
       if (creating && (value.pinOutputs.length !== 2 || new Set(value.pinOutputs).size !== 2)) throw new Error();
       if (command === 'verify' || command === 'restore') {
         const count = (item) => Array.isArray(item) ? item.length : 1;
-        if (count(value.keyBackup) !== count(value.keyRef) || count(value.keyBackup) > V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT) throw new Error();
+        const maximum = value.resourceProfile === 'large' ? V3_LARGE_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT : V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT;
+        if (count(value.keyBackup) !== count(value.keyRef) || count(value.keyBackup) > maximum) throw new Error();
       }
       return value;
     });
@@ -493,7 +494,7 @@ async function run() {
               adapter, outputPath: config.output, admission: selection.admission, expectedParentIdentity })
             : createExploratoryV3DiscardPublication(recoveryPin.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID ? planV3PrivateDirectory : undefined);
           // No keys is the transparent case: nothing to read on fd 3, and sealed capsules then simply report locked.
-          passphrases = backups.length === 0 ? [] : await stage('secret-input-invalid', {}, () => readSecrets(backups.length));
+          passphrases = backups.length === 0 ? [] : await stage('secret-input-invalid', {}, () => readSecrets(backups.length, selection.admission));
           const transactionalSpoolOperations = v3KitNeedsFileSpool(selection) ? createExploratoryV3FileSpoolOperations({
             adapter, cryptographicOperations: provider.spoolCryptography,
             admission: selection.admission, expectedParentIdentity,
@@ -504,7 +505,7 @@ async function run() {
             publication: publication.operations, excludeUnopened: true, report, signal });
           if (backups.length === 0) await attempt([]);
           else {
-            await withExploratoryV3ExternalRecipientKeys({ provider, signal, consume: attempt,
+            await withExploratoryV3ExternalRecipientKeys({ provider, signal, admission: selection.admission, consume: attempt,
               keys: backups.map((backup, index) => ({ backup, passphrase: passphrases[index], claimedPublicKeyRef: keyRefs[index] })) });
           }
           result = command === 'restore'

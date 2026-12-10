@@ -440,3 +440,17 @@ Distinct custody checks throwaway-key copies of the same inner capsules
 and compares each actual delivery. The initial transparent custody retains
 its fixed 2-of-3 command. The transparent inventory and threshold profiles
 accept explicit geometry. Larger counts require separate resource evidence.
+
+
+### Larger personal quorums and key admission
+
+The opt-in single-entry personal creator accepts the normal 2 ≤ t < n ≤ 16
+geometry. The large reader accepts up to 16 externally protected opening
+keys after its file-length and disk preflight. The ordinary three-key limit
+is unchanged. Public admission bounds one operation to 16 files and 16 keys.
+The passphrase pipe accepts exactly the admitted number of 65-byte records.
+The recorded 4-of-7 distinct-custodian test recovered a physical set with
+four independent backups and checked all 35 minimal subsets before delivery.
+The 8-of-16 transparent inventory test covered 16 cyclic windows and the full
+set before and after delivery, and a fresh reader recovered the last eight
+positions. These geometry tests used 70,031 and 80,193-byte sources.

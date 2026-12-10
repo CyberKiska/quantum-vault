@@ -113,22 +113,22 @@ carrier, 1,100,000,000 bytes per encoded QVPL or QVRP and 1,000,000,000 bytes
 per output entry. Free space and the stage 11 memory and work budgets also
 limit each attempt.
 
-The same resource option selects source-backed creation for a single entry
-with 2-of-3, 2-of-4 or 3-of-4 recovery. Use `create --custody transparent`, either personal transparent
-threshold/inventory profile, `create --custody owner-key` (the default
-custody), or `create --custody distinct-custodian`. Owner mode takes the same encrypted backup, key reference, secret,
-and separate retention directory as ordinary creation. It checks every threshold-size subset
-and the full set again with the delivered backup. A complete owner kit also
-reports the SHA3-512 of the protected backup bytes. The source cap is
+The same resource option selects source-backed creation for a single entry.
+The owner, distinct-custodian and named transparent threshold/inventory
+profiles accept `2 ≤ threshold < capsule count ≤ 16`. The unqualified
+transparent command retains its default 2-of-3 geometry. The source cap is
 1,000,000,000 bytes. The creator reserves space for temporary ciphertext,
 complete carriers, pins and recovery scratch before opening the backup.
-The distinct-custodian creator takes one public key and one private delivery
-directory per recipient. It checks every threshold-size subset and the full set using
-ephemeral-key copies of the same inner capsules, then checks the physical
-recipients’ files for complete ciphertext and framing. Each custodian can
-confirm opening with their own key. Other creation geometries and multi-entry
-directories require separate subset and extraction qualification and refuse
-the large option.
+
+The creator checks every threshold-size subset when there are at most 35.
+Larger sets use a deterministic covering of cyclic windows. It also checks
+the full set. Owner mode checks again with the delivered protected backup
+and reports its SHA3-512 on success. Distinct custody requires one public
+key and one private delivery directory for every recipient. The creator
+checks ephemeral-key copies of the same inner capsules and confirms the
+framing and complete ciphertext of the delivered files. Each custodian
+can confirm opening with their own key. Multi-entry directories keep their
+ordinary creation and extraction bounds.
 
 In the default profile, if any admitted file exceeds 1,050,268 bytes, the reader holds the input
 descriptors and checks the SHA3-512 of each block it rereads. During
@@ -492,8 +492,9 @@ new key is already used by another capsule of the kit stays the operator's respo
   resealed replacement together for a smaller one); no directory discovery.
 - `intent`: one independently retained pin path, never selected from a capsule.
 - `keyBackup` and `keyRef`: paths to the retained encrypted key and public-reference file,
-  or, for custodian keys, two parallel lists of up to three paths (one entry per custodian
-  present). Supply one secret per key, each as 64 lowercase hexadecimal characters and one
+  or, for custodian keys, two parallel lists (one entry per custodian present). Ordinary
+  recovery reads up to three keys. The explicit large profile reads up to sixteen keys
+  after input and disk admission, with at most 16 × 16 key/carrier trials. Supply one secret per key, each as 64 lowercase hexadecimal characters and one
   LF, in the order of the keys. A key that does not open fails the whole attempt, so retry
   without it; the same key twice is refused. For a transparent kit give empty lists
   (`"keyBackup": []`, `"keyRef": []`): nothing is read from fd 3, and sealed capsules supplied
