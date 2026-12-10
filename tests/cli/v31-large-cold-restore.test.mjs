@@ -11,6 +11,79 @@ import { exportExploratoryV3ExternalRecipientKey } from '../../src/core/cli/lib/
 import { exportExploratoryV3RecoveryIntent } from '../../src/core/crypto/v3/m2/recovery-intent.js';
 import { writeExploratoryV3Qvct } from '../../src/core/crypto/v3/m2/qvct.js';
 import { buildV3M2MaximumSealedRecoveryCorpusFixture, buildV3M2RecoveryFixture } from '../helpers/v3-m2-recovery-fixture.mjs';
+import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
+
+test('packaged restore selects its spool from the whole kit and enforces the default representation limit', {
+  skip: (process.platform !== 'darwin' || process.arch !== 'arm64' || process.version !== 'v26.14.0'
+    || process.versions.openssl !== '3.5.9') && 'requires the packaged reader runtime on darwin arm64',
+}, async t => {
+  const root = fs.mkdtempSync('/private/tmp/qv-recovery-bounds-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const reader = process.env.QV_M3_READER ?? path.join(root, 'reader');
+  if (!process.env.QV_M3_READER) {
+    const builder = path.resolve(import.meta.dirname, '../../scripts/build-v3-offline-reader.mjs');
+    const build = spawnSync(process.execPath, [builder, reader], { encoding: 'utf8' });
+    assert.ifError(build.error);
+    assert.equal(build.status, 0, build.stdout + build.stderr);
+  }
+  const cli = createReaderCli({ reader, cwd: root, home: root });
+  for (const [name, qvrpByteLength, k] of [
+    ['small carriers, QVPL one byte over the memory spool', 2_096_365, 3],
+    ['maximum encoded QVRP', 8_388_608, 2],
+    ['encoded QVRP one byte over the maximum', 8_388_609, 2],
+  ]) {
+    await t.test(name, async () => {
+      const dir = fs.mkdtempSync(path.join(root, 'case-'));
+      const fixture = await buildV3M2RecoveryFixture({ qvrpByteLength, shareCount: k + 1, shareThreshold: k,
+        fragmentRecoveryCount: k });
+      const intent = path.join(dir, 'pin');
+      const output = path.join(dir, 'restored');
+      const config = path.join(dir, 'config');
+      const indices = k === 3 ? [0, 1, 3] : [0, 2];
+      const capsules = [];
+      let total = 0;
+      try {
+        for (const index of indices) {
+          const { bytes } = await writeExploratoryV3Qvct({ innerCapsuleBytes: fixture.capsules[index],
+            digestProvider: fixture.digestProvider });
+          const file = path.join(dir, `part-${index}`);
+          try {
+            if (k === 3) assert.ok(bytes.length <= 1_050_268, 'must take the capsule snapshot path');
+            total += bytes.length;
+            fs.writeFileSync(file, bytes, { mode: 0o600 });
+          } finally { bytes.fill(0); }
+          capsules.push(file);
+        }
+        if (k === 3) {
+          assert.equal(fixture.payloadFrameByteLength, 2 * 1024 * 1024 + 1);
+          assert.ok(total > 2 * 1024 * 1024);
+        }
+        assert.equal(fixture.qvrpByteLength, qvrpByteLength);
+        fs.writeFileSync(intent, exportExploratoryV3RecoveryIntent({ expectedCohortRef: fixture.expectedCohortRef }));
+        fs.writeFileSync(config, canonical({ capsules, intent, keyBackup: [], keyRef: [], output,
+          acknowledgeUnqualifiedEnvironment: true }));
+        const result = await cli('restore', config);
+        assert.deepEqual(result.result.inputs, Array(k).fill('opened'));
+        if (qvrpByteLength > 8_388_608) {
+          assert.equal(result.code, 1, JSON.stringify(result));
+          assert.equal(result.result.error, 'locked-or-incomplete');
+          assert.equal(result.result.publication.visibility, 'not-committed');
+          assert.equal(fs.existsSync(output), false);
+        } else {
+          assert.equal(result.code, 0, JSON.stringify(result));
+          const confirmed = result.result.environment === 'qualified' ? true : 'unqualified-environment';
+          assert.equal(result.result.publication.pathConfirmed, confirmed);
+          assert.equal(result.result.publication.cleanup, 'complete');
+          assert.ok(fs.readFileSync(output).equals(fixture.expectedEntry));
+        }
+        assert.ok(fs.readdirSync(dir).every(name => !name.startsWith('.qv-v3-')));
+      } finally {
+        for (const capsule of fixture.capsules) capsule.fill(0);
+        fixture.expectedEntry.fill(0);
+      }
+    });
+  }
+});
 
 if (process.env.QV_M3_QUALIFY !== '1') {
   test('maximum packaged recovery requires the qualified platform', { skip: 'set QV_M3_QUALIFY=1 and QV_M3_READER' }, () => {});

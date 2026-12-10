@@ -87,6 +87,11 @@ rollback storage in memory.
 
 The JS reader now restores this corpus through held descriptors, 64 KiB
 input block commitments, and descriptor-relative, unlinked encrypted scratch.
+The packaged reader also covers the snapshot path. A 3-of-4 fixture puts a
+2,097,153-byte QVPL across three selected QVCT capsules, each at most 1,050,268
+bytes. Recovery must select the encrypted file spool from their combined size.
+The ordinary packaged test on the supported runtime also checks the 8,388,608-byte
+encoded QVRP maximum and refuses one byte more before output publication.
 On the pinned arm64 machine, fresh network-isolated processes restored each
 sealed pair and a transparent pair. The test measures child peak RSS against
 a 256 MiB regression ceiling. Scratch remains encrypted until released by

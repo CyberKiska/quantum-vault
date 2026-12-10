@@ -670,7 +670,9 @@ export async function buildV3M2RecoveryFixture({
     shareCount,
     threshold: shareThreshold,
   });
-  const fragments = streamedEntry
+  // The independent maximum-size oracle implements the 2-of-3 matrix. Other
+  // geometries use the existing writer within its per-fragment allocation cap.
+  const fragments = streamedEntry && shareCount === 3 && fragmentRecoveryCount === 2
     ? await buildLargeSystematicFragments(
       payloadFrameBytes,
       digestProvider,
