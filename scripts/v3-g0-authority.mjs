@@ -1,4 +1,4 @@
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign as cryptoSign } from 'node:crypto';
 import fs from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { canonicalizeJsonToBytes as canonical } from '../src/core/crypto/manifest/jcs.js';
@@ -9,6 +9,7 @@ import { assertV3M2QualifiedFixtureRuntime } from './lib/v3-m2-qualified-runtime
 import { createV3G0ApprovalEnvelope, verifyClaimsShape, verifyV3G0ApprovalSet, v3G0AuthorityKeyRecord,
   verifyV3G0PolicyRecord, V3_G0_APPROVAL_CLAIMS_FORMAT, V3_G0_AUTHORITY_POLICY_FORMAT,
   V3_G0_AUTHORITY_POLICY_PROFILE } from './lib/v3-g0-approval.mjs';
+import { frameSuccessorClaims, verifySuccessorDecision } from './lib/v3-m1-authorization.mjs';
 import { buildV3G0AcceptanceCheckpoint, verifyV3G0AcceptanceCheckpoint } from './lib/v3-g0-checkpoint.mjs';
 
 const max = 1024 * 1024;
@@ -43,7 +44,7 @@ function generate(path, passphrase) {
   return { encryptedKeySha3_512: sha3(encrypted), key: v3G0AuthorityKeyRecord({ publicKey }) };
 }
 async function run([verb, ...args]) {
-  const arity = { keygen: 1, policy: 1, request: 5, sign: 4, verify: 2, 'checkpoint-build': 2, 'checkpoint-verify': 3 };
+  const arity = { keygen: 1, policy: 1, request: 5, sign: 4, 'successor-sign': 4, 'successor-receipt': 2, verify: 2, 'checkpoint-build': 2, 'checkpoint-verify': 3 };
   if (!Object.hasOwn(arity, verb) || args.length !== arity[verb]) throw new Error('invalid authority command or argument count');
   assertV3M2QualifiedFixtureRuntime({ node: process.version, openssl: process.versions.openssl });
   const [one, two, three, four, five] = args;
@@ -69,10 +70,11 @@ async function run([verb, ...args]) {
     verifyClaimsShape(claims);
     return claims;
   }
-  if (verb === 'sign') {
+  if (verb === 'sign' || verb === 'successor-sign') {
     const claims = await json(one);
     pinned(canonical(claims), two);
-    verifyClaimsShape(claims);
+    const successorFrame = verb === 'successor-sign' ? frameSuccessorClaims(claims) : undefined;
+    if (!successorFrame) verifyClaimsShape(claims);
     const pem = await bytes(three);
     pinned(pem, four);
     if (!pem.subarray(0, 37).equals(Buffer.from('-----BEGIN ENCRYPTED PRIVATE KEY-----'))) throw new Error('encrypted PKCS#8 required');
@@ -80,10 +82,16 @@ async function run([verb, ...args]) {
     try {
       const privateKey = createPrivateKey({ key: pem, format: 'pem', passphrase });
       const { keyId } = v3G0AuthorityKeyRecord({ publicKey: createPublicKey(privateKey) });
+      if (successorFrame) {
+        if (claims.keyId !== keyId) throw new Error('successor claims target a different key');
+        return { principal: claims.principal, role: claims.role, keyId,
+          signature: cryptoSign(null, successorFrame, privateKey).toString('base64') };
+      }
       return createV3G0ApprovalEnvelope({ claims, privateKey, keyId });
     } finally { passphrase.fill(0); }
   }
   const options = await json(one);
+  if (verb === 'successor-receipt') return { decisionDigest: verifySuccessorDecision({ ...options, policyDigest: two }) };
   if (verb === 'verify') return verifyV3G0ApprovalSet({ ...options, expectedAuthorityPolicyDigest: two });
   const input = { readinessOptions: options, expectedAuthorityPolicyDigest: two };
   if (verb === 'checkpoint-build') return buildV3G0AcceptanceCheckpoint(input);

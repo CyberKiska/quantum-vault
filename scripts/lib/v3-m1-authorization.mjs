@@ -13,6 +13,12 @@ function closed(obj, keys) {
 }
 
 export function frameSuccessorClaims(claims) {
+  closed(claims, ['checkpointDigest','previousDigest','proposalDigest','policyDigest','step','principal','role','keyId']);
+  requireValue(['checkpointDigest','previousDigest','proposalDigest','policyDigest'].every(k => hex(claims[k])) &&
+    Number.isSafeInteger(claims.step) && claims.step >= 1 && claims.step <= 64 &&
+    /^principal:[a-z0-9][a-z0-9._-]{2,63}$/.test(claims.principal) &&
+    ['independent-reviewer','decision-owner'].includes(claims.role) &&
+    /^QV-KEYID-SHA3-512:[0-9a-f]{128}$/.test(claims.keyId), 'invalid successor signing claims');
   const bytes = Buffer.from(canonical(claims));
   const len = Buffer.alloc(8);
   len.writeBigUInt64BE(BigInt(bytes.length));
