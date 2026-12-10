@@ -65,6 +65,11 @@ test('truncation, trailing bytes and generation or suite substitution are invali
     assert.deepEqual({ ...classify({ bytes: Uint8Array.from(input) }) },
       { ...DISABLED, carrier: 'qvcs', kind: 'invalid', reason });
   }
+  // A transparent carrier's generation is an outer format generation too.
+  const transparent = Uint8Array.from(await bytes('structural-readers/qvct-positive.qvct'));
+  transparent[5] = 2;
+  assert.deepEqual({ ...classify({ bytes: transparent }) },
+    { ...DISABLED, carrier: 'qvct', kind: 'invalid', reason: 'unsupported-generation' });
 });
 
 test('predecessor, unknown and short inputs are one unsupported class', () => {

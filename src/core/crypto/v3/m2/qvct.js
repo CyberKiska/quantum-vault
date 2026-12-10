@@ -114,11 +114,11 @@ function parseHeader(bytes, totalBytes, enforceLocalMaximum) {
     || (enforceLocalMaximum && totalBytes > BigInt(V3_QVCT_LOCAL_MAXIMUM_BYTES))) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
-  if (!timingSafeEqual(bytes.subarray(0, 4), MAGIC)
-    || view.getUint16(4, false) !== 3
-    || view.getUint16(6, false) !== 0
-    || innerCapsuleLength === 0n
-    || total !== totalBytes) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  if (!timingSafeEqual(bytes.subarray(0, 4), MAGIC) || view.getUint16(6, false) !== 0) {
+    failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  }
+  if (view.getUint16(4, false) !== 3) failV3M2(V3_M2_ERROR_CODES.UNSUPPORTED_GENERATION);
+  if (innerCapsuleLength === 0n || total !== totalBytes) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   return innerCapsuleLength;
 }
 

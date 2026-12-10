@@ -1166,11 +1166,11 @@
     "globalRules": [
       { "condition": "explicit cancellation observed at any stage", "result": "cancelled", "effect": "terminal wipe rollback no new work no plaintext" },
       { "condition": "checked resource count length arithmetic allocation recursion or work bound exceeded before semantic use", "result": "resource-limit", "effect": "terminal no narrowing allocation or provider call beyond the checked bound" },
-      { "condition": "unsupported outer format generation", "result": "unsupported-generation", "effect": "terminal before private work" },
+      { "condition": "unsupported outer format generation: a QVCS or QVCT formatGeneration other than 3 after exact magic and zero flags", "result": "unsupported-generation", "effect": "terminal before private work" },
       { "condition": "unsupported clear outer suite or codec code", "result": "unsupported-suite", "effect": "terminal before private work" }
     ],
     "familyRules": [
-      { "family": "QVCT-QVEN-QVRP-QVSH-QVFR-QVCL-QVIC", "condition": "magic version flags reserved field canonical-JCS schema semantic-validation count length order duplicate slot or route arithmetic truncation extension or exact-EOF failure when parsed as an explicit standalone object", "result": "format-invalid before typed-identity recomputation or relationship joins" },
+      { "family": "QVCT-QVEN-QVRP-QVSH-QVFR-QVCL-QVIC", "condition": "magic inner-object version flags reserved field canonical-JCS schema semantic-validation count length order duplicate slot or route arithmetic truncation extension or exact-EOF failure when parsed as an explicit standalone object", "result": "format-invalid before typed-identity recomputation or relationship joins" },
       { "family": "QVCL", "condition": "missing extra duplicate aliased identity-mismatched or root-unreachable inventory record or unresolved required terminal", "result": "fixity-failed" },
       { "family": "QVCL", "condition": "unlisted object type unlisted typed-reference path forbidden control-object dependency cycle mutable/latest/network resolution or cross-profile reference type", "result": "context-mismatch" },
       { "family": "QVIC", "condition": "stage9FailurePrecedence phase 1 2 or 3 failure", "result": "the exact phase failureResult; standalone framing is format-invalid identity/cardinality is fixity-failed and closed-graph misuse is context-mismatch" },

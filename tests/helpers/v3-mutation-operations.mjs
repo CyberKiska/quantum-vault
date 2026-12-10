@@ -72,10 +72,13 @@ function structures(wire) {
 const MUST_MATCH = new Set(['descriptorLength', 'closureCarrierLength', 'fragmentLength', 'closureLength', 'snapshotLength',
   'recordAreaLength', 'innerCapsuleLength', 'manifestLength', 'aggregateEntryBytes', 'blockCount', 'paddedPlaintextLength',
   'paddedSizeClassId', 'recordCount', 'entryCount']);
-function role(field) {
+function role(field, structureName) {
   const name = field.name;
   if (name === 'magic') return { kind: 'fixed', allowed: FORMAT };
-  if (name === 'version' || name === 'formatGeneration' || name === 'preludeVersion') return { kind: 'fixed', allowed: ['format-invalid', 'unsupported-generation'] };
+  // An outer carrier's generation after exact magic and zero flags is the global unsupported-generation rule; an
+  // inner object's version stays in the standalone family.
+  if (name === 'formatGeneration' && (structureName === 'QVCT' || structureName === 'QVCS')) return { kind: 'fixed', allowed: ['unsupported-generation'] };
+  if (name === 'version' || name === 'preludeVersion') return { kind: 'fixed', allowed: ['format-invalid', 'unsupported-generation'] };
   if (name === 'suiteCode' || name === 'codecCode') return { kind: 'fixed', allowed: ['format-invalid', 'unsupported-suite'] };
   if (Object.hasOwn(field, 'value')) return { kind: 'fixed', allowed: FORMAT };
   if (MUST_MATCH.has(name)) return { kind: 'length', allowed: LENGTHS };
@@ -117,7 +120,7 @@ function operationsOf(structure, original) {
     allowed: mustReject ? [...allowed] : [...allowed, 'accepted'] });
   const view = (bytes) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   for (const field of structure.table) {
-    const { kind, allowed } = role(field);
+    const { kind, allowed } = role(field, structure.name);
     const width = field.bytes;
     // Single-bit flips in every byte of a small field, and in eight seeded bytes of a large one.
     const offsets = width <= 8 ? Array.from({ length: width }, (_, i) => field.offset + i)

@@ -3470,14 +3470,14 @@ Recovery takes explicit capsule files, an opening key for each sealed capsule, a
   | --- | --- | --- |
   | `explicit cancellation observed at any stage` | `cancelled` | `terminal wipe rollback no new work no plaintext` |
   | `checked resource count length arithmetic allocation recursion or work bound exceeded before semantic use` | `resource-limit` | `terminal no narrowing allocation or provider call beyond the checked bound` |
-  | `unsupported outer format generation` | `unsupported-generation` | `terminal before private work` |
+  | `unsupported outer format generation: a QVCS or QVCT formatGeneration other than 3 after exact magic and zero flags` | `unsupported-generation` | `terminal before private work` |
   | `unsupported clear outer suite or codec code` | `unsupported-suite` | `terminal before private work` |
 
 - `familyRules`
 
   | family | condition | result |
   | --- | --- | --- |
-  | `QVCT-QVEN-QVRP-QVSH-QVFR-QVCL-QVIC` | `magic version flags reserved field canonical-JCS schema semantic-validation count length order duplicate slot or route arithmetic truncation extension or exact-EOF failure when parsed as an explicit standalone object` | `format-invalid before typed-identity recomputation or relationship joins` |
+  | `QVCT-QVEN-QVRP-QVSH-QVFR-QVCL-QVIC` | `magic inner-object version flags reserved field canonical-JCS schema semantic-validation count length order duplicate slot or route arithmetic truncation extension or exact-EOF failure when parsed as an explicit standalone object` | `format-invalid before typed-identity recomputation or relationship joins` |
   | `QVCL` | `missing extra duplicate aliased identity-mismatched or root-unreachable inventory record or unresolved required terminal` | `fixity-failed` |
   | `QVCL` | `unlisted object type unlisted typed-reference path forbidden control-object dependency cycle mutable/latest/network resolution or cross-profile reference type` | `context-mismatch` |
   | `QVIC` | `stage9FailurePrecedence phase 1 2 or 3 failure` | `the exact phase failureResult; standalone framing is format-invalid identity/cardinality is fixity-failed and closed-graph misuse is context-mismatch` |
@@ -3767,7 +3767,7 @@ The committed vectors make the statements above executable. An independent reade
 - `m2StructuralReaderCorpus`
   - `format`: `quantum-vault-v3-m2-structural-readers/v1`
   - `path`: `docs/schema/corpus/v3/m2/structural-readers/index.json`
-  - `sha3_512`: `2a1e1af21ccb831ebb4e13baba0ddc309f331dae56eb0971ff362fb9226be03f2692282af4b5d4fcc6b504612f1a8a39380d43eb90fc28b68af995cda2af11cf`
+  - `sha3_512`: `7c011ec8608877a7478073402088bf289c833c5ea2c1651968dbc40809b392eed0b70f0bf83786ffd3bab24519d00204627d31eb9876a21f4ddbda8f7bc08f69`
   - `status`: `exploratory-disabled`
 - `m2QvclGraphCorpus`
   - `format`: `quantum-vault-v3-m2-qvcl-graph/v1`

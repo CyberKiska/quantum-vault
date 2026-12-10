@@ -232,6 +232,8 @@ async function fixtures() {
   const qvct = concatBytes([
     text.encode('QVCT'), integer(2, 3), integer(2, 0), integer(8, qvic.length), qvic,
   ]);
+  const futureQvct = Uint8Array.from(qvct);
+  futureQvct[5] = 4;
   const badProof = Uint8Array.from(qvic);
   badProof[32 + descriptor.length - 3] = 0x30;
   const resourceQvcl = new Uint8Array(28);
@@ -262,6 +264,7 @@ async function fixtures() {
     ['qvic-proof-grammar.qvic', badProof, 'negative', 'format-invalid'],
     ['qvct-positive.qvct', qvct, 'positive', null],
     ['qvct-truncated.qvct', qvct.slice(0, -1), 'negative', 'format-invalid'],
+    ['qvct-generation.qvct', futureQvct, 'negative', 'unsupported-generation'],
     ['qvcs-positive.qvcs', qvcs, 'positive', null],
     ['qvcs-record-index.qvcs', badQvcsIndex, 'negative', 'format-invalid'],
   ];
