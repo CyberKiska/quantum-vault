@@ -16,6 +16,7 @@ import {
   buildExploratoryV3Envelope,
   defineExploratoryV3SlotOperations,
   withExploratoryV3AuthenticatedDek,
+  unwrapExploratoryV3DekWithWebCrypto,
 } from '../../src/core/crypto/v3/qenc/slots.js';
 
 const te = new TextEncoder();
@@ -32,13 +33,7 @@ before(async () => {
       dkLen: outputBytes,
       personalization: te.encode(customization),
     })),
-    unwrapDek: async ({ kek, wrappedDek }) => {
-      const key = await nodeCrypto.webcrypto.subtle.importKey('raw', kek, 'AES-KW', false, ['unwrapKey']);
-      const unwrapped = await nodeCrypto.webcrypto.subtle.unwrapKey(
-        'raw', wrappedDek, key, 'AES-KW', { name: 'AES-GCM' }, true, ['encrypt'],
-      );
-      return new Uint8Array(await nodeCrypto.webcrypto.subtle.exportKey('raw', unwrapped));
-    },
+    unwrapDek: ({ kek, wrappedDek }) => unwrapExploratoryV3DekWithWebCrypto({ subtle: nodeCrypto.webcrypto.subtle, kek, wrappedDek }),
     wrapDek: async ({ dek, kek }) => {
       const key = await nodeCrypto.webcrypto.subtle.importKey('raw', kek, 'AES-KW', false, ['wrapKey']);
       const carrier = await nodeCrypto.webcrypto.subtle.importKey(
@@ -519,4 +514,58 @@ test('slot creation snapshots caller-owned secrets and references before asynchr
   releaseWrap();
   const result = await pending;
   assert.equal(toHex(result.frameBytes), kat.expected.envelopeFrameHex);
+});
+
+test('a provider fault ends slot work; only a failed integrity check moves to the next candidate', async () => {
+  const envelope = await build();
+  const right = { slotId: kat.inputs.slotId, slotSecret: fromHex(kat.inputs.recoverySecret) };
+  const wrongSecret = fromHex(kat.inputs.recoverySecret);
+  wrongSecret[0] ^= 1;
+  const wrong = { slotId: kat.inputs.slotId, slotSecret: wrongSecret };
+  const open = async (unwrapDek, candidates) => {
+    let consumed = 0;
+    const result = await withExploratoryV3AuthenticatedDek({
+      authorizeSecretWork: true,
+      candidates,
+      consume: (dek) => { consumed += 1; return toHex(dek); },
+      digestProvider,
+      envelopeFrame: envelope.frameBytes,
+      operations: defineExploratoryV3SlotOperations({ kmac256: operations.kmac256, unwrapDek, wrapDek: operations.wrapDek }),
+    });
+    return { consumed, result };
+  };
+  // A wrong key is null from the provider, and the next candidate still opens the slot.
+  let calls = 0;
+  const counted = (input) => { calls += 1; return operations.unwrapDek(input); };
+  const opened = await open(counted, [wrong, right]);
+  assert.deepEqual(opened, { consumed: 1, result: kat.inputs.dek });
+  assert.equal(calls, 2);
+  // A thrown fault, of any type, or a malformed result is terminal: no later candidate is tried.
+  for (const fault of [
+    async () => { throw new TypeError('provider fault'); },
+    async () => { throw Object.assign(new Error('provider fault'), { name: 'OperationError' }); },
+    async () => new Uint8Array(16),
+    async () => undefined,
+  ]) {
+    calls = 0;
+    const faulty = (input) => { calls += 1; return calls === 1 ? fault(input) : operations.unwrapDek(input); };
+    await assert.rejects(open(faulty, [right, right]), slotError(V3_SLOT_ERROR_CODES.OPERATION_FAILED));
+    assert.equal(calls, 1);
+  }
+});
+
+test('WebCrypto unwrap reports only a failed integrity check as null', async () => {
+  const { subtle } = nodeCrypto.webcrypto;
+  const kek = new Uint8Array(32).fill(1);
+  const wrappingKey = await subtle.importKey('raw', kek, 'AES-KW', false, ['wrapKey']);
+  const dek = await subtle.importKey('raw', new Uint8Array(32).fill(2), 'AES-GCM', true, ['encrypt']);
+  const wrappedDek = new Uint8Array(await subtle.wrapKey('raw', dek, wrappingKey, 'AES-KW'));
+  assert.deepEqual(await unwrapExploratoryV3DekWithWebCrypto({ subtle, kek, wrappedDek }), new Uint8Array(32).fill(2));
+  assert.equal(await unwrapExploratoryV3DekWithWebCrypto({ subtle, kek: new Uint8Array(32).fill(9), wrappedDek }), null);
+  const flipped = Uint8Array.from(wrappedDek);
+  flipped[39] ^= 1;
+  assert.equal(await unwrapExploratoryV3DekWithWebCrypto({ subtle, kek, wrappedDek: flipped }), null);
+  // A key the provider cannot import is a fault, not a wrong key.
+  await assert.rejects(unwrapExploratoryV3DekWithWebCrypto({ subtle, kek: new Uint8Array(31), wrappedDek }),
+    (error) => error?.name !== 'OperationError');
 });

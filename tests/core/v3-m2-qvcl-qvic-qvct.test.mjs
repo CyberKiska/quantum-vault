@@ -52,6 +52,7 @@ import {
   isExploratoryV3RecoveryProviderPreflightReceipt,
 } from '../../src/core/crypto/v3/m2/recovery-provider-preflight.js';
 import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
+import { unwrapExploratoryV3DekWithWebCrypto } from '../../src/core/crypto/v3/qenc/slots.js';
 import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
 
 let digestProvider;
@@ -117,13 +118,7 @@ const qvctRecoveryFunctions = Object.freeze({
     }),
   ),
   randomBytes: ({ bytes }) => new Uint8Array(bytes).fill(0x5a),
-  unwrapDek: async ({ kek, wrappedDek }) => {
-    const wrappingKey = await importAesKey(kek, 'AES-KW', 'unwrapKey');
-    const unwrapped = await nodeCrypto.webcrypto.subtle.unwrapKey(
-      'raw', wrappedDek, wrappingKey, 'AES-KW', { name: 'AES-GCM' }, true, ['encrypt'],
-    );
-    return new Uint8Array(await nodeCrypto.webcrypto.subtle.exportKey('raw', unwrapped));
-  },
+  unwrapDek: ({ kek, wrappedDek }) => unwrapExploratoryV3DekWithWebCrypto({ subtle: nodeCrypto.webcrypto.subtle, kek, wrappedDek }),
 });
 
 function qvctRecoveryOperations(overrides = {}) {

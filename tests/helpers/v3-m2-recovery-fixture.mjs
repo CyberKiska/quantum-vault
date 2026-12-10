@@ -64,6 +64,7 @@ import {
 import {
   buildExploratoryV3Envelope,
   defineExploratoryV3SlotOperations,
+  unwrapExploratoryV3DekWithWebCrypto,
 } from '../../src/core/crypto/v3/qenc/slots.js';
 
 const text = new TextEncoder();
@@ -445,11 +446,7 @@ function cryptoOperations(workCounter) {
     kmac256: kmac,
     unwrapDek: async ({ kek, wrappedDek }) => {
       workCounter.unwrapCalls += 1;
-      const wrappingKey = await importAesKey(kek, 'AES-KW', 'unwrapKey');
-      const unwrapped = await nodeCrypto.webcrypto.subtle.unwrapKey(
-        'raw', wrappedDek, wrappingKey, 'AES-KW', { name: 'AES-GCM' }, true, ['encrypt'],
-      );
-      return new Uint8Array(await nodeCrypto.webcrypto.subtle.exportKey('raw', unwrapped));
+      return unwrapExploratoryV3DekWithWebCrypto({ subtle: nodeCrypto.webcrypto.subtle, kek, wrappedDek });
     },
     wrapDek: async ({ dek, kek }) => {
       workCounter.wrapCalls += 1;

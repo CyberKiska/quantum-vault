@@ -5,7 +5,7 @@ import { createNodeNativeExploratoryDigestProvider, decapsulateNodeNativeV3MlKem
 import { runExploratoryV3QvcsRecoveryProviderPreflight } from '../../crypto/v3/m2/recovery-provider-preflight.js';
 import { defineExploratoryV3QvcsOperations } from '../../crypto/v3/m2/qvcs.js';
 import { defineExploratoryV3PayloadOperations } from '../../crypto/v3/qenc/payload.js';
-import { defineExploratoryV3SlotOperations } from '../../crypto/v3/qenc/slots.js';
+import { defineExploratoryV3SlotOperations, unwrapExploratoryV3DekWithWebCrypto } from '../../crypto/v3/qenc/slots.js';
 import { checkV3M2Cancellation as check } from '../../crypto/v3/m2/common.js';
 
 const SPKI = Buffer.from('30820632300b06096086480165030404030382062100', 'hex');
@@ -55,10 +55,8 @@ export async function createExploratoryV3NodeRecoveryProvider({ profile = 'seale
     },
     unwrapDek: async ({ kek, wrappedDek, signal: s }) => {
       check(s);
-      const handle = await subtle.unwrapKey('raw', wrappedDek, await aes(kek, 'AES-KW', 'unwrapKey'),
-        'AES-KW', 'AES-GCM', true, ['encrypt']);
-      const output = new Uint8Array(await subtle.exportKey('raw', handle));
-      if (s?.aborted) { output.fill(0); check(s); }
+      const output = await unwrapExploratoryV3DekWithWebCrypto({ subtle, kek, wrappedDek });
+      if (s?.aborted) { output?.fill(0); check(s); }
       return output;
     },
   };

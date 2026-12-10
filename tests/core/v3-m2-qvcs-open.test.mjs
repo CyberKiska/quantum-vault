@@ -9,6 +9,7 @@ import {
 } from '../../src/core/crypto/v3/qenc/payload.js';
 import {
   defineExploratoryV3SlotOperations,
+  unwrapExploratoryV3DekWithWebCrypto,
 } from '../../src/core/crypto/v3/qenc/slots.js';
 import {
   V3_DIGEST_PURPOSES,
@@ -314,15 +315,7 @@ before(async () => {
       const result = ml_kem1024.keygen(seed);
       try { return { publicKey: Uint8Array.from(result.publicKey) }; } finally { result.secretKey.fill(0); }
     },
-    unwrapDek: async ({ kek, wrappedDek }) => {
-      const wrappingKey = await nodeCrypto.webcrypto.subtle.importKey(
-        'raw', kek, 'AES-KW', false, ['unwrapKey'],
-      );
-      const unwrapped = await nodeCrypto.webcrypto.subtle.unwrapKey(
-        'raw', wrappedDek, wrappingKey, 'AES-KW', { name: 'AES-GCM' }, true, ['encrypt'],
-      );
-      return new Uint8Array(await nodeCrypto.webcrypto.subtle.exportKey('raw', unwrapped));
-    },
+    unwrapDek: ({ kek, wrappedDek }) => unwrapExploratoryV3DekWithWebCrypto({ subtle: nodeCrypto.webcrypto.subtle, kek, wrappedDek }),
   });
   const seed = Uint8Array.from({ length: 64 }, (_, index) => index + 1);
   const keys = ml_kem1024.keygen(seed);

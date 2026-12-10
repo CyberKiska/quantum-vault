@@ -7,7 +7,7 @@ import { fromHex } from '../../src/core/crypto/bytes.js';
 import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
 import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
 import { defineExploratoryV3PayloadOperations } from '../../src/core/crypto/v3/qenc/payload.js';
-import { defineExploratoryV3SlotOperations } from '../../src/core/crypto/v3/qenc/slots.js';
+import { defineExploratoryV3SlotOperations, unwrapExploratoryV3DekWithWebCrypto } from '../../src/core/crypto/v3/qenc/slots.js';
 import {
   V3_RECONSTRUCTION_ERROR_CODES,
   V3ReconstructionError,
@@ -47,13 +47,7 @@ before(async () => {
       dkLen: outputBytes,
       personalization: textEncoder.encode(customization),
     })),
-    unwrapDek: async ({ kek, wrappedDek }) => {
-      const key = await nodeCrypto.webcrypto.subtle.importKey('raw', kek, 'AES-KW', false, ['unwrapKey']);
-      const unwrapped = await nodeCrypto.webcrypto.subtle.unwrapKey(
-        'raw', wrappedDek, key, 'AES-KW', { name: 'AES-GCM' }, true, ['encrypt'],
-      );
-      return new Uint8Array(await nodeCrypto.webcrypto.subtle.exportKey('raw', unwrapped));
-    },
+    unwrapDek: ({ kek, wrappedDek }) => unwrapExploratoryV3DekWithWebCrypto({ subtle: nodeCrypto.webcrypto.subtle, kek, wrappedDek }),
     wrapDek: async () => { throw new Error('unused'); },
   });
 });

@@ -27,6 +27,7 @@ import {
 import {
   buildBrowserV3ExploratoryPlan,
 } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
+import { unwrapExploratoryV3DekWithWebCrypto } from '../../src/core/crypto/v3/qenc/slots.js';
 
 const text = new TextEncoder();
 let baseline;
@@ -206,13 +207,7 @@ before(async () => {
       const output = ml_kem1024.keygen(seed);
       try { return { publicKey: Uint8Array.from(output.publicKey) }; } finally { output.secretKey.fill(0); }
     },
-    unwrapDek: async ({ kek, wrappedDek }) => {
-      const key = await aesKey(kek, 'AES-KW', 'unwrapKey');
-      const unwrapped = await nodeCrypto.webcrypto.subtle.unwrapKey(
-        'raw', wrappedDek, key, 'AES-KW', { name: 'AES-GCM' }, true, ['encrypt'],
-      );
-      return new Uint8Array(await nodeCrypto.webcrypto.subtle.exportKey('raw', unwrapped));
-    },
+    unwrapDek: ({ kek, wrappedDek }) => unwrapExploratoryV3DekWithWebCrypto({ subtle: nodeCrypto.webcrypto.subtle, kek, wrappedDek }),
   });
   qvctCarrier = new Uint8Array(await readFile(
     'docs/schema/corpus/v3/m2/structural-readers/qvct-positive.qvct',

@@ -118,6 +118,10 @@ function normalizeOperations(operations) {
   return operations;
 }
 
+// unwrapDek resolves to the 32-byte DEK, or to null when the AES-256-KW integrity check fails:
+// that key does not open the slot, and the next candidate may be tried. Any other outcome, a
+// thrown error or a malformed result, is a provider fault and ends the slot work; it never falls
+// through to another candidate.
 export function defineExploratoryV3SlotOperations({ kmac256, unwrapDek, wrapDek }) {
   if (typeof kmac256 !== 'function' || typeof unwrapDek !== 'function' || typeof wrapDek !== 'function') {
     throw new TypeError('slot operations must be functions');
@@ -132,6 +136,22 @@ export function defineExploratoryV3SlotOperations({ kmac256, unwrapDek, wrapDek 
     unwrapDek,
     wrapDek,
   });
+}
+
+// AES-256-KW unwrap through WebCrypto under that contract. WebCrypto reports a failed integrity
+// check only as an OperationError from unwrapKey, so that one outcome becomes null. A fault in
+// the same cipher operation is indistinguishable from it there; the provider preflight's
+// known-answer unwrap bounds that residual. Key import, export and every other error stay faults.
+export async function unwrapExploratoryV3DekWithWebCrypto({ subtle, kek, wrappedDek }) {
+  const wrappingKey = await subtle.importKey('raw', kek, 'AES-KW', false, ['unwrapKey']);
+  let handle;
+  try {
+    handle = await subtle.unwrapKey('raw', wrappedDek, wrappingKey, 'AES-KW', { name: 'AES-GCM' }, true, ['encrypt']);
+  } catch (error) {
+    if (error?.name === 'OperationError') return null;
+    throw error;
+  }
+  return new Uint8Array(await subtle.exportKey('raw', handle));
 }
 
 function slotContext({ archiveId, payloadRef, slot }) {
@@ -440,11 +460,13 @@ async function tryCandidate({ candidate, envelope, operations, payloadRef, signa
       });
     } catch {
       checkCancelled(signal);
-      return Object.freeze({ status: 'not-opened' });
+      fail(V3_SLOT_ERROR_CODES.OPERATION_FAILED);
     }
     checkCancelled(signal);
+    if (dek === null) return Object.freeze({ status: 'not-opened' });
     if (!(dek instanceof Uint8Array) || dek.byteLength !== 32) {
-      return Object.freeze({ status: 'not-opened' });
+      wipe(dek);
+      fail(V3_SLOT_ERROR_CODES.OPERATION_FAILED);
     }
     tag = await calculateSlotSetTag({
       archiveId: envelope.manifest.archiveId,
