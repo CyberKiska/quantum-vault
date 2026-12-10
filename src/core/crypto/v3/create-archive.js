@@ -355,6 +355,12 @@ export async function withExploratoryV3StreamedArchive({ source, privateMetadata
   };
   const hexRandom = async () => toHex(await random32());
   let store;
+  async function retirePayload() {
+    if (!store) return;
+    const completed = store;
+    store = undefined;
+    if (await completed.remove() !== true) throw new Error('payload store cleanup failed');
+  }
   try {
     const archiveId = await hexRandom(), distributionNonce = await hexRandom();
     const recoverySecret = await random32(), dek = await random32(), payloadDomain = await random32();
@@ -373,7 +379,9 @@ export async function withExploratoryV3StreamedArchive({ source, privateMetadata
       payloadFrame: payload.frame, recoverySecret, representationRootRef: payload.representationRootRef, signal, slotOperations, transparent });
     return await withExploratoryV3EncodedQvfrSet({ source: payload.frame.source, expectedPayloadRef: payload.frame.reference,
       creationBudget, digestProvider, fragmentCount: geometry.capsules, recoveryCount: geometry.recoveryCount, openTemporaryFragment, signal,
-      async consume(fragments) {
+      async consume(fragments, retireFragment) {
+        // Each checked fragment now has its own disk store and commitment.
+        await retirePayload();
         const shares = await writeExploratoryV3QvshSet({ digestProvider, randomBytes: carrierOperations.randomBytes,
           secret: recoverySecret, shareCount: geometry.capsules, threshold: geometry.threshold, signal });
         let closureBytes;
@@ -405,10 +413,17 @@ export async function withExploratoryV3StreamedArchive({ source, privateMetadata
                 authorizeCreation: () => true, operations: carrierOperations, paddedSizeClassId, openCarrierStore, participantBindingKind: 0,
                 participantId: new Uint8Array(32), participantSetReferenceDigest: new Uint8Array(64),
                 recipientPublicKey: recipient.publicKey, recipientPublicKeyRef: recipient.publicKeyRef }, accept);
+              const advance = async () => {
+                // Both sealed copies are complete ciphertext with checked
+                // readback. Transparent views still borrow their raw fragment.
+                await retireFragment(index);
+                shareBytes.fill(0);
+                return openNext(index + 1);
+              };
               return await seal(recipients[index], ({ source }) => {
                 capsules.push(source);
-                if (!selfCheckRecipient) return openNext(index + 1);
-                return seal(selfCheckRecipient, ({ source: checked }) => { selfCheckCapsules.push(checked); return openNext(index + 1); });
+                if (!selfCheckRecipient) return advance();
+                return seal(selfCheckRecipient, ({ source: checked }) => { selfCheckCapsules.push(checked); return advance(); });
               });
             } finally { shareBytes.fill(0); }
           }
@@ -420,6 +435,6 @@ export async function withExploratoryV3StreamedArchive({ source, privateMetadata
       } });
   } finally {
     for (const secret of secrets) secret.fill(0);
-    if (store && await store.remove() !== true) throw new Error('payload store cleanup failed');
+    await retirePayload();
   }
 }

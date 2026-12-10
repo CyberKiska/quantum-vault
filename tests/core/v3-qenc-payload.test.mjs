@@ -409,13 +409,16 @@ test('striped creator agrees with existing QVFR bytes and commitments for system
     let escaped;
     try {
       await withExploratoryV3EncodedQvfrSet({ ...args, expectedPayloadRef: encrypted.reference,
-        recoveryCount: k, fragmentCount: n, digestProvider, consume: async fragments => {
+        recoveryCount: k, fragmentCount: n, digestProvider, consume: async (fragments, retire) => {
           assert.equal(fragments.length, n);
           escaped = fragments[0].source;
           for (const [i, fragment] of fragments.entries()) {
             assert.deepEqual(fragment.fragmentReference, legacy[i].fragmentReference);
             assert.deepEqual(Buffer.from(args.stored[i]), Buffer.concat(legacy[i].frameChunks));
           }
+          await retire(n - 1);
+          assert.equal(args.removed.length, 1);
+          await assert.rejects(readExploratoryV3ByteSource({ source: fragments[n - 1].source, length: 1, offset: 0n }));
           args.stored[0][39] ^= 1;
           await assert.rejects(readExploratoryV3ByteSource({ source: escaped, length: 5, offset: 37n }));
         } });

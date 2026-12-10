@@ -454,3 +454,11 @@ four independent backups and checked all 35 minimal subsets before delivery.
 The 8-of-16 transparent inventory test covered 16 cyclic windows and the full
 set before and after delivery, and a fresh reader recovered the last eight
 positions. These geometry tests used 70,031 and 80,193-byte sources.
+
+
+The creator releases its intermediate QVPL after all QVFRs pass their
+commitment checks. Each sealed QVFR store is retired after the recipient
+and any throwaway copies have completed encryption and plaintext readback.
+Transparent carriers borrow their fragment until delivery. After all
+carrier files are published, the creator closes every writer store before
+opening the delivered files for their independent checks.

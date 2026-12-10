@@ -93,7 +93,7 @@ export async function createV3StreamedKit({ adapter, heldSource, makeProvider, c
     return snapshots;
   }
   async function runArchive(candidates, recipients, selfCheckRecipient) {
-    await withExploratoryV3StreamedArchive({ ...storage, custody, recipients, selfCheckRecipient, paddingFloorClassId,
+    const publishedDigests = await withExploratoryV3StreamedArchive({ ...storage, custody, recipients, selfCheckRecipient, paddingFloorClassId,
       source: captured.source, geometry, provider, profileId: personalThreshold?.profileId, privateMetadata, signal },
     async ({ capsules, selfCheckCapsules, recoveryIntent }) => {
       const snapshots = await snapshotCapsules(capsules);
@@ -109,7 +109,6 @@ export async function createV3StreamedKit({ adapter, heldSource, makeProvider, c
         const details = ref ? { custodianKeyRef: ref.digestValue, custodianKeyFingerprint: fingerprintExploratoryV3PublicKeyReference(ref) } : undefined;
         await publish('capsule', outputPath, snapshot.source, snapshot.sha3_512, details);
       }
-      const paths = outputs.map(output => output.outputPath);
       if (owner) {
         const backup = await exportExploratoryV3ExternalRecipientKey({ provider, recipient: candidates[0], passphrase: key.passphrase, signal });
         try {
@@ -123,27 +122,30 @@ export async function createV3StreamedKit({ adapter, heldSource, makeProvider, c
           throw new Error('delivered owner reference differs');
         }
       }
-      await withV3KitRecoveryFiles({ adapter, paths, resourceProfile: 'large', signal, preflightLarge: () => provider.digestProvider },
-        async ({ sourceCapsules }, readable) => {
-          if (readable.some(value => value !== true) || sourceCapsules.length !== snapshots.length) throw new Error('delivery unreadable');
-          for (const [index, item] of sourceCapsules.entries()) {
-            if (item.facts.kind !== expectedKind || item.sha3_512 !== snapshots[index].sha3_512) throw new Error('delivery differs');
-            readback.framing++;
-            readback.byteIdentical++;
-          }
-          // A distinct custodian holds the only opening key for the delivered capsule.
-          if (distinct) return;
-          const verify = keys => checkSet(sourceCapsules, importExploratoryV3RecoveryIntent(intentBytes, { signal }),
-            delivery, 'delivery-subset-recovered', keys);
-          if (!owner) return verify([]);
-          const backup = readExploratoryV3File({ adapter, filePath: ownerKey.outputPath, maximum: V3_EXTERNAL_BACKUP_BYTES });
-          try {
-            if (createHash('sha3-512').update(backup).digest('hex') !== protectedBackupDigest) throw new Error('delivered owner backup differs');
-            await withExploratoryV3ExternalRecipientKey({ ...key, backup, provider, consume: verify, signal });
-          }
-          finally { backup.fill(0); }
-        });
+      return snapshots.map(snapshot => snapshot.sha3_512);
     });
+    // All staged carriers and writer stores have been closed at this point.
+    const paths = outputs.filter(output => output.kind === 'capsule').map(output => output.outputPath);
+    await withV3KitRecoveryFiles({ adapter, paths, resourceProfile: 'large', signal, preflightLarge: () => provider.digestProvider },
+      async ({ sourceCapsules }, readable) => {
+        if (readable.some(value => value !== true) || sourceCapsules.length !== publishedDigests.length) throw new Error('delivery unreadable');
+        for (const [index, item] of sourceCapsules.entries()) {
+          if (item.facts.kind !== expectedKind || item.sha3_512 !== publishedDigests[index]) throw new Error('delivery differs');
+          readback.framing++;
+          readback.byteIdentical++;
+        }
+        // A distinct custodian holds the only opening key for the delivered capsule.
+        if (distinct) return;
+        const verify = keys => checkSet(sourceCapsules, importExploratoryV3RecoveryIntent(intentBytes, { signal }),
+          delivery, 'delivery-subset-recovered', keys);
+        if (!owner) return verify([]);
+        const backup = readExploratoryV3File({ adapter, filePath: ownerKey.outputPath, maximum: V3_EXTERNAL_BACKUP_BYTES });
+        try {
+          if (createHash('sha3-512').update(backup).digest('hex') !== protectedBackupDigest) throw new Error('delivered owner backup differs');
+          await withExploratoryV3ExternalRecipientKey({ ...key, backup, provider, consume: verify, signal });
+        }
+        finally { backup.fill(0); }
+      });
   }
   try {
     if (owner) {

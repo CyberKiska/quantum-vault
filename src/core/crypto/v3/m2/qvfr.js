@@ -556,7 +556,14 @@ export async function withExploratoryV3EncodedQvfrSet({ source, expectedPayloadR
   const matrix = generatorMatrix(k, n, createTracker(signal));
   const stripeBlocks = Math.floor((256 * 1024) / sourceBlockBytes);
   const sourceDigest = parsedPayload.sourceSha3_512;
-  const stores = [], fragments = [], releases = [];
+  const stores = [], fragments = [], revocations = [];
+  async function retire(index) {
+    const store = stores[index];
+    if (!store) return;
+    stores[index] = undefined;
+    revocations[index]?.();
+    if (await store.remove() !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+  }
   try {
     for (let index = 0; index < n; index++) {
       checkV3M2Cancellation(signal);
@@ -619,7 +626,6 @@ export async function withExploratoryV3EncodedQvfrSet({ source, expectedPayloadR
       // Readers may use the verified range source only while the caller's
       // private stores are still live.
       let verifiedSource = snapshot.source;
-      releases.push(() => { verifiedSource = undefined; });
       const checked = defineExploratoryV3ImmutableByteSource({ byteLength: fragmentBytes, async read(args) {
         if (!verifiedSource) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
         const bytes = await readExploratoryV3ByteSource({ ...args, source: verifiedSource });
@@ -630,19 +636,18 @@ export async function withExploratoryV3EncodedQvfrSet({ source, expectedPayloadR
       if (fragment.fragmentIndex !== index || fragment.recoveryCount !== k || fragment.fragmentCount !== n
         || fragment.originalLength !== Number(source.byteLength)) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
       encodedFragmentSources.add(checked);
-      releases.push(() => encodedFragmentSources.delete(checked));
+      revocations[index] = () => { verifiedSource = undefined; encodedFragmentSources.delete(checked); };
       fragments.push(Object.freeze({ source: checked, fragmentReference: fragment.fragmentReference,
         totalBytes: fragment.totalBytes, index }));
     }
     checkV3M2Cancellation(signal);
-    const result = await consume(Object.freeze(fragments));
+    const result = await consume(Object.freeze(fragments), retire);
     checkV3M2Cancellation(signal);
     return result;
   } finally {
-    for (const release of releases) release();
     let removed = true;
-    for (const store of stores.reverse()) {
-      try { if (await store.remove() !== true) removed = false; } catch { removed = false; }
+    for (let index = stores.length - 1; index >= 0; index--) {
+      try { await retire(index); } catch { removed = false; }
     }
     if (!removed) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
   }
