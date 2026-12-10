@@ -1,3 +1,4 @@
+import { V3_SUITES } from '../suite-registry.js';
 import {
   V3_DIGEST_PURPOSES,
   createExploratoryV3TypedReference,
@@ -17,7 +18,7 @@ import {
 export const V3_RECOVERY_ROUTE_SCHEMA = 'quantum-vault-recovery-route/v3';
 export const V3_RECOVERY_ROUTE_VERSION = 3;
 export const V3_THRESHOLD_SLOT_SUITE_ID =
-  'QV-SLOT-THRESHOLD-32-KMAC256-AES-256-KW-v1';
+  V3_SUITES.thresholdSlot.id;
 
 const REQUIRED_FIELDS = Object.freeze([
   'archiveId',

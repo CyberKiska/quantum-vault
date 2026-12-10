@@ -1,3 +1,4 @@
+import { V3_SUITES, admitV3Suite } from '../suite-registry.js';
 import { compareV3TypedReferences } from '../digest-profile.js';
 import { V3_DECODER_LIMITS } from '../format/limits.js';
 import {
@@ -15,13 +16,13 @@ import {
 } from './common.js';
 import { V3_THRESHOLD_SLOT_SUITE_ID } from './recovery-route.js';
 
-export const V3_ENVELOPE_PROFILE_ID = 'QV-CRYPTO-AGILE-ENVELOPE-v1';
+export const V3_ENVELOPE_PROFILE_ID = V3_SUITES.envelope.id;
 export const V3_ENVELOPE_MANIFEST_SCHEMA = 'quantum-vault-envelope-manifest/v3';
 export const V3_ENVELOPE_SLOT_SCHEMA = 'quantum-vault-envelope-slot/v3';
 export const V3_ENVELOPE_VERSION = 3;
-export const V3_SLOT_SET_PROFILE_ID = 'QV-SLOT-SET-KMAC256-v1';
+export const V3_SLOT_SET_PROFILE_ID = V3_SUITES.slotSet.id;
 export const V3_ML_KEM_SLOT_SUITE_ID =
-  'QV-SLOT-ML-KEM-1024-KMAC256-AES-256-KW-v1';
+  V3_SUITES.mlKemSlot.id;
 export const V3_ENVELOPE_MAXIMUM_SLOTS = 255;
 
 const ENVELOPE_FIELDS = Object.freeze([
@@ -76,6 +77,7 @@ function referenceKey(reference) {
 
 function validateCommonSlot(slot, expectedFields) {
   requireExactKeys(slot, expectedFields);
+  if (admitV3Suite('slot', slot.slotSuiteId, 'open')) failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_SUITE);
   requireV3ExactValue(
     slot.schema,
     V3_ENVELOPE_SLOT_SCHEMA,

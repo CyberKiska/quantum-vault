@@ -1,3 +1,4 @@
+import { admitV3Suite } from '../suite-registry.js';
 import { concatBytes, timingSafeEqual } from '../../bytes.js';
 import { compareV3TypedReferences, createExploratoryV3TypedReference, digestExploratoryV3HashFrame, V3_DIGEST_PURPOSES } from '../digest-profile.js';
 import { readExploratoryV3SignatureInput, V3_COMPOSITE_SIGNATURE_SUITE_ID } from '../archive-objects/signature-input.js';
@@ -73,6 +74,7 @@ const COMPOSITE = Object.freeze({ id: V3_COMPOSITE_SIGNATURE_SUITE_ID, signature
   publicKeyBytes: COMPOSITE_PUBLIC_KEY_BYTES, validatePublicKey: compositePublicKey, derivePublicKeyReference: compositeSignerReferences });
 
 function selectedSuite(code, selector) {
+  if (admitV3Suite('signature', code, 'verify', selector)) return undefined;
   if (selector === null) return SUITES[code];
   if (selector === SUITES[1].id && code === 1) return SUITES[1];
   if (selector === COMPOSITE.id && code === 3) return COMPOSITE;

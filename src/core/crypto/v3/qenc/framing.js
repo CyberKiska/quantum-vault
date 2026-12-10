@@ -1,3 +1,4 @@
+import { admitV3Suite } from '../suite-registry.js';
 import { fromHex } from '../../bytes.js';
 import { canonicalizeJsonToBytes } from '../../manifest/jcs.js';
 import {
@@ -144,8 +145,8 @@ function validatePayloadHeader(value) {
     || value.payloadHeaderProfileId !== 'QV-PAYLOAD-HEADER-v1') {
     fail(V3_QENC_ERROR_CODES.FORMAT_INVALID);
   }
-  if (value.cryptoSuiteId !== 'QV-ARCHIVE-CRYPTO-SUITE-v3-candidate-1'
-    || value.payloadSuiteId !== 'QV-PAYLOAD-AES-256-GCM-CHUNKED-v1') {
+  if (admitV3Suite('archive', value.cryptoSuiteId, 'open')
+    || admitV3Suite('payload', value.payloadSuiteId, 'open')) {
     fail(V3_QENC_ERROR_CODES.UNSUPPORTED_SUITE);
   }
   if (!isLowerHex(value.archiveId, 32)

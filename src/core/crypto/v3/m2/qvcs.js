@@ -1,4 +1,5 @@
 import { sourceRecoveryLimits } from './recovery-resource-limits.js';
+import { V3_SUITES, admitV3Suite } from '../suite-registry.js';
 import { V3_ARCHIVE_STATE_PROFILE_ID } from '../archive-objects/archive-state.js';
 import { fromHex, timingSafeEqual, toHex } from '../../bytes.js';
 import {
@@ -331,7 +332,7 @@ async function kmac({ customization, input, key, operations, outputBytes, signal
 function keyContext(structure, claimedPublicKeyRef) {
   return encodeExploratoryV3SealedCarrierContext('sealedCarrierKeyContext', [
     3,
-    'QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1',
+    V3_SUITES.sealed1.id,
     'QV-SEALED-CAPSULE-CONTEXT-v1',
     structure.outerCoreBytes,
     claimedPublicKeyRef,
@@ -861,7 +862,8 @@ function parseHeader(bytes, {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
   if (generation !== 3) failV3M2(V3_M2_ERROR_CODES.UNSUPPORTED_GENERATION);
-  if (suiteCode !== 1) failV3M2(V3_M2_ERROR_CODES.UNSUPPORTED_SUITE);
+  const refusal = admitV3Suite('sealed', suiteCode, 'open');
+  if (refusal) failV3M2(V3_M2_ERROR_CODES.UNSUPPORTED_SUITE, refusal);
   const capacity = V3_QVCS_PADDING_CAPACITIES[paddedSizeClassId - 1];
   if (capacity === undefined
     || paddedPlaintextLength !== capacity
@@ -1068,6 +1070,7 @@ async function createQvcs({
   authorizeCreation,
   creationTransaction,
   digestProvider,
+  suiteId = V3_SUITES.sealed1.id,
   innerCapsuleBytes,
   operations: candidateOperations,
   paddedSizeClassId,
@@ -1080,6 +1083,8 @@ async function createQvcs({
   testOnlyWorkCounter,
 }, streamed) {
   checkV3M2Cancellation(signal);
+  const refusal = admitV3Suite('sealed', suiteId, 'create');
+  if (refusal) failV3M2(V3_M2_ERROR_CODES.UNSUPPORTED_SUITE, refusal);
   if (typeof authorizeCreation !== 'function'
     || !CREATION_TRANSACTIONS.has(creationTransaction)) {
     failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
@@ -1102,7 +1107,7 @@ async function createQvcs({
   try {
     authorized = await authorizeCreation(Object.freeze({
       recipientPublicKeyRef: Object.freeze({ ...publicReference }),
-      suiteId: 'QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1',
+      suiteId: V3_SUITES.sealed1.id,
     }));
   } catch {
     failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
@@ -1399,7 +1404,7 @@ export async function openExploratoryV3Qvcs({
       authorized = await authorizeSecretWork(Object.freeze({
         paddedSizeClassId: structure.paddedSizeClassId,
         recordCount: structure.recordCount,
-        suiteId: 'QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1',
+        suiteId: V3_SUITES.sealed1.id,
       }));
     } catch {
       failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
@@ -1826,7 +1831,7 @@ export async function openExploratoryV3QvcsSource({
       authorized = await authorizeSecretWork(Object.freeze({
         paddedSizeClassId: structure.paddedSizeClassId,
         recordCount: structure.recordCount,
-        suiteId: 'QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1',
+        suiteId: V3_SUITES.sealed1.id,
       }));
     } catch {
       if (signal?.aborted) failV3M2(V3_M2_ERROR_CODES.CANCELLED);
@@ -2172,7 +2177,7 @@ async function authorizeRecoveryBatch({ authorizeSecretWork, signal, structures 
         carrierIndex,
         paddedSizeClassId: structure.paddedSizeClassId,
         recordCount: structure.recordCount,
-        suiteId: 'QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1',
+        suiteId: V3_SUITES.sealed1.id,
       }));
     } catch {
       if (signal?.aborted) failV3M2(V3_M2_ERROR_CODES.CANCELLED);

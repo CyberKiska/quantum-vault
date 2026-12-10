@@ -1,3 +1,4 @@
+import { V3_SUITES, admitV3Suite } from '../suite-registry.js';
 import {
   V3_DIGEST_PURPOSES,
   createExploratoryV3TypedReference,
@@ -36,7 +37,7 @@ export const V3_ARCHIVE_STATE_SCHEMA = 'quantum-vault-archive-state/v3';
 export const V3_ARCHIVE_STATE_VERSION = 3;
 export const V3_ARCHIVE_STATE_PROFILE_ID = 'QV-ARCHIVE-STATE-v1';
 export const V3_ARCHIVE_STATE_CANONICALIZATION_PROFILE_ID = 'QV-JSON-RFC8785-v1';
-export const V3_ARCHIVE_STATE_CRYPTO_SUITE_ID = 'QV-ARCHIVE-CRYPTO-SUITE-v3-candidate-1';
+export const V3_ARCHIVE_STATE_CRYPTO_SUITE_ID = V3_SUITES.archive.id;
 export const V3_ARCHIVE_STATE_DISCLOSURE_POLICY_ID =
   'QV-DISCLOSURE-FLOOR-SUCCESSOR-ONLY-EXPLICIT-EXPORT-v1';
 export const V3_ARCHIVE_STATE_REPRESENTATION_PROFILE_ID = 'QV-PRIVATE-REPRESENTATION-v1';
@@ -76,11 +77,9 @@ function validateProfiles(state) {
     V3_ARCHIVE_STATE_CANONICALIZATION_PROFILE_ID,
     V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE,
   );
-  requireV3ExactValue(
-    state.cryptoSuiteId,
-    V3_ARCHIVE_STATE_CRYPTO_SUITE_ID,
-    V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_SUITE,
-  );
+  if (admitV3Suite('archive', state.cryptoSuiteId, 'open')) {
+    failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_SUITE);
+  }
   requireV3ExactValue(
     state.disclosurePolicyId,
     V3_ARCHIVE_STATE_DISCLOSURE_POLICY_ID,
