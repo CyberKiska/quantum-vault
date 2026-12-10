@@ -336,6 +336,12 @@ function buildGraph({ digestProvider, sources, extra = false, missing = false, i
     records.push({ bytes: representationBytes, reference: representation.reference });
   } else if (injectedPrivateRecord === 'representation-entry') {
     records.push({ bytes: Uint8Array.of(0), reference: sources.representation.entries[0].digest });
+  } else if (injectedPrivateRecord === 'archive-package-snapshot') {
+    // A snapshot is a control object, never a closure dependency; its bytes are never reached.
+    records.push({
+      bytes: Uint8Array.of(0),
+      reference: { digestAlgorithm: 'QV-DIGEST-SHA3-512-v1', digestValue: 'ac'.repeat(64), objectType: 'archive-package-snapshot' },
+    });
   }
   if (extra) {
     const bytes = canonicalizeJsonToBytes({
@@ -403,7 +409,7 @@ async function graphFixtures() {
     // Preserve the dated five-root bytes solely as an obsolete-profile rejection vector.
     ['five-root-dag.qvcl', new Uint8Array(await readFile(`${GRAPH_OUTPUT}/five-root-dag.qvcl`)),
       'negative', 'format-invalid', 0],
-    ...['representation-manifest', 'representation-entry'].map((injectedPrivateRecord) => [
+    ...['representation-manifest', 'representation-entry', 'archive-package-snapshot'].map((injectedPrivateRecord) => [
       `injected-${injectedPrivateRecord}.qvcl`,
       buildGraph({ digestProvider, sources, injectedPrivateRecord }).bytes,
       'negative', 'format-invalid', 0,

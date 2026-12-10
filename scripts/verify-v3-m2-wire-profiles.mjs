@@ -9,11 +9,11 @@ import { buildV3M2SealedCarrierContextKats } from './generate-v3-m2-sealed-conte
 import { readJsonStrict } from './lib/strict-json.mjs';
 
 const PROFILE_SHA3_512 =
-  '654c97d2d7950e9ee42fbb9b56c3a9610abf4789f257bd44e458eeacde07680c0bdeb92ec2e9dc7dbf27ef4b10636e7fd5df68b6354ff9e31577b4d186430c66';
+  'e475c5b905514d31805c857655c64fb64d05d6b9306ceb0a3f8534b1e30bccd651377a5be9369fb6d4198df2c267b5ca5ed00fe50a961317aa07bd22d707c662';
 const QVCL_RECORD_READERS_SHA3_512 =
   '1fbe52ddcd1ad9d416bb49114fbd7247695f31db3cea84c21b0c80b8b4228060f07dd796f33bd98bf71667fabcc3d9f8dabee7a791749af2e6f4c139d18eb573';
 const QVCL_TRAVERSAL_SHA3_512 =
-  'f0d2a517d5fefcc93dae4d16204259a0b00f2bb97d4f8deb9e702aaff4a64c2d140ea1eb4dc0d0eed8af7485cd3846e24165d62e2e7355e5f6ea5c6304d18d9e';
+  '5672a8766cbb8007b92ee801ff1bf6ec0e1ff01f6aff07f03821343124e4fece346d9eb044d9c5c73b3c1d50295e2cc35b021619296db823794ab9d134ecdf6f';
 const REPRESENTATION_PATH_PROFILE_SHA3_512 = 'b5d847a54c35c860e08007836234c7cefbc5d9927a9b31ef6fb4ca0799870a4b122d1e4fb8feafe11eaa9cfab0ec7cfb7338df8914db90e46157bbfbd409ab3d';
 const QVFR_STANDALONE_VALIDATION_SHA3_512 = 'ec24db961327159be4662b02a2c3a91497e106bac926630e641683b2de4daeb62bfab55e286a6b14e07fa078d2d17a127c8b7333231973c2c0ae576ebac08dce';
 const QVIC_STAGE9_FAILURE_PRECEDENCE_SHA3_512 = 'f4bec02fb7b8f3814050466d334b87582e16d8be9fb0707d6833493366f867d88ace504d1c81fc243c017b07323f54f6e5c72765bbb0b3c48998526cad3f4b0e';
@@ -58,6 +58,7 @@ const QVCL_TRAVERSAL_KEYS = Object.freeze([
   'referenceExtraction',
   'closureIncludedInInventory',
   'forbiddenDependencyObjectTypes',
+  'forbiddenDependencyPhase',
   'allowedNonPackageTerminals',
   'transitiveRule',
   'networkMutableLatestAndLocalTrustPins',
@@ -702,6 +703,11 @@ function verifyClosureAndCapsule(profile, descriptorSchema, merkleLeafSchema, pr
   assert(closure.packageRules.inventory === 'exactly-equal-to-closure.dependencies', 'QVCL inventory join mismatch');
   assert(closure.packageRules.closureIncludedInInventory === false, 'QVCL closure must not self-enter inventory');
   assert(closure.packageRules.forbiddenDependencyObjectTypes.includes('recovery-closure'), 'QVCL must prohibit a closure cycle');
+  assert(sameJson(closure.packageRules.forbiddenDependencyObjectTypes,
+    ['archive-package-snapshot', 'recovery-closure', 'representation-entry', 'representation-manifest'])
+    && closure.packageRules.forbiddenDependencyPhase.startsWith('standalone-framing: ')
+    && closure.packageRules.forbiddenDependencyPhase.includes('as format-invalid'),
+  'QVCL forbidden closure dependencies must be refused as format-invalid at standalone framing');
   assert(closure.packageRules.recordIdentity.includes('recompute')
     && closure.packageRules.recordCardinality.includes('one and only one'),
   'QVCL must bind every exact record to one inventory reference');

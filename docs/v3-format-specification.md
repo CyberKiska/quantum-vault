@@ -1825,6 +1825,7 @@ The closure carries the canonical recovery closure, the canonical package snapsh
     2. `recovery-closure`
     3. `representation-entry`
     4. `representation-manifest`
+  - `forbiddenDependencyPhase`: `standalone-framing: the recovery-closure-v2 semantic validator refuses a closure.dependencies entry of any forbiddenDependencyObjectTypes type as format-invalid, before inventory identity or graph traversal; the same type reached only through a record reference path remains a closed-reference-graph context-mismatch`
   - `allowedNonPackageTerminals`
 
     | objectType | location |
@@ -3771,7 +3772,7 @@ The committed vectors make the statements above executable. An independent reade
 - `m2QvclGraphCorpus`
   - `format`: `quantum-vault-v3-m2-qvcl-graph/v1`
   - `path`: `docs/schema/corpus/v3/m2/qvcl-graph/index.json`
-  - `sha3_512`: `2ed43de295262d68ef50a970edc47b69805bbf9b0acd571875213e4b874add60d7b4621d0d0d134980855cf3a79c6ab6ac43012adb810ac71fd4074bdcf2f37f`
+  - `sha3_512`: `008d3c040e7ca1ea5e17e2a7e24f01df37d1dfd61e9a49d4022a7c906ad09de81d9abd7861fae219081e9189e241a35db16f5041661a631b8048ad9fe3be4c83`
   - `status`: `exploratory-disabled`
 - `m2QvicJoinCorpus`
   - `format`: `quantum-vault-v3-m2-qvic-ordered-joins/v1`

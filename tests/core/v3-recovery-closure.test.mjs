@@ -107,12 +107,14 @@ test('RecoveryClosure requires sorted unique non-descendant dependencies', () =>
     assertArchiveObjectError(V3_ARCHIVE_OBJECT_ERROR_CODES.RELATIONSHIP_INVALID),
   );
 
-  const descendant = cloneClosure();
-  descendant.dependencies[0] = reference('recovery-closure', 1);
-  assert.throws(
-    () => read(descendant),
-    assertArchiveObjectError(V3_ARCHIVE_OBJECT_ERROR_CODES.RELATIONSHIP_INVALID),
-  );
+  for (const forbidden of ['archive-package-snapshot', 'recovery-closure', 'representation-entry', 'representation-manifest']) {
+    const descendant = cloneClosure();
+    descendant.dependencies[0] = reference(forbidden, 1);
+    assert.throws(
+      () => read(descendant),
+      assertArchiveObjectError(V3_ARCHIVE_OBJECT_ERROR_CODES.RELATIONSHIP_INVALID),
+    );
+  }
 });
 
 test('RecoveryClosure requires the exact four sorted role/type roots in dependencies', () => {

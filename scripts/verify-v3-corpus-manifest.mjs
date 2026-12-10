@@ -87,7 +87,7 @@ const M2_BINARY_CORPORA = Object.freeze([
     status: 'proposed-disabled-reference-vectors-not-independent-evidence',
   },
   {
-    count: 7,
+    count: 8,
     format: 'quantum-vault-v3-m2-qvcl-graph/v1',
     member: 'm2QvclGraphCorpus',
     path: 'docs/schema/corpus/v3/m2/qvcl-graph/index.json',

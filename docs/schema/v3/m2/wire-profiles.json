@@ -430,6 +430,7 @@
         "representation-entry",
         "representation-manifest"
       ],
+      "forbiddenDependencyPhase": "standalone-framing: the recovery-closure-v2 semantic validator refuses a closure.dependencies entry of any forbiddenDependencyObjectTypes type as format-invalid, before inventory identity or graph traversal; the same type reached only through a record reference path remains a closed-reference-graph context-mismatch",
       "allowedNonPackageTerminals": [
         {
           "objectType": "immutable-payload",
