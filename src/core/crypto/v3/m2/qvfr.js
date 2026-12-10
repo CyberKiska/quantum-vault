@@ -1,3 +1,4 @@
+import { checkLargeRecoveryAdmission } from './recovery-resource-limits.js';
 import { V3_QVCS_HEADER_BYTES, V3_QVCS_RECORD_PLAINTEXT_MAXIMUM_BYTES, V3_QVCS_PADDING_CAPACITIES } from './qvcs-geometry.js';
 import { timingSafeEqual, toHex } from '../../bytes.js';
 import {
@@ -976,12 +977,12 @@ function createSecretScratch() {
   };
 }
 
-async function fragmentSourcesEqual(left, right, scratch, signal) {
+async function fragmentSourcesEqual(left, right, scratch, signal, maximum = V3_QVFR_LOCAL_FRAGMENT_MAXIMUM_BYTES) {
   const leftInternal = INTERNALS.get(left);
   const rightInternal = INTERNALS.get(right);
   if (leftInternal.source.byteLength !== rightInternal.source.byteLength) return false;
   if (leftInternal.source === rightInternal.source) return true;
-  if (leftInternal.source.byteLength > BigInt(V3_QVFR_LOCAL_FRAGMENT_MAXIMUM_BYTES)) {
+  if (leftInternal.source.byteLength > BigInt(maximum)) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
   let difference = 0;
@@ -1057,6 +1058,7 @@ async function rollbackTentative(operations, output) {
 
 export async function withExploratoryV3StreamedReconstructedQvpl({
   authenticatedFragments,
+  largeAdmission,
   consume,
   maximumRsWorkUnits = V3_QVFR_DEFAULT_MAXIMUM_RS_WORK_UNITS,
   operations: candidateOperations,
@@ -1073,6 +1075,12 @@ export async function withExploratoryV3StreamedReconstructedQvpl({
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
   if (authenticatedFragments.length > 255) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  if (largeAdmission !== undefined) {
+    checkLargeRecoveryAdmission(largeAdmission);
+    if (authenticatedFragments.length > 16 || BigInt(maximumRsWorkUnits) > largeAdmission.maximumRsWorkUnits) {
+      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    }
+  }
   const operations = normalizeTentativeOutputOperations(candidateOperations);
   const parsed = [];
   for (const candidate of authenticatedFragments) {
@@ -1080,6 +1088,7 @@ export async function withExploratoryV3StreamedReconstructedQvpl({
   }
   if (parsed.length < 1) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   const first = parsed[0];
+  if (largeAdmission && (first.fragmentCount > 16 || first.originalLength > largeAdmission.qvpl)) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   const scratch = createSecretScratch();
   const unique = new Map();
   for (const candidate of parsed) {
@@ -1092,7 +1101,7 @@ export async function withExploratoryV3StreamedReconstructedQvpl({
       failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
     }
     const existing = unique.get(candidate.fragmentIndex);
-    if (existing && !(await fragmentSourcesEqual(existing, candidate, scratch, signal))) {
+    if (existing && !(await fragmentSourcesEqual(existing, candidate, scratch, signal, largeAdmission?.spoolFileBytes))) {
       failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
     }
     if (!existing) unique.set(candidate.fragmentIndex, candidate);
@@ -1111,11 +1120,16 @@ export async function withExploratoryV3StreamedReconstructedQvpl({
   const maximumOutputRecordBytes = Math.min(
     first.originalLength, V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES,
   );
-  const scratchPreflight = (basis.length * maximumRecordBytes)
-    + maximumOutputRecordBytes
-    + (extras.length === 0 ? 0 : maximumRecordBytes)
-    + (basis.length * V3_QVFR_SYMBOL_BYTES)
-    + maximumRecordBytes;
+  // Keep one complete source record available while borrowing smaller ranges
+  // from each basis fragment. All output records retain their wire framing.
+  const fixedBytes = maximumOutputRecordBytes + basis.length * V3_QVFR_SYMBOL_BYTES + maximumRecordBytes;
+  const liveInputRanges = basis.length + (extras.length ? 1 : 0);
+  let inputRangeBytes = maximumRecordBytes;
+  if (largeAdmission) {
+    while (fixedBytes + liveInputRanges * inputRangeBytes > V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES
+      && inputRangeBytes >= 2 * V3_QVFR_SYMBOL_BYTES) inputRangeBytes = Math.floor(inputRangeBytes / 2);
+  }
+  const scratchPreflight = fixedBytes + liveInputRanges * inputRangeBytes;
   if (!Number.isSafeInteger(scratchPreflight)
     || scratchPreflight > V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
@@ -1144,7 +1158,7 @@ export async function withExploratoryV3StreamedReconstructedQvpl({
     directExtraCoefficients(decoding, generator, extra.fragmentIndex, tracker),
   ]));
   const sourceRecordCount = Math.ceil(
-    first.totalBytes / V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES,
+    first.totalBytes / inputRangeBytes,
   );
   const outputRecordCount = Math.ceil(
     first.originalLength / V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES,
@@ -1164,9 +1178,9 @@ export async function withExploratoryV3StreamedReconstructedQvpl({
       for (let sourceRecordIndex = 0; sourceRecordIndex < sourceRecordCount;
         sourceRecordIndex += 1) {
         checkV3M2Cancellation(signal);
-        const inputLength = recordLength(BigInt(first.totalBytes), sourceRecordIndex);
-        const inputOffset = BigInt(sourceRecordIndex)
-          * BigInt(V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES);
+        const start = sourceRecordIndex * inputRangeBytes;
+        const inputLength = Math.min(first.totalBytes - start, inputRangeBytes);
+        const inputOffset = BigInt(start);
         const basisRecords = [];
         try {
           for (const fragment of basis) {

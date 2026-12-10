@@ -266,8 +266,13 @@ ceiling applies to the output entry.
 Reserve a work budget from this public length bound and the submitted count.
 Include the final partial stripe, the matrix cost and every extra fragment.
 Enforce the exact authenticated charge again before performing RS work. The
-9 MiB live-secret ceiling still applies; a full-record basis of seven or more
-currently exceeds it. The profile can refuse a geometry on resource grounds.
+9 MiB live-secret ceiling still applies. For opted-in large recoveries the
+RS reader halves the range borrowed from each basis and extra fragment until
+the full live budget fits. It still reserves one complete source record,
+one output record, the current decoded stripe and at most one extra input
+range. The ordinary profile keeps its existing full-record preflight. A
+source-backed 8-of-16 full-set test covers all eight extra rows, a partial
+final stripe and a partial final output record under the same allocation cap.
 
 Preflight the local scratch volume before reading secrets. Account for encrypted
 fragment, QVPL and QVRP stores, 24-byte record overheads, and the temporary

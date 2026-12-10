@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { admitLargeRecovery } from '../../src/core/crypto/v3/m2/recovery-resource-limits.js';
 import { readFile } from 'node:fs/promises';
 import { before, test } from 'node:test';
 import { fromHex, toHex } from '../../src/core/crypto/bytes.js';
@@ -243,6 +244,29 @@ test('scratch preflight rejects oversized live geometry before body or tentative
   assert.equal(bodyReads, 0);
   assert.equal(stageCalls, 0);
   assert.equal(rollbackCalls, 0);
+});
+
+test('large 8-of-16 reconstruction splits basis ranges and checks every spare within nine MiB', async () => {
+  const recoveryCount = 8, fragmentCount = 16, originalLength = 8n * 1024n ** 2n + 13n;
+  const stripe = BigInt(recoveryCount * 4096), blockCount = (originalLength + stripe - 1n) / stripe;
+  const byteLength = BigInt(V3_QVFR_HEADER_BYTES) + blockCount * 4096n, fragments = [];
+  let largestRead = 0;
+  for (let index = 0; index < fragmentCount; index++) {
+    const header = qvfrHeader({ recoveryCount, fragmentCount, originalLength, blockCount, fragmentIndex: index });
+    fragments.push(await readExploratoryV3QvfrSource({ source: virtualQvfrSource({ header, byteLength,
+      onRead: ({ length }) => { largestRead = Math.max(largestRead, length); } }) }));
+  }
+  const largeAdmission = admitLargeRecovery(Array(fragmentCount).fill(Number(byteLength) + 4096));
+  const { operations } = memoryTentativeOutput();
+  const result = await withExploratoryV3StreamedReconstructedQvpl({ authenticatedFragments: fragments, largeAdmission,
+    maximumRsWorkUnits: largeAdmission.maximumRsWorkUnits, operations, consume({ chunks }, context) {
+      assert.equal(chunks.reduce((s, c) => s + c.length, 0), Number(originalLength));
+      assert.ok(chunks.every(chunk => chunk.every(byte => byte === 0)));
+      return context;
+    } });
+  assert.equal(result.extraFragments, 8); assert.equal(result.extraBodyComparisons, Number(blockCount) * 4096 * 8);
+  assert.ok(largestRead <= 524288); assert.ok(result.scratchPreflightBytes <= V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES);
+  assert.ok(result.peakTrackedSecretBytes <= result.scratchPreflightBytes);
 });
 
 test('streaming QVFR recovery preserves exact bytes, fixed work, and scoped rollback', async () => {

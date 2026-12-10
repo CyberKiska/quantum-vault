@@ -159,7 +159,7 @@ export async function recoverExploratoryV3Kit({ provider, candidates, sourceCaps
   try {
     return await open(inputs, async (verified) => {
       const stage10 = aggregateExploratoryV3RecoveryCapsules({ capsules: verified, recoveryIntent, signal });
-      return reconstructExploratoryV3ArchiveToTransactionalPublication({ ...provider, stage10,
+      return reconstructExploratoryV3ArchiveToTransactionalPublication({ ...provider, stage10, largeAdmission: admission,
         maximumQvplBytes: admission?.qvpl ?? 17 * 1024 * 1024,
         maximumRepresentationBytes: admission?.qvpl ?? V3_QVRP_LOCAL_MAXIMUM_BYTES,
         maximumRsWorkUnits: admission?.maximumRsWorkUnits,
