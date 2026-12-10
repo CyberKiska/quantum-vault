@@ -507,11 +507,66 @@ observed allocated disk space. The standalone Rust reader recovered
 coordinates 0 and 2 in 67.97 seconds, reached 23,822,336 bytes RSS and
 matched the independent source SHA3-512. An attempted packaged JS restore
 opened both carriers and stopped at the operator's disk reserve before
-publication. These observations establish a full-size native owner round
-trip and leave the full-size sealed cross-reader case open.
+publication. This initial run established the full-size native owner round trip. The
+subsequent full matrix below includes completed sealed cross-reader cases.
 
 For portable large recovery, select capsules from the pinned generation.
 Given an additional sealed carrier of another generation, the explicit
 large Rust reader refuses the invocation during public header preflight.
 The packaged JavaScript reader can exclude that position and continue when
 the remaining inputs independently authenticate the required quorum.
+
+## Physical 1 GB candidate measurements
+
+Candidate `d916343e2d19` (JavaScript) and `b827c87666d3` (Rust). At 2026-12-10T23:42:50+00:00, 18/18 creator cases, 36/36 file publications and 8/8 pinned inventory audits had passed.
+
+Each credited restoration installed a 1,000,000,000-byte file and independently read it back with the expected source SHA3-512. The transparent cases and the JavaScript sealed creator used one synthetic sequence. The Rust sealed creator used a second, independently generated sequence with its own expected digest.
+
+Each operation cell reports elapsed seconds / maximum RSS in MiB / sampled peak allocated disk in GiB. A dash means its evidence is pending. Completed kits also require both cold readers and both auditors for the inventory profile.
+
+| Creator | Custody or profile | Threshold | Creator (s / MiB / GiB) | JS cold (s / MiB / GiB) | Rust cold (s / MiB / GiB) | Complete |
+|---|---|---|---:|---:|---:|---|
+| JS | Ordinary transparent | 2/3 | 1266.6 / 495.5 / 3.28 | 125.8 / 204.1 / 2.82 | 62.1 / 21.9 / 1.88 | yes |
+| JS | Transparent threshold | 2/3 | 1315.4 / 500.7 / 3.28 | 136.4 / 208.2 / 2.80 | 63.3 / 23.0 / 1.88 | yes |
+| JS | Transparent threshold | 4/5 | 2199.2 / 508.8 / 3.05 | 157.2 / 207.0 / 2.80 | 65.2 / 23.1 / 1.92 | yes |
+| JS | Transparent inventory | 2/3 | 1412.3 / 451.2 / 3.30 | 134.7 / 206.5 / 2.81 | 64.8 / 22.1 / 1.87 | yes |
+| JS | Transparent inventory | 4/5 | 2336.5 / 471.2 / 3.05 | 171.1 / 226.0 / 2.81 | 69.9 / 23.1 / 1.93 | yes |
+| JS | Sealed owner key | 2/3 | 1394.3 / 468.6 / 4.81 | 149.5 / 234.3 / 3.75 | 73.6 / 25.2 / 1.88 | yes |
+| JS | Sealed owner key | 4/5 | 2356.7 / 445.0 / 4.32 | 192.8 / 230.1 / 3.75 | 91.2 / 25.7 / 1.90 | yes |
+| JS | Sealed distinct custodians | 2/3 | 806.9 / 484.1 / 6.35 | 148.3 / 247.9 / 3.75 | 77.6 / 25.8 / 1.88 | yes |
+| JS | Sealed distinct custodians | 4/5 | 1281.8 / 514.0 / 5.64 | 198.0 / 241.0 / 3.75 | 80.5 / 24.9 / 1.90 | yes |
+| Rust | Ordinary transparent | 2/3 | 481.8 / 29.4 / 3.77 | 132.4 / 221.0 / 2.81 | 63.8 / 23.0 / 1.88 | yes |
+| Rust | Transparent threshold | 2/3 | 485.7 / 27.5 / 3.76 | 136.1 / 202.9 / 2.81 | 64.5 / 19.2 / 1.87 | yes |
+| Rust | Transparent threshold | 4/5 | 773.5 / 30.2 / 3.34 | 172.0 / 215.3 / 2.80 | 70.1 / 23.0 / 1.92 | yes |
+| Rust | Transparent inventory | 2/3 | 518.8 / 30.6 / 3.78 | 140.5 / 210.8 / 2.80 | 74.0 / 24.0 / 1.89 | yes |
+| Rust | Transparent inventory | 4/5 | 802.6 / 31.3 / 3.33 | 174.0 / 217.9 / 2.81 | 70.5 / 23.8 / 1.92 | yes |
+| Rust | Sealed owner key | 2/3 | 547.2 / 31.1 / 3.89 | 145.8 / 235.9 / 3.74 | 75.4 / 24.2 / 1.89 | yes |
+| Rust | Sealed owner key | 4/5 | 836.9 / 30.4 / 3.46 | 206.3 / 246.1 / 3.75 | 88.5 / 28.9 / 1.90 | yes |
+| Rust | Sealed distinct custodians | 2/3 | 294.5 / 30.0 / 5.45 | 152.7 / 235.5 / 3.73 | 75.1 / 24.7 / 1.88 | yes |
+| Rust | Sealed distinct custodians | 4/5 | 441.2 / 29.7 / 4.79 | 212.6 / 247.3 / 3.74 | 81.3 / 28.3 / 1.89 | yes |
+
+The lowest sampled free space across credited operations was 43.16 GiB on the shared APFS volume. The reserve was 15 GiB.
+
+| Keyless inventory audit | Pinned checks | Elapsed range (s) | Peak RSS (MiB) | Peak sampled allocation (GiB) |
+|---|---:|---:|---:|---:|
+| JS keyless audit | 4/4 | 20.8–23.9 | 233.8 | 0.00 |
+| Rust keyless audit | 4/4 | 6.3–9.2 | 7.0 | 0.00 |
+
+## Regression investigation thresholds
+
+For a repeat on the same host under comparable concurrent load, investigate a peak above the limit for that role. Each limit uses 125% of the maximum observed across the complete series, rounded upward to 16 MiB for RSS and 0.5 GiB for sampled disk allocation. Acceptance decisions and runtime admission use their independent criteria.
+
+| Role | Completed observations | RSS investigation threshold (MiB) | Sampled disk investigation threshold (GiB) |
+|---|---:|---:|---:|
+| JS creator | 9 | 656 | 8.0 |
+| JS cold reader | 18 | 320 | 5.0 |
+| JS keyless audit | 4 | 304 | 0.0 |
+| Rust creator | 9 | 48 | 7.0 |
+| Rust cold reader | 18 | 48 | 2.5 |
+| Rust keyless audit | 4 | 16 | 0.0 |
+
+Elapsed time includes concurrent workloads. RSS is process-local. Disk allocation is sampled by inode and APFS clones may share storage. A sampled zero records no observed allocated blocks. Free-space minima reflect all workloads on the volume. Each restore uses a fresh process and destination. OS file cache state is uncontrolled. The measurement host uses the qualified macOS/arm64 APFS configuration. Long-term custody and production qualification remain outside these measurements.
+
+### Rust creator signal coverage on the measured binaries
+
+Each of eight observable creation and delivery boundaries was interrupted once with SIGTERM and once with SIGKILL. In all eight SIGTERM cases the command returned a cancellation and an incomplete kit. The eight SIGKILL processes ended before emitting a result. Two kills left a named output stage, one containing 240 bytes of public pin data and one containing a 198-byte protected owner backup. Both files had mode 0600 within a mode-0700 staging directory. The packaged orphan cleaner removed both. Readback confirmed unchanged sizes and digests for previously committed carriers. SIGTERM could complete the first pin or the protected backup without completing the second pin or the backup key reference. These observations concern process interruption on the measured APFS host.
