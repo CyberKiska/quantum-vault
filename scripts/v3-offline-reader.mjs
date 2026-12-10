@@ -14,7 +14,7 @@ import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit,
 import { withV3KitRecoveryFiles } from '../src/core/cli/lib/v3-node-kit-inputs.js';
 import { rotateExploratoryV3Capsule } from '../src/core/cli/lib/v3-node-kit-rotation.js';
 import { checkExploratoryV3PreservedReader, verifyV3ReaderInventory } from '../src/core/cli/lib/v3-offline-reader.js';
-import { provisionExploratoryV3ExternalRecipientKey,
+import { protectedBackupSha3_512, provisionExploratoryV3ExternalRecipientKey,
   V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT, withExploratoryV3ExternalRecipientKey,
   withExploratoryV3ExternalRecipientKeys } from '../src/core/cli/lib/v3-pkcs8-backup.js';
 import { readV3BackupSecrets } from '../src/core/cli/lib/v3-secret-input.js';
@@ -316,6 +316,7 @@ async function run() {
       const { backup, publicKeyRef, publicKeySpki } = await provisionExploratoryV3ExternalRecipientKey({
         passphrase, provider, signal });
       const referencePath = `${config.keyBackupOutput}.public-ref.json`, publicKeyPath = `${config.keyBackupOutput}.public-key.der`;
+      const keyBackupSha3_512 = protectedBackupSha3_512(backup);
       const outputs = [publish('protected-key', config.keyBackupOutput, backup)];
       backup.fill(0);
       // The public key is what a creator needs to seal a capsule to this custodian; it is not secret.
@@ -332,14 +333,16 @@ async function run() {
           const derived = deriveExploratoryV3RecipientPublicKeyReference({ digestProvider: provider.digestProvider, signal,
             publicKey: decodeExploratoryV3RecipientPublicKeySpki(readExploratoryV3File({ adapter, filePath: publicKeyPath,
               maximum: V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES })) });
-          ok = compareV3TypedReferences(derived, claimedPublicKeyRef)
+          const writtenBackup = readExploratoryV3File({ adapter, filePath: config.keyBackupOutput, maximum: V3_EXTERNAL_BACKUP_BYTES });
+          ok = protectedBackupSha3_512(writtenBackup) === keyBackupSha3_512
+            && compareV3TypedReferences(publicKeyRef, claimedPublicKeyRef) && compareV3TypedReferences(derived, claimedPublicKeyRef)
             && await withExploratoryV3ExternalRecipientKey({ provider, passphrase, signal,
-              backup: readExploratoryV3File({ adapter, filePath: config.keyBackupOutput, maximum: V3_EXTERNAL_BACKUP_BYTES }),
+              backup: writtenBackup,
               claimedPublicKeyRef, consume: () => true }) === true;
         } catch { ok = false; }
       }
       result = { ...DISABLED, environment, keyProvisioned: ok,
-        ...(ok ? { fingerprint: fingerprintExploratoryV3PublicKeyReference(publicKeyRef) } : {}), outputs };
+        ...(ok ? { keyBackupSha3_512, fingerprint: fingerprintExploratoryV3PublicKeyReference(publicKeyRef) } : {}), outputs };
     } else if (command === 'rotate') {
       // The capsule's own custodian reseals it to a new key. The pin anchors the capsule first; the old carrier is
       // only read, and the new one is a no-replace file.

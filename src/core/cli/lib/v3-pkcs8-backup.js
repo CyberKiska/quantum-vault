@@ -1,16 +1,22 @@
 // Key backup as a standard RFC 5958 EncryptedPrivateKeyInfo, produced and consumed
 // by the pinned Node/OpenSSL itself. Not a QV encrypted-key format: only the closed
 // PBES2/PBKDF2-HMAC-SHA256/AES-256-CBC profile of external-backup.js is admitted.
-import { createPrivateKey } from 'node:crypto';
+import { createHash, createPrivateKey } from 'node:crypto';
 import { deriveExploratoryV3RecipientPublicKeyReference, encodeExploratoryV3RecipientSeedKey,
   withExploratoryV3ValidatedRecipientCandidates } from '../../crypto/v3/m2/qvcs.js';
 import { validateV3TypedReference } from '../../crypto/v3/digest-profile.js';
 import { checkV3M2Cancellation as check, requireUnsharedBytes } from '../../crypto/v3/m2/common.js';
 
-import { validateExploratoryV3ExternalBackup } from '../../crypto/v3/recipient-keys/external-backup.js';
+import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../../crypto/v3/recipient-keys/external-backup.js';
 import { encodeExploratoryV3RecipientPublicKeySpki } from '../../crypto/v3/recipient-keys/public-key-wrapper.js';
 
 const FAILURE = 'external protected-key operation failed';
+
+// Public integrity reference for exactly one encrypted backup.
+export function protectedBackupSha3_512(backup) {
+  requireUnsharedBytes(backup, V3_EXTERNAL_BACKUP_BYTES);
+  return createHash('sha3-512').update(backup).digest('hex');
+}
 
 // A generated 256-bit secret, not a human password: PBKDF2 is not memory-hard, so
 // the backup must not be weaker than the ML-KEM-1024/AES-256 sealing it protects.

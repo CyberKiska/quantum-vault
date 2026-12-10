@@ -362,6 +362,7 @@ test('provisioned key: generated, protected and read back, then used to create a
   const provisioned = await cli('provision-key', provision);
   assert.equal(provisioned.code, 0, JSON.stringify(provisioned));
   assert.equal(provisioned.result.keyProvisioned, true);
+  assert.equal(provisioned.result.keyBackupSha3_512, createHash('sha3-512').update(fs.readFileSync(keyPath)).digest('hex'));
   assert.deepEqual(provisioned.result.outputs.map((o) => [o.kind, o.visibility, o.durability, o.cleanup]),
     [['protected-key', 'committed', 'full-sync-confirmed', 'complete'],
       ['public-key-reference', 'committed', 'full-sync-confirmed', 'complete'],
@@ -373,6 +374,7 @@ test('provisioned key: generated, protected and read back, then used to create a
   // An existing key is never replaced, and a malformed secret provisions nothing.
   const again = await cli('provision-key', provision);
   assert.equal(again.code, 1); assert.equal(again.result.keyProvisioned, false);
+  assert.equal(again.result.keyBackupSha3_512, undefined);
   assert.equal(Object.hasOwn(again.result, 'fingerprint'), false, 'no fingerprint for a key that was never stored');
   assert.equal(again.result.outputs[0].visibility, 'not-committed');
   assert.deepEqual(fs.readFileSync(keyPath), written);

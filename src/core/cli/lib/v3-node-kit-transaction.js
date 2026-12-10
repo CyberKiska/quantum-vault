@@ -7,7 +7,7 @@ import { exploratoryV3PersonalGeometry, snapshotV3CreationLayout, personalThresh
   V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES } from '../../crypto/v3/create-archive.js';
 import { exportExploratoryV3RecoveryIntent, importExploratoryV3RecoveryIntent } from '../../crypto/v3/m2/recovery-intent.js';
 import { compareV3TypedReferences, validateV3TypedReference } from '../../crypto/v3/digest-profile.js';
-import { assertExploratoryV3BackupSecret, exportExploratoryV3ExternalRecipientKey,
+import { assertExploratoryV3BackupSecret, protectedBackupSha3_512, exportExploratoryV3ExternalRecipientKey,
   withExploratoryV3EphemeralRecipientKey, withExploratoryV3ExternalRecipientKey } from './v3-pkcs8-backup.js';
 import { deriveExploratoryV3RecipientPublicKeyReference } from '../../crypto/v3/m2/qvcs.js';
 import { classifyExploratoryV3Artifact } from '../../crypto/v3/artifact-classification.js';
@@ -148,7 +148,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
   const sinks = [...plan.subsets, null].map(() => createExploratoryV3SelfCheckPublication(source, entryLayout));
   const checks = { subsets: [], fullSet: null };
   const outputs = [];
-  let archive, protectedExport, intentBytes;
+  let archive, protectedExport, keyBackupSha3_512, intentBytes;
   let kitComplete = false, errorCode = null;
   try {
     await withExploratoryV3ExternalRecipientKey({ provider, backup, passphrase: password,
@@ -176,9 +176,11 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
     await revalidateSource?.();
     const publish = createKitPublisher({ adapter, parents, outputs, signal, testOnlyFault });
     for (const capsule of archive.capsules) publish('capsule', path.join(capsuleDirectory, `${randomUUID()}.qvcs`), capsule);
+    keyBackupSha3_512 = protectedBackupSha3_512(protectedExport);
     publish('protected-key', keyBackupPath, protectedExport);
     const keyReadback = readExploratoryV3File({ adapter, filePath: keyBackupPath, maximum: V3_EXTERNAL_BACKUP_BYTES });
     try {
+      if (protectedBackupSha3_512(keyReadback) !== keyBackupSha3_512) throw new Error('protected key readback mismatch');
       await withExploratoryV3ExternalRecipientKey({ provider, backup: keyReadback,
         passphrase: password, claimedPublicKeyRef: keyRef, signal, consume: () => true });
     } finally { keyReadback.fill(0); }
@@ -193,6 +195,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
     const deliveredPaths = outputs.filter((o) => o.kind === 'capsule').map((o) => o.outputPath);
     const keyReadbackForChecks = readExploratoryV3File({ adapter, filePath: keyBackupPath, maximum: V3_EXTERNAL_BACKUP_BYTES });
     try {
+      if (protectedBackupSha3_512(keyReadbackForChecks) !== keyBackupSha3_512) throw new Error('protected key readback mismatch');
       await withExploratoryV3ExternalRecipientKey({ provider, backup: keyReadbackForChecks,
         passphrase: password, claimedPublicKeyRef: keyRef, signal, consume: async (candidates) => {
           const recoverySnapshot = importExploratoryV3RecoveryIntent(intentBytes);
@@ -224,7 +227,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
     productionEligible: false, releaseEligible: false, kitComplete, outputs: Object.freeze(outputs), errorCode,
     independentRetention: 'acknowledged-not-proven', durableCustody: 'not-established',
     deliveryCheck: subsetCheckResult(plan, checks), custodyMode: 'owner-key', privateMetadata: entryLayout ? 'operator-chosen' : metadataChoice(privateMetadata),
-    openingKeyConcentration: 'one-owner-key-for-every-capsule',
+    ...(kitComplete ? { keyBackupSha3_512 } : {}), openingKeyConcentration: 'one-owner-key-for-every-capsule',
     pinLoss: 'loss-of-all-copies-blocks-anchored-recovery', reader: preservedReader.identity });
 }
 

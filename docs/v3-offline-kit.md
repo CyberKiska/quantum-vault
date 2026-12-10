@@ -176,6 +176,8 @@ the other capsules. Each custodian can confirm that their key opens their capsul
 `false` because one capsule is below the threshold. A key that fails to open its capsule
 is `locked-or-corrupt`; a wrong key and damage are deliberately not distinguished.
 
+Keep the successful `keyBackupSha3_512` value on independently retained media. Before using that encrypted backup, compare `openssl dgst -sha3-512 BACKUP` with the retained value. Each fresh encryption of the same key produces its own digest. The public key fingerprint identifies the recipient.
+
 `provision-key` prints the key's **fingerprint**, eight groups of four hexadecimal digits
 taken from its public key reference, and custodian creation prints the fingerprint of every
 capsule's key. Before handing out any capsule, compare each fingerprint with its custodian over
