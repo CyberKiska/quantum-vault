@@ -15,6 +15,7 @@ import {
   createExploratoryV3MemoryByteSource,
   createExploratoryV3VerifiedSnapshotByteSource,
   defineExploratoryV3ImmutableByteSource,
+  readExploratoryV3ByteSource,
 } from '../../src/core/crypto/v3/m2/byte-source.js';
 import { readExploratoryV3Qvcl } from '../../src/core/crypto/v3/m2/qvcl.js';
 import { readExploratoryV3Qvfr, writeExploratoryV3Qvfr } from '../../src/core/crypto/v3/m2/qvfr.js';
@@ -43,6 +44,7 @@ import {
   readExploratoryV3QvctSource,
   readExploratoryV3QvctStructureSource,
   withExploratoryV3QvctRecoveryBatch,
+  withExploratoryV3QvctCreationSource,
   withExploratoryV3QvctSourceRecoveryBatch,
 } from '../../src/core/crypto/v3/m2/qvct.js';
 import { readExploratoryV3QvcsStructure } from '../../src/core/crypto/v3/m2/qvcs.js';
@@ -1011,4 +1013,32 @@ test('JavaScript consumes the immutable structural corpus with pinned negative m
     if (vector.outcome === 'positive') await parse();
     else await assert.rejects(async () => parse(), m2Error(vector.publicErrorClass));
   }
+});
+
+test('a streamed transparent carrier matches the public corpus and revokes the borrowed view', async () => {
+  const capsule = await readFile(new URL('../../docs/schema/corpus/v3/m2/deep-archive/positive-0.qvct', import.meta.url));
+  const inner = capsule.subarray(16);
+  const descriptorEnd = 32 + inner.readUInt32BE(8);
+  const shareEnd = descriptorEnd + inner.readUInt16BE(12);
+  const closureEnd = shareEnd + Number(inner.readBigUInt64BE(16));
+  const options = { digestProvider, descriptorBytes: inner.subarray(32, descriptorEnd),
+    closureCarrierBytes: inner.subarray(shareEnd, closureEnd), shareBytes: inner.subarray(descriptorEnd, shareEnd),
+    fragmentSource: createExploratoryV3MemoryByteSource(inner.subarray(closureEnd)) };
+  let escaped;
+  await withExploratoryV3QvctCreationSource(options, async source => {
+    escaped = source;
+    assert.equal(source.byteLength, BigInt(capsule.length));
+    const view = await readExploratoryV3ByteSource({ source, offset: 0n, length: capsule.length });
+    assert.ok(capsule.equals(view));
+  });
+  await assert.rejects(readExploratoryV3ByteSource({ source: escaped, offset: 0n, length: 1 }),
+    { code: V3_M2_ERROR_CODES.STAGING_FAILED });
+  const altered = Uint8Array.from(options.shareBytes);
+  altered[altered.length - 1] ^= 1;
+  await assert.rejects(withExploratoryV3QvctCreationSource({ ...options, shareBytes: altered }, assert.fail));
+  let reads = 0;
+  const fragmentSource = defineExploratoryV3ImmutableByteSource({ byteLength: options.fragmentSource.byteLength,
+    read() { reads++; throw new Error(); } });
+  await assert.rejects(withExploratoryV3QvctCreationSource({ ...options, fragmentSource }, assert.fail));
+  assert.equal(reads, 0);
 });

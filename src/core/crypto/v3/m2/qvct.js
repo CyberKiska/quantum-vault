@@ -18,6 +18,7 @@ import {
   isExploratoryV3PublicQvicSourceRefusal,
   verifyExploratoryV3Qvic,
   verifyExploratoryV3QvicSource,
+  withExploratoryV3QvicCreationSource,
 } from './qvic.js';
 import { assertV3ExploratoryDigestProvider } from '../providers/digest-operation.js';
 import {
@@ -26,6 +27,7 @@ import {
   isExploratoryV3StableSnapshotByteSource,
   readExploratoryV3ByteSource,
   sliceExploratoryV3ImmutableByteSource,
+  withExploratoryV3PrefixedByteSource,
 } from './byte-source.js';
 import {
   bindExploratoryV3RecoveryDigestProvider,
@@ -208,6 +210,26 @@ function requireOperationalQvctSourceBatch(sources, digestProvider, resourceProf
   }
 }
 
+function writeQvctHeader(output, innerLength) {
+  output.set(MAGIC);
+  const view = new DataView(output.buffer, output.byteOffset, output.byteLength);
+  view.setUint16(4, 3, false);
+  view.setBigUint64(8, BigInt(innerLength), false);
+}
+
+export async function withExploratoryV3QvctCreationSource(options, consume) {
+  if (typeof consume !== 'function') failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const { signal } = options;
+  return withExploratoryV3QvicCreationSource({ ...options, carrierKind: 'qvct', participantBinding: null }, inner => {
+    if (inner.byteLength + BigInt(V3_QVCT_HEADER_BYTES) > BigInt(sourceRecoveryLimits('large').carrier)) {
+      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    }
+    const prefix = new Uint8Array(V3_QVCT_HEADER_BYTES);
+    writeQvctHeader(prefix, inner.byteLength);
+    return withExploratoryV3PrefixedByteSource({ prefix, source: inner, signal }, consume);
+  });
+}
+
 export async function writeExploratoryV3Qvct({ innerCapsuleBytes: input, digestProvider, signal }) {
   checkV3M2Cancellation(signal);
   const inner = Uint8Array.from(requireUnsharedBytes(input));
@@ -223,10 +245,7 @@ export async function writeExploratoryV3Qvct({ innerCapsuleBytes: input, digestP
       bytes: inner, carrierKind: 'qvct', digestProvider, signal,
     });
     output = new Uint8Array(total);
-    output.set(MAGIC);
-    const view = new DataView(output.buffer);
-    view.setUint16(4, 3, false);
-    view.setBigUint64(8, BigInt(inner.byteLength), false);
+    writeQvctHeader(output, inner.byteLength);
     output.set(inner, V3_QVCT_HEADER_BYTES);
     const parsed = readExploratoryV3QvctStructure({ bytes: output, signal });
     const result = disabledV3M2Result({

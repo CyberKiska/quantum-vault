@@ -27,6 +27,7 @@ import {
   isExploratoryV3ImmutableByteSource,
   isExploratoryV3StableSnapshotByteSource,
   readExploratoryV3ByteSource,
+  withExploratoryV3PrefixedByteSource,
 } from './byte-source.js';
 
 export const V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES = 1_000_000_000;
@@ -1020,7 +1021,7 @@ export async function withExploratoryV3SingleEntryQvrpSource({ source, privateMe
   const manifest = { entries: [{ ...metadata, length: Number(source.byteLength), digest }], profile: 'QV-PRIVATE-REPRESENTATION-v1',
     salt, schema: 'quantum-vault-private-representation-manifest/v3', version: 3 };
   const manifestBytes = canonicalizeJsonToBytes(manifest);
-  let prefix, expectedPlaintextSha3_512, active = true;
+  let prefix, expectedPlaintextSha3_512;
   try {
     const representationRootRef = readExploratoryV3RepresentationManifest({ bytes: manifestBytes, digestProvider, signal }).reference;
     prefix = new Uint8Array(V3_QVRP_HEADER_BYTES + manifestBytes.length + 8);
@@ -1032,32 +1033,13 @@ export async function withExploratoryV3SingleEntryQvrpSource({ source, privateMe
     writeU64(view, 16, source.byteLength);
     prefix.set(manifestBytes, V3_QVRP_HEADER_BYTES);
     writeU64(view, prefix.length - 8, source.byteLength);
-    const byteLength = BigInt(prefix.length) + source.byteLength;
-    const representation = defineExploratoryV3ImmutableByteSource({ byteLength, async read({ offset, length, signal: readSignal }) {
-      if (!active) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
-      const at = Number(offset);
-      const controlBytes = Math.max(0, Math.min(length, prefix.length - at));
-      if (controlBytes === length) return prefix.slice(at, at + length);
-      const chunk = await readExploratoryV3ByteSource({ source, signal: readSignal,
-        offset: BigInt(at + controlBytes - prefix.length), length: length - controlBytes });
-      if (!active) { chunk.fill(0); failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED); }
-      if (!controlBytes) return chunk;
-      try {
-        const out = new Uint8Array(length);
-        out.set(prefix.subarray(at));
-        out.set(chunk, controlBytes);
-        return out;
-      } finally { chunk.fill(0); }
-    } });
     const hash = digestProvider.createStream({ signal });
     hash.update(prefix);
     for await (const chunk of sourceRangeChunks(source, 0n, source.byteLength, signal)) hash.update(chunk);
     expectedPlaintextSha3_512 = requireUnsharedBytes(hash.finalize(), 64);
-    const result = await consume(Object.freeze({ source: representation, representationRootRef, expectedPlaintextSha3_512 }));
-    checkV3M2Cancellation(signal);
-    return result;
+    return await withExploratoryV3PrefixedByteSource({ prefix, source, signal },
+      representation => consume(Object.freeze({ source: representation, representationRootRef, expectedPlaintextSha3_512 })));
   } finally {
-    active = false;
     prefix?.fill(0);
     manifestBytes.fill(0);
     expectedPlaintextSha3_512?.fill(0);

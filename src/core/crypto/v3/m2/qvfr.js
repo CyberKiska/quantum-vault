@@ -489,6 +489,11 @@ export async function writeExploratoryV3QvfrSet({
   }
 }
 
+const encodedFragmentSources = new WeakSet();
+export function isExploratoryV3EncodedFragmentSource(source) {
+  return encodedFragmentSources.has(source);
+}
+
 // This writer is a private staging primitive. It verifies each fragment's
 // readback and removes all temporary stores after the consumer returns.
 export async function withExploratoryV3EncodedQvfrSet({ source, expectedPayloadRef, digestProvider,
@@ -581,6 +586,8 @@ export async function withExploratoryV3EncodedQvfrSet({ source, expectedPayloadR
       const fragment = await readExploratoryV3QvfrSource({ source: checked, digestProvider, signal });
       if (fragment.fragmentIndex !== index || fragment.recoveryCount !== k || fragment.fragmentCount !== n
         || fragment.originalLength !== Number(source.byteLength)) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+      encodedFragmentSources.add(checked);
+      releases.push(() => encodedFragmentSources.delete(checked));
       fragments.push(Object.freeze({ source: checked, fragmentReference: fragment.fragmentReference,
         totalBytes: fragment.totalBytes, index }));
     }

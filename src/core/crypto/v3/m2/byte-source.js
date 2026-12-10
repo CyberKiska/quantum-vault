@@ -158,6 +158,38 @@ async function verifySnapshot({ source, digestProvider, signal }, maximumBytes, 
   return Object.freeze({ source: snapshot, sha3_512: fileDigest });
 }
 
+// The caller retains ownership of its prefix. The scoped source owns a small
+// copy and falls through to the held tail for all remaining ranges.
+export async function withExploratoryV3PrefixedByteSource({ prefix, source, signal }, consume) {
+  checkV3M2Cancellation(signal);
+  requireUnsharedBytes(prefix);
+  if (prefix.length > V3_BYTE_SOURCE_READ_MAXIMUM_BYTES || !isExploratoryV3SeekableImmutableByteSource(source)
+    || typeof consume !== 'function') failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const control = Uint8Array.from(prefix);
+  let active = true;
+  try {
+    const joined = defineExploratoryV3ImmutableByteSource({ byteLength: BigInt(control.length) + source.byteLength,
+      async read({ offset, length, signal: readSignal }) {
+        if (!active) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+        const controlBytes = offset < BigInt(control.length) ? Math.min(length, control.length - Number(offset)) : 0;
+        if (controlBytes === length) return control.slice(Number(offset), Number(offset) + length);
+        const bytes = await readExploratoryV3ByteSource({ source, signal: readSignal,
+          offset: offset + BigInt(controlBytes - control.length), length: length - controlBytes });
+        if (!active) { bytes.fill(0); failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED); }
+        if (!controlBytes) return bytes;
+        try {
+          const out = new Uint8Array(length);
+          out.set(control.subarray(Number(offset)));
+          out.set(bytes, controlBytes);
+          return out;
+        } finally { bytes.fill(0); }
+      } });
+    const result = await consume(joined);
+    checkV3M2Cancellation(signal);
+    return result;
+  } finally { active = false; control.fill(0); }
+}
+
 export function sliceExploratoryV3ImmutableByteSource({ byteLength, offset, source }) {
   if (!isExploratoryV3SeekableImmutableByteSource(source)
     || typeof offset !== 'bigint'

@@ -305,3 +305,12 @@ representation validation, encryption, sync and source revalidation took
 ciphertext file occupied 1,006,637,056 bytes and the worker peaked at
 192,724,992 bytes RSS. These measurements stop before RS and carrier
 assembly and do not qualify a delivered kit.
+
+### Source-backed capsule controls
+
+Assemble QVIC from a checked fragment range and the ordinary descriptor,
+share and closure bytes. Expose it only inside a scoped callback after
+checking the same joins as the recovery reader. The creator owns the small
+control region and wipes it at scope exit. A transparent outer carrier adds
+only its 16-byte QVCT header. Writing and verifying deliveries must use
+bounded ranges and compare the complete readback before accepting the kit.
