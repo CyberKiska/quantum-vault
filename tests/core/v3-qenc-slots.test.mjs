@@ -251,6 +251,27 @@ test('ML-KEM and threshold OR slots use exact distinct contexts and authenticate
   assert.equal(calls, 1, 'equal authenticated candidates must produce one secret callback');
 });
 
+test('conflicting candidates never release a DEK even if the provider reports matching tags', async () => {
+  const mlKem = mlKemInput();
+  const threshold = thresholdInput();
+  const envelope = await build([threshold, mlKem]);
+  let unwraps = 0;
+  let releases = 0;
+  await assert.rejects(withExploratoryV3AuthenticatedDek({
+    authorizeSecretWork: true,
+    candidates: [mlKem, threshold].map(({ slotId, slotSecret }) => ({ slotId, slotSecret })),
+    consume: () => { releases++; }, digestProvider, envelopeFrame: envelope.frameBytes,
+    operations: {
+      ...operations,
+      unwrapDek: async () => new Uint8Array(32).fill(++unwraps),
+      kmac256: async input => input.customization === 'QV-v3 slot-set tag'
+        ? fromHex(envelope.envelope.slotSetTag) : operations.kmac256(input),
+    },
+  }), error => error.code === V3_SLOT_ERROR_CODES.CONFLICTING_DEK);
+  assert.equal(unwraps, 2);
+  assert.equal(releases, 0);
+});
+
 test('slot construction uses unsigned decoded-slotId ordering independent of input order', async () => {
   const prefixes = ['09', '0a', '10', '9f', 'a0', 'ff'];
   const inputs = prefixes.map((prefix, index) => mlKemInput({
