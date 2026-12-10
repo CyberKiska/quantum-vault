@@ -33,4 +33,3 @@ process
        out(net,(x,ct,r,c)); (* one publicly compromised share *)
        (out(pin,c) | out(local,(x,y,ct,r)))))
   | (!in(pin,c:bitstring); (recover(net,c) | recover(local,c)))
-
