@@ -673,3 +673,9 @@ The following byte counts were measured by passing synthetic inner byte strings 
 | 1,000,000 | 1,048,576 | 48,392 |
 
 The current QVRP binds exact lengths and rejects trailing bytes. Finer representation-level size hiding would require a separate authenticated framing profile, its own admission bounds and cross-reader vectors. Existing sealed buckets remain the available size-hiding mechanism.
+
+### Refusal diagnostics across the paired CLIs
+
+For portable automation, record success or refusal, the explicit result and the state of the destination. The JS wrapper exits 1 on a refused restore or incomplete cleanup. The Rust wrapper has dedicated refusal exit codes, including 9 for certain output-transaction refusals. Before recovery the wrappers may report different diagnostic classes because they validate different configuration representations. Preserve the established per-CLI mappings. Both readers must preserve existing destinations and disclose any incomplete cleanup after a committed result. A successful link can leave output visible even when the process exits unsuccessfully.
+
+An ordinary envelope admits a matching threshold route alongside further registered slots. Product-generated kits currently write a single threshold slot. For archives requiring a sole threshold opening path, select the named personal profile that enforces that cardinality in its reader.
