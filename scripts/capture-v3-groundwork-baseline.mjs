@@ -20,6 +20,7 @@ import {
 } from './lib/v3-groundwork-baseline.mjs';
 import {
   V3_GROUNDWORK_PROTECTED_PATHS,
+  V3_M1_IMPLEMENTATION_ROOTS,
   V3_REVIEW_PHASE_MAX_BYTES,
   V3_REVIEW_PHASE_PATH,
   assertV3ReviewPhaseRecord,
@@ -428,6 +429,41 @@ export async function captureV3SuccessorGitTrees(rootDir, predecessor, successor
     captures.push(manifest);
   }
   return captures;
+}
+
+export async function verifyV3SuccessorWorkingTree(root, revision) {
+  const { gitTree, gitCommit } = revision;
+  const rootListing = await gitBytes(root, ['ls-tree', '-z', '--name-only', gitTree], MAX_GIT_TREE_OUTPUT_BYTES);
+  const roots = new TextDecoder('utf-8', { fatal: true }).decode(rootListing.subarray(0, -1)).split('\0').sort(compareText);
+  assertProtectedPathsForGit(roots);
+  const tracked = await buildPinnedGitManifest(root, gitTree, roots);
+  // Some local directories deliberately contain private ignored evidence.
+  // Compare every tracked file, and also enumerate the complete code surface
+  // so ignored implementation files cannot be smuggled into protected roots.
+  const live = await buildV3GroundworkProtectedTree({ rootDir: root, paths: tracked.files.map(f => f.path) });
+  assert(isDeepStrictEqual(tracked.files, live.files), 'live files differ from the signed successor tree');
+  const protectedPaths = [];
+  for (const path of new Set([...V3_GROUNDWORK_PROTECTED_PATHS, ...V3_M1_IMPLEMENTATION_ROOTS])) {
+    if (tracked.files.some(f => f.path === path || f.path.startsWith(path + '/'))) {
+      if (!protectedPaths.some(parent => path.startsWith(parent + '/'))) protectedPaths.push(path);
+    } else {
+      const unexpected = await lstat(resolve(root, path)).catch(err => {
+        if (err.code !== 'ENOENT') throw err;
+        return null;
+      });
+      assert(!unexpected, 'unregistered protected root exists in the live checkout');
+    }
+  }
+  protectedPaths.sort(compareText);
+  const code = await buildV3GroundworkProtectedTree({ rootDir: root, paths: protectedPaths });
+  const expected = await buildPinnedGitManifest(root, gitTree, protectedPaths);
+  assert(isDeepStrictEqual(expected.files, code.files), 'unregistered live successor code');
+  const groundwork = await buildV3ReviewProtectedTree({ rootDir: root, paths: [...V3_GROUNDWORK_PROTECTED_PATHS] }, 'm1-exploratory');
+  const pinned = await buildPinnedGitManifest(root, gitTree, V3_GROUNDWORK_PROTECTED_PATHS);
+  assert(isDeepStrictEqual(pinned.files, groundwork.files), 'successor groundwork files differ from the signed tree');
+  const current = await captureV3CandidateGitRevision(root, gitCommit);
+  assert(current.gitCommit === gitCommit && current.gitTree === gitTree, 'successor revision changed');
+  return groundwork;
 }
 
 export async function verifyV3GroundworkBaselineSourceAgainstRepository({ rootDir, record } = {}) {

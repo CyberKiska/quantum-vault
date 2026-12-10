@@ -64,3 +64,9 @@ Run `node scripts/v3-g0-authority.mjs` with the following arguments. Public JSON
 | `checkpoint-verify READINESS.json POLICY_DIGEST CHECKPOINT.json` | Recompute the historical checkpoint twice from raw sources. |
 
 The automated CLI dry run generates disposable synthetic principals and deletes its temporary directory. Its self-generated subject has no release authority. The policy format records principal roles and keys. Document actual custody and reviewer provenance separately.
+
+### Successor evidence
+
+Use `node scripts/lib/v3-m1-change-set.mjs describe ROOT REPOSITORY TASK BEFORE AFTER` to generate an unsigned proposal. Replace `describe` with `verify` and append the saved proposal path to independently recompute its bytes. Keep a copy of the immutable predecessor and use its original G0 evidence. The successor chain starts with the Git source commit inside the authenticated groundwork baseline, so all changes since that commit, including the baseline receipt itself, are covered.
+
+For a later authorized phase, an operator supplies a private JSON bundle with `checkpointInputs` (the original G0 verifier's raw options), `policy` (the distinct successor authority roster), and ordered `decisions`. Each decision has `taskId`, `successor`, and its independently collected `envelopes`. Point `QV_M1_EVIDENCE` to the bundle. Supply the externally retained `QV_M1_CHECKPOINT_DIGEST`, `QV_M1_POLICY_DIGEST`, and `QV_M1_TIP_DIGEST` through a trusted deployment configuration. These are public digests. The acceptance path recomputes historical approval, milestone ancestry and contents, signatures, and the current checkout. A missing pin or quorum refuses. An unsigned exploratory branch remains in its original phase. The author of the implementation cannot approve it.
