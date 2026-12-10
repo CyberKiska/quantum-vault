@@ -110,6 +110,7 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/verify-v3-format-specification.mjs',
   'scripts/verify-v3-g0-readiness.mjs',
   'scripts/verify-v3-live-corpus.mjs',
+  'scripts/verify-v3-m1-authorization.mjs',
   'scripts/verify-v3-m2-complete.mjs',
   'scripts/verify-v3-m2-rust-maximum.mjs',
   'scripts/verify-v3-m2-sealed-carrier-registry.mjs',
