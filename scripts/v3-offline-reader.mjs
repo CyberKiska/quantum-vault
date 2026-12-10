@@ -438,7 +438,9 @@ async function run() {
           result = command === 'restore'
             ? { ...DISABLED, environment, publication: publication.outcome(), inputs: capsuleStatus(), kitComplete: null }
             : { ...DISABLED, environment, recoverable: publication.complete, inputs: capsuleStatus() };
-          ok = command === 'restore' ? result.publication.visibility === 'committed' : result.recoverable;
+          ok = command === 'restore'
+            ? result.publication.visibility === 'committed' && result.publication.cleanup === 'complete'
+            : result.recoverable;
         });
       }
     }

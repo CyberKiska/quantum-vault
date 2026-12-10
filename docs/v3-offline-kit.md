@@ -557,6 +557,10 @@ a failed full sync reports `unconfirmed`. Power-loss durability is still not
 established: no power-loss test was run and the drive's own behaviour is outside this claim. Never retry by replacing a visible destination. A partial kit leaves
 its visible files intact and is reported incomplete.
 
+`restore` exits with status 1 when staging cleanup is incomplete, even if the
+requested output is already committed. Keep the committed output. Use the reported
+`publication.namespace` and the output’s parent directory with `clean-orphan`.
+
 After a crash, inspect the explicitly chosen output and look in its directory for a
 private `.qv-v3-transaction-<uuid>` namespace. A restore that died before its commit
 can leave empty scratch namespaces. A crash while writing the final publication
