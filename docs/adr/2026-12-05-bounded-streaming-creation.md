@@ -467,3 +467,14 @@ opening the delivered files for their independent checks.
 ### Paired transparent 2-of-3 delivery at the entry limit
 
 The packaged JS creator took 1,331.82 s to write and verify a 1,000,000,000-byte synthetic entry. Its largest resident set was 534,396,928 bytes. The standalone Rust reader restored that exact delivery from capsules 0 and 2 in 60.65 s, with a peak RSS of 20,758,528 bytes. The native Rust creator took 328.05 s with 31,031,296 bytes RSS. Its peak observed allocation across its own simultaneous scratch and visible outputs was 4,046,471,168 bytes. Packaged JS recovered that separate Rust delivery in 124.961 s with 232,488,960 bytes RSS. Both recoveries matched the independent source SHA3-512. Measurements used local APFS on the recorded macOS ARM64 tuple. A volume-wide change measured during concurrent small jobs is unsuitable as an allocation limit for an individual creator.
+
+At 2,000,001 bytes per entry, JS and Rust checked all minimal quorums and
+the full set for 2-of-3, 2-of-4 and 3-of-4. For Rust-produced owner,
+distinct and transparent kits the JS reader recovered 48 selections. For
+JS-produced owner, distinct and both personal transparent variants
+(threshold and inventory), Rust recovered 64 selections. Each run used a new
+destination, checked its length and source digest, and cleaned its output.
+The JS producer run used the integration with clear public suite preflight;
+the Rust consumer included the 16-key large adapter. Separately, a genuine
+8-of-16 inventory had a 9,000,001-byte entry and fragments exceeding 1 MiB.
+The packaged JS full-set restore took 4.230 s at 217,153,536 bytes peak RSS. Rust recovered the same full set in 1.919 s and the parity-only selection in 0.953 s; both outputs matched the independently recorded SHA3-512.
