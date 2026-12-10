@@ -2,7 +2,7 @@ import path from 'node:path';
 import { canonicalizeJsonToBytes } from '../../crypto/manifest/jcs.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { withExploratoryV3StreamedArchive, V3_DEFAULT_PRIVATE_METADATA,
-  V3_INITIAL_CREATION_GEOMETRY, personalThresholdGeometry } from '../../crypto/v3/create-archive.js';
+  V3_INITIAL_CREATION_GEOMETRY, exploratoryV3PersonalGeometry, personalThresholdGeometry } from '../../crypto/v3/create-archive.js';
 import { classifyExploratoryV3ArtifactSource } from '../../crypto/v3/artifact-classification.js';
 import { createExploratoryV3MemoryByteSource, createExploratoryV3VerifiedSnapshotByteSource } from '../../crypto/v3/m2/byte-source.js';
 import { planExploratoryV3StreamedCreation } from '../../crypto/v3/m2/qvfr.js';
@@ -20,17 +20,23 @@ import { fingerprintExploratoryV3PublicKeyReference } from './v3-key-fingerprint
 import { captureRetentionDirectories, verifyDeliveredPin, runMinimalSubsetChecks, validateCustodianRecipients,
   selectExploratoryV3SelfCheckSubsets, subsetCheckResult } from './v3-node-kit-transaction.js';
 
+export function streamedKitGeometry(requested = V3_INITIAL_CREATION_GEOMETRY) {
+  const geometry = exploratoryV3PersonalGeometry(requested);
+  if (geometry.capsules > 4) throw new Error('unsupported streamed creator geometry');
+  return geometry;
+}
+
 export function createV3StreamedTransparentKit(options) {
   return createV3StreamedKit({ ...options, custody: 'transparent' });
 }
 
-export async function createV3StreamedKit({ adapter, heldSource, makeProvider, capsuleDirectory, personalThreshold,
+export async function createV3StreamedKit({ adapter, heldSource, makeProvider, capsuleDirectory, personalThreshold, geometry: requestedGeometry,
   custody, ownerKey, custodianKeys, paddingFloorClassId, pinPaths, acknowledgeIndependentRetention, preservedReader, privateMetadata, signal,
   testOnlyFault = () => {} }) {
   const owner = custody === 'owner-key', distinct = custody === 'distinct-custodian', transparent = custody === 'transparent';
   const profile = transparent ? 'transparent' : 'sealed';
   if (!(owner || distinct || transparent) || owner !== Boolean(ownerKey) || distinct !== Boolean(custodianKeys)
-    || (!transparent && personalThreshold) || (distinct && (capsuleDirectory !== undefined || custodianKeys.directories?.length !== 3))) {
+    || (personalThreshold && (!transparent || requestedGeometry || capsuleDirectory !== undefined)) || (distinct && capsuleDirectory !== undefined)) {
     throw new Error('unsupported streamed custody');
   }
   assertExploratoryV3PreservedReader(preservedReader);
@@ -38,11 +44,9 @@ export async function createV3StreamedKit({ adapter, heldSource, makeProvider, c
     || acknowledgeIndependentRetention !== true || !Array.isArray(pinPaths) || pinPaths.length !== 2) {
     throw new Error('qualified reader and independent retention required');
   }
-  const geometry = personalThreshold === undefined ? V3_INITIAL_CREATION_GEOMETRY
-    : personalThresholdGeometry({ ...personalThreshold, capsules: personalThreshold.capsuleDirectories?.length });
-  if (geometry.threshold !== 2 || geometry.capsules !== 3 || (personalThreshold && capsuleDirectory !== undefined)) {
-    throw new Error('unsupported streamed creator geometry');
-  }
+  const geometry = streamedKitGeometry(personalThreshold === undefined ? requestedGeometry
+    : personalThresholdGeometry({ ...personalThreshold, capsules: personalThreshold.capsuleDirectories?.length }));
+  if (distinct && custodianKeys.directories?.length !== geometry.capsules) throw new Error('one delivery directory per custodian required');
   const pins = [...pinPaths], perRecipient = personalThreshold?.capsuleDirectories ?? custodianKeys?.directories;
   const independent = perRecipient ? [...perRecipient] : [capsuleDirectory];
   const directories = perRecipient ? independent : Array(geometry.capsules).fill(capsuleDirectory);
@@ -190,6 +194,7 @@ export async function createV3StreamedKit({ adapter, heldSource, makeProvider, c
       reconstructionCheck: { basis: 'throwaway-key-copies-of-the-same-inner-capsules', ...subsetCheckResult(plan, prepublication) } }
       : { deliveryCheck: subsetCheckResult(plan, delivery), custodyMode: custody }),
     ...(owner ? { openingKeyConcentration: 'one-owner-key-for-every-capsule' } : {}),
+    ...(owner && kitComplete ? { keyBackupSha3_512: protectedBackupDigest } : {}),
     ...(transparent ? { disclosure: 'complete-inner-capsule-public', openingKeyConcentration: 'none-no-recipient-private-key',
       thresholdShareDisclosure: 'one-unsealed-share-per-capsule-threshold-custody-required' } : {}),
     privateMetadata: privateMetadata === undefined ? 'minimal-default' : 'operator-chosen', readback: Object.freeze(readback),

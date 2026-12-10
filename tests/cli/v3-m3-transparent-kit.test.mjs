@@ -50,6 +50,24 @@ before(async () => {
 });
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
+for (const threshold of [2, 3]) test(`large transparent inventory reopens all ${threshold}-of-4 subsets`, async () => {
+  const d = layout('large-four-' + threshold), file = path.join(d.r, 'source');
+  const input = Buffer.alloc(120_001, threshold); fs.writeFileSync(file, input);
+  const capsuleDirectories = Array.from({ length: 4 }, (_, i) => path.join(d.r, 'capsule-' + i));
+  for (const directory of capsuleDirectories) fs.mkdirSync(directory, { mode: 0o700 });
+  const config = { acknowledgeIndependentRetention: true, capsuleDirectories, threshold, pinOutputs: d.pinOutputs,
+    resourceProfile: 'large', source: file };
+  const created = await cli(['create', '--profile', V3_PERSONAL_INVENTORY_PROFILE_ID], writeConfig('four-inventory-' + threshold, config));
+  assert.equal(created.code, 0, JSON.stringify(created));
+  assert.equal(created.result.deliveryCheck.subsets.length, threshold === 2 ? 6 : 4);
+  assert.ok(created.result.deliveryCheck.subsets.every(s => s.recovered)); assert.equal(created.result.deliveryCheck.fullSet, true);
+  const capsules = created.result.outputs.filter(o => o.kind === 'capsule').slice(4 - threshold).map(o => o.outputPath);
+  const output = path.join(d.r, 'restore', 'entry');
+  const opened = await cli('restore', writeConfig('four-inventory-restore-' + threshold, { capsules, output, intent: d.pinOutputs[0],
+    keyBackup: [], keyRef: [], resourceProfile: 'large' }));
+  assert.equal(opened.code, 0, JSON.stringify(opened)); assert.deepEqual(fs.readFileSync(output), input);
+});
+
 test('large transparent creation publishes all checked carriers and preserves both independent pins', async () => {
   const d = layout('streamed'), sourcePath = path.join(d.r, 'entry.bin');
   const entry = Buffer.alloc(2_000_001, 0x52);

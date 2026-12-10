@@ -78,6 +78,23 @@ test('large distinct-custodian creator uses only public keys and cold recovery n
   assert.equal(restored.code, 0, JSON.stringify(restored)); assert.deepEqual(fs.readFileSync(output), input);
 });
 
+for (const threshold of [2, 3]) test(`large distinct custodians recover a delivered ${threshold}-of-4 set`, async () => {
+  const d = layout('large-distinct-four-' + threshold, 4), file = path.join(creator, 'four-' + threshold);
+  const input = Buffer.alloc(120_001, threshold); fs.writeFileSync(file, input);
+  const config = { acknowledgeIndependentRetention: true, capsuleDirectories: d.capsuleDirectories, threshold,
+    pinOutputs: d.pinOutputs, publicKeys: custodians.map(c => c.publicKey), source: file, resourceProfile: 'large' };
+  const created = await cli(['create', '--custody', 'distinct-custodian'], writeConfig('four-distinct-' + threshold, config));
+  assert.equal(created.code, 0, JSON.stringify(created));
+  const { outputs, reconstructionCheck } = created.result;
+  assert.equal(reconstructionCheck.subsets.length, threshold === 2 ? 6 : 4);
+  assert.ok(reconstructionCheck.subsets.every(s => s.recovered)); assert.equal(reconstructionCheck.fullSet, true);
+  const picked = threshold === 2 ? [1, 3] : [1, 2, 3], output = path.join(d.r, 'restore', 'entry');
+  const restored = await cli('restore', writeConfig('four-restore-' + threshold, {
+    capsules: picked.map(i => outputs[i].outputPath), ...keys(...picked), intent: d.pinOutputs[0], output, resourceProfile: 'large' }),
+    { cold: true, secret: secretsOf(...picked) });
+  assert.equal(restored.code, 0, JSON.stringify(restored)); assert.deepEqual(fs.readFileSync(output), input);
+});
+
 test('three custodians provision their own keys; the creator needs only their public keys', async () => {
   assert.equal(new Set(custodians.map((c) => c.refDigest)).size, 4);
   for (const c of custodians) assert.equal(fs.readFileSync(c.publicKey).length, 1590);

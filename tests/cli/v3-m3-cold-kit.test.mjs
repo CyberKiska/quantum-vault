@@ -121,6 +121,7 @@ test('large owner-key readback requires the exact protected ciphertext before op
       } });
     assert.equal(different, true);
     assert.equal(result.kitComplete, false); assert.equal(result.errorCode, 'kit-incomplete');
+    assert.equal(Object.hasOwn(result, 'keyBackupSha3_512'), false);
     assert.deepEqual(result.deliveryCheck.subsets, []); assert.ok(d.pinPaths.every(pin => !fs.existsSync(pin)));
   } finally { heldSource.close(); }
 });
@@ -131,12 +132,13 @@ test('large owner-key creation reopens every delivered quorum with the retained 
   fs.writeFileSync(file, source); fs.writeFileSync(key, backup); fs.writeFileSync(ref, canonical(recipientRef));
   const config = { acknowledgeIndependentRetention: true, capsuleDirectory: d.capsuleDirectory,
     keyBackup: key, keyBackupOutput: d.keyBackupPath, keyRef: ref, pinOutputs: d.pinPaths, source: file, resourceProfile: 'large' };
-  const refused = await cli('create', writeConfig('large-owner-geometry.json', { ...config, threshold: 3, capsuleCount: 4, keyBackup: file + '.missing' }));
+  const refused = await cli('create', writeConfig('large-owner-geometry.json', { ...config, threshold: 3, capsuleCount: 5, keyBackup: file + '.missing' }));
   assert.equal(refused.result.error, 'invalid-configuration');
   const created = await cli(['create', '--custody', 'owner-key'], writeConfig('large-owner.json', config));
   assert.equal(created.code, 0, JSON.stringify(created));
   const { outputs, kitComplete, deliveryCheck, custodyMode } = created.result;
   assert.equal(kitComplete, true); assert.equal(custodyMode, 'owner-key');
+  assert.equal(created.result.keyBackupSha3_512, createHash('sha3-512').update(fs.readFileSync(d.keyBackupPath)).digest('hex'));
   assert.equal(outputs.length, 7); assert.deepEqual(deliveryCheck.subsets.map(row => row.recovered), [true, true, true]);
   assert.equal(deliveryCheck.fullSet, true);
   fs.unlinkSync(file); fs.unlinkSync(key); fs.unlinkSync(ref);
@@ -145,6 +147,19 @@ test('large owner-key creation reopens every delivered quorum with the retained 
   const read = await cli('restore', writeConfig('large-owner-recover.json', { capsules: [capsules[0], capsules[2]], intent: d.pinPaths[1],
     keyBackup: d.keyBackupPath, keyRef: d.keyBackupPath + '.public-ref.json', output, resourceProfile: 'large' }), { cold: true });
   assert.equal(read.code, 0, JSON.stringify(read)); assert.deepEqual(fs.readFileSync(output), source);
+});
+
+for (const threshold of [2, 3]) test(`large owner recovers each ${threshold}-of-4 subset and the full set`, async () => {
+  const d = dirs('large-owner-four-' + threshold), input = Buffer.alloc(120_001, threshold);
+  const source = path.join(d.r, 'source'), key = path.join(d.r, 'owner.p8'), ref = path.join(d.r, 'reference');
+  fs.writeFileSync(source, input); fs.writeFileSync(key, backup); fs.writeFileSync(ref, canonical(recipientRef));
+  const config = { acknowledgeIndependentRetention: true, threshold, capsuleCount: 4, capsuleDirectory: d.capsuleDirectory,
+    keyBackup: key, keyBackupOutput: d.keyBackupPath, keyRef: ref, pinOutputs: d.pinPaths, source, resourceProfile: 'large' };
+  const created = await cli('create', writeConfig('four-owner-' + threshold, config));
+  assert.equal(created.code, 0, JSON.stringify(created));
+  const checks = created.result.deliveryCheck;
+  assert.equal(checks.subsets.length, threshold === 2 ? 6 : 4); assert.ok(checks.subsets.every(s => s.recovered));
+  assert.equal(checks.fullSet, true); assert.equal(created.result.readback.byteIdentical, 4);
 });
 
 let good, goodResult, restoreConfig;

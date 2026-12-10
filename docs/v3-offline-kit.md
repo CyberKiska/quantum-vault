@@ -113,16 +113,17 @@ carrier, 1,100,000,000 bytes per encoded QVPL or QVRP and 1,000,000,000 bytes
 per output entry. Free space and the stage 11 memory and work budgets also
 limit each attempt.
 
-The same resource option selects source-backed creation for a single 2-of-3
-entry. Use `create --custody transparent`, either personal transparent
+The same resource option selects source-backed creation for a single entry
+with 2-of-3, 2-of-4 or 3-of-4 recovery. Use `create --custody transparent`, either personal transparent
 threshold/inventory profile, `create --custody owner-key` (the default
 custody), or `create --custody distinct-custodian`. Owner mode takes the same encrypted backup, key reference, secret,
-and separate retention directory as ordinary creation. It checks every pair
-and the full set again with the delivered backup. The source cap is
+and separate retention directory as ordinary creation. It checks every threshold-size subset
+and the full set again with the delivered backup. A complete owner kit also
+reports the SHA3-512 of the protected backup bytes. The source cap is
 1,000,000,000 bytes. The creator reserves space for temporary ciphertext,
 complete carriers, pins and recovery scratch before opening the backup.
-The distinct-custodian creator takes three different public keys and three
-private delivery directories. It checks every pair and the full set using
+The distinct-custodian creator takes one public key and one private delivery
+directory per recipient. It checks every threshold-size subset and the full set using
 ephemeral-key copies of the same inner capsules, then checks the physical
 recipients’ files for complete ciphertext and framing. Each custodian can
 confirm opening with their own key. Other creation geometries and multi-entry

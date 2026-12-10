@@ -27,7 +27,7 @@ import { deriveExploratoryV3RecipientPublicKeyReference, V3_QVCS_LOCAL_MAXIMUM_B
 import { importExploratoryV3RecoveryIntent } from '../src/core/crypto/v3/m2/recovery-intent.js';
 import { assertExploratoryV3PrivateEntryMetadata } from '../src/core/crypto/v3/m2/qvrp.js';
 import { fingerprintExploratoryV3PublicKeyReference } from '../src/core/cli/lib/v3-key-fingerprint.js';
-import { createV3StreamedKit, createV3StreamedTransparentKit } from '../src/core/cli/lib/v3-node-streamed-transparent-kit.js';
+import { createV3StreamedKit, createV3StreamedTransparentKit, streamedKitGeometry } from '../src/core/cli/lib/v3-node-streamed-transparent-kit.js';
 import { V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES } from '../src/core/crypto/v3/m2/qvrp.js';
 import { captureV3KitCreationSource, captureV3KitCreationSources, openV3CreatorSourceFile } from '../src/core/cli/lib/v3-node-creator-source.js';
 import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_INVENTORY_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/v3/archive-objects/archive-state.js';
@@ -168,10 +168,10 @@ async function run() {
       if (command === 'restore') optional.add('outputMode');
       if (command === 'restore' || command === 'verify' || (creating && !multiple)) {
         optional.add('resourceProfile');
-        if (Object.hasOwn(value, 'resourceProfile') && (value.resourceProfile !== 'large'
-          || (command === 'create' && Object.hasOwn(value, 'threshold') && (value.threshold !== 2 || value.capsuleCount !== 3))
-          || (command === 'create-custodian' && (custodians !== 3 || (value.threshold ?? 2) !== 2))
-          || (command === 'create-threshold' && (value.threshold !== 2 || value.capsuleDirectories?.length !== 3)))) throw new Error();
+        if (Object.hasOwn(value, 'resourceProfile')) {
+          if (value.resourceProfile !== 'large') throw new Error();
+          if (creating) streamedKitGeometry({ threshold: value.threshold ?? 2, capsules: value.capsuleCount ?? value.capsuleDirectories?.length ?? 3 });
+        }
       }
       // audit may compare the capsules with an independently retained pin.
       if (command === 'audit') optional.add('intent');
@@ -406,7 +406,8 @@ async function run() {
           pinPaths: config.pinOutputs, acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
           preservedReader: await checkExploratoryV3PreservedReader(root) };
         result = config.resourceProfile === 'large' ? await createV3StreamedKit({ ...options, custody: 'distinct-custodian',
-          heldSource: source, makeProvider, custodianKeys: { directories: config.capsuleDirectories, load: loadRecipients } })
+          heldSource: source, makeProvider, geometry: { threshold: config.threshold ?? 2, capsules: config.publicKeys.length },
+          custodianKeys: { directories: config.capsuleDirectories, load: loadRecipients } })
           : await createExploratoryV3CustodianKit({ ...options, sourceBytes: source.bytes, revalidateSource: source.revalidate,
             entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, recipients: await loadRecipients(provider), provider,
             geometry: config.threshold === undefined ? undefined : { threshold: config.threshold, capsules: config.publicKeys.length },
@@ -442,6 +443,7 @@ async function run() {
             preservedReader: await checkExploratoryV3PreservedReader(root) };
           if (config.resourceProfile === 'large') {
             result = await createV3StreamedKit({ ...options, custody: 'owner-key', heldSource: source, makeProvider,
+              geometry: { threshold: config.threshold ?? 2, capsules: config.capsuleCount ?? 3 },
               ownerKey: { outputPath: config.keyBackupOutput, async load() {
                 await loadKeyInputs();
                 passphrase = await stage('secret-input-invalid', {}, readSecret);
