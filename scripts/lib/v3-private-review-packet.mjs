@@ -74,6 +74,7 @@ export const V3_PRIVATE_REVIEW_BUNDLED_SCRIPT_PATHS = Object.freeze([
   'scripts/lib/v3-g0-readiness-core.mjs',
   'scripts/lib/v3-g0-transition.mjs',
   'scripts/lib/v3-groundwork-baseline.mjs',
+  'scripts/lib/v3-m1-change-set.mjs',
   'scripts/lib/v3-m2-qualified-runtime.mjs',
   'scripts/lib/v3-ml-kem-key-profile.mjs',
   'scripts/lib/v3-phase.mjs',

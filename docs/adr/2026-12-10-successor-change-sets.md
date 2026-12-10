@@ -1,0 +1,5 @@
+# Recompute proposed milestone change sets from Git objects
+
+A successor proposal names one repository, one task, and two full commit IDs in strict ancestry order. Compute a SHA3-512 digest of each complete tracked-file manifest, including executable mode, size and content digest. Compute the sorted paths whose records differ. Include all tracked paths to cover both the original groundwork files and later modules, schema files and tests. The manifest uses the existing bounded, regular-file-only Git reader. A symlink, submodule or excessive input refuses the operation. Git history is local and replacement refs are forbidden.
+
+Canonical proposal bytes are deterministic. Verification requires independent predecessor, successor, repository and task inputs and a byte-for-byte comparison against a newly computed proposal. A proposal supplies no authorization. A later decision must separately authenticate its exact subject, chain position, checkpoint and authority policy. The original G0 approval envelope authorizes only the original checkpoint and cannot approve a successor.

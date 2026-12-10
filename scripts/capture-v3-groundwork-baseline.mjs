@@ -408,6 +408,28 @@ async function buildPinnedGitManifest(rootDir, gitTree, protectedPaths) {
   };
 }
 
+// Use the same bounded mode- and content-aware Git reader as G0. Each side is
+// independently resolved from a full commit ID in the same local repository.
+export async function captureV3SuccessorGitTrees(rootDir, predecessor, successor) {
+  assert(GIT_OBJECT_ID.test(predecessor) && GIT_OBJECT_ID.test(successor) && predecessor !== successor,
+    'two distinct full commit IDs are required');
+  await assertExpectedGitRepository(rootDir);
+  await assertGitAncestor(rootDir, predecessor, successor);
+  const captures = [];
+  for (const revision of [predecessor, successor]) {
+    const { gitTree, gitCommit } = await readGitRevisionAndTree(rootDir, revision, 'for change set');
+    assert(gitCommit === revision, 'change set must name a commit directly');
+    const bytes = await gitBytes(rootDir, ['ls-tree', '-z', '--name-only', gitTree], MAX_GIT_TREE_OUTPUT_BYTES);
+    assert(bytes.length && bytes.at(-1) === 0, 'invalid Git root listing');
+    const names = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, -1)).split('\0').sort(compareText);
+    assertProtectedPathsForGit(names);
+    const manifest = await buildPinnedGitManifest(rootDir, gitTree, names);
+    assertProtectedPathsForGit(manifest.files.map(({ path }) => path));
+    captures.push(manifest);
+  }
+  return captures;
+}
+
 export async function verifyV3GroundworkBaselineSourceAgainstRepository({ rootDir, record } = {}) {
   assert(typeof rootDir === 'string' && rootDir.length > 0, 'groundwork baseline verification rootDir must be a nonempty string');
   const recordSnapshot = snapshotGroundworkBaselineRecord(record, 'groundwork baseline verification record');
