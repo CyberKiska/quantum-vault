@@ -1,19 +1,19 @@
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { withExploratoryV3StreamedTransparentArchive, V3_DEFAULT_PRIVATE_METADATA,
   V3_INITIAL_CREATION_GEOMETRY, personalThresholdGeometry } from '../../crypto/v3/create-archive.js';
 import { classifyExploratoryV3ArtifactSource } from '../../crypto/v3/artifact-classification.js';
-import { createExploratoryV3VerifiedSnapshotByteSource } from '../../crypto/v3/m2/byte-source.js';
+import { createExploratoryV3MemoryByteSource, createExploratoryV3VerifiedSnapshotByteSource } from '../../crypto/v3/m2/byte-source.js';
 import { planExploratoryV3StreamedCreation } from '../../crypto/v3/m2/qvfr.js';
 import { checkV3M2Cancellation as check } from '../../crypto/v3/m2/common.js';
 import { admitLargeRecovery } from '../../crypto/v3/m2/recovery-resource-limits.js';
 import { exportExploratoryV3RecoveryIntent, importExploratoryV3RecoveryIntent } from '../../crypto/v3/m2/recovery-intent.js';
 import { assertExploratoryV3PreservedReader, checkExploratoryV3PreservedReader } from './v3-offline-reader.js';
 import { exploratoryV3AdapterEnvironment } from './v3-platform-tuples.js';
-import { createExploratoryV3FileSpoolOperations, createV3StreamedCreatorStorage, publishV3StreamedCarrier } from './v3-node-file-transaction.js';
+import { createExploratoryV3FileSpoolOperations, createV3StreamedCreatorStorage, publishV3StreamedKitFile } from './v3-node-file-transaction.js';
 import { withV3KitRecoveryFiles } from './v3-node-kit-inputs.js';
 import { recoverExploratoryV3Kit, createExploratoryV3DigestSelfCheckPublication } from './v3-node-kit-recovery.js';
-import { captureRetentionDirectories, createKitPublisher, publishPins, runMinimalSubsetChecks,
+import { captureRetentionDirectories, verifyDeliveredPin, runMinimalSubsetChecks,
   selectExploratoryV3SelfCheckSubsets, subsetCheckResult } from './v3-node-kit-transaction.js';
 
 export async function createV3StreamedTransparentKit({ adapter, heldSource, makeProvider, capsuleDirectory, personalThreshold,
@@ -43,6 +43,15 @@ export async function createV3StreamedTransparentKit({ adapter, heldSource, make
   let kitComplete = false, intentBytes;
   const spool = admission => createExploratoryV3FileSpoolOperations({ adapter, admission, directoryPath: storage.scratchDirectory,
     expectedParentIdentity: storage.scratchIdentity, cryptographicOperations: provider.spoolCryptography });
+  async function publish(kind, outputPath, source, expectedSha3) {
+    testOnlyFault(`before-${kind}`);
+    const outcome = await publishV3StreamedKitFile({ adapter, budget, outputPath, source, expectedSha3,
+      expectedParentIdentity: parents.get(path.dirname(outputPath)), signal, testOnlyFault });
+    outputs.push(Object.freeze({ kind, ...outcome }));
+    testOnlyFault(`after-${kind}`, outcome);
+    if (outcome.visibility !== 'committed' || outcome.pathConfirmed !== true || outcome.durability !== 'full-sync-confirmed'
+      || outcome.cleanup !== 'complete') throw new Error('incomplete kit file delivery');
+  }
   async function checkSet(snapshots, recoveryIntent, checks, event) {
     const sinks = [...plan.subsets, null].map(() => createExploratoryV3DigestSelfCheckPublication(heldSource.byteLength, captured.sha3_512, layout));
     if (!await runMinimalSubsetChecks({ checks, plan, sinks, signal, testOnlyFault, event, count: snapshots.length,
@@ -71,13 +80,7 @@ export async function createV3StreamedTransparentKit({ adapter, heldSource, make
       heldSource.close();
       for (const [index, snapshot] of snapshots.entries()) {
         const outputPath = path.join(directories[index], randomUUID() + '.qvct');
-        testOnlyFault('before-capsule');
-        const outcome = await publishV3StreamedCarrier({ adapter, budget, outputPath, source: snapshot.source, expectedSha3: snapshot.sha3_512,
-          expectedParentIdentity: parents.get(directories[index]), signal, testOnlyFault });
-        outputs.push(Object.freeze({ kind: 'capsule', ...outcome }));
-        testOnlyFault('after-capsule', outcome);
-        if (outcome.visibility !== 'committed' || outcome.pathConfirmed !== true || outcome.durability !== 'full-sync-confirmed'
-          || outcome.cleanup !== 'complete') throw new Error('incomplete capsule delivery');
+        await publish('capsule', outputPath, snapshot.source, snapshot.sha3_512);
       }
       const paths = outputs.map(output => output.outputPath);
       await withV3KitRecoveryFiles({ adapter, paths, resourceProfile: 'large', signal, preflightLarge: () => provider.digestProvider },
@@ -91,8 +94,12 @@ export async function createV3StreamedTransparentKit({ adapter, heldSource, make
           await checkSet(sourceCapsules, importExploratoryV3RecoveryIntent(intentBytes, { signal }), delivery, 'delivery-subset-recovered');
         });
     });
-    const publish = createKitPublisher({ adapter, parents, outputs, signal, testOnlyFault });
-    publishPins({ publish, adapter, pins, intentBytes, signal });
+    const pinSource = createExploratoryV3MemoryByteSource(intentBytes);
+    const expectedPin = createHash('sha3-512').update(intentBytes).digest('hex');
+    for (const pin of pins) {
+      await publish('cohort-pin', pin, pinSource, expectedPin);
+      verifyDeliveredPin({ adapter, pin, intentBytes, signal });
+    }
     const retained = await checkExploratoryV3PreservedReader(preservedReader.directory, { profile: 'transparent' });
     if (retained.identity !== preservedReader.identity) throw new Error('retained reader changed');
     check(signal);

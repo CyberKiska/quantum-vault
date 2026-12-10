@@ -244,7 +244,7 @@ export function createV3StreamedCreatorStorage({ adapter, budget, directories, e
     } };
 }
 
-export async function publishV3StreamedCarrier({ adapter, outputPath, source, expectedSha3, budget, expectedParentIdentity,
+export async function publishV3StreamedKitFile({ adapter, outputPath, source, expectedSha3, budget, expectedParentIdentity,
   signal, testOnlyFault = () => {} }) {
   if (!isExploratoryV3StreamedCreationBudget(budget) || source.byteLength < 1n || source.byteLength > BigInt(budget.carrier)
     || !/^[0-9a-f]{128}$/.test(expectedSha3)) throw new Error('invalid streamed carrier publication');
@@ -252,7 +252,7 @@ export async function publishV3StreamedCarrier({ adapter, outputPath, source, ex
   if (environment !== 'qualified') throw new Error('streamed creation requires a qualified platform');
   const directory = parent(adapter, outputPath), name = path.basename(outputPath);
   const outcome = { environment, outputPath, visibility: 'not-committed', durability: 'not-requested',
-    cleanup: 'not-needed', pathConfirmed: false };
+    cleanup: 'not-needed', pathConfirmed: false, parentIdentity: { dev: directory.identity.dev, ino: directory.identity.ino } };
   const operations = fileStoreOperations({ adapter, directoryPath: path.dirname(outputPath), expectedParentIdentity,
     limits: { maximumStores: 1, spoolBytes: budget.carrier, spoolFileBytes: budget.carrier } });
   let store;

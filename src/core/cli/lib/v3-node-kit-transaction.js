@@ -88,10 +88,14 @@ export function createKitPublisher({ adapter, parents, outputs, signal, testOnly
 export function publishPins({ publish, adapter, pins, intentBytes, signal }) {
   for (const pin of pins) {
     publish('cohort-pin', pin, intentBytes);
-    const readback = readExploratoryV3File({ adapter, filePath: pin, maximum: 4096 });
-    importExploratoryV3RecoveryIntent(readback, { signal });
-    if (readback.length !== intentBytes.length || !readback.every((byte, index) => byte === intentBytes[index])) throw new Error('pin readback mismatch');
+    verifyDeliveredPin({ adapter, pin, intentBytes, signal });
   }
+}
+
+export function verifyDeliveredPin({ adapter, pin, intentBytes, signal }) {
+  const readback = readExploratoryV3File({ adapter, filePath: pin, maximum: 4096 });
+  importExploratoryV3RecoveryIntent(readback, { signal });
+  if (readback.length !== intentBytes.length || !readback.every((byte, index) => byte === intentBytes[index])) throw new Error('pin readback mismatch');
 }
 
 // Recovers from every planned subset and then from the full set, recording each outcome in `checks` as it

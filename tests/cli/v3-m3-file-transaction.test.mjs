@@ -9,7 +9,7 @@ import { createExploratoryV3EncryptedTransactionalSpool, rollbackExploratoryV3En
 import { createExploratoryV3NodeRecoveryProvider } from '../../src/core/cli/lib/v3-node-recovery-provider.js';
 import { planExploratoryV3StreamedCreation } from '../../src/core/crypto/v3/m2/qvfr.js';
 import { createExploratoryV3MemoryByteSource } from '../../src/core/crypto/v3/m2/byte-source.js';
-import { publishV3StreamedCarrier, loadExploratoryV3PosixAdapter, createExploratoryV3FileSpoolOperations, createExploratoryV3FileTransaction,
+import { publishV3StreamedKitFile, loadExploratoryV3PosixAdapter, createExploratoryV3FileSpoolOperations, createExploratoryV3FileTransaction,
   publishExploratoryV3File, inspectExploratoryV3FileOrphan, readExploratoryV3File } from '../../src/core/cli/lib/v3-node-file-transaction.js';
 if (process.env.QV_M3_QUALIFY !== '1') {
   test('M3 platform qualification is explicitly invoked', { skip: 'set QV_M3_QUALIFY=1 with the exact offline toolchain' }, () => {});
@@ -29,7 +29,7 @@ test('streamed carrier publication commits a complete unlinked inode and refuses
   const expectedSha3 = createHash('sha3-512').update(bytes).digest('hex');
   const options = { adapter, outputPath, source, expectedSha3, budget, expectedParentIdentity: fs.statSync(directory) };
   for (const fault of ['before-carrier-clone', 'after-carrier-clone']) {
-    const done = await publishV3StreamedCarrier({ ...options, testOnlyFault(point) {
+    const done = await publishV3StreamedKitFile({ ...options, testOnlyFault(point) {
       if (point === fault) {
         const namespace = fs.readdirSync(directory).find(name => name.startsWith('.qv-v3-transaction-'));
         assert.deepEqual(fs.readdirSync(path.join(directory, namespace)), []);
@@ -43,7 +43,7 @@ test('streamed carrier publication commits a complete unlinked inode and refuses
     if (committed) assert.ok(fs.readFileSync(outputPath).equals(bytes));
   }
   fs.writeFileSync(outputPath, 'existing');
-  const refused = await publishV3StreamedCarrier(options);
+  const refused = await publishV3StreamedKitFile(options);
   assert.equal(refused.visibility, 'not-committed');
   assert.equal(refused.cleanup, 'complete');
   assert.equal(fs.readFileSync(outputPath, 'utf8'), 'existing');

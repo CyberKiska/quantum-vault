@@ -343,11 +343,22 @@ each delivery on its own output volume. Treat `EEXIST` as a refusal and keep
 the existing file. Confirm the delivered digest, parent identity, access
 mode, and file and directory full sync before confirming delivery. A kill
 before the clone can leave the existing empty scratch namespace; a kill
-after it can also leave a complete delivered carrier. Use the ordinary
-private pin transaction after all capsule checks.
+after it can also leave a complete delivered carrier. Publish each independently retained
+pin through the same unlinked-file primitive after all capsule checks, so an
+interruption during a pin write leaves an empty private namespace.
 
 A separate packaged restore took the first and third carrier from the
 full-size inventory cohort. On the qualified Darwin/APFS tuple, with network
 and source-tree access denied, the child published exactly 1,000,000,000
 bytes with the expected digest, confirmed full sync and complete cleanup.
 It took 128.004 s and peaked at 233,259,008 bytes RSS.
+
+On Darwin 27.2/APFS the creator signal drill delivered real SIGKILL and
+SIGTERM during the first QVPL write, during the first QVFR write, after the
+second of three carrier commits, and during the first pin write. A test-only
+child synchronizes the parent signal on descriptor 3. It uses the normal
+creator and filesystem adapter, while a fresh packaged `clean-orphan` removes
+each empty namespace after SIGKILL. SIGTERM rolled back every incomplete
+store. The four final carrier counts were respectively 0, 0, 2 and 3 for
+both signals. Both pin directories were empty in all eight cases. This drill
+used a 524,288-byte synthetic entry to target the commit boundaries.
