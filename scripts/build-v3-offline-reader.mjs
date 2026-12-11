@@ -42,5 +42,4 @@ for (const name of (await fs.readdir(output)).sort()) {
 }
 await fs.writeFile(path.join(output, 'reader-manifest.json'), canonicalizeJsonToBytes({ files,
   format: 'qv-exploratory-offline-reader/v1', toolchain }), { flag: 'wx', mode: 0o600 });
-console.log(JSON.stringify({ status: 'exploratory-disabled', directory: output, files: Object.keys(files),
-  conformingBytesEnabled: false, productionEligible: false }));
+console.log(JSON.stringify({ directory: output, files: Object.keys(files) }));

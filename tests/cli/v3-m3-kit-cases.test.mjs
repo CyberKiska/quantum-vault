@@ -13,10 +13,8 @@ import { sharedKitCases as shared } from '../helpers/rust-companion.mjs';
 // companion) through the built reader. The companion's v3_kit_cases.rs asserts the same table on the same files;
 // every expectation comes from the contract, never from running either reader.
 const qualify = process.env.QV_M3_QUALIFY === '1';
-const recoveryOnly = process.env.QV_M3_ACK_UNQUALIFIED_RECOVERY === '1';
-if (qualify && recoveryOnly) throw new Error('choose qualification or acknowledged recovery');
-if (!qualify && !recoveryOnly) {
-  test('shared kit recovery is explicitly invoked', { skip: 'set QV_M3_QUALIFY=1 or QV_M3_ACK_UNQUALIFIED_RECOVERY=1' }, () => {});
+if (!qualify) {
+  test('shared kit recovery is explicitly invoked', { skip: 'set QV_M3_QUALIFY=1' }, () => {});
 } else {
 const reader = process.env.QV_M3_READER;
 if (!reader) throw new Error('QV_M3_READER must name a freshly built offline reader');
@@ -30,7 +28,7 @@ const cli = createReaderCli({ reader, cwd: root, home, coldPolicy: '' });
 let serial = 0;
 const config = (value) => {
   const p = path.join(root, `config-${(serial += 1)}.json`);
-  fs.writeFileSync(p, canonical(recoveryOnly ? { ...value, acknowledgeUnqualifiedEnvironment: true } : value));
+  fs.writeFileSync(p, canonical(value));
   return p;
 };
 const secretsFor = (count) => Buffer.from(Array.from({ length: count }, () => SECRET).join('\n'));
