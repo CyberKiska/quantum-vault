@@ -316,76 +316,35 @@ function readerReportingBuild(name, osBuild) {
   return path.join(dir, 'reader.mjs');
 }
 
-test('an unqualified OS build never creates, provisions or probes, and recovers only on the invocation\'s own acknowledgement', async () => {
-  const entry = readerReportingBuild('reader-unqualified-build', '99Z999');
-  const refusal = { error: 'unsupported-environment', component: 'os-build', osBuild: '99Z999', environment: 'unqualified' };
-  const shape = (r) => ({ error: r.result.error, component: r.result.component, osBuild: r.result.osBuild, environment: r.result.environment });
+test('another OS build is not refused and recovers with full claims and no acknowledgement', async () => {
+  const entry = readerReportingBuild('reader-other-build', '99Z999');
   const absent = path.join(root, 'absent-config.json');
-  // Creation-grade commands refuse before any configuration is read, acknowledged or not.
-  const acknowledgedCreate = writeConfig('create-acknowledged.json', { acknowledgeUnqualifiedEnvironment: true,
-    acknowledgeIndependentRetention: true, capsuleDirectory: good.capsuleDirectory, keyBackup: good.keyBackupPath,
-    keyBackupOutput: path.join(root, 'never.p8'), keyRef: `${good.keyBackupPath}.public-ref.json`,
-    pinOutputs: good.pinPaths, source: path.join(root, 'never-source.bin') });
-  for (const [command, config] of [['probe', absent], ['provision-key', absent], ['create', absent], ['create', acknowledgedCreate],
-    [['create', '--custody', 'distinct-custodian'], absent], [['create', '--custody', 'transparent'], absent], ['rotate', absent]]) {
-    const refused = await cli(command, config, { entry });
-    assert.equal(refused.code, 1, `${command}: ${JSON.stringify(refused)}`);
-    assert.deepEqual(shape(refused), refusal, command);
+  // Creation-grade commands reach configuration handling instead of an OS-build refusal.
+  for (const command of ['probe', 'provision-key', 'create', 'rotate']) {
+    const result = await cli(command, absent, { entry });
+    assert.notEqual(result.result.error, 'unsupported-environment', `${command}: ${JSON.stringify(result)}`);
   }
-  assert.equal(fs.existsSync(path.join(root, 'never.p8')), false);
-  // Recovery commands refuse without the acknowledgement, before any input or secret is read.
-  const output = path.join(good.r, 'restore', 'unqualified-unacknowledged');
-  const configs = { restore: { ...restoreConfig, output }, verify: (({ output: _o, ...rest }) => rest)(restoreConfig),
-    inspect: { artifacts: restoreConfig.capsules } };
-  for (const [command, config] of Object.entries(configs)) {
-    for (const extra of [{}, { acknowledgeUnqualifiedEnvironment: false }]) {
-      const refused = await cli(command, writeConfig(`${command}-unacknowledged.json`, { ...config, ...extra }),
-        { entry, cold: true, secret: new TextEncoder().encode('correct horse battery staple') });
-      assert.equal(refused.code, 1, `${command}: ${JSON.stringify(refused)}`);
-      assert.deepEqual(shape(refused), refusal, command);
-    }
-  }
-  assert.equal(fs.existsSync(output), false);
-  const malformed = await cli('restore', writeConfig('recover-bad-acknowledgement.json',
-    { ...restoreConfig, output, acknowledgeUnqualifiedEnvironment: 'yes' }), { entry, cold: true });
-  assert.deepEqual([malformed.code, malformed.result.error], [1, 'invalid-configuration']);
-  // With the acknowledgement the same cryptographic path runs; only the claims differ.
-  const recovered = await cli('restore', writeConfig('recover-acknowledged.json',
-    { ...restoreConfig, output, acknowledgeUnqualifiedEnvironment: true }), { entry, cold: true });
+  const output = path.join(good.r, 'restore', 'other-build');
+  const recovered = await cli('restore', writeConfig('recover-other-build.json', { ...restoreConfig, output }), { entry, cold: true });
   assert.equal(recovered.code, 0, JSON.stringify(recovered));
-  assert.equal(recovered.result.environment, 'unqualified');
-  assert.deepEqual([recovered.result.publication.visibility, recovered.result.publication.cleanup,
+  assert.deepEqual([recovered.result.environment, recovered.result.publication.visibility, recovered.result.publication.cleanup,
     recovered.result.publication.durability, recovered.result.publication.pathConfirmed],
-  ['committed', 'complete', 'unqualified-environment', 'unqualified-environment']);
-  assert.deepEqual(recovered.result.inputs, ['opened', 'opened']);
+  ['qualified', 'committed', 'complete', 'full-sync-confirmed', true]);
   assert.equal(createHash('sha3-512').update(fs.readFileSync(output)).digest('hex'), expectedDigest);
-  const drill = await cli('verify', writeConfig('verify-acknowledged.json',
-    { ...configs.verify, acknowledgeUnqualifiedEnvironment: true }), { entry, cold: true });
-  assert.equal(drill.code, 0, JSON.stringify(drill));
-  assert.deepEqual([drill.result.environment, drill.result.recoverable, drill.result.inputs], ['unqualified', true, ['opened', 'opened']]);
-  const inspected = await cli('inspect', writeConfig('inspect-acknowledged.json',
-    { ...configs.inspect, acknowledgeUnqualifiedEnvironment: true }), { entry, cold: true });
-  assert.equal(inspected.code, 0, JSON.stringify(inspected));
-  assert.equal(inspected.result.environment, 'unqualified');
-  assert.deepEqual(inspected.result.artifacts.map((a) => a.kind), ['sealed-capsule', 'sealed-capsule']);
-  // A wrong secret is still refused as before, and an existing output is still never replaced.
-  const wrongSecret = await cli('restore', writeConfig('recover-acknowledged-wrong.json',
-    { ...restoreConfig, output: path.join(good.r, 'restore', 'unqualified-wrong'), acknowledgeUnqualifiedEnvironment: true }),
-  { entry, cold: true, secret: new TextEncoder().encode('f'.repeat(64)) });
-  assert.deepEqual([wrongSecret.code, wrongSecret.result.error, wrongSecret.result.environment], [1, 'locked-or-incomplete', 'unqualified']);
-  const again = await cli('restore', writeConfig('recover-acknowledged-again.json',
-    { ...restoreConfig, output, acknowledgeUnqualifiedEnvironment: true }), { entry, cold: true });
-  assert.equal(again.code, 1); assert.equal(again.result.publication.visibility, 'not-committed');
-  // The acknowledgement is harmless where the build is qualified, and results say so.
-  const qualified = await cli('verify', writeConfig('verify-qualified-acknowledged.json',
-    { ...configs.verify, acknowledgeUnqualifiedEnvironment: true }), { cold: true });
-  assert.deepEqual([qualified.code, qualified.result.environment, qualified.result.recoverable], [0, 'qualified', true]);
+  // The former acknowledgement field is still accepted as a no-op, and still type-checked.
+  const verifyConfig = (({ output: _o, ...rest }) => rest)(restoreConfig);
+  const drill = await cli('verify', writeConfig('verify-other-build.json',
+    { ...verifyConfig, acknowledgeUnqualifiedEnvironment: true }), { entry, cold: true });
+  assert.deepEqual([drill.code, drill.result.environment, drill.result.recoverable], [0, 'qualified', true]);
+  const malformed = await cli('verify', writeConfig('verify-bad-acknowledgement.json',
+    { ...verifyConfig, acknowledgeUnqualifiedEnvironment: 'yes' }), { entry, cold: true });
+  assert.deepEqual([malformed.code, malformed.result.error], [1, 'invalid-configuration']);
 });
 
-test('creation refuses an unqualified adapter before any work', async () => {
-  const d = dirs('unqualified-create');
-  await assert.rejects(createExploratoryV3ArchiveKit({ ...options(d), adapter: { ...adapter, osBuild: '99Z999' } }),
-    /creation requires a qualified platform/);
+test('creation refuses an adapter without a usable OS build before any work', async () => {
+  const d = dirs('unsupported-create');
+  await assert.rejects(createExploratoryV3ArchiveKit({ ...options(d), adapter: { ...adapter, osBuild: '' } }),
+    /unsupported file adapter tuple/);
   for (const directory of [d.capsuleDirectory, path.dirname(d.keyBackupPath), path.dirname(d.pinPaths[0])]) {
     assert.deepEqual(fs.readdirSync(directory), []);
   }

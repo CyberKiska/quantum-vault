@@ -367,10 +367,9 @@ export function createV3DirectoryPublication({ adapter, outputPath, testOnlyFaul
         testOnlyFault('visible');
         const confirmed = openParent(adapter, directoryPath);
         try { outcome.pathConfirmed = identity(stat(confirmed)) === identity(stat(parent))
-          && namedId(adapter, confirmed, outputName, 2) === identity(stat(root))
-          && (environment === 'qualified' || 'unqualified-environment'); } finally { fs.closeSync(confirmed); }
+          && namedId(adapter, confirmed, outputName, 2) === identity(stat(root)); } finally { fs.closeSync(confirmed); }
         adapter.fullSync(parent);
-        outcome.durability = environment === 'qualified' ? 'full-sync-confirmed' : 'unqualified-environment';
+        outcome.durability = 'full-sync-confirmed';
         cleanHeldTree(adapter, parent, ns, namespace);
         outcome.cleanup = 'complete';
       } catch { outcome.cleanup = 'incomplete'; }

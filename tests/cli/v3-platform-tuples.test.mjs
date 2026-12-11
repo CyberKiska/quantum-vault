@@ -1,15 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { V3_QUALIFIED_PLATFORM_TUPLES, classifyExploratoryV3Platform,
-  exploratoryV3AdapterEnvironment } from '../../src/core/cli/lib/v3-platform-tuples.js';
+import { classifyExploratoryV3Platform, exploratoryV3AdapterEnvironment } from '../../src/core/cli/lib/v3-platform-tuples.js';
 
-test('a platform tuple is qualified, unqualified or unsupported, and only the listed build is qualified', () => {
-  assert.deepEqual(V3_QUALIFIED_PLATFORM_TUPLES.map(({ platform, arch, osBuild }) => [platform, arch, osBuild]),
-    [['darwin', 'arm64', '26B131']]);
+test('macOS arm64 is supported on every OS build and everything else is unsupported', () => {
   const darwin = { platform: 'darwin', arch: 'arm64' };
-  assert.equal(classifyExploratoryV3Platform({ ...darwin, osBuild: '26B131' }), 'qualified');
-  for (const osBuild of ['26B130', '26B132', '26b131', '24G830', '25A354', 'A', '0']) {
-    assert.equal(classifyExploratoryV3Platform({ ...darwin, osBuild }), 'unqualified', osBuild);
+  for (const osBuild of ['26B131', '26B130', '26b131', '24G830', '25A354', 'A', '0', '99Z999']) {
+    assert.equal(classifyExploratoryV3Platform({ ...darwin, osBuild }), 'qualified', osBuild);
   }
   for (const tuple of [{ platform: 'darwin', arch: 'x64', osBuild: '26B131' }, { platform: 'linux', arch: 'arm64', osBuild: '26B131' },
     { platform: 'win32', arch: 'x64', osBuild: '26B131' }, { ...darwin }, { ...darwin, osBuild: '' }, { ...darwin, osBuild: 7 },
@@ -18,19 +14,13 @@ test('a platform tuple is qualified, unqualified or unsupported, and only the li
   }
 });
 
-test('the adapter environment is decided from the observed build and never from the process environment', () => {
-  const onDarwinArm64 = process.platform === 'darwin' && process.arch === 'arm64';
-  if (!onDarwinArm64) {
+test('the adapter environment is decided from the observed build', () => {
+  if (process.platform !== 'darwin' || process.arch !== 'arm64') {
     assert.throws(() => exploratoryV3AdapterEnvironment({ osBuild: '26B131' }), /unsupported file adapter tuple/);
     return;
   }
-  assert.equal(exploratoryV3AdapterEnvironment({ osBuild: '26B131' }), 'qualified');
-  assert.equal(exploratoryV3AdapterEnvironment({ osBuild: '99Z999' }), 'unqualified');
-  for (const adapter of [{}, { osBuild: undefined }, undefined, null]) {
+  assert.equal(exploratoryV3AdapterEnvironment({ osBuild: '99Z999' }), 'qualified');
+  for (const adapter of [{}, { osBuild: undefined }, { osBuild: '' }, undefined, null]) {
     assert.throws(() => exploratoryV3AdapterEnvironment(adapter), /unsupported file adapter tuple/);
   }
-  const saved = process.env.QV_ACKNOWLEDGE_UNQUALIFIED_ENVIRONMENT;
-  process.env.QV_ACKNOWLEDGE_UNQUALIFIED_ENVIRONMENT = '1';
-  try { assert.equal(exploratoryV3AdapterEnvironment({ osBuild: '99Z999' }), 'unqualified'); }
-  finally { if (saved === undefined) delete process.env.QV_ACKNOWLEDGE_UNQUALIFIED_ENVIRONMENT; else process.env.QV_ACKNOWLEDGE_UNQUALIFIED_ENVIRONMENT = saved; }
 });

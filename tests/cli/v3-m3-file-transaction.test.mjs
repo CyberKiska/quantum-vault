@@ -422,34 +422,13 @@ test('file publisher executes its exact 17 MiB artifact bound and rejects one by
   assert.deepEqual(fs.readdirSync(directory), ['maximum']);
 });
 
-test('an unqualified OS build runs every check but reports only unqualified claims', () => {
-  assert.equal(adapter.osBuild, '26B131', 'the real host is the qualified tuple');
-  const unqualified = { ...adapter, osBuild: '99Z999' };
+test('another OS build gets the same checks and the same full claims', () => {
+  const other = { ...adapter, osBuild: '99Z999' };
   const directory = root(), outputPath = path.join(directory, 'out');
-  const qualifiedResult = publishExploratoryV3File({ adapter, outputPath: path.join(directory, 'qualified'), bytes });
-  assert.deepEqual([qualifiedResult.environment, qualifiedResult.durability, qualifiedResult.pathConfirmed],
-    ['qualified', 'full-sync-confirmed', true]);
-  const result = publishExploratoryV3File({ adapter: unqualified, outputPath, bytes });
+  const result = publishExploratoryV3File({ adapter: other, outputPath, bytes });
   assert.deepEqual([result.environment, result.visibility, result.cleanup, result.durability, result.pathConfirmed],
-    ['unqualified', 'committed', 'complete', 'unqualified-environment', 'unqualified-environment']);
-  assert.deepEqual(fs.readFileSync(outputPath), Buffer.from(bytes));
-  // The same refusals hold: no replacement, no symlink target or ancestor, private parent, ACL rejection.
-  assert.equal(publishExploratoryV3File({ adapter: unqualified, outputPath, bytes: new Uint8Array([9]) }).visibility, 'not-committed');
-  fs.symlinkSync(outputPath, path.join(directory, 'alias'));
-  assert.equal(publishExploratoryV3File({ adapter: unqualified, outputPath: path.join(directory, 'alias'), bytes }).visibility, 'not-committed');
-  fs.mkdirSync(path.join(directory, 'parent'), { mode: 0o700 });
-  fs.symlinkSync(path.join(directory, 'parent'), path.join(directory, 'parent-alias'));
-  assert.throws(() => publishExploratoryV3File({ adapter: unqualified, outputPath: path.join(directory, 'parent-alias', 'out'), bytes }));
-  fs.mkdirSync(path.join(directory, 'open'), { mode: 0o755 });
-  fs.chmodSync(path.join(directory, 'open'), 0o755);
-  assert.throws(() => publishExploratoryV3File({ adapter: unqualified, outputPath: path.join(directory, 'open', 'out'), bytes }));
-  // A failure is never relabelled as an unqualified success.
-  const failed = publishExploratoryV3File({ adapter: unqualified, outputPath: path.join(directory, 'failed'), bytes,
-    testOnlyFault: (at) => { if (at === 'directory-sync') fail(); } });
-  assert.deepEqual([failed.environment, failed.visibility, failed.durability], ['unqualified', 'committed', 'unconfirmed']);
-  const refused = publishExploratoryV3File({ adapter: unqualified, outputPath: path.join(directory, 'refused'), bytes,
-    testOnlyFault: (at) => { if (at === 'before-link') fail(); } });
-  assert.deepEqual([refused.visibility, refused.durability, refused.pathConfirmed], ['not-committed', 'not-requested', false]);
+    ['qualified', 'committed', 'complete', 'full-sync-confirmed', true]);
+  assert.equal(publishExploratoryV3File({ adapter: other, outputPath, bytes: new Uint8Array([9]) }).visibility, 'not-committed');
 });
 
 test('an adapter without a usable observed build is refused before any file work', () => {

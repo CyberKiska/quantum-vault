@@ -280,7 +280,7 @@ test('the private metadata pair, validation and precondition refusals apply to t
   assert.equal(created.code, 0, JSON.stringify(created)); assert.equal(created.result.privateMetadata, 'operator-chosen');
   assert.equal(JSON.stringify(created.result).includes('readme.txt'), false);
   const d = layout('transparent-preconditions');
-  await assert.rejects(createExploratoryV3TransparentKit({ ...options(d), adapter: { ...adapter, osBuild: '99Z999' } }), /qualified platform/u);
+  await assert.rejects(createExploratoryV3TransparentKit({ ...options(d), adapter: { ...adapter, osBuild: '' } }), /unsupported file adapter tuple/u);
   await assert.rejects(createExploratoryV3TransparentKit({ ...options(d), acknowledgeIndependentRetention: false }), /retention required/u);
   await assert.rejects(createExploratoryV3TransparentKit({ ...options(d), pinPaths: [d.pinOutputs[0]] }), /retention required/u);
   assert.deepEqual(state(d), [0, 0, 0]);

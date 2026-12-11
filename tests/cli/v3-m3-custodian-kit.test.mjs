@@ -204,9 +204,9 @@ test('a creator self-check that cannot reconstruct publishes nothing and names e
   assert.deepEqual(listing(d), [0, 0, 0]);
 });
 
-test('creation refuses an unqualified platform and missing retention acknowledgements before any key work', async () => {
+test('creation refuses an unsupported adapter and missing retention acknowledgements before any key work', async () => {
   const d = dirs('preconditions');
-  await assert.rejects(createExploratoryV3CustodianKit({ ...options(d), adapter: { ...adapter, osBuild: '99Z999' } }), /qualified platform/u);
+  await assert.rejects(createExploratoryV3CustodianKit({ ...options(d), adapter: { ...adapter, osBuild: '' } }), /unsupported file adapter tuple/u);
   await assert.rejects(createExploratoryV3CustodianKit({ ...options(d), acknowledgeIndependentRetention: false }), /retention required/u);
   await assert.rejects(createExploratoryV3CustodianKit({ ...options(d), pinPaths: [d.pinPaths[0]] }), /retention required/u);
   await assert.rejects(createExploratoryV3CustodianKit({ ...options(d), pinPaths: [d.pinPaths[0], path.join(d.r, 'pin-a', 'second.json')] }),

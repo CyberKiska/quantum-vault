@@ -126,11 +126,6 @@ async function run() {
       platform: process.platform, arch: process.arch, osBuild: adapter.osBuild, releaseEligible: false }));
     return;
   }
-  // The OS build is a fact about this machine. Only recovery commands may run on an
-  // unqualified one, and only when the invocation's own configuration acknowledges it.
-  const refuseBuild = () => { throw Object.assign(new Error('os-build'), { reader: {
-    error: 'unsupported-environment', component: 'os-build', osBuild: adapter.osBuild } }); };
-  if (environment === 'unqualified' && !['inspect', 'audit', 'restore', 'verify', 'clean-orphan'].includes(command)) refuseBuild();
   if (command === 'probe') {
     await stage('unsupported-environment', { component: 'runtime' },
       () => createExploratoryV3NodeRecoveryProvider({ profile, signal }));
@@ -236,7 +231,6 @@ async function run() {
     const transparent = ['reshare', 'check-reshare', 'audit'].includes(command) || command === 'create-transparent' || command === 'create-threshold'
       || (['restore', 'verify'].includes(command)
         && Array.isArray(config.keyBackup) && config.keyBackup.length === 0);
-    if (environment === 'unqualified' && config.acknowledgeUnqualifiedEnvironment !== true) refuseBuild();
     const recovery = command === 'restore' || command === 'verify';
     const recoveryPin = (recovery || ['rotate', 'reshare', 'check-reshare'].includes(command)
       || (command === 'audit' && Object.hasOwn(config, 'intent'))) ? await stage('input-unusable', { input: 'intent' }, () =>

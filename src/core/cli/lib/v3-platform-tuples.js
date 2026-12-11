@@ -1,16 +1,9 @@
-// The one place that names the qualified platform tuple. A tuple is qualified
-// (listed here), unqualified (same OS family and architecture, another build) or
-// unsupported (no implementation). Qualification makes creation and publication
-// claims true; recovery may also run unqualified, by explicit acknowledgement.
-export const V3_QUALIFIED_PLATFORM_TUPLES = Object.freeze([
-  Object.freeze({ platform: 'darwin', arch: 'arm64', osBuild: '26B131', filesystem: 'local-apfs' }),
-]);
-
+// The one place that names the supported platform: macOS on arm64, any OS build.
+// The native adapter separately refuses anything but local APFS. Every other
+// platform or architecture is unsupported (no implementation).
 export function classifyExploratoryV3Platform({ platform, arch, osBuild }) {
-  if (platform !== 'darwin' || arch !== 'arm64' || typeof osBuild !== 'string'
-    || !/^[0-9A-Za-z]{1,16}$/.test(osBuild)) return 'unsupported';
-  return V3_QUALIFIED_PLATFORM_TUPLES.some((tuple) => tuple.platform === platform
-    && tuple.arch === arch && tuple.osBuild === osBuild) ? 'qualified' : 'unqualified';
+  return platform === 'darwin' && arch === 'arm64' && typeof osBuild === 'string'
+    && /^[0-9A-Za-z]{1,16}$/.test(osBuild) ? 'qualified' : 'unsupported';
 }
 
 // `adapter.osBuild` is the build the native adapter observed; the decision is

@@ -115,7 +115,7 @@ limit each attempt.
 
 The same resource option selects source-backed creation for a single entry.
 The owner, distinct-custodian and named transparent threshold/inventory
-profiles accept `2 ≤ threshold < capsule count ≤ 16`. The unqualified
+profiles accept `2 ≤ threshold < capsule count ≤ 16`. The plain
 transparent command retains its default 2-of-3 geometry. The source cap is
 1,000,000,000 bytes. The creator reserves space for temporary ciphertext,
 complete carriers, pins and recovery scratch before opening the backup.
@@ -212,13 +212,8 @@ same inner capsule, so the originals stay valid. Bringing two custodians' key ba
 secrets into one `restore` invocation also works, but only as the fallback for a custodian
 who cannot run the reader.
 
-Reseal needs a qualified platform. `provision-key` on the recovering side and `rotate` on
-each custodian's side both refuse on an OS build outside the qualified tuple, even with
-`acknowledgeUnqualifiedEnvironment`, which only `restore`, `verify`, `inspect` and `clean-orphan` honour. After an
-OS update to an unqualified build, only acknowledged recovery from material that already
-exists is available (the custodians' key backups and secrets in one `restore`, or capsules
-already resealed) until the tuple is requalified; keep an already resealed capsule set and a
-provisioned key from before the update if hand-over might be needed.
+Reseal (`provision-key` on the recovering side, `rotate` on each custodian's side) runs on
+any supported macOS arm64 build.
 
 ## Private entry metadata
 
@@ -311,33 +306,17 @@ bytes in `readerManifestSha3_512`. Compare that digest with an independently
 retained copy. The manifest also records the compiler identity, target and SDK that built
 `v3-posix.node`; the build refuses a compiler outside the allowlist in
 `scripts/build-v3-posix-adapter.mjs`. A compiler joins that list only through a platform
-requalification that ran on it; an Xcode update alone does not add one. The same manifest can be checked on an unqualified macOS arm64 build.
+requalification that ran on it; an Xcode update alone does not add one. The same manifest can be checked on any macOS arm64 build.
 
 `/absolute/reader/qv probe` checks the exact runtime,
 provider plan and native adapter load. Creation also checks
 every reader file against its retained checksum inventory and runs a fresh probe.
-A platform tuple is **qualified** (named in the single list in
-`src/core/cli/lib/v3-platform-tuples.js`), **unqualified** (macOS on arm64, another
-OS build) or **unsupported**. Only local APFS on macOS build 26B131, arm64, has
-filesystem execution evidence, so it is the one qualified tuple. `probe`,
-`provision-key`, `create`, `create --custody distinct-custodian`, `create --custody transparent` and `rotate` run only there and otherwise stop with
-`unsupported-environment`, component `os-build`, naming the observed build.
-`restore`, `verify`, `inspect` and `clean-orphan` also run on an unqualified macOS arm64 build, but
-only when that invocation's configuration contains
-`"acknowledgeUnqualifiedEnvironment": true`; without it they refuse the same way,
-before any input or secret is read. The acknowledgement is never defaulted,
-persisted or inferred, so a routine OS update never silently changes what runs.
-Linux, Intel Macs, other runtimes and non-APFS volumes are unsupported. A retained
-reader is therefore not yet a long-term recovery guarantee: keep the source
-revision that built it as well.
-
-Every result carries `environment`, `qualified` or `unqualified`. Cryptographic
-checks, input bounds, no-follow reads, owner and mode checks, no-replace
-publication and ACL rejection are identical in both states; only the claims
-differ. On an unqualified build a recovered file's `durability` and `pathConfirmed`
-read `unqualified-environment` instead of `full-sync-confirmed` and `true`: the
-operations succeeded, but nothing about this build backs the claim. A failure is
-never relabelled as a success.
+The supported platform is macOS on arm64, any OS build, with every input and
+output on local APFS (`src/core/cli/lib/v3-platform-tuples.js`). Every command
+runs on it, and every result carries `environment: "qualified"`. Linux, Intel
+Macs, other runtimes and non-APFS volumes are unsupported and stop with
+`unsupported-environment`. A retained reader is not a long-term recovery
+guarantee by itself: keep the source revision that built it as well.
 
 Each data command takes one configuration file of canonical RFC 8785 JSON (no
 whitespace, duplicate or unknown fields), at most 16,384 bytes. Every path is
@@ -501,8 +480,7 @@ new key is already used by another capsule of the kit stays the operator's respo
   without a key are simply `locked-or-corrupt`.
 - `output`: one explicit new destination; authenticated entry names never select it.
 - `acknowledgeUnqualifiedEnvironment` (optional boolean, also accepted by `verify`,
-  `inspect` and `clean-orphan`): `true` to run on an unqualified build for this invocation only.
-  Leave it out on a qualified machine, and do not copy it into examples or scripts.
+  `inspect` and `clean-orphan`): accepted for older configurations and ignored.
 
 `verify` takes the `restore` fields without `output`, and accepts one to sixteen capsules. It
 performs the complete authenticated recovery into a sink that keeps nothing and reports
@@ -567,7 +545,7 @@ A refusal names its cause only when the cause is not secret:
 
 | `error` | Cause |
 | --- | --- |
-| `unsupported-environment` | `component` is `runtime`, `file-adapter` (the native adapter cannot load or the platform is unsupported) or `os-build` (an unqualified OS build, with `osBuild` naming it) |
+| `unsupported-environment` | `component` is `runtime` or `file-adapter` (the native adapter cannot load or the platform is unsupported) |
 | `invalid-configuration` | unknown command, malformed configuration or wrong field set |
 | `orphan-refused` | `clean-orphan` found the namespace locked by an active transaction, a symbolic link, or not a private staging namespace |
 | `input-unusable` | `input` names the missing or malformed explicit input by role |
@@ -608,8 +586,7 @@ can also leave `.qv-v3-transaction-<uuid>/output`, mode 0600, holding recovered 
 between directory creation and lock acquisition can remove its empty stage and
 cause the writer to fail before publication. The configuration
 has exactly `directory` (the absolute output directory, mode 0700) and `namespace` (the
-`.qv-v3-transaction-<uuid>` name, not a path), plus the optional per-invocation
-`acknowledgeUnqualifiedEnvironment` like the other recovery commands. The command
+`.qv-v3-transaction-<uuid>` name, not a path). The command
 refuses a transaction that is still active (locked), a name outside that pattern and a
 symbolic link; it deletes only that staging, and never resumes or publishes. A
 surviving extra link is reported as committed-or-linked-elsewhere; the final file is

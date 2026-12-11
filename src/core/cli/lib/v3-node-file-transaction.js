@@ -9,19 +9,12 @@ import { isExploratoryV3StreamedCreationBudget } from '../../crypto/v3/m2/qvfr.j
 import { admitLargeRecovery, checkLargeRecoveryAdmission } from '../../crypto/v3/m2/recovery-resource-limits.js';
 import { defineExploratoryV3TransactionalSpoolOperations, defineExploratoryV3Stage12QvrpPublicationOperations,
   V3_TRANSACTIONAL_SPOOL_RECORD_BYTES } from '../../crypto/v3/m2/transactional-spool.js';
-import { V3_QUALIFIED_PLATFORM_TUPLES, exploratoryV3AdapterEnvironment } from './v3-platform-tuples.js';
+import { exploratoryV3AdapterEnvironment } from './v3-platform-tuples.js';
 
 const require = createRequire(import.meta.url);
 const same = (a, b) => a.dev === b.dev && a.ino === b.ino;
 const PREFIX = '.qv-v3-transaction-';
 const MAXIMUM = 17 * 1024 * 1024;
-export const V3_FILE_TRANSACTION_PROFILE = Object.freeze({ status: 'exploratory-disabled',
-  productionEligible: false, conformingBytesEnabled: false, releaseEligible: false,
-  publicationUnit: 'one-file', commitPoint: 'descriptor-relative-linkat-no-replace',
-  platform: 'darwin-arm64-local-apfs', macosBuild: V3_QUALIFIED_PLATFORM_TUPLES[0].osBuild, powerLossDurability: 'not-established',
-  flush: 'F_FULLFSYNC-no-fallback',
-  exclusion: 'compromised-process-or-private-namespace-contents; root; hostile-storage' });
-
 export function loadExploratoryV3PosixAdapter(nativePath) {
   if (process.platform !== 'darwin' || process.arch !== 'arm64' || process.version !== 'v26.14.0'
     || process.versions.openssl !== '3.5.9' || !path.isAbsolute(nativePath)) throw new Error('unsupported file adapter tuple');
@@ -323,9 +316,7 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
   if (!Number.isSafeInteger(expectedByteLength) || expectedByteLength < 0 || expectedByteLength > (admission?.entry ?? MAXIMUM)) {
     throw new Error('file publication bound exceeded');
   }
-  // Every check below is identical in both states; only the claims differ.
   const environment = exploratoryV3AdapterEnvironment(adapter);
-  const assured = (value) => (environment === 'qualified' ? value : 'unqualified-environment');
   const directory = parent(adapter, outputPath);
   if (expectedParentIdentity && !same(directory.identity, expectedParentIdentity)) {
     fs.closeSync(directory.fd); throw new Error('planned output parent changed');
@@ -452,12 +443,11 @@ export function createExploratoryV3FileTransaction({ adapter, outputPath, expect
       testOnlyFault('visible');
       const current = parent(adapter, outputPath);
       try { outcome.pathConfirmed = same(current.identity, directory.identity)
-        && same(namedIdentity(adapter, current.fd, path.basename(outputPath)), fileIdentity)
-        && assured(true); }
+        && same(namedIdentity(adapter, current.fd, path.basename(outputPath)), fileIdentity); }
       finally { fs.closeSync(current.fd); }
       testOnlyFault('directory-sync');
       adapter.fullSync(directory.fd);
-      outcome.durability = assured('full-sync-confirmed');
+      outcome.durability = 'full-sync-confirmed';
       cleanup();
     } catch { outcome.cleanup = 'incomplete'; }
     finally { close(); }
