@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/cohort-merkle-node-source.schema.json",
+  "title": "Quantum Vault v3 cohort Merkle node preimage source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["leftChildHash", "rightChildHash"],
+  "properties": {
+    "leftChildHash": { "$ref": "../common-types.schema.json#/$defs/hex64" },
+    "rightChildHash": { "$ref": "../common-types.schema.json#/$defs/hex64" }
+  }
+}

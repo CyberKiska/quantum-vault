@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/release-evidence/common.schema.json",
+  "title": "Quantum Vault v3 candidate release-evidence common types",
+  "$defs": {
+    "auditScopeReference": {
+      "allOf": [
+        { "$ref": "#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "audit-scope" } } }
+      ]
+    },
+    "asciiId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$"
+    },
+    "buildArtifactReference": {
+      "allOf": [
+        { "$ref": "#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "build-artifact" } } }
+      ]
+    },
+    "buildArtifactReferenceArray": {
+      "type": "array",
+      "maxItems": 4096,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/buildArtifactReference" }
+    },
+    "nullableBuildArtifactReference": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/buildArtifactReference" }
+      ]
+    },
+    "exactVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^v?[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$"
+    },
+    "implementationManifestReference": {
+      "allOf": [
+        { "$ref": "#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "implementation-manifest" } } }
+      ]
+    },
+    "offlineInputArchiveReference": {
+      "allOf": [
+        { "$ref": "#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "offline-input-archive" } } }
+      ]
+    },
+    "portablePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*(?:^|/)[^/]*\\.(?:/|$))(?!.*(?:^|/)(?:[Cc][Oo][Nn]|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|[Cc][Oo][Mm][1-9]|[Ll][Pp][Tt][1-9])(?:\\.[^/]*)?(?:/|$))[A-Za-z0-9_@+.-]+(?:/[A-Za-z0-9_@+.-]+)*$"
+    },
+    "provenanceReference": {
+      "allOf": [
+        { "$ref": "#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "provenance" } } }
+      ]
+    },
+    "releasePreservationInventoryReference": {
+      "allOf": [
+        { "$ref": "#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "release-preservation-inventory" } } }
+      ]
+    },
+    "reproductionReference": {
+      "allOf": [
+        { "$ref": "#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "reproduction" } } }
+      ]
+    },
+    "sbomEnvelopeReference": {
+      "allOf": [
+        { "$ref": "#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "sbom-envelope" } } }
+      ]
+    },
+    "testEvidenceReference": {
+      "allOf": [
+        { "$ref": "#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "test-evidence" } } }
+      ]
+    },
+    "typedReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digestAlgorithm", "digestValue", "objectType"],
+      "properties": {
+        "digestAlgorithm": { "const": "QV-DIGEST-SHA3-512-v1" },
+        "digestValue": { "type": "string", "minLength": 128, "maxLength": 128, "pattern": "^[0-9a-f]{128}$" },
+        "objectType": { "$ref": "#/$defs/asciiId" }
+      }
+    },
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifactRef", "byteLength", "mediaType", "path", "reproductionSubject", "role"],
+      "properties": {
+        "artifactRef": { "$ref": "#/$defs/buildArtifactReference" },
+        "byteLength": { "type": "integer", "minimum": 0, "maximum": 16777216 },
+        "mediaType": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$" },
+        "path": { "$ref": "#/$defs/portablePath" },
+        "reproductionSubject": { "type": "boolean" },
+        "role": { "$ref": "#/$defs/asciiId" }
+      }
+    },
+    "result": {
+      "enum": ["blocked", "failed", "incomplete", "not-applicable", "not-established", "succeeded", "unanchored", "unsupported"]
+    },
+    "stringArray": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": { "type": "string", "maxLength": 1024 }
+    },
+    "vulnerabilitySnapshotReference": {
+      "allOf": [
+        { "$ref": "#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "vulnerability-snapshot" } } }
+      ]
+    }
+  }
+}

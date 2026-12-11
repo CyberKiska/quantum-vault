@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/crypto-suite/envelope.schema.json",
+  "title": "Quantum Vault v3 proposed-disabled crypto-agile envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["envelopeProfileId", "manifest", "slotSetTag"],
+  "properties": {
+    "envelopeProfileId": { "const": "QV-CRYPTO-AGILE-ENVELOPE-v1" },
+    "manifest": { "$ref": "#/$defs/manifest" },
+    "slotSetTag": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  },
+  "$defs": {
+    "publicKeyRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "public-key" } } }
+      ]
+    },
+    "payloadRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "immutable-payload" } } }
+      ]
+    },
+    "recoveryRouteRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "recovery-route" } } }
+      ]
+    },
+    "mlKemSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kemCiphertext",
+        "recipientAcceptanceKeyRef",
+        "recipientKeyRef",
+        "schema",
+        "slotId",
+        "slotKind",
+        "slotSuiteId",
+        "version",
+        "wrappedDEK"
+      ],
+      "properties": {
+        "kemCiphertext": { "type": "string", "pattern": "^[0-9a-f]{3136}$" },
+        "recipientAcceptanceKeyRef": { "$ref": "#/$defs/publicKeyRef" },
+        "recipientKeyRef": { "$ref": "#/$defs/publicKeyRef" },
+        "schema": { "const": "quantum-vault-envelope-slot/v3" },
+        "slotId": { "$ref": "../common-types.schema.json#/$defs/hex32" },
+        "slotKind": { "const": "ml-kem-recipient" },
+        "slotSuiteId": { "const": "QV-SLOT-ML-KEM-1024-KMAC256-AES-256-KW-v1" },
+        "version": { "const": 3 },
+        "wrappedDEK": { "type": "string", "pattern": "^[0-9a-f]{80}$" }
+      }
+    },
+    "thresholdSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recoveryRouteRef",
+        "schema",
+        "slotId",
+        "slotKind",
+        "slotSuiteId",
+        "version",
+        "wrappedDEK"
+      ],
+      "properties": {
+        "recoveryRouteRef": { "$ref": "#/$defs/recoveryRouteRef" },
+        "schema": { "const": "quantum-vault-envelope-slot/v3" },
+        "slotId": { "$ref": "../common-types.schema.json#/$defs/hex32" },
+        "slotKind": { "const": "threshold-recovery" },
+        "slotSuiteId": { "const": "QV-SLOT-THRESHOLD-32-KMAC256-AES-256-KW-v1" },
+        "version": { "const": 3 },
+        "wrappedDEK": { "type": "string", "pattern": "^[0-9a-f]{80}$" }
+      }
+    },
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "archiveId",
+        "cryptoSuiteId",
+        "payloadRef",
+        "schema",
+        "slotSetProfileId",
+        "slots",
+        "version"
+      ],
+      "properties": {
+        "archiveId": { "$ref": "../common-types.schema.json#/$defs/hex32" },
+        "cryptoSuiteId": { "const": "QV-ARCHIVE-CRYPTO-SUITE-v3-candidate-1" },
+        "payloadRef": { "$ref": "#/$defs/payloadRef" },
+        "schema": { "const": "quantum-vault-envelope-manifest/v3" },
+        "slotSetProfileId": { "const": "QV-SLOT-SET-KMAC256-v1" },
+        "slots": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 255,
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/mlKemSlot" },
+              { "$ref": "#/$defs/thresholdSlot" }
+            ]
+          }
+        },
+        "version": { "const": 3 }
+      }
+    }
+  }
+}

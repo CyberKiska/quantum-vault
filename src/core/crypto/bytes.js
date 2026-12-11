@@ -1,7 +1,5 @@
 // Consolidated byte utilities for crypto modules
 
-import { bytesToHex as nobleBytesToHex, hexToBytes as nobleHexToBytes } from '@noble/hashes/utils.js';
-
 // Constant-time comparison (best-effort in JS; ref. CWE-208)
 export function timingSafeEqual(a, b) {
     if (!(a instanceof Uint8Array) || !(b instanceof Uint8Array)) return false;
@@ -15,18 +13,31 @@ export function timingSafeEqual(a, b) {
 
 export const bytesEqual = timingSafeEqual;
 
+// Pure JavaScript (no package, no Buffer), so the reader and the browser provider share it. Lower case only, in
+// both directions: a canonical encoding has one spelling.
+const HEX_PAIRS = Array.from({ length: 256 }, (_, value) => value.toString(16).padStart(2, '0'));
+
 export function toHex(bytes) {
     if (!(bytes instanceof Uint8Array)) throw new Error('bytes must be Uint8Array');
-    return nobleBytesToHex(bytes).toLowerCase();
+    let hex = '';
+    for (let i = 0; i < bytes.length; i++) hex += HEX_PAIRS[bytes[i]];
+    return hex;
 }
 
 export const bytesToHex = toHex;
 
+// '0'..'9' are 48..57 and 'a'..'f' are 97..102; the pattern has already admitted nothing else.
+const hexDigit = (code) => (code <= 57 ? code - 48 : code - 87);
+
 export function fromHex(hex) {
-    if (typeof hex !== 'string' || hex.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(hex)) {
+    if (typeof hex !== 'string' || hex.length % 2 !== 0 || !/^[0-9a-f]*$/.test(hex)) {
         throw new Error('Invalid hex string');
     }
-    return nobleHexToBytes(hex);
+    const out = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < out.length; i++) {
+        out[i] = (hexDigit(hex.charCodeAt(2 * i)) << 4) | hexDigit(hex.charCodeAt(2 * i + 1));
+    }
+    return out;
 }
 
 export const hexToBytes = fromHex;
@@ -92,13 +103,3 @@ export function asciiBytes(text) {
     return out;
 }
 
-export async function digestSha256(bytes) {
-    if (!(bytes instanceof Uint8Array)) {
-        throw new Error('SHA-256 input must be Uint8Array');
-    }
-    const subtle = globalThis.crypto?.subtle;
-    if (!subtle) {
-        throw new Error('Web Crypto API is not available in current runtime');
-    }
-    return new Uint8Array(await subtle.digest('SHA-256', bytes));
-}

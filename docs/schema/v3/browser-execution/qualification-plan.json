@@ -1,0 +1,153 @@
+{
+  "format": "quantum-vault-v3-browser-execution-qualification-plan/v1",
+  "status": "planned-no-qualified-tuples",
+  "ownerAdrs": ["005", "014", "015"],
+  "requiredInvariants": ["INV-BROWSER-EXEC-001", "INV-KEY-002", "INV-LOCAL-REPORT-001", "INV-OFFLINE-001", "INV-PROVIDER-AUDIT-001"],
+  "inventorySchema": "browser-persistence-surface-inventory.schema.json",
+  "buildIdentityContract": {
+    "digestAlgorithm": "QV-DIGEST-SHA3-512-v1",
+    "requiredInputs": [
+      "distribution-mode",
+      "exact-preserved-bundle-reference",
+      "implementation-manifest-reference",
+      "locally-supplied-build-identity",
+      "named-entrypoint-and-base-path",
+      "origin-and-scope-tuple",
+      "runtime-browser-os-architecture-version-tuple"
+    ],
+    "verifiedBeforeSecretInput": true
+  },
+  "candidateDistributionModes": [
+    {
+      "id": "local-packaged-application",
+      "eligibility": "proposed-disabled",
+      "exactOrigin": null,
+      "exactScope": null,
+      "exactBundleRef": null,
+      "exactImplementationManifestRef": null,
+      "requiredOriginFields": ["applicationId", "scheme"]
+    },
+    {
+      "id": "local-pwa",
+      "eligibility": "proposed-disabled",
+      "exactOrigin": null,
+      "exactScope": null,
+      "exactBundleRef": null,
+      "exactImplementationManifestRef": null,
+      "requiredOriginFields": ["host", "port", "scheme", "scope", "serviceWorkerPath"]
+    },
+    {
+      "id": "loopback-static",
+      "eligibility": "proposed-disabled",
+      "exactOrigin": null,
+      "exactScope": null,
+      "exactBundleRef": null,
+      "exactImplementationManifestRef": null,
+      "requiredOriginFields": ["basePath", "host", "port", "scheme"]
+    }
+  ],
+  "networkBoundary": {
+    "externalNetworkingDeniedBeforeProvisioning": true,
+    "proofRequiredBeforeApplicationCode": true,
+    "permittedDestinations": ["exact-named-local-provisioning-origin-only"],
+    "unexpectedRequestPolicy": "fail-before-secrets"
+  },
+  "requiredCapabilityProbes": ["aes-256-gcm", "aes-256-kw", "bound-crypto-get-random-values", "crypto-subtle", "secure-context"],
+  "cleanProfileAbsentState": [
+    "application-installation",
+    "browser-session-restore-state",
+    "cache-storage",
+    "cookies",
+    "extension-state",
+    "file-system-access-handles",
+    "form-state-restoration",
+    "indexeddb",
+    "local-storage",
+    "opfs",
+    "origin-site-data",
+    "persisted-permissions",
+    "service-workers",
+    "session-storage",
+    "storage-buckets"
+  ],
+  "persistenceSurfaceIds": [
+    "browser-session-restore",
+    "cache-storage-service-worker",
+    "cookies",
+    "file-system-access",
+    "form-state-restoration",
+    "indexeddb",
+    "local-storage",
+    "opfs",
+    "session-storage",
+    "storage-buckets"
+  ],
+  "surfaceContract": {
+    "classification": "exact-per-runtime-tuple",
+    "unknownOrUnclassifiedPolicy": "unsupported",
+    "unscannablePolicy": "unsupported",
+    "writeApiSpyRequiredPerSurface": true,
+    "crashRestartFullProfileScanRequired": true,
+    "secretMatchLimit": 0,
+    "unauthorizedWriteLimit": 0
+  },
+  "allowedPersistentTransactions": [
+    {
+      "id": "final-artifact-output",
+      "status": "candidate-disabled",
+      "authorization": "explicit-user-action",
+      "content": "final-encrypted-artifact-only",
+      "privateOrIntermediateSecretAllowed": false,
+      "recipientPrivateKeyHandleAllowed": false
+    }
+  ],
+  "orderedExecutionStages": [
+    "network-deny-boundary-asserted",
+    "clean-profile-created-from-empty-root",
+    "exact-preserved-bundle-provisioned-locally",
+    "locally-supplied-build-identity-verified",
+    "secure-context-and-capabilities-probed",
+    "per-surface-write-spies-installed",
+    "fixed-test-secret-sentinels-loaded",
+    "cold-create-attempted",
+    "browser-crashed-or-closed",
+    "browser-restarted-with-network-denied",
+    "cold-restore-attempted",
+    "complete-profile-log-and-ui-scanned",
+    "final-artifact-transactions-audited",
+    "tuple-classification-recorded"
+  ],
+  "negativeCases": [
+    { "id": "aes-gcm-probe-failure", "gate": "PROVIDER-BROWSER-EXECUTION", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "aes-kw-probe-failure", "gate": "PROVIDER-BROWSER-EXECUTION", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "build-identity-mismatch", "gate": "PROVIDER-BROWSER-EXECUTION", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "changed-cache-or-build", "gate": "PROVIDER-BROWSER-EXECUTION", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "existing-install-only-pwa", "gate": "PROVIDER-BROWSER-EXECUTION", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "insecure-context", "gate": "PROVIDER-BROWSER-EXECUTION", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "initial-profile-origin-bound-key-handle", "gate": "PROVIDER-BROWSER-NO-PERSIST", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "missing-crypto-get-random-values", "gate": "PROVIDER-BROWSER-EXECUTION", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "missing-crypto-subtle", "gate": "PROVIDER-BROWSER-EXECUTION", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "network-required-installation", "gate": "PROVIDER-BROWSER-EXECUTION", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "non-final-persistent-write", "gate": "PROVIDER-BROWSER-NO-PERSIST", "failureBoundary": "qualification-failure-after-sentinel-workflow", "expectedQualification": "fail" },
+    { "id": "private-or-intermediate-secret-persisted", "gate": "PROVIDER-BROWSER-NO-PERSIST", "failureBoundary": "qualification-failure-after-sentinel-workflow", "expectedQualification": "fail" },
+    { "id": "secret-found-after-crash-restart", "gate": "PROVIDER-BROWSER-NO-PERSIST", "failureBoundary": "qualification-failure-after-sentinel-workflow", "expectedQualification": "fail" },
+    { "id": "secret-found-in-log-or-ui", "gate": "PROVIDER-BROWSER-NO-PERSIST", "failureBoundary": "qualification-failure-after-sentinel-workflow", "expectedQualification": "fail" },
+    { "id": "unclassified-new-writable-api", "gate": "PROVIDER-BROWSER-NO-PERSIST", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "unexpected-network-access", "gate": "PROVIDER-BROWSER-EXECUTION", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "unreviewed-file-origin", "gate": "PROVIDER-BROWSER-EXECUTION", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "unscannable-persistence-surface", "gate": "PROVIDER-BROWSER-NO-PERSIST", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "wrong-origin", "gate": "PROVIDER-BROWSER-EXECUTION", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "wrong-port", "gate": "PROVIDER-BROWSER-EXECUTION", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "wrong-scheme", "gate": "PROVIDER-BROWSER-EXECUTION", "failureBoundary": "before-secret-input", "expectedQualification": "fail" },
+    { "id": "wrong-scope", "gate": "PROVIDER-BROWSER-EXECUTION", "failureBoundary": "before-secret-input", "expectedQualification": "fail" }
+  ],
+  "qualifiedTuples": [],
+  "claimLimits": [
+    "this plan is non-shipping groundwork and does not qualify a browser tuple",
+    "Playwright WebKit is not real Safari evidence",
+    "an existing browser profile cache service worker or installation is not provisioning evidence",
+    "CryptoKey extractable false is not an erasure guarantee",
+    "only a separately audited explicit final encrypted artifact output transaction may persist",
+    "LocalCapabilityReport remains ephemeral and cannot replace ImplementationManifest"
+  ]
+}

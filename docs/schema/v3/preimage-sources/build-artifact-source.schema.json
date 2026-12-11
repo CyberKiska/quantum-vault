@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/build-artifact-source.schema.json",
+  "title": "Quantum Vault v3 build-artifact preimage metadata source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["artifactProfileId"],
+  "properties": {
+    "artifactProfileId": { "const": "QV-BUILD-ARTIFACT-BYTES-v1" }
+  }
+}

@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/release-evidence/implementation-manifest.schema.json",
+  "title": "Quantum Vault v3 candidate ImplementationManifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "buildInvocation",
+    "cryptoProviders",
+    "dependencyGraphs",
+    "environmentProfile",
+    "generation",
+    "manifestProfile",
+    "normativeInputs",
+    "objectType",
+    "offlineInputArchiveRef",
+    "outputs",
+    "runtimeToolchains",
+    "source"
+  ],
+  "properties": {
+    "buildInvocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["arguments", "buildMode", "configurationRefs", "entryPoint", "features", "target", "workingTreeProfile"],
+      "properties": {
+        "arguments": { "$ref": "common.schema.json#/$defs/stringArray" },
+        "buildMode": { "$ref": "common.schema.json#/$defs/asciiId" },
+        "configurationRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
+        "entryPoint": { "$ref": "common.schema.json#/$defs/portablePath" },
+        "features": { "$ref": "common.schema.json#/$defs/stringArray" },
+        "target": { "$ref": "common.schema.json#/$defs/asciiId" },
+        "workingTreeProfile": { "$ref": "common.schema.json#/$defs/asciiId" }
+      }
+    },
+    "cryptoProviders": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 255,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["binaryRef", "configurationRef", "implementationVersion", "operationId", "providerId", "sourceRef", "target"],
+        "properties": {
+          "binaryRef": { "$ref": "common.schema.json#/$defs/nullableBuildArtifactReference" },
+          "configurationRef": { "$ref": "common.schema.json#/$defs/nullableBuildArtifactReference" },
+          "implementationVersion": { "$ref": "common.schema.json#/$defs/exactVersion" },
+          "operationId": { "$ref": "common.schema.json#/$defs/asciiId" },
+          "providerId": { "$ref": "common.schema.json#/$defs/asciiId" },
+          "sourceRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
+          "target": { "$ref": "common.schema.json#/$defs/asciiId" }
+        }
+      }
+    },
+    "dependencyGraphs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
+    "environmentProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["concurrency", "deterministicEpoch", "encoding", "locale", "pathMappingProfile", "timezone", "umask", "variables"],
+      "properties": {
+        "concurrency": { "type": "integer", "minimum": 1, "maximum": 255 },
+        "deterministicEpoch": { "type": "string", "minLength": 20, "maxLength": 64, "format": "date-time" },
+        "encoding": { "const": "UTF-8" },
+        "locale": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "pathMappingProfile": { "$ref": "common.schema.json#/$defs/asciiId" },
+        "timezone": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "umask": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^0[0-7]{3}$" },
+        "variables": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "value"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Z][A-Z0-9_]{0,127}$" },
+              "value": { "type": "string", "maxLength": 1024 }
+            }
+          }
+        }
+      }
+    },
+    "generation": { "const": 3 },
+    "manifestProfile": { "const": "QV-IMPLEMENTATION-MANIFEST-CANDIDATE-v1" },
+    "normativeInputs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
+    "objectType": { "const": "implementation-manifest" },
+    "offlineInputArchiveRef": { "$ref": "common.schema.json#/$defs/offlineInputArchiveReference" },
+    "outputs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4096,
+      "items": { "$ref": "common.schema.json#/$defs/subject" }
+    },
+    "runtimeToolchains": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["distributionRef", "kind", "name", "target", "version"],
+        "properties": {
+          "distributionRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
+          "kind": { "enum": ["browser", "build-tool", "native", "node", "npm", "rust"] },
+          "name": { "$ref": "common.schema.json#/$defs/asciiId" },
+          "target": { "$ref": "common.schema.json#/$defs/asciiId" },
+          "version": { "$ref": "common.schema.json#/$defs/exactVersion" }
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["byteLength", "generatedSourceRefs", "patchRefs", "sourceTreeRef", "vcsRevision"],
+      "properties": {
+        "byteLength": { "type": "integer", "minimum": 1, "maximum": 16777216 },
+        "generatedSourceRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
+        "patchRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
+        "sourceTreeRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
+        "vcsRevision": { "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1, "maxLength": 128 }] }
+      }
+    }
+  }
+}

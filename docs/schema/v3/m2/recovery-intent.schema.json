@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/m2/recovery-intent.schema.json",
+  "title": "Quantum Vault exploratory local RecoveryIntent",
+  "description": "Non-artifact independent input. Canonical RFC 8785 UTF-8 JSON, at most 4096 complete bytes before parsing; duplicate/noncanonical encodings are rejected. The loader snapshots this value for the transaction. No origin history or recovery-kit completeness follows from parsing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["expectedCohortRef"],
+  "properties": {
+    "expectedArchiveStateProfileId": { "enum": ["QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1", "QV-PERSONAL-TRANSPARENT-THRESHOLD-v1", "QV-PERSONAL-MULTI-ENTRY-v1", "QV-PERSONAL-TRANSPARENT-INVENTORY-v1"] },
+    "expectedCohortRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digestAlgorithm", "digestValue", "objectType"],
+      "properties": {
+        "digestAlgorithm": { "const": "QV-DIGEST-SHA3-512-v1" },
+        "digestValue": { "type": "string", "pattern": "^[0-9a-f]{128}$" },
+        "objectType": { "const": "custody-cohort" }
+      }
+    }
+  }
+}

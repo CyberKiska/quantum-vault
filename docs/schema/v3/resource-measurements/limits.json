@@ -1,0 +1,107 @@
+{
+  "format": "quantum-vault-v3-resource-limit-profile/v1",
+  "status": "proposed-disabled",
+  "ownerAdr": "008",
+  "standards": [
+    "NIST-FIPS-202-final-2015-08-04",
+    "NIST-SP-800-38D-final-2007-11-28",
+    "NIST-SP-800-185-final-2016-12-22"
+  ],
+  "parsing": {
+    "controlObjectMaximumBytes": 1048576,
+    "binaryControlRegionMaximumBytes": 1048576,
+    "jsonMaximumDepth": 24,
+    "objectMaximumMembers": 256,
+    "arrayMaximumItems": 4096,
+    "textMaximumUtf8Bytes": 65536,
+    "identifierMaximumAsciiBytes": 128,
+    "slotMaximumCount": 255,
+    "localKeyTrialMaximumCount": 64,
+    "declaredLengths": "unsigned-big-endian-checked-with-bigint-before-number-conversion-or-allocation",
+    "unknownLengthPolicy": "reject-before-allocation-or-provider-call"
+  },
+  "aesGcm": {
+    "keyBytes": 32,
+    "nonceBytes": 12,
+    "tagBytes": 16,
+    "aadMaximumBytesPerInvocation": 4096,
+    "plaintextMaximumBytesPerInvocation": 1048576,
+    "ciphertextMaximumBytesPerInvocation": 1048576,
+    "invocationMaximumCountPerKey": 16384,
+    "plaintextMaximumBytesPerKey": 17179869184,
+    "ciphertextMaximumBytesPerKey": 17179869184,
+    "chunkIndexMaximum": 16383,
+    "emptyPayloadInvocationCount": 1,
+    "noncePolicy": "one-derived-96-bit-nonce-per-record-index-never-repeat-under-the-same-derived-key",
+    "limitCheckOrder": "aad-record-and-aggregate-limits-before-provider-call",
+    "failurePolicy": "no-plaintext-release-and-no-provider-fallback"
+  },
+  "kmac256": {
+    "keyBytes": 32,
+    "inputMaximumBytesPerInvocation": 1048576,
+    "customizationMaximumAsciiBytes": 128,
+    "permittedOutputBytes": [8, 32],
+    "xofAllowed": false,
+    "limitCheckOrder": "key-input-customization-and-output-profile-before-provider-call"
+  },
+  "sha3_512": {
+    "oneShotInputMaximumBytes": 16777216,
+    "streamInputMaximumBytes": 68719476736,
+    "streamUpdateMaximumBytes": 1048576,
+    "outputBytes": 64,
+    "emptyInputAllowed": true,
+    "partitionParityRequired": true,
+    "limitCheckOrder": "checked-aggregate-length-before-each-update"
+  },
+  "streaming": {
+    "payloadPlaintextMaximumBytes": 17179869184,
+    "payloadCiphertextMaximumBytes": 17179869184,
+    "payloadRecordMaximumCount": 16384,
+    "streamChunkMaximumBytes": 1048576,
+    "cancellationCheckMaximumBytes": 1048576,
+    "cooperativeYieldMaximumBytes": 4194304,
+    "cancellationOrder": "check-before-read-before-allocation-before-provider-call-and-after-provider-return",
+    "postCancellationPolicy": "no-new-read-allocation-provider-call-or-plaintext-release",
+    "partialOutputPolicy": "discard-and-best-effort-wipe-uncommitted-secret-bearing-staging"
+  },
+  "memory": {
+    "largePayloadOpenPolicy": "two-pass-authenticate-and-discard-then-redecrypt-to-explicit-atomic-final-output",
+    "maximumSingleStreamingAllocationBytes": 1048576,
+    "maximumInMemoryPlaintextStagingBytes": 8388608,
+    "maximumTrackedLiveSecretBytes": 9437184,
+    "nonSeekableInputPolicy": "reject-unless-bounded-encrypted-spool-is-revalidated-by-exact-ciphertext-identity",
+    "plaintextTemporaryStoragePolicy": "forbidden-except-explicit-user-authorized-atomic-final-output-transaction",
+    "secondPassRequirement": "same-ciphertext-identity-and-full-record-authentication-reverified-before-each-output-commit",
+    "wholePayloadAllocationAllowed": false,
+    "stagingCommitPolicy": "in-memory-or-qualified-atomic-final-output-release-only-after-complete-first-pass-suite-and-fixity-verification",
+    "erasureClaim": "best-effort-logical-overwrite-and-reference-release-not-physical-erasure"
+  },
+  "releaseEvidence": {
+    "packageObjectMaximumBytes": 1048576,
+    "buildArtifactMaximumBytes": 16777216,
+    "objectRecordMaximumCount": 4096,
+    "resourceRecordMaximumCount": 65535,
+    "totalObjectBytesMaximum": 67108864,
+    "totalResourceBytesMaximum": 67108864,
+    "traversalDepthMaximum": 4096,
+    "carrierEntryMaximumCount": 69631
+  },
+  "failurePolicy": {
+    "normalizedClass": "resource-limit",
+    "declaredLengthOverflow": "reject-before-number-conversion-allocation-read-or-provider-call",
+    "aggregateOverflow": "reject-before-consuming-the-over-limit-chunk",
+    "providerPartialResult": "discard-no-output-no-fallback",
+    "cancellation": "terminal-for-the-current-operation"
+  },
+  "claimLimits": [
+    "this profile is proposed-disabled and does not authorize conforming-v3 creation or provider use",
+    "limits are Quantum Vault application bounds and do not restate the larger theoretical input domains of the cited primitives",
+    "runtime qualification may reduce a limit but cannot increase or silently reinterpret this profile",
+    "wall-clock cancellation latency is environment-dependent; the normative guarantee is bounded processed bytes and operation ordering",
+    "process-wide peak memory is measured separately and is not proved by tracked-allocation accounting",
+    "best-effort wiping in JavaScript and managed runtimes is not a physical-erasure guarantee",
+    "large-payload opening requires a re-readable immutable or identity-revalidated encrypted source and a qualified atomic final-output transaction; plaintext temporary files are forbidden",
+    "all lengths are checked before narrowing to host numeric or allocation types",
+    "no live policy service or provider API is an authority for these limits"
+  ]
+}

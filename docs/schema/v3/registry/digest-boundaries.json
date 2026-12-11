@@ -1,0 +1,69 @@
+{
+  "format": "quantum-vault-v3-digest-boundary-registry/v1",
+  "ownerAdr": "001",
+  "status": "proposed-disabled",
+  "scan": {
+    "extensions": [".js", ".mjs"],
+    "maximumFileBytes": 1048576,
+    "maximumFiles": 256,
+    "maximumTotalBytes": 16777216,
+    "roots": ["src/core/crypto"]
+  },
+  "classes": [
+    { "id": "evidence-renewal-digest", "status": "reserved-disabled" },
+    { "id": "external-rfc3161-message-imprint", "status": "reserved-disabled" },
+    { "id": "nonsecurity-checksum", "status": "nonsecurity-only" },
+    { "id": "qv-core-creation-digest", "status": "proposed-disabled" },
+    { "id": "qv-keyed-kmac256", "status": "proposed-disabled" },
+    { "id": "standardized-aes-internal", "status": "provider-boundary-only" },
+    { "id": "standardized-pqc-internal", "status": "proposed-disabled" },
+    { "id": "supplementary-preservation-digest", "status": "separately-typed-only" },
+    { "id": "supply-chain-vendor-sha256", "status": "build-only" },
+    { "id": "web-sri-sha384", "status": "build-only" }
+  ],
+  "rules": [
+    {
+      "binding": "kmac256",
+      "class": "qv-keyed-kmac256",
+      "detector": "esm-import",
+      "expectedOccurrences": 1,
+      "localBinding": "kmac256",
+      "path": "src/core/crypto/providers/browser-bundled.js",
+      "primitive": "SP 800-185 KMAC256",
+      "purpose": "Exploratory-disabled fixed-output keyed provider operations",
+      "specifier": "@noble/hashes/sha3-addons.js"
+    },
+    {
+      "binding": "sha3_512",
+      "class": "qv-core-creation-digest",
+      "detector": "esm-import",
+      "expectedOccurrences": 1,
+      "localBinding": "sha3_512",
+      "path": "src/core/crypto/providers/browser-bundled.js",
+      "primitive": "FIPS 202 SHA3-512",
+      "purpose": "Narrow exploratory browser provider because WebCrypto lacks SHA3-512",
+      "specifier": "@noble/hashes/sha3.js"
+    },
+    {
+      "binding": "ml_kem1024",
+      "class": "standardized-pqc-internal",
+      "detector": "esm-import",
+      "expectedOccurrences": 1,
+      "localBinding": "ml_kem1024",
+      "path": "src/core/crypto/providers/browser-bundled.js",
+      "primitive": "FIPS 203 ML-KEM-1024 internal SHAKE/SHA3",
+      "purpose": "Exploratory-disabled final-standard ML-KEM provider internals",
+      "specifier": "@noble/post-quantum/ml-kem.js"
+    },
+    {
+      "algorithm": "sha3-512",
+      "class": "qv-core-creation-digest",
+      "detector": "injected-create-hash",
+      "expectedOccurrences": 4,
+      "path": "src/core/crypto/providers/node-native.js",
+      "primitive": "Node.js/OpenSSL SHA3-512",
+      "purpose": "Exact-runtime exploratory native provider KAT, one-shot, and streaming operations",
+      "receiver": "cryptoModule"
+    }
+  ]
+}

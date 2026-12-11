@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/public-key-reference-source.schema.json",
+  "title": "Quantum Vault v3 canonical public-key reference source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "canonicalPublicKeyBytes",
+    "keyObjectGeneration",
+    "publicKeyEncodingId",
+    "publicKeySuiteId"
+  ],
+  "properties": {
+    "canonicalPublicKeyBytes": {
+      "type": "string",
+      "minLength": 3136,
+      "maxLength": 3136,
+      "pattern": "^[0-9a-f]{3136}$"
+    },
+    "keyObjectGeneration": { "const": "QV-KEY-OBJECT-GENERATION-1" },
+    "publicKeyEncodingId": { "const": "ML-KEM-1024-RAW-EK-v1" },
+    "publicKeySuiteId": { "const": "ML-KEM-1024-FIPS203-v1" }
+  }
+}

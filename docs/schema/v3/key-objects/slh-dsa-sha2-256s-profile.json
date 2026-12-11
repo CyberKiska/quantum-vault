@@ -1,0 +1,43 @@
+{
+  "format": "quantum-vault-v3-slh-dsa-sha2-256s-key-profile/v1",
+  "status": "proposed-disabled",
+  "ownerAdr": "010",
+  "standard": "NIST-FIPS-205-final-2024-08-13",
+  "registration": {
+    "keyObjectGeneration": "QV-KEY-OBJECT-GENERATION-1",
+    "signatureSuiteId": "SLH-DSA-SHA2-256s-FIPS205-PURE-v1",
+    "canonicalPublicKeyEncodingId": "SLH-DSA-SHA2-256s-RAW-PK-v1"
+  },
+  "algorithm": {
+    "parameterSet": "SLH-DSA-SHA2-256s",
+    "securityCategory": 5,
+    "publicKeyBytes": 64,
+    "signatureBytes": 29792,
+    "mode": "pure",
+    "contextHex": "",
+    "prehashAllowed": false,
+    "productionSigning": "provider-owned-hedged-randomness-required"
+  },
+  "canonicalPublicKey": {
+    "identityBytes": "exact-fips-205-raw-public-key",
+    "wrapperBytesAreIdentity": false,
+    "validation": [
+      "byte-array-exactly-64-octets",
+      "accepted-provider-must-parse-as-slh-dsa-sha2-256s-before-mathematical-verification"
+    ],
+    "reference": "qv-hash-frame-v1-public-key-reference/v1-fields-generation-suite-encoding-raw-pk"
+  },
+  "providerImport": {
+    "wrapper": "provider-local-der-subject-public-key-info-not-a-qv-identity",
+    "acceptedBy": "exact-qualified-provider-only",
+    "normalization": "discard-wrapper-and-return-validated-raw-public-key",
+    "alternateOrNonMinimalEncodingAllowed": false,
+    "networkKeyDiscovery": false
+  },
+  "failure": {
+    "partialKeyOutput": false,
+    "privateKeyPersistenceByQuantumVault": false,
+    "fallbackProviderOrRepresentation": false,
+    "signatureValidityEstablishesIdentityAuthorityOrApproval": false
+  }
+}

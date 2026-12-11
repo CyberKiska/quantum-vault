@@ -17,7 +17,6 @@ updates:
       cryptography:
         patterns:
           - "@noble/*"
-          - "shamir-secret-sharing"
         update-types:
           - "minor"
           - "patch"

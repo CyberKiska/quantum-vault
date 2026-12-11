@@ -1,0 +1,18 @@
+* text=auto eol=lf
+
+*.json text eol=lf
+*.js text eol=lf
+*.md text eol=lf
+*.mjs text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+
+*.ots -text
+*.pqpk -text
+*.pqsk -text
+*.qcont -text
+*.qenc -text
+*.qkey -text
+*.qsig -text
+*.sig -text
+*.wasm -text

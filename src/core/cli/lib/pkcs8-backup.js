@@ -1,0 +1,165 @@
+import { checkLargeRecoveryAdmission } from '../../crypto/recovery-resource-limits.js';
+// Key backup as a standard RFC 5958 EncryptedPrivateKeyInfo, produced and consumed
+// by the pinned Node/OpenSSL itself. Not a QV encrypted-key format: only the closed
+// PBES2/PBKDF2-HMAC-SHA256/AES-256-CBC profile of external-backup.js is admitted.
+import { createHash, createPrivateKey } from 'node:crypto';
+import { deriveRecipientPublicKeyReference, encodeRecipientSeedKey,
+  withValidatedRecipientCandidates } from '../../crypto/qvcs.js';
+import { validateTypedReference } from '../../crypto/digest-profile.js';
+import { checkCancellation as check, requireUnsharedBytes } from '../../crypto/common.js';
+
+import { EXTERNAL_BACKUP_BYTES, validateExternalBackup } from '../../crypto/recipient-keys/external-backup.js';
+import { encodeRecipientPublicKeySpki } from '../../crypto/recipient-keys/public-key-wrapper.js';
+
+const FAILURE = 'external protected-key operation failed';
+
+// Public integrity reference for exactly one encrypted backup.
+export function protectedBackupSha3_512(backup) {
+  requireUnsharedBytes(backup, EXTERNAL_BACKUP_BYTES);
+  return createHash('sha3-512').update(backup).digest('hex');
+}
+
+// A generated 256-bit secret, not a human password: PBKDF2 is not memory-hard, so
+// the backup must not be weaker than the ML-KEM-1024/AES-256 sealing it protects.
+// The 2,048 PBKDF2 iterations add nothing against a 256-bit secret; they are the
+// OpenSSL default and not a security parameter. Entropy cannot be checked here.
+export function assertBackupSecret(input) {
+  requireUnsharedBytes(input, 64);
+  if (input.some((b) => !((b >= 48 && b <= 57) || (b >= 97 && b <= 102)))) {
+    throw new Error('external backup secret must be 64 lowercase hexadecimal characters');
+  }
+}
+function password(input) {
+  assertBackupSecret(input);
+  return Uint8Array.from(input);
+}
+function candidate(privateKeyDer, claimedPublicKeyRef) {
+  return { privateKeyDer, claimedPublicKeyRef, keyObjectGeneration: 'QV-KEY-OBJECT-GENERATION-1',
+    kemSuiteId: 'ML-KEM-1024-FIPS203-v1', privateKeyEncodingId: 'ML-KEM-1024-RFC9935-SEED-ONEASYMMETRICKEY-v1' };
+}
+
+// Runs in the main process. Only the 64-byte seed is taken ('raw-seed', the same on every Node release that has
+// ML-KEM), and the unchanged admission path (seed expansion inside the provider, key checks, pairwise test,
+// reference) validates it. The KeyObject itself cannot be wiped; its copies here are.
+function seedWrapperFromBackup(backup, secret) {
+  const encrypted = Buffer.from(backup);
+  const passphrase = Buffer.from(secret);
+  let seed;
+  try {
+    const key = createPrivateKey({ key: encrypted, format: 'der', type: 'pkcs8', passphrase });
+    if (key.asymmetricKeyType !== 'ml-kem-1024') throw new Error(FAILURE);
+    seed = key.export({ format: 'raw-seed' });
+    if (seed.byteLength !== 64) throw new Error(FAILURE);
+    return encodeRecipientSeedKey(Uint8Array.from(seed));
+  } catch { throw new Error(FAILURE); } finally {
+    encrypted.fill(0); passphrase.fill(0); seed?.fill(0);
+  }
+}
+
+// Also in the main process: Node 26 holds a key imported from its seed as the seed-only form, so the standard export
+// of the validated 86-byte wrapper is the closed profile. The caller checks the profile and reopens the result.
+function protectSeedKey(privateKeyDer, secret) {
+  const wrapper = Buffer.from(privateKeyDer);
+  const passphrase = Buffer.from(secret);
+  let encrypted;
+  try {
+    const key = createPrivateKey({ key: wrapper, format: 'der', type: 'pkcs8' });
+    if (key.asymmetricKeyType !== 'ml-kem-1024') throw new Error(FAILURE);
+    encrypted = key.export({ format: 'der', type: 'pkcs8', cipher: 'aes-256-cbc', passphrase });
+    return Uint8Array.from(encrypted);
+  } catch { throw new Error(FAILURE); } finally {
+    wrapper.fill(0); passphrase.fill(0); encrypted?.fill(0);
+  }
+}
+
+// One or more custodians' keys opened together, each under its own secret. Any key that does not open fails
+// the whole call: a custodian is told to retry without that key rather than having it silently dropped.
+export const EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT = 3;
+export const LARGE_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT = 16;
+export function admittedRecipientKeyMaximum(admission) {
+  if (admission === undefined) return EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT;
+  checkLargeRecoveryAdmission(admission);
+  return LARGE_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT;
+}
+export async function withExternalRecipientKeys({ keys, provider, consume, signal, admission }) {
+  const maximum = admittedRecipientKeyMaximum(admission);
+  if (!Array.isArray(keys) || keys.length < 1 || keys.length > maximum) {
+    throw new Error(admission ? 'one to sixteen recipient keys required' : 'one to three recipient keys required');
+  }
+  const prepared = [];
+  try {
+    for (const { backup, passphrase, claimedPublicKeyRef } of keys) {
+      validateExternalBackup(backup);
+      const reference = validateTypedReference(claimedPublicKeyRef);
+      prepared.push({ reference, pass: password(passphrase), encrypted: Uint8Array.from(backup), der: undefined });
+    }
+    for (const item of prepared) {
+      check(signal);
+      item.der = seedWrapperFromBackup(item.encrypted, item.pass);
+    }
+    check(signal);
+    return await withValidatedRecipientCandidates({
+      candidates: prepared.map(({ der, reference }) => candidate(der, reference)),
+      digestProvider: provider.digestProvider, operations: provider.carrierOperations, signal, consume,
+    });
+  } finally { for (const item of prepared) { item.pass.fill(0); item.encrypted.fill(0); item.der?.fill(0); } }
+}
+
+export function withExternalRecipientKey({ backup, passphrase, claimedPublicKeyRef, provider, consume, signal }) {
+  return withExternalRecipientKeys({ keys: [{ backup, passphrase, claimedPublicKeyRef }], provider, consume, signal });
+}
+
+// A throwaway key for a creation-time check that must not need a custodian's key. It is never exported,
+// stored or delivered; carriers sealed to it exist only in memory for the check.
+export async function withEphemeralRecipientKey({ provider, consume, signal }) {
+  let seed, keys, privateKeyDer, publicKey;
+  try {
+    seed = await provider.carrierOperations.randomBytes({ bytes: 64, signal });
+    privateKeyDer = encodeRecipientSeedKey(seed);
+    keys = await provider.carrierOperations.seedExpand({ seed, signal });
+    publicKey = Uint8Array.from(keys.publicKey);
+    const publicKeyRef = deriveRecipientPublicKeyReference({ publicKey,
+      digestProvider: provider.digestProvider, signal });
+    return await withValidatedRecipientCandidates({ candidates: [candidate(privateKeyDer, publicKeyRef)],
+      digestProvider: provider.digestProvider, operations: provider.carrierOperations, signal,
+      consume: (candidates) => consume(candidates, { publicKey, publicKeyRef }) });
+  } finally { seed?.fill(0); privateKeyDer?.fill(0); keys?.publicKey.fill(0); publicKey?.fill(0); }
+}
+
+export async function exportExternalRecipientKey({ recipient, passphrase, provider, signal }) {
+  const pass = password(passphrase);
+  try {
+    return await withValidatedRecipientCandidates({ candidates: [recipient],
+      digestProvider: provider.digestProvider, operations: provider.carrierOperations, signal,
+      consume: async ([validated]) => {
+        check(signal);
+        const backup = protectSeedKey(validated.privateKeyDer, pass);
+        try {
+          validateExternalBackup(backup);
+          await withExternalRecipientKey({ backup, passphrase: pass,
+            claimedPublicKeyRef: validated.claimedPublicKeyRef, provider, signal, consume: () => true });
+          return backup;
+        } catch (error) { backup.fill(0); throw error; }
+      },
+    });
+  } finally { pass.fill(0); }
+}
+
+// Explicit provisioning, never a side effect of archive creation. The seed d||z
+// comes from the provider's random-bytes operation and is expanded internally.
+// Only the protected export (re-imported by the exporter before it returns) and
+// the public reference leave this function.
+export async function provisionExternalRecipientKey({ passphrase, provider, signal }) {
+  assertBackupSecret(passphrase);
+  let seed, keys, privateKeyDer;
+  try {
+    seed = await provider.carrierOperations.randomBytes({ bytes: 64, signal });
+    privateKeyDer = encodeRecipientSeedKey(seed);
+    keys = await provider.carrierOperations.seedExpand({ seed, signal });
+    const publicKeyRef = deriveRecipientPublicKeyReference({ publicKey: keys.publicKey,
+      digestProvider: provider.digestProvider, signal });
+    const backup = await exportExternalRecipientKey({ passphrase, provider, signal,
+      recipient: candidate(privateKeyDer, publicKeyRef) });
+    return { backup, publicKeyRef, publicKeySpki: encodeRecipientPublicKeySpki(keys.publicKey) };
+  } finally { seed?.fill(0); privateKeyDer?.fill(0); keys?.publicKey.fill(0); }
+}

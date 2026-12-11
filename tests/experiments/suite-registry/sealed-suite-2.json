@@ -1,0 +1,273 @@
+{
+  "suiteId": "QV-CAPSULE-ML-KEM-1024-HQC-5-KMAC256-AES-256-GCM-RECORDS-v1",
+  "status": "reserved-provider-unavailable",
+  "wire": {
+    "fixedBytes": 16089,
+    "outerCoreBytes": 16057,
+    "fields": [
+      {
+        "offset": 0,
+        "bytes": 4,
+        "name": "magic",
+        "encoding": "ASCII",
+        "value": "QVCS"
+      },
+      {
+        "offset": 4,
+        "bytes": 2,
+        "name": "formatGeneration",
+        "encoding": "UINT16_BE",
+        "value": 3
+      },
+      {
+        "offset": 6,
+        "bytes": 2,
+        "name": "flags",
+        "encoding": "UINT16_BE",
+        "value": 0
+      },
+      {
+        "offset": 8,
+        "bytes": 2,
+        "name": "suiteCode",
+        "encoding": "UINT16_BE",
+        "value": 2
+      },
+      {
+        "offset": 10,
+        "bytes": 2,
+        "name": "paddedSizeClassId",
+        "encoding": "UINT16_BE"
+      },
+      {
+        "offset": 12,
+        "bytes": 4,
+        "name": "recordCount",
+        "encoding": "UINT32_BE"
+      },
+      {
+        "offset": 16,
+        "bytes": 4,
+        "name": "recordPlaintextMaximum",
+        "encoding": "UINT32_BE",
+        "value": 1048576
+      },
+      {
+        "offset": 20,
+        "bytes": 8,
+        "name": "paddedPlaintextLength",
+        "encoding": "UINT64_BE"
+      },
+      {
+        "offset": 28,
+        "bytes": 8,
+        "name": "recordAreaLength",
+        "encoding": "UINT64_BE"
+      },
+      {
+        "offset": 36,
+        "bytes": 1568,
+        "name": "mlKem1024Ciphertext",
+        "encoding": "OCTETS"
+      },
+      {
+        "offset": 1604,
+        "bytes": 14421,
+        "name": "hqc5Ciphertext",
+        "encoding": "OCTETS"
+      },
+      {
+        "offset": 16025,
+        "bytes": 32,
+        "name": "carrierSalt",
+        "encoding": "OCTETS",
+        "freshCSPRNG": true
+      },
+      {
+        "offset": 16057,
+        "bytes": 32,
+        "name": "keyCheck",
+        "encoding": "OCTETS"
+      }
+    ]
+  },
+  "contexts": [
+    {
+      "id": "sealedCarrierKeyContextSuite2",
+      "purposeId": "sealed-carrier-key-context/v2",
+      "maximumFrameBytes": 32768,
+      "fields": [
+        {
+          "id": 1,
+          "type": "UINT64",
+          "source": "formatGeneration",
+          "constant": 3
+        },
+        {
+          "id": 2,
+          "type": "ASCII_ID",
+          "source": "suite.id",
+          "constant": "QV-CAPSULE-ML-KEM-1024-HQC-5-KMAC256-AES-256-GCM-RECORDS-v1"
+        },
+        {
+          "id": 3,
+          "type": "ASCII_ID",
+          "source": "suite.sealingContextProfileId",
+          "constant": "QV-SEALED-CAPSULE-CONTEXT-v2"
+        },
+        {
+          "id": 4,
+          "type": "OCTETS",
+          "source": "exact-QVCS-outerCore-offsets-0-through-16056-inclusive",
+          "exactBytes": 16057
+        },
+        {
+          "id": 5,
+          "type": "CANONICAL_JCS",
+          "source": "exact-composite-key-typed-reference",
+          "schema": "docs/schema/v3/common-types.schema.json#/$defs/typedReference"
+        }
+      ]
+    },
+    {
+      "id": "sealedCarrierRecordKeyContextSuite2",
+      "purposeId": "sealed-carrier-record-key-context/v2",
+      "maximumFrameBytes": 32768,
+      "fields": [
+        {
+          "id": 1,
+          "type": "OCTETS",
+          "source": "exact-complete-QVCS-header-including-keyCheck",
+          "exactBytes": 16089
+        },
+        {
+          "id": 2,
+          "type": "UINT64",
+          "source": "recordIndex",
+          "minimum": 0,
+          "maximum": 12287
+        },
+        {
+          "id": 3,
+          "type": "UINT64",
+          "source": "current-record-plaintext-length",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        {
+          "id": 4,
+          "type": "UINT64",
+          "source": "current-record-ciphertext-length-excluding-tag",
+          "minimum": 1,
+          "maximum": 1048576,
+          "equalsField": 3
+        },
+        {
+          "id": 5,
+          "type": "UINT64",
+          "source": "recordCount",
+          "minimum": 1,
+          "maximum": 12288,
+          "greaterThanField": 2
+        }
+      ]
+    },
+    {
+      "id": "sealedCarrierRecordAadSuite2",
+      "purposeId": "sealed-carrier-record-aad/v2",
+      "maximumFrameBytes": 32768,
+      "fields": [
+        {
+          "id": 1,
+          "type": "OCTETS",
+          "source": "exact-complete-QVCS-header-including-keyCheck",
+          "exactBytes": 16089
+        },
+        {
+          "id": 2,
+          "type": "UINT64",
+          "source": "recordIndex",
+          "minimum": 0,
+          "maximum": 12287
+        },
+        {
+          "id": 3,
+          "type": "UINT64",
+          "source": "current-record-plaintext-length",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        {
+          "id": 4,
+          "type": "UINT64",
+          "source": "current-record-ciphertext-length-excluding-tag",
+          "minimum": 1,
+          "maximum": 1048576,
+          "equalsField": 3
+        },
+        {
+          "id": 5,
+          "type": "UINT64",
+          "source": "recordCount",
+          "minimum": 1,
+          "maximum": 12288,
+          "greaterThanField": 2
+        }
+      ]
+    }
+  ],
+  "callerSuppliedPurposeAllowed": false,
+  "keyObjectProfile": [
+    "QV-KEY-OBJECT-GENERATION-1",
+    "ML-KEM-1024-HQC-5-SPEC-5.1-v1",
+    "ML-KEM-1024-HQC-5-SPEC-5.1-RAW-EK-v1",
+    8805
+  ],
+  "keySchedule": [
+    {
+      "role": "key-check",
+      "primitiveOperationId": "kmac256-l256",
+      "key": "trial-composite-kem-combiner/v1-output-or-failure-dummy",
+      "inputContextId": "sealedCarrierKeyContextSuite2",
+      "customizationAscii": "QV-v3 sealed carrier key check",
+      "outputBytes": 32,
+      "failure": "mask-trial-continue-all-trials-final-locked-or-corrupt"
+    },
+    {
+      "role": "record-root-key",
+      "primitiveOperationId": "kmac256-l256",
+      "key": "uniquely-matched-composite-kem-combiner/v1-output",
+      "inputContextId": "sealedCarrierKeyContextSuite2",
+      "customizationAscii": "QV-v3 sealed carrier record root",
+      "outputBytes": 32,
+      "failure": "locked-or-corrupt-no-output-no-fallback"
+    },
+    {
+      "role": "iv-key",
+      "primitiveOperationId": "kmac256-l256",
+      "key": "uniquely-matched-composite-kem-combiner/v1-output",
+      "inputContextId": "sealedCarrierKeyContextSuite2",
+      "customizationAscii": "QV-v3 sealed carrier IV key",
+      "outputBytes": 32,
+      "failure": "locked-or-corrupt-no-output-no-fallback"
+    },
+    {
+      "role": "nonce-prefix",
+      "primitiveOperationId": "kmac256-l64",
+      "key": "iv-key",
+      "inputContextId": "sealedCarrierKeyContextSuite2",
+      "customizationAscii": "QV-v3 sealed carrier nonce prefix",
+      "outputBytes": 8,
+      "failure": "locked-or-corrupt-no-output-no-fallback"
+    },
+    {
+      "role": "record-key",
+      "primitiveOperationId": "kmac256-l256",
+      "key": "record-root-key",
+      "inputContextId": "sealedCarrierRecordKeyContextSuite2",
+      "customizationAscii": "QV-v3 sealed carrier record key",
+      "outputBytes": 32,
+      "failure": "locked-or-corrupt-no-output-no-fallback"
+    }
+  ]
+}

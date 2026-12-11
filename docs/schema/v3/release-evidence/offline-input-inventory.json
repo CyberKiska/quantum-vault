@@ -1,0 +1,35 @@
+{
+  "format": "quantum-vault-v3-offline-input-inventory/v1",
+  "status": "incomplete-no-preserved-archives",
+  "ownerAdr": "015",
+  "lockfileClosure": {
+    "path": "package-lock.json",
+    "selection": "every-non-root-package-entry",
+    "expectedEntryCount": 34,
+    "integrityRequired": true,
+    "preservedArchiveCount": 0,
+    "preservationStatus": "not-established"
+  },
+  "requiredInputClasses": [
+    { "id": "browser-distributions", "preservationStatus": "not-established" },
+    { "id": "build-configuration", "preservationStatus": "repository-only-not-archived" },
+    { "id": "conformance-corpus", "preservationStatus": "planned-no-v3-vectors" },
+    { "id": "javascript-dependencies", "preservationStatus": "lockfile-only-no-tarballs" },
+    { "id": "native-crypto-provider", "preservationStatus": "unselected" },
+    { "id": "node-npm-distribution", "preservationStatus": "not-established" },
+    { "id": "normative-input-set", "preservationStatus": "candidate-not-frozen" },
+    { "id": "rust-toolchain-and-crates", "preservationStatus": "unselected" },
+    { "id": "source-tree", "preservationStatus": "repository-only-not-archived" },
+    { "id": "specification-and-schema-set", "preservationStatus": "candidate-not-frozen" },
+    { "id": "verifier-sources", "preservationStatus": "javascript-only-rust-unselected" }
+  ],
+  "networkDependencies": [],
+  "closureResult": "not-established",
+  "claimLimits": [
+    "a committed lockfile does not preserve package bytes",
+    "installed node_modules content is not an archival input source",
+    "URLs and live registries cannot repair missing preserved bytes",
+    "optional target packages remain part of the exact lockfile inventory",
+    "no release or long-term closure claim is available"
+  ]
+}

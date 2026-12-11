@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/release-evidence/audit-scope.schema.json",
+  "title": "Quantum Vault v3 candidate exact audit-scope record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "auditScopeProfile",
+    "dependencyRefs",
+    "excludedPaths",
+    "findingLedgerRef",
+    "findings",
+    "generation",
+    "implementationManifestRef",
+    "includedPaths",
+    "invariantIds",
+    "normativeInputRefs",
+    "objectType",
+    "reproductionReportRef",
+    "result",
+    "reviewerClaims",
+    "runtimeProviderRefs",
+    "sourceRef"
+  ],
+  "properties": {
+    "auditScopeProfile": { "const": "QV-AUDIT-SCOPE-CANDIDATE-v1" },
+    "dependencyRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
+    "excludedPaths": {
+      "type": "array",
+      "maxItems": 4096,
+      "uniqueItems": true,
+      "items": { "$ref": "common.schema.json#/$defs/portablePath" }
+    },
+    "findingLedgerRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
+    "findings": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["findingId", "residualClaim", "severity", "status"],
+        "properties": {
+          "findingId": { "$ref": "common.schema.json#/$defs/asciiId" },
+          "residualClaim": { "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1, "maxLength": 1024 }] },
+          "severity": { "enum": ["critical", "high", "informational", "low", "medium"] },
+          "status": { "enum": ["accepted-narrowed-claim", "deferred-feature-disabled", "open", "resolved"] }
+        }
+      }
+    },
+    "generation": { "const": 3 },
+    "includedPaths": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4096,
+      "uniqueItems": true,
+      "items": { "$ref": "common.schema.json#/$defs/portablePath" }
+    },
+    "invariantIds": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4096,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 9, "maxLength": 128, "pattern": "^INV-[A-Z]+(?:-[A-Z]+)*-[0-9]{3}$" }
+    },
+    "implementationManifestRef": { "$ref": "common.schema.json#/$defs/implementationManifestReference" },
+    "normativeInputRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
+    "objectType": { "const": "audit-scope" },
+    "reproductionReportRef": { "$ref": "common.schema.json#/$defs/reproductionReference" },
+    "result": { "enum": ["blocked", "covered", "incomplete"] },
+    "reviewerClaims": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["authorityResult", "competenceResult", "identityClaim", "independenceResult", "role"],
+        "properties": {
+          "authorityResult": { "enum": ["not-established", "unanchored"] },
+          "competenceResult": { "enum": ["not-established", "unanchored"] },
+          "identityClaim": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "independenceResult": { "enum": ["not-established", "unanchored"] },
+          "role": { "$ref": "common.schema.json#/$defs/asciiId" }
+        }
+      }
+    },
+    "runtimeProviderRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" },
+    "sourceRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" }
+  }
+}

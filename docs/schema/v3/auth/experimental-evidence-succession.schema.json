@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Disabled single-object time-witness renewal and root succession",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "const": "QV-LOCAL-EVIDENCE-SUCCESSION-EXPERIMENT-v1"
+        },
+        "action": {
+          "const": "evidence-checkpoint"
+        },
+        "realm": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "subjectDigest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{128}$"
+        },
+        "tip": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{128}$"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8
+        },
+        "witnessKey": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{128}$"
+        },
+        "witnessFrom": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "witnessUntil": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "asOf": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "ineligibleFrom": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "profile",
+        "action",
+        "realm",
+        "epoch",
+        "subjectDigest",
+        "tip",
+        "count",
+        "witnessKey",
+        "witnessFrom",
+        "witnessUntil",
+        "asOf",
+        "ineligibleFrom"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "const": "QV-LOCAL-EVIDENCE-SUCCESSION-EXPERIMENT-v1"
+        },
+        "action": {
+          "const": "rotation-checkpoint"
+        },
+        "realm": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "oldRoot": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{128}$"
+        },
+        "newRoot": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{128}$"
+        },
+        "allowRotation": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "profile",
+        "action",
+        "realm",
+        "epoch",
+        "oldRoot",
+        "newRoot",
+        "allowRotation"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "const": "QV-LOCAL-EVIDENCE-SUCCESSION-EXPERIMENT-v1"
+        },
+        "action": {
+          "const": "root"
+        },
+        "realm": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "previous": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{128}$"
+            }
+          ]
+        },
+        "signerKey": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{128}$"
+        }
+      },
+      "required": [
+        "profile",
+        "action",
+        "realm",
+        "epoch",
+        "previous",
+        "signerKey"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "const": "QV-LOCAL-EVIDENCE-SUCCESSION-EXPERIMENT-v1"
+        },
+        "action": {
+          "const": "witness-time"
+        },
+        "realm": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "imprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{128}$"
+        },
+        "earliest": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "latest": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "profile",
+        "action",
+        "realm",
+        "index",
+        "imprint",
+        "earliest",
+        "latest"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

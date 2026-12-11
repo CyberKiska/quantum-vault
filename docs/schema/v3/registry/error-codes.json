@@ -1,0 +1,26 @@
+{
+  "format": "quantum-vault-v3-error-code-registry/v1",
+  "status": "proposed",
+  "errorCodes": [
+    { "id": "cancelled", "ownerAdr": "008", "plaintextRelease": false },
+    { "id": "conflicting-dek", "ownerAdr": "009", "plaintextRelease": false },
+    { "id": "context-mismatch", "ownerAdr": "009", "plaintextRelease": false },
+    { "id": "fixity-failed", "ownerAdr": "009", "plaintextRelease": false },
+    { "id": "format-invalid", "ownerAdr": "009", "plaintextRelease": false },
+    { "id": "insufficient-fragment-coverage", "ownerAdr": "011", "plaintextRelease": false },
+    { "id": "insufficient-share-coverage", "ownerAdr": "011", "plaintextRelease": false },
+    { "id": "locked", "ownerAdr": "004", "plaintextRelease": false },
+    { "id": "locked-or-corrupt", "ownerAdr": "004", "plaintextRelease": false },
+    { "id": "payload-authentication-failed", "ownerAdr": "009", "plaintextRelease": false },
+    { "id": "policy-ineligible", "ownerAdr": "009", "plaintextRelease": false },
+    { "id": "provider-failure", "ownerAdr": "014", "plaintextRelease": false },
+    { "id": "purpose-context-invalid", "ownerAdr": "010", "plaintextRelease": false },
+    { "id": "resource-limit", "ownerAdr": "008", "plaintextRelease": false },
+    { "id": "slot-authentication-failed", "ownerAdr": "009", "plaintextRelease": false },
+    { "id": "slot-not-opened", "ownerAdr": "009", "plaintextRelease": false },
+    { "id": "staging-failed", "ownerAdr": "012", "plaintextRelease": false },
+    { "id": "unanchored", "ownerAdr": "000", "plaintextRelease": false },
+    { "id": "unsupported-generation", "ownerAdr": "001", "plaintextRelease": false },
+    { "id": "unsupported-suite", "ownerAdr": "009", "plaintextRelease": false }
+  ]
+}

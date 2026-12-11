@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/signature-input-source.schema.json",
+  "title": "Quantum Vault v3 proposed-disabled signature-request matching source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["authorizationContext", "formatGeneration", "purpose", "schema", "signatureSuite", "signerKeyRef", "target", "version"],
+  "properties": {
+    "authorizationContext": { "$ref": "#/$defs/authorizationContext" },
+    "formatGeneration": { "const": 3 },
+    "purpose": { "$ref": "../common-types.schema.json#/$defs/asciiId" },
+    "schema": { "const": "quantum-vault-signature-input/v3" },
+    "signatureSuite": { "$ref": "../common-types.schema.json#/$defs/asciiId" },
+    "signerKeyRef": {
+      "allOf": [
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "public-key" } } }
+      ]
+    },
+    "target": { "$ref": "../common-types.schema.json#/$defs/typedReference" },
+    "version": { "const": 3 }
+  },
+  "$defs": {
+    "nullableReference": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "../common-types.schema.json#/$defs/typedReference" }
+      ]
+    },
+    "authorizationContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actionContextRef", "governanceRootRef", "policyRef"],
+      "properties": {
+        "actionContextRef": { "$ref": "#/$defs/nullableReference" },
+        "governanceRootRef": { "$ref": "#/$defs/nullableReference" },
+        "policyRef": { "$ref": "#/$defs/nullableReference" }
+      }
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/release-evidence/sbom-envelope.schema.json",
+  "title": "Quantum Vault v3 candidate SBOM envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "closureComparisonResult",
+    "componentCount",
+    "dependencyEdgeCount",
+    "generation",
+    "implementationManifestRef",
+    "objectType",
+    "sbomDocumentProfile",
+    "sbomDocumentRef",
+    "sbomEnvelopeProfile",
+    "subjectRefs"
+  ],
+  "properties": {
+    "closureComparisonResult": { "$ref": "common.schema.json#/$defs/result" },
+    "componentCount": { "type": "integer", "minimum": 1, "maximum": 4096 },
+    "dependencyEdgeCount": { "type": "integer", "minimum": 0, "maximum": 16384 },
+    "generation": { "const": 3 },
+    "implementationManifestRef": { "$ref": "common.schema.json#/$defs/implementationManifestReference" },
+    "objectType": { "const": "sbom-envelope" },
+    "sbomDocumentProfile": { "const": "cyclonedx-json-1.7" },
+    "sbomDocumentRef": { "$ref": "common.schema.json#/$defs/buildArtifactReference" },
+    "sbomEnvelopeProfile": { "const": "QV-SBOM-ENVELOPE-CANDIDATE-v1" },
+    "subjectRefs": { "$ref": "common.schema.json#/$defs/buildArtifactReferenceArray" }
+  }
+}

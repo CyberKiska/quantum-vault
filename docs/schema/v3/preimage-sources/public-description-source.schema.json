@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/public-description-source.schema.json",
+  "title": "Quantum Vault v3 proposed-disabled explicitly disclosed public description",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["description", "disclosureAcknowledged", "mediaTypeHint", "schema", "title", "version"],
+  "properties": {
+    "description": { "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1, "maxLength": 4096 }] },
+    "disclosureAcknowledged": { "const": true },
+    "mediaTypeHint": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "string", "minLength": 3, "maxLength": 127, "pattern": "^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$" }
+      ]
+    },
+    "schema": { "const": "quantum-vault-public-description/v3" },
+    "title": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "version": { "const": 3 }
+  }
+}

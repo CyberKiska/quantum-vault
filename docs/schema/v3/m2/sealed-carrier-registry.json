@@ -1,0 +1,300 @@
+{
+  "format": "quantum-vault-v3-m2-sealed-carrier-registry/v1",
+  "status": "proposed-disabled",
+  "ownerAdr": "004",
+  "conformingBytesEnabled": false,
+  "providerOperationsEnabled": false,
+  "providerPlanEnabled": false,
+  "plaintextReleaseEnabled": false,
+  "providerAuthority": false,
+  "standards": [
+    "NIST-FIPS-203-final-2024-08-13",
+    "NIST-SP-800-227-final-2025-09-18",
+    "NIST-SP-800-38D-final-2007-11-28",
+    "NIST-SP-800-185-final-2016-12-22",
+    "RFC-5958-2010-08",
+    "RFC-8785-2020-06",
+    "RFC-9935-2026-03"
+  ],
+  "suite": {
+    "id": "QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1",
+    "code": 1,
+    "carrierProfileId": "QV-DISCLOSURE-SEALED-METADATA-MINIMIZED-v1",
+    "sealingContextProfileId": "QV-SEALED-CAPSULE-CONTEXT-v1",
+    "sealingContextCode": 1,
+    "kemProfileId": "ML-KEM-1024-FIPS203-v1",
+    "kemCiphertextBytes": 1568,
+    "kemSharedSecretBytes": 32,
+    "kdf": "KMAC256-fixed-output-SP800-185",
+    "aead": "AES-256-GCM",
+    "aeadKeyBytes": 32,
+    "aeadNonceBytes": 12,
+    "aeadTagBytes": 16,
+    "recordPlaintextMaximumBytes": 1048576,
+    "recordMaximumCount": 12288,
+    "contextIds": [
+      "sealedCarrierKeyContext",
+      "sealedCarrierRecordKeyContext",
+      "sealedCarrierRecordAad"
+    ]
+  },
+  "qvhf": {
+    "magic": "QVHF",
+    "version": 1,
+    "formatGenerationId": "qv-v3",
+    "profileId": "qv-hash-frame-v1",
+    "integerEncoding": "unsigned-big-endian",
+    "fieldFlags": 0,
+    "callerSuppliedPurposeAllowed": false,
+    "dispatch": "contextId-selects-one-registered-immutable-descriptor"
+  },
+  "contexts": [
+    {
+      "id": "sealedCarrierKeyContext",
+      "purposeId": "sealed-carrier-key-context/v1",
+      "maximumFrameBytes": 4096,
+      "fields": [
+        {
+          "id": 1,
+          "type": "UINT64",
+          "source": "formatGeneration",
+          "constant": 3
+        },
+        {
+          "id": 2,
+          "type": "ASCII_ID",
+          "source": "suite.id",
+          "constant": "QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1"
+        },
+        {
+          "id": 3,
+          "type": "ASCII_ID",
+          "source": "suite.sealingContextProfileId",
+          "constant": "QV-SEALED-CAPSULE-CONTEXT-v1"
+        },
+        {
+          "id": 4,
+          "type": "OCTETS",
+          "source": "exact-QVCS-outerCore-offsets-0-through-1635-inclusive",
+          "exactBytes": 1636
+        },
+        {
+          "id": 5,
+          "type": "CANONICAL_JCS",
+          "source": "exact-candidate-public-key-typed-reference",
+          "schema": "docs/schema/v3/common-types.schema.json#/$defs/typedReference"
+        }
+      ]
+    },
+    {
+      "id": "sealedCarrierRecordKeyContext",
+      "purposeId": "sealed-carrier-record-key-context/v1",
+      "maximumFrameBytes": 4096,
+      "fields": [
+        {
+          "id": 1,
+          "type": "OCTETS",
+          "source": "exact-complete-QVCS-header-including-keyCheck",
+          "exactBytes": 1668
+        },
+        {
+          "id": 2,
+          "type": "UINT64",
+          "source": "recordIndex",
+          "minimum": 0,
+          "maximum": 12287
+        },
+        {
+          "id": 3,
+          "type": "UINT64",
+          "source": "current-record-plaintext-length",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        {
+          "id": 4,
+          "type": "UINT64",
+          "source": "current-record-ciphertext-length-excluding-tag",
+          "minimum": 1,
+          "maximum": 1048576,
+          "equalsField": 3
+        },
+        {
+          "id": 5,
+          "type": "UINT64",
+          "source": "recordCount",
+          "minimum": 1,
+          "maximum": 12288,
+          "greaterThanField": 2
+        }
+      ]
+    },
+    {
+      "id": "sealedCarrierRecordAad",
+      "purposeId": "sealed-carrier-record-aad/v1",
+      "maximumFrameBytes": 4096,
+      "fields": [
+        {
+          "id": 1,
+          "type": "OCTETS",
+          "source": "exact-complete-QVCS-header-including-keyCheck",
+          "exactBytes": 1668
+        },
+        {
+          "id": 2,
+          "type": "UINT64",
+          "source": "recordIndex",
+          "minimum": 0,
+          "maximum": 12287
+        },
+        {
+          "id": 3,
+          "type": "UINT64",
+          "source": "current-record-plaintext-length",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        {
+          "id": 4,
+          "type": "UINT64",
+          "source": "current-record-ciphertext-length-excluding-tag",
+          "minimum": 1,
+          "maximum": 1048576,
+          "equalsField": 3
+        },
+        {
+          "id": 5,
+          "type": "UINT64",
+          "source": "recordCount",
+          "minimum": 1,
+          "maximum": 12288,
+          "greaterThanField": 2
+        }
+      ]
+    }
+  ],
+  "semanticValidation": {
+    "timing": "before-QVHF-encoding-and-before-any-provider-call",
+    "inputOwnership": "reject-shared-array-buffer-views-copy-byte-inputs-and-snapshot-the-public-key-reference-to-exact-canonical-JCS-before-semantic-validation",
+    "keyContextConstants": "field-1-exactly-3-field-2-exact-suite-id-field-3-exact-sealing-context-profile-id",
+    "outerCore": "field-4-exactly-1636-octets-and-valid-QVCS-outerCore-under-wire-profiles-json-including-one-of-13-closed-class-capacities-exact-recordCount-recordMaximum-and-recordAreaLength",
+    "publicKeyReference": "field-5-exact-closed-common-types-typedReference-with-digestAlgorithm-QV-DIGEST-SHA3-512-v1-128-lowercase-hex-digestValue-and-objectType-public-key",
+    "recordContext": "field-1-exactly-1668-octets-and-valid-complete-QVCS-header;field-5-equals-header-recordCount-in-1-through-12288;field-2-is-less-than-field-5;fields-3-and-4-are-equal-in-1-through-1048576-and-equal-the-wire-derived-current-record-length",
+    "failure": "sealed-context-invalid-zero-provider-calls-zero-plaintext-callbacks"
+  },
+  "providerDispatch": [
+    {
+      "role": "carrier-salt",
+      "primitiveOperationId": "random-bytes",
+      "input": "trusted-suite-request-for-exactly-32-octets",
+      "output": "fresh-carrierSalt-32-octets",
+      "failure": "abort-creation-no-carrier-output-no-fallback"
+    },
+    {
+      "role": "kem-encapsulation",
+      "primitiveOperationId": "ml-kem-1024-encapsulate",
+      "input": "validated-raw-ML-KEM-1024-encapsulation-key",
+      "output": "1568-octet-ciphertext-and-32-octet-shared-secret",
+      "failure": "abort-creation-no-carrier-output-no-fallback"
+    },
+    {
+      "role": "kem-decapsulation-trial",
+      "primitiveOperationId": "ml-kem-1024-decapsulate",
+      "input": "validated-process-local-candidate-key-and-exact-1568-octet-QVCS-ciphertext",
+      "output": "exactly-32-octet-trial-secret",
+      "failure": "mask-trial-use-zero-32-octet-dummy-KMAC-key-continue-all-trials-final-locked-or-corrupt"
+    },
+    {
+      "role": "key-check",
+      "primitiveOperationId": "kmac256-l256",
+      "key": "trial-shared-secret-or-failure-dummy",
+      "inputContextId": "sealedCarrierKeyContext",
+      "customizationAscii": "QV-v3 sealed carrier key check",
+      "outputBytes": 32,
+      "failure": "mask-trial-continue-all-trials-final-locked-or-corrupt"
+    },
+    {
+      "role": "record-root-key",
+      "primitiveOperationId": "kmac256-l256",
+      "key": "uniquely-matched-shared-secret",
+      "inputContextId": "sealedCarrierKeyContext",
+      "customizationAscii": "QV-v3 sealed carrier record root",
+      "outputBytes": 32,
+      "failure": "locked-or-corrupt-no-output-no-fallback"
+    },
+    {
+      "role": "iv-key",
+      "primitiveOperationId": "kmac256-l256",
+      "key": "uniquely-matched-shared-secret",
+      "inputContextId": "sealedCarrierKeyContext",
+      "customizationAscii": "QV-v3 sealed carrier IV key",
+      "outputBytes": 32,
+      "failure": "locked-or-corrupt-no-output-no-fallback"
+    },
+    {
+      "role": "nonce-prefix",
+      "primitiveOperationId": "kmac256-l64",
+      "key": "iv-key",
+      "inputContextId": "sealedCarrierKeyContext",
+      "customizationAscii": "QV-v3 sealed carrier nonce prefix",
+      "outputBytes": 8,
+      "failure": "locked-or-corrupt-no-output-no-fallback"
+    },
+    {
+      "role": "record-key",
+      "primitiveOperationId": "kmac256-l256",
+      "key": "record-root-key",
+      "inputContextId": "sealedCarrierRecordKeyContext",
+      "customizationAscii": "QV-v3 sealed carrier record key",
+      "outputBytes": 32,
+      "failure": "locked-or-corrupt-no-output-no-fallback"
+    },
+    {
+      "role": "record-encryption",
+      "primitiveOperationId": "aes-256-gcm-encrypt",
+      "compositionBindingId": "sealed-carrier-records-v1",
+      "key": "one-derived-record-key-per-record",
+      "nonce": "nonce-prefix-8-octets-concatenated-with-UINT32_BE-recordIndex",
+      "aadContextId": "sealedCarrierRecordAad",
+      "input": "one-to-1048576-plaintext-octets",
+      "output": "equal-length-ciphertext-and-16-octet-detached-tag",
+      "failure": "abort-creation-no-carrier-output-no-fallback"
+    },
+    {
+      "role": "record-decryption",
+      "primitiveOperationId": "aes-256-gcm-decrypt",
+      "compositionBindingId": "sealed-carrier-records-v1",
+      "key": "one-derived-record-key-per-record",
+      "nonce": "nonce-prefix-8-octets-concatenated-with-UINT32_BE-recordIndex",
+      "aadContextId": "sealedCarrierRecordAad",
+      "input": "one-to-1048576-ciphertext-octets-and-16-octet-detached-tag",
+      "output": "small-open-stages-authenticated-plaintext-without-release;large-open-pass-one-immediately-wipes-and-discards-authenticated-plaintext-and-pass-two-feeds-only-a-rollback-capable-no-release-transaction",
+      "repeat": "at-most-two-invocations-in-one-large-open-and-only-over-byte-identical-nonce-aad-ciphertext-tag",
+      "successfulSchedule": "small-open-exactly-recordCount-increasing-index-invocations;large-open-exactly-two-times-recordCount-as-two-complete-increasing-index-passes",
+      "failureSchedule": "each-pass-increasing-record-index-and-stop-immediately-after-first-pre-provider-validation-failure-tag-mismatch-provider-exception-or-cancellation;wipe-and-rollback;no-later-record-call;no-failing-index-disclosure",
+      "failure": "cancelled-only-for-explicit-cancellation-otherwise-locked-or-corrupt-no-plaintext-release-no-fallback"
+    }
+  ],
+  "dispatchRules": {
+    "providerBindingModel": "sealed-role-contract-and-the-provider-operation-sealed-carrier-records-v1-composition-binding-must-both-match-before-provider-entry",
+    "genericCompositionMetadata": "payload-binding-never-inherited-sealed-AES-GCM-roles-require-the-exact-sealed-carrier-records-v1-binding-and-sealed-KMAC-roles-require-registered-exact-customizations",
+    "artifactNegotiation": "forbidden",
+    "providerFallback": "forbidden",
+    "purposeOverride": "forbidden",
+    "customizationOverride": "forbidden",
+    "outputLengthOverride": "forbidden",
+    "suiteSelection": "exact-local-request-then-exact-clear-suite-code-equality",
+    "providerPreflight": "carrier-independent-before-authorization-dependent-private-key-work",
+    "carrierDependentProviderFailure": "locked-or-corrupt",
+    "authorityClaim": "none-provider-availability-or-success-is-not-trust-approval-or-authority"
+  },
+  "crossLanguageEvidence": {
+    "status": "required-before-m2-completion",
+    "implementations": [
+      "independently-authored-JavaScript-reader-writer",
+      "independently-authored-Rust-reader-verifier"
+    ],
+    "corpusPath": "docs/schema/corpus/v3/m2/sealed-carrier-contexts.kat.json",
+    "purposeSubstitutionMustFail": true
+  }
+}

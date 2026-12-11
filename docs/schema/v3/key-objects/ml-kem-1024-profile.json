@@ -1,0 +1,160 @@
+{
+  "format": "quantum-vault-v3-ml-kem-1024-key-profile/v1",
+  "status": "proposed-disabled",
+  "ownerAdr": "005",
+  "standards": [
+    "NIST-FIPS-203-final-2024-08-13",
+    "NIST-SP-800-227-final-2025-09-18",
+    "RFC-5958-2010-08",
+    "RFC-9935-2026-03"
+  ],
+  "registration": {
+    "keyObjectGeneration": "QV-KEY-OBJECT-GENERATION-1",
+    "publicKeySuiteId": "ML-KEM-1024-FIPS203-v1",
+    "canonicalPublicKeyEncodingId": "ML-KEM-1024-RAW-EK-v1",
+    "publicImportWrapperEncodingId": "ML-KEM-1024-RFC9935-SPKI-DER-v1",
+    "portablePrivateInterchangeEncodingId": "ML-KEM-1024-RFC9935-SEED-ONEASYMMETRICKEY-v1"
+  },
+  "algorithm": {
+    "parameterSet": "ML-KEM-1024",
+    "securityCategory": 5,
+    "oid": "2.16.840.1.101.3.4.4.3",
+    "oidDerValueHex": "608648016503040403",
+    "encapsulationKeyBytes": 1568,
+    "decapsulationKeyBytes": 3168,
+    "ciphertextBytes": 1568,
+    "sharedSecretBytes": 32,
+    "seedBytes": 64,
+    "seedParts": "first-32-octets-d-then-last-32-octets-z"
+  },
+  "canonicalPublicKey": {
+    "identityBytes": "exact-fips-203-raw-encapsulation-key",
+    "wrapperBytesAreIdentity": false,
+    "validation": [
+      "byte-array-exactly-1568-octets",
+      "byteencode12-bytedecode12-first-1536-octets-round-trip-exactly"
+    ],
+    "reference": "qv-hash-frame-v1-public-key-reference/v1-fields-generation-suite-encoding-raw-ek"
+  },
+  "publicImportWrapper": {
+    "syntax": "RFC-9935-SubjectPublicKeyInfo-DER",
+    "totalBytes": 1590,
+    "algorithmIdentifier": "id-alg-ml-kem-1024-with-parameters-absent",
+    "subjectPublicKey": "zero-unused-bits-followed-by-exact-1568-octet-ek",
+    "completeInputRequired": true,
+    "berOrNonMinimalDerAllowed": false,
+    "trailingDataAllowed": false,
+    "normalization": "discard-wrapper-and-return-validated-raw-ek"
+  },
+  "portablePrivateInterchange": {
+    "syntax": "RFC-5958-OneAsymmetricKey-DER-containing-RFC-9935-seed-choice",
+    "totalBytes": 86,
+    "version": 0,
+    "algorithmIdentifier": "id-alg-ml-kem-1024-with-parameters-absent",
+    "privateKeyOctetStringContent": "0x80-0x40-followed-by-exact-64-octet-seed",
+    "acceptedChoice": "seed-context-specific-implicit-0-only",
+    "attributesAllowed": false,
+    "publicKeyFieldAllowed": false,
+    "expandedKeyAllowed": false,
+    "bothAllowed": false,
+    "unknownExtensionsAllowed": false,
+    "berOrNonMinimalDerAllowed": false,
+    "trailingDataAllowed": false,
+    "protectionClaim": "unprotected-sensitive-interchange-not-an-at-rest-protected-key-container"
+  },
+  "normalization": {
+    "beforeProviderImport": [
+      "bounded-exact-DER-or-raw-parse",
+      "reject-unknown-suite-encoding-parameters-choice-fields-or-trailing-data",
+      "validate-raw-ek-geometry-and-modulus",
+      "extract-exact-64-octet-seed-from-validated-private-wrapper"
+    ],
+    "publicKeyInput": "validated-raw-encapsulation-key",
+    "privateKeyInput": "exact-64-byte-seed-d-concatenated-with-z",
+    "seedExpansionOutput": "return-the-exact-validated-encapsulation-key-or-no-output",
+    "decapsulationKey": "provider-internal-never-returned",
+    "decapsulation": "derive-the-key-from-the-seed-inside-the-provider-for-each-ciphertext",
+    "providerSerializationAuthority": false,
+    "providerFallback": "none-provider-or-conversion-failure-makes-that-candidate-unsupported",
+    "unknownProviderRepresentation": "reject-no-key-output"
+  },
+  "generation": {
+    "productionEntropy": "fresh-qualified-64-octet-seed-first-32-d-last-32-z-minimum-256-bit-rbg-strength",
+    "nativeProviderRequirement": "portable-generation-requires-the-exact-original-64-octet-seed-and-validated-raw-ek",
+    "reservedOperation": "ml-kem-1024-keygen-is-disabled-and-unused-by-the-seed-import-profile",
+    "bundledAdapterRequirement": "adapter-obtains-d-and-z-only-from-qualified-random-bytes-and-invokes-seed-expansion-with-no-public-deterministic-hook",
+    "expandedKeyToSeedRecovery": "impossible-and-prohibited",
+    "unsupportedProviderRule": "provider-without-exact-original-seed-output-cannot-perform-portable-key-generation",
+    "portableRelease": "atomic-explicitly-authorized-final-artifact-transaction-after-all-key-checks",
+    "failure": "no-wrapper-no-key-object-no-provider-or-representation-fallback"
+  },
+  "consistencyChecks": {
+    "rawEncapsulationKey": "exact-length-and-fips-203-section-7.2-modulus-check",
+    "expandedDecapsulationKey": "fips-203-section-7.3-length-and-hash-checks-hold-by-construction-for-the-provider-derived-key",
+    "claimedPublicKeyReference": "match-the-typed-public-key-reference-derived-from-the-validated-raw-ek",
+    "pairwise": "fresh-provider-generated-32-octet-m-encapsulate-then-decapsulate-and-qualified-constant-time-compare-exact-32-octet-shared-secrets",
+    "pairwiseRandomness": "fresh-qualified-randomness-not-artifact-caller-or-production-test-hook",
+    "checkOrder": [
+      "parse-and-bound",
+      "regenerate-from-seed",
+      "validate-ek",
+      "match-claimed-public-key-reference",
+      "fresh-pairwise-encapsulate-decapsulate",
+      "release-key-object-to-authorized-operation"
+    ]
+  },
+  "failure": {
+    "publicResult": "normalized-key-object-invalid-or-provider-unsupported",
+    "partialKeyOutput": false,
+    "sharedSecretOutputOnCheckFailure": false,
+    "fallbackProviderOrRepresentation": false,
+    "cleanup": "release-provider-key-object-and-best-effort-wipe-seed-pairwise-secrets-and-intermediates",
+    "implicitRejection": "same-length-ciphertext-mismatch-may-return-a-secret-that-is-not-success-or-authentication-evidence"
+  },
+  "fips203PotentialUpdateDisposition": {
+    "planningNoteDate": "2025-11-17",
+    "sourceUrl": "https://csrc.nist.gov/files/pubs/fips/203/final/docs/fips-203-potential-updates.xlsx",
+    "sourceSha3_512": "fa862a7b621f000fadee79f0eeaa80e2e3ea291b2629223016957f3410d4f78fe9a98800076ba55473b43e065a783b950319b12fc8f380a6d928c3d855a7c180",
+    "spreadsheetClaim": "potential-corrections-are-not-official-and-do-not-introduce-new-technical-requirements",
+    "entries": [
+      {
+        "location": "Appendix A",
+        "classification": "editorial-index-clarification",
+        "effect": "clarify-that-included-value-1-is-zeta-to-bitrev7-of-index-0-while-algorithms-9-and-10-use-indices-1-through-127",
+        "algorithmOrOutputChange": false
+      },
+      {
+        "location": "Section 5.3 Algorithm 15 line 7 comment",
+        "classification": "editorial-variable-name-correction",
+        "effect": "comment-variable-v-is-corrected-to-w",
+        "algorithmOrOutputChange": false
+      }
+    ],
+    "qvDisposition": "reviewed-no-normative-algorithm-key-geometry-or-output-change-incorporated-final-2024-edition-remains-authority",
+    "futureUpdateRule": "no-silent-inheritance-review-new-publication-and-allocate-new-profile-id-for-any-semantic-or-byte-change"
+  },
+  "providerSurfaces": [
+    {
+      "surface": "OpenSSL-3.5+-EVP_PKEY-and-EVP_KEM",
+      "role": "candidate-provider-only",
+      "requirements": "accept-only-the-validated-seed-for-private-import-reject-legacy-alternate-inputs-return-only-the-validated-ek-from-seed-expansion-and-require-the-fresh-import-pairwise-check"
+    },
+    {
+      "surface": "Node.js-24.7.0+-node-crypto-or-WebCrypto-ML-KEM",
+      "role": "candidate-provider-only",
+      "requirements": "exact-runtime-probe-import-export-and-failure-semantics-no-stability-or-version-inference"
+    },
+    {
+      "surface": "reviewed-bundled-ML-KEM-adapter",
+      "role": "candidate-provider-only",
+      "requirements": "exact-imported-subpath-lockfile-source-audit-KAT-PCT-and-no-production-deterministic-hook"
+    }
+  ],
+  "claimLimits": [
+    "candidate-semantics-only-no-provider-or-recipient-key-path-is-enabled",
+    "the-seed-wrapper-is-portable-interchange-not-protected-storage-or-backup-evidence",
+    "a-key-reference-is-not-identity-authority-possession-or-recipient-privacy-evidence",
+    "provider-API-or-library-behavior-is-never-format-authority-or-a-trust-root",
+    "no-vendor-server-directory-CA-live-policy-or-package-carried-key-is-required-or-trusted"
+  ]
+}

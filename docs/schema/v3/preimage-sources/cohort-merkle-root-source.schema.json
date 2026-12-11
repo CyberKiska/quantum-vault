@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/preimage-sources/cohort-merkle-root-source.schema.json",
+  "title": "Quantum Vault v3 cohort Merkle root preimage source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["hashAlgorithmId", "leafCount", "root", "treeProfileId"],
+  "properties": {
+    "hashAlgorithmId": { "const": "QV-DIGEST-SHA3-512-v1" },
+    "leafCount": { "type": "integer", "minimum": 1, "maximum": 255 },
+    "root": { "$ref": "../common-types.schema.json#/$defs/hex64" },
+    "treeProfileId": { "const": "QV-STATIC-BINARY-MERKLE-SHA3-512-v1" }
+  }
+}

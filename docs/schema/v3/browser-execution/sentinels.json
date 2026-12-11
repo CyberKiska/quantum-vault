@@ -1,0 +1,26 @@
+{
+  "format": "quantum-vault-v3-browser-persistence-sentinel-set/v1",
+  "id": "V3-BROWSER-PERSISTENCE-SENTINELS-CANDIDATE-v1",
+  "status": "test-only-fixed-public-values",
+  "derivation": {
+    "algorithm": "SHA3-512",
+    "domain": "QV-V3-TEST-ONLY-BROWSER-PERSISTENCE-SENTINEL/v1",
+    "inputFrame": "utf8(domain) || 0x00 || utf8(label)"
+  },
+  "sentinels": [
+    { "label": "dek", "byteLength": 64, "hex": "fcbcdcd1d576ace883f1e7efd2c7cd35d5a10cf80a168aeb14f2c77b4e41d94a9a6edb698d590d7866d13a1ad0d7e5f6411e4cb70709edcf0aab33f42d92b96e" },
+    { "label": "kek", "byteLength": 64, "hex": "2f226db712c922a752b2e6e92843b94c52da7bb799c882e4af45a93041b70ebcb6ac671de440c9d0872e4f3de1d5aae0d52908b10489b114a4d0587f41acac5c" },
+    { "label": "kenc", "byteLength": 64, "hex": "61b76a27818aebc9f9bec4f642586805d4ac4d197f861d072e604d732221ab941cc1d786300f1557123edcf4494325a9f29f033dc540ec48a36d7449f424067d" },
+    { "label": "ml-kem-private-key", "byteLength": 64, "hex": "99475dd2f4b70c116cd79292974007e7f7a5c3e890db619a150b5cc87b5eddb1fbaf524dd4c56ba403af3ade019b09f9172a2a5f63997a4d9df00841c93ff35c" },
+    { "label": "ml-kem-shared-secret", "byteLength": 64, "hex": "3283d56bbb98d213a7437d45bb118ae326e828b2e95cab71cf9595c062cf5c3ccd7493b9caa31ed65d5d7b390129b3bbdea98727ab5571aafa1bc5eef3d40ffe" },
+    { "label": "recipient-private-key", "byteLength": 64, "hex": "80cfa55aed047e1a18fd8138b1bf2645f7e873829907193190d0c4a1a8fda260c9bca41ba8652bb45f21567828ad8bc125a20058543a8a48529d8306f7ec8ec8" },
+    { "label": "recovery-secret", "byteLength": 64, "hex": "1ac78f89c89142ae4f970c81cab7e3dd7c1b82f6661110f35d0aa754f72e9977ce4de91d1a63ddaedd061b9abcd8a2a17f49c23ae0ac2b9b94b7c42cf2cd5f1b" },
+    { "label": "share", "byteLength": 64, "hex": "1d064b6fc7fc44726733b2d270197f31c6e61d52cf0d862c3ece2fc526bd74081e565737bce4291b95b0e0dfe3370c3b406a5d44ab34a63a76b7c5dd5be1b037" },
+    { "label": "temporary-carrier-key", "byteLength": 64, "hex": "7a97613d030c39039e3e35dcd881dc011729094c1d0174f38a9b75cb1be34d849e02062bdcb5567daf6c99fda0d05bc3dece146a183426019391613d2178cf96" }
+  ],
+  "claimLimits": [
+    "values are public deterministic test markers and never production secrets",
+    "absence of these markers alone does not establish absence of secret persistence",
+    "qualification also requires write spies complete profile scanning and review"
+  ]
+}
