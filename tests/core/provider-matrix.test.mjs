@@ -293,7 +293,7 @@ test('provider groundwork rejects a changed audit outcome that remains superfici
 
 test('provider groundwork cannot claim qualification while the hard audit predicate is open', async () => {
   const registries = await loadRegistries();
-  const provider = registries.candidatesRegistry.providers.find((entry) => entry.id === 'browser-noble-hashes-kmac-2.4.0');
+  const provider = registries.candidatesRegistry.providers.find((entry) => entry.id === 'browser-noble-hashes-kmac-2.5.0');
   provider.qualification = 'qualified';
   assert.throws(
     () => verifyProviderMatrix(registries, { validationMode: 'groundwork' }),
@@ -315,7 +315,7 @@ test('disabled provider status cannot be relabeled as operational acceptance', a
 test('disabled-candidate evaluation cannot risk-accept a failed bundled-browser audit', async () => {
   const { operationsRegistry, candidatesRegistry, auditRegistry } = await loadRegistries();
   const providers = structuredClone(candidatesRegistry.providers);
-  const provider = providers.find((entry) => entry.id === 'browser-noble-hashes-kmac-2.4.0');
+  const provider = providers.find((entry) => entry.id === 'browser-noble-hashes-kmac-2.5.0');
   provider.qualification = 'qualified';
   provider.releaseDisposition = 'supported-for-release';
   const evaluation = evaluateDisabledCandidateProviderPlan({
@@ -333,7 +333,7 @@ test('disabled-candidate evaluation cannot risk-accept a failed bundled-browser 
 test('disabled-candidate evaluation rejects a forged bundled-browser audit bypass', async () => {
   const { operationsRegistry, candidatesRegistry, auditRegistry } = await loadRegistries();
   const providers = structuredClone(candidatesRegistry.providers);
-  const provider = providers.find((entry) => entry.id === 'browser-noble-pq-0.7.1');
+  const provider = providers.find((entry) => entry.id === 'browser-noble-pq-0.8.0');
   provider.qualification = 'qualified';
   provider.releaseDisposition = 'supported-for-release';
   const auditRecords = structuredClone(auditRegistry.records);

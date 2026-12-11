@@ -24,9 +24,9 @@ import {
 } from './provider-test-helpers.js';
 
 export const BROWSER_BUNDLED_PROVIDER_IDS = Object.freeze({
-  kmac: 'browser-noble-hashes-kmac-2.4.0',
-  mlKem: 'browser-noble-pq-0.7.1',
-  sha3: 'browser-noble-hashes-sha3-2.4.0',
+  kmac: 'browser-noble-hashes-kmac-2.5.0',
+  mlKem: 'browser-noble-pq-0.8.0',
+  sha3: 'browser-noble-hashes-sha3-2.5.0',
 });
 
 function sha3Test(id, operationId, streaming) {
