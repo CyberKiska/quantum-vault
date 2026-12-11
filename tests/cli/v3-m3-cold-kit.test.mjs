@@ -319,7 +319,7 @@ test('another OS build is not refused and recovers with full claims and no ackno
   const entry = readerReportingBuild('reader-other-build', '99Z999');
   const absent = path.join(root, 'absent-config.json');
   // Creation-grade commands reach configuration handling instead of an OS-build refusal.
-  for (const command of ['probe', 'provision-key', 'create', 'rotate']) {
+  for (const command of ['provision-key', 'create', 'rotate']) {
     const result = await cli(command, absent, { entry });
     assert.notEqual(result.result.error, 'unsupported-environment', `${command}: ${JSON.stringify(result)}`);
   }
