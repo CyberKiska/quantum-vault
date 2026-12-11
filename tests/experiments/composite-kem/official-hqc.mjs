@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { fstatSync, readFileSync } from 'node:fs';
 import { fixture, nativeKmac, nobleKmac } from './generate.mjs';
-import { combineCandidateKem, compositeRecipientRef, COMPOSITE_KEM_SUITE } from '../../../src/core/crypto/v3/kem-combiner.js';
+import { combineCandidateKem, compositeRecipientRef, COMPOSITE_KEM_SUITE } from '../../../src/core/crypto/kem-combiner.js';
 
 assert.equal(process.version, 'v26.14.0');
 assert.equal(process.versions.openssl, '3.5.9');

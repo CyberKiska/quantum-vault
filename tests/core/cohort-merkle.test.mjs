@@ -3,22 +3,22 @@ import * as nodeCrypto from 'node:crypto';
 import test from 'node:test';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 import {
-  V3_COHORT_MERKLE_ERROR_CODES,
-  V3_COHORT_MERKLE_HASH_ALGORITHM_ID,
-  V3_COHORT_MERKLE_MAXIMUM_LEAVES,
-  V3_COHORT_MERKLE_NONCLAIMS,
-  V3_COHORT_MERKLE_STATUS,
-  V3_COHORT_MERKLE_TREE_PROFILE_ID,
-  V3CohortMerkleError,
-  buildExploratoryV3CohortMerkleTree,
-  createExploratoryV3CohortMerkleCapsuleCounter,
-  expectedExploratoryV3CohortMerkleSiblingCount,
-  hashExploratoryV3CohortMerkleNode,
-  verifyExploratoryV3CohortMerkleProof,
-  wrapExploratoryV3CohortMerkleRoot,
-} from '../../src/core/crypto/v3/qcont/cohort-merkle.js';
-import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
-import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
+  COHORT_MERKLE_ERROR_CODES,
+  COHORT_MERKLE_HASH_ALGORITHM_ID,
+  COHORT_MERKLE_MAXIMUM_LEAVES,
+  COHORT_MERKLE_NONCLAIMS,
+  COHORT_MERKLE_STATUS,
+  COHORT_MERKLE_TREE_PROFILE_ID,
+  CohortMerkleError,
+  buildCohortMerkleTree,
+  createCohortMerkleCapsuleCounter,
+  expectedCohortMerkleSiblingCount,
+  hashCohortMerkleNode,
+  verifyCohortMerkleProof,
+  wrapCohortMerkleRoot,
+} from '../../src/core/crypto/qcont/cohort-merkle.js';
+import { buildBrowserPlan } from '../../src/core/crypto/providers/browser-plan.js';
+import { createBrowserBundledDigestProvider } from '../../src/core/crypto/providers/browser-bundled.js';
 
 const COUNTS = Object.freeze([1, 2, 3, 4, 5, 7, 8, 9, 255]);
 const DISTRIBUTION_NONCE = 'd0'.repeat(32);
@@ -26,7 +26,7 @@ const STATE_DIGEST = '11'.repeat(64);
 
 function typedReference(objectType, digestValue) {
   return {
-    digestAlgorithm: V3_COHORT_MERKLE_HASH_ALGORITHM_ID,
+    digestAlgorithm: COHORT_MERKLE_HASH_ALGORITHM_ID,
     digestValue,
     objectType,
   };
@@ -42,7 +42,7 @@ function fixtureLeaf(capsuleIndex, overrides = {}) {
     fragmentIndex: capsuleIndex,
     fragmentLength: 1024 + capsuleIndex,
     holderKind: 'personal',
-    leafProfileId: V3_COHORT_MERKLE_TREE_PROFILE_ID,
+    leafProfileId: COHORT_MERKLE_TREE_PROFILE_ID,
     participantAuthenticationKeyRef: null,
     participantId: null,
     participantSetRef: null,
@@ -62,7 +62,7 @@ function fixtureLeaves(count, mutate = (value) => value) {
 
 function expectMerkleError(code) {
   return (error) => {
-    assert.ok(error instanceof V3CohortMerkleError);
+    assert.ok(error instanceof CohortMerkleError);
     assert.equal(error.code, code);
     return true;
   };
@@ -71,22 +71,22 @@ function expectMerkleError(code) {
 let digestProvider;
 
 test.before(async () => {
-  const resolved = await buildBrowserV3ExploratoryPlan({
+  const resolved = await buildBrowserPlan({
     runtimeCrypto: nodeCrypto.webcrypto,
   });
-  digestProvider = createBrowserBundledExploratoryDigestProvider({ resolved });
+  digestProvider = createBrowserBundledDigestProvider({ resolved });
 });
 
 test('cohort Merkle utility is explicitly exploratory-disabled and makes no VSS claim', () => {
-  assert.equal(V3_COHORT_MERKLE_STATUS, 'exploratory-disabled');
-  assert.deepEqual(V3_COHORT_MERKLE_NONCLAIMS, {
+  assert.equal(COHORT_MERKLE_STATUS, 'exploratory-disabled');
+  assert.deepEqual(COHORT_MERKLE_NONCLAIMS, {
     authority: 'not-established',
     availability: 'not-established',
     delivery: 'not-established',
     maliciousDealerConsistency: 'not-established',
     vss: 'not-established',
   });
-  const tree = buildExploratoryV3CohortMerkleTree({
+  const tree = buildCohortMerkleTree({
     canonicalLeafEntries: fixtureLeaves(1),
     digestProvider,
   });
@@ -109,7 +109,7 @@ test('RFC 9162 shape builds the unique bottom-up proof for every required size a
   for (const leafCount of COUNTS) {
     await t.test(`${leafCount} leaves`, () => {
       const leaves = fixtureLeaves(leafCount);
-      const tree = buildExploratoryV3CohortMerkleTree({
+      const tree = buildCohortMerkleTree({
         canonicalLeafEntries: leaves,
         digestProvider,
       });
@@ -125,10 +125,10 @@ test('RFC 9162 shape builds the unique bottom-up proof for every required size a
       for (let index = 0; index < leafCount; index += 1) {
         assert.equal(
           tree.proofs[index][0],
-          expectedExploratoryV3CohortMerkleSiblingCount(index, leafCount),
+          expectedCohortMerkleSiblingCount(index, leafCount),
         );
         assert.equal(tree.proofs[index].byteLength, 1 + (tree.proofs[index][0] * 64));
-        const result = verifyExploratoryV3CohortMerkleProof({
+        const result = verifyCohortMerkleProof({
           canonicalLeafEntry: leaves[index],
           descriptor: tree.descriptor,
           digestProvider,
@@ -150,18 +150,18 @@ test('RFC 9162 shape builds the unique bottom-up proof for every required size a
 
 test('zero, over-maximum, duplicate, missing, and reordered indices fail before tree output', () => {
   assert.throws(
-    () => buildExploratoryV3CohortMerkleTree({
+    () => buildCohortMerkleTree({
       canonicalLeafEntries: [],
       digestProvider,
     }),
-    expectMerkleError(V3_COHORT_MERKLE_ERROR_CODES.INVALID_ROOT),
+    expectMerkleError(COHORT_MERKLE_ERROR_CODES.INVALID_ROOT),
   );
   assert.throws(
-    () => buildExploratoryV3CohortMerkleTree({
-      canonicalLeafEntries: fixtureLeaves(V3_COHORT_MERKLE_MAXIMUM_LEAVES + 1),
+    () => buildCohortMerkleTree({
+      canonicalLeafEntries: fixtureLeaves(COHORT_MERKLE_MAXIMUM_LEAVES + 1),
       digestProvider,
     }),
-    expectMerkleError(V3_COHORT_MERKLE_ERROR_CODES.RESOURCE_LIMIT),
+    expectMerkleError(COHORT_MERKLE_ERROR_CODES.RESOURCE_LIMIT),
   );
   for (const leaves of [
     [canonicalizeJsonToBytes(fixtureLeaf(0)), canonicalizeJsonToBytes(fixtureLeaf(0))],
@@ -169,8 +169,8 @@ test('zero, over-maximum, duplicate, missing, and reordered indices fail before 
     [canonicalizeJsonToBytes(fixtureLeaf(1)), canonicalizeJsonToBytes(fixtureLeaf(0))],
   ]) {
     assert.throws(
-      () => buildExploratoryV3CohortMerkleTree({ canonicalLeafEntries: leaves, digestProvider }),
-      expectMerkleError(V3_COHORT_MERKLE_ERROR_CODES.INVALID_LEAF),
+      () => buildCohortMerkleTree({ canonicalLeafEntries: leaves, digestProvider }),
+      expectMerkleError(COHORT_MERKLE_ERROR_CODES.INVALID_LEAF),
     );
   }
 });
@@ -193,11 +193,11 @@ test('closed canonical leaf schema rejects aliases, unknown fields, and holder-u
   ];
   for (const leaf of invalidLeaves) {
     assert.throws(
-      () => buildExploratoryV3CohortMerkleTree({
+      () => buildCohortMerkleTree({
         canonicalLeafEntries: [canonicalizeJsonToBytes(leaf)],
         digestProvider,
       }),
-      expectMerkleError(V3_COHORT_MERKLE_ERROR_CODES.INVALID_LEAF),
+      expectMerkleError(COHORT_MERKLE_ERROR_CODES.INVALID_LEAF),
     );
   }
 
@@ -208,7 +208,7 @@ test('closed canonical leaf schema rejects aliases, unknown fields, and holder-u
     participantId: '33'.repeat(32),
     participantSetRef: typedReference('participant-set', '22'.repeat(64)),
   };
-  assert.doesNotThrow(() => buildExploratoryV3CohortMerkleTree({
+  assert.doesNotThrow(() => buildCohortMerkleTree({
     canonicalLeafEntries: [canonicalizeJsonToBytes(participantLeaf)],
     digestProvider,
   }));
@@ -217,17 +217,17 @@ test('closed canonical leaf schema rejects aliases, unknown fields, and holder-u
     JSON.stringify(fixtureLeaf(0), null, 2),
   );
   assert.throws(
-    () => buildExploratoryV3CohortMerkleTree({
+    () => buildCohortMerkleTree({
       canonicalLeafEntries: [noncanonical],
       digestProvider,
     }),
-    expectMerkleError(V3_COHORT_MERKLE_ERROR_CODES.INVALID_LEAF),
+    expectMerkleError(COHORT_MERKLE_ERROR_CODES.INVALID_LEAF),
   );
 });
 
 test('proof parser rejects wrong counts, extra, missing, and malformed sibling bytes', () => {
   const leaves = fixtureLeaves(5);
-  const tree = buildExploratoryV3CohortMerkleTree({
+  const tree = buildCohortMerkleTree({
     canonicalLeafEntries: leaves,
     digestProvider,
   });
@@ -238,29 +238,29 @@ test('proof parser rejects wrong counts, extra, missing, and malformed sibling b
   extra.set(original);
   for (const proof of [wrongCount, extra, original.subarray(0, original.byteLength - 1)]) {
     assert.throws(
-      () => verifyExploratoryV3CohortMerkleProof({
+      () => verifyCohortMerkleProof({
         canonicalLeafEntry: leaves[4],
         descriptor: tree.descriptor,
         digestProvider,
         proof,
       }),
-      expectMerkleError(V3_COHORT_MERKLE_ERROR_CODES.INVALID_PROOF),
+      expectMerkleError(COHORT_MERKLE_ERROR_CODES.INVALID_PROOF),
     );
   }
   assert.throws(
-    () => verifyExploratoryV3CohortMerkleProof({
+    () => verifyCohortMerkleProof({
       canonicalLeafEntry: leaves[4],
       descriptor: tree.descriptor,
       digestProvider,
       proof: new Uint8Array(514),
     }),
-    expectMerkleError(V3_COHORT_MERKLE_ERROR_CODES.RESOURCE_LIMIT),
+    expectMerkleError(COHORT_MERKLE_ERROR_CODES.RESOURCE_LIMIT),
   );
 });
 
 test('leaf and root context substitutions fail, including alternate tree shapes', () => {
   const leaves = fixtureLeaves(3);
-  const tree = buildExploratoryV3CohortMerkleTree({
+  const tree = buildCohortMerkleTree({
     canonicalLeafEntries: leaves,
     digestProvider,
   });
@@ -271,72 +271,72 @@ test('leaf and root context substitutions fail, including alternate tree shapes'
     fixtureLeaf(2, { shareLength: 39 }),
   ]) {
     assert.throws(
-      () => verifyExploratoryV3CohortMerkleProof({
+      () => verifyCohortMerkleProof({
         canonicalLeafEntry: canonicalizeJsonToBytes(substituted),
         descriptor: tree.descriptor,
         digestProvider,
         proof: tree.proofs[2],
       }),
-      expectMerkleError(V3_COHORT_MERKLE_ERROR_CODES.ROOT_MISMATCH),
+      expectMerkleError(COHORT_MERKLE_ERROR_CODES.ROOT_MISMATCH),
     );
   }
 
   for (const descriptor of [
-    { ...tree.descriptor, treeProfileId: V3_COHORT_MERKLE_TREE_PROFILE_ID.toLowerCase() },
+    { ...tree.descriptor, treeProfileId: COHORT_MERKLE_TREE_PROFILE_ID.toLowerCase() },
     { ...tree.descriptor, hashAlgorithmId: 'SHA3-512' },
     { ...tree.descriptor, leafCount: 0 },
     { ...tree.descriptor, root: tree.recursiveRoot.toHex?.() ?? Buffer.from(tree.recursiveRoot).toString('hex') },
   ]) {
     assert.throws(
-      () => verifyExploratoryV3CohortMerkleProof({
+      () => verifyCohortMerkleProof({
         canonicalLeafEntry: leaves[2],
         descriptor,
         digestProvider,
         proof: tree.proofs[2],
       }),
-      (error) => error instanceof V3CohortMerkleError,
+      (error) => error instanceof CohortMerkleError,
     );
   }
 
-  const duplicatedLast = hashExploratoryV3CohortMerkleNode({
+  const duplicatedLast = hashCohortMerkleNode({
     digestProvider,
     left: tree.leafHashes[2],
     right: tree.leafHashes[2],
   });
-  const alternateTreeHash = hashExploratoryV3CohortMerkleNode({
+  const alternateTreeHash = hashCohortMerkleNode({
     digestProvider,
-    left: hashExploratoryV3CohortMerkleNode({
+    left: hashCohortMerkleNode({
       digestProvider,
       left: tree.leafHashes[0],
       right: tree.leafHashes[1],
     }),
     right: duplicatedLast,
   });
-  const alternateDescriptor = wrapExploratoryV3CohortMerkleRoot({
+  const alternateDescriptor = wrapCohortMerkleRoot({
     digestProvider,
     leafCount: 3,
     treeHash: alternateTreeHash,
   });
   assert.notEqual(alternateDescriptor.root, tree.descriptor.root);
   assert.throws(
-    () => verifyExploratoryV3CohortMerkleProof({
+    () => verifyCohortMerkleProof({
       canonicalLeafEntry: leaves[2],
       descriptor: alternateDescriptor,
       digestProvider,
       proof: tree.proofs[2],
     }),
-    expectMerkleError(V3_COHORT_MERKLE_ERROR_CODES.ROOT_MISMATCH),
+    expectMerkleError(COHORT_MERKLE_ERROR_CODES.ROOT_MISMATCH),
   );
 });
 
 test('identical proof reuse succeeds but duplicate capsules count once and conflicts fail', () => {
   const cohortRef = typedReference('custody-cohort', '77'.repeat(64));
   const leaves = fixtureLeaves(2);
-  const tree = buildExploratoryV3CohortMerkleTree({
+  const tree = buildCohortMerkleTree({
     canonicalLeafEntries: leaves,
     digestProvider,
   });
-  const counter = createExploratoryV3CohortMerkleCapsuleCounter();
+  const counter = createCohortMerkleCapsuleCounter();
   const record = {
     canonicalLeafEntry: leaves[0],
     cohortRef,
@@ -351,7 +351,7 @@ test('identical proof reuse succeeds but duplicate capsules count once and confl
   const conflictingLeaves = fixtureLeaves(2, (leaf, index) => (
     index === 0 ? { ...leaf, distributionNonce: 'aa'.repeat(32) } : leaf
   ));
-  const conflictingTree = buildExploratoryV3CohortMerkleTree({
+  const conflictingTree = buildCohortMerkleTree({
     canonicalLeafEntries: conflictingLeaves,
     digestProvider,
   });
@@ -363,7 +363,7 @@ test('identical proof reuse succeeds but duplicate capsules count once and confl
       digestProvider,
       proof: conflictingTree.proofs[0],
     }),
-    expectMerkleError(V3_COHORT_MERKLE_ERROR_CODES.CONFLICT),
+    expectMerkleError(COHORT_MERKLE_ERROR_CODES.CONFLICT),
   );
   assert.equal(counter.count, 1);
 });

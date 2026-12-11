@@ -5,25 +5,25 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import {
-  V3_DIGEST_BENCHMARK_BROWSER_NETWORK_POLICY,
-  createV3DigestBenchmarkConfiguration,
-  runV3DigestProfileBenchmark,
-} from '../src/core/crypto/v3/digest-benchmark.js';
+  DIGEST_BENCHMARK_BROWSER_NETWORK_POLICY,
+  createDigestBenchmarkConfiguration,
+  runDigestProfileBenchmark,
+} from '../src/core/crypto/digest-benchmark.js';
 import {
-  createNodeNativeExploratoryDigestProvider,
-} from '../src/core/crypto/v3/providers/node-native.js';
+  createNodeNativeDigestProvider,
+} from '../src/core/crypto/providers/node-native.js';
 import {
-  buildNodeV3ExploratoryPlan,
-} from '../src/core/crypto/v3/providers/node-v3-plan.js';
+  buildNodePlan,
+} from '../src/core/crypto/providers/node-plan.js';
 import {
-  executeExploratoryProviderPublicTestPlan,
-} from '../src/core/crypto/v3/providers/public-test-plan.js';
-import { V3_NODE_EXACT_RUNTIME } from '../src/core/crypto/v3/providers/provider-test-helpers.js';
+  executeProviderPublicTestPlan,
+} from '../src/core/crypto/providers/public-test-plan.js';
+import { NODE_EXACT_RUNTIME } from '../src/core/crypto/providers/provider-test-helpers.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BROWSER_ENTRY = resolve(
   ROOT,
-  'src/core/crypto/v3/browser-digest-benchmark-entry.js',
+  'src/core/crypto/browser-digest-benchmark-entry.js',
 );
 const BROWSER_NAMES = Object.freeze(['chromium', 'firefox', 'webkit']);
 
@@ -67,7 +67,7 @@ async function pinnedPackageManager() {
 }
 
 async function assertProviderSelfTest(resolved, label) {
-  const selfTest = await executeExploratoryProviderPublicTestPlan({
+  const selfTest = await executeProviderPublicTestPlan({
     adapters: resolved.adapters,
     plan: resolved.plan,
   });
@@ -78,10 +78,10 @@ async function assertProviderSelfTest(resolved, label) {
 }
 
 export async function runNodeDigestBenchmark(configuration) {
-  if (process.version !== V3_NODE_EXACT_RUNTIME) {
-    throw new Error(`exact Node ${V3_NODE_EXACT_RUNTIME} is required for the native digest benchmark`);
+  if (process.version !== NODE_EXACT_RUNTIME) {
+    throw new Error(`exact Node ${NODE_EXACT_RUNTIME} is required for the native digest benchmark`);
   }
-  const resolved = await buildNodeV3ExploratoryPlan({
+  const resolved = await buildNodePlan({
     cryptoModule: nodeCrypto,
     runtimeCrypto: nodeCrypto.webcrypto,
     runtimeVersion: process.version,
@@ -90,12 +90,12 @@ export async function runNodeDigestBenchmark(configuration) {
     throw new Error('exact Node digest provider plan did not resolve disabled');
   }
   await assertProviderSelfTest(resolved, 'Node');
-  const digestProvider = createNodeNativeExploratoryDigestProvider({
+  const digestProvider = createNodeNativeDigestProvider({
     cryptoModule: nodeCrypto,
     resolved,
     runtimeVersion: process.version,
   });
-  return runV3DigestProfileBenchmark({
+  return runDigestProfileBenchmark({
     configuration,
     digestProvider,
     runtime: {
@@ -171,13 +171,13 @@ export async function runBrowserDigestBenchmark(configuration, browserName) {
       secureContext: isSecureContext,
       userAgent: navigator.userAgent,
     }), {
-      networkPolicy: V3_DIGEST_BENCHMARK_BROWSER_NETWORK_POLICY,
+      networkPolicy: DIGEST_BENCHMARK_BROWSER_NETWORK_POLICY,
       selectedBrowser: browserName,
       version: browserVersion,
     });
     const report = await page.evaluate(async ({ benchmarkConfiguration, benchmarkRuntime }) => {
       const entry = await import(new URL('benchmark.js', document.baseURI).href);
-      return entry.runV3BrowserDigestProfileBenchmark({
+      return entry.runBrowserDigestProfileBenchmark({
         configuration: benchmarkConfiguration,
         runtime: benchmarkRuntime,
       });
@@ -194,7 +194,7 @@ export async function runBrowserDigestBenchmark(configuration, browserName) {
 
 async function main() {
   const options = parseDigestBenchmarkArguments(process.argv.slice(2));
-  const configuration = createV3DigestBenchmarkConfiguration(options.mode);
+  const configuration = createDigestBenchmarkConfiguration(options.mode);
   const report = options.runtime === 'browser'
     ? await runBrowserDigestBenchmark(configuration, options.browser)
     : await runNodeDigestBenchmark(configuration);

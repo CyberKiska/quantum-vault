@@ -3,12 +3,12 @@ import * as crypto from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { ml_kem1024 } from '@noble/post-quantum/ml-kem.js';
 import { kmac256 } from '@noble/hashes/sha3-addons.js';
-import { combineCandidateKem, compositeRecipientRef, COMPOSITE_KEM_SUITE } from '../../../src/core/crypto/v3/kem-combiner.js';
+import { combineCandidateKem, compositeRecipientRef, COMPOSITE_KEM_SUITE } from '../../../src/core/crypto/kem-combiner.js';
 import {
-  createNodeNativeExploratoryDigestProvider, decapsulateNodeNativeV3MlKemSeed,
-  expandNodeNativeV3MlKemSeed,
-} from '../../../src/core/crypto/v3/providers/node-native.js';
-import { buildNodeV3SymmetricExploratoryPlan } from '../../../src/core/crypto/v3/providers/node-v3-plan.js';
+  createNodeNativeDigestProvider, decapsulateNodeNativeMlKemSeed,
+  expandNodeNativeMlKemSeed,
+} from '../../../src/core/crypto/providers/node-native.js';
+import { buildNodeSymmetricPlan } from '../../../src/core/crypto/providers/node-plan.js';
 
 export const cases = ['base', 'ml-secret', 'hqc-secret', 'ml-ciphertext', 'hqc-ciphertext',
   'ml-key', 'hqc-key', 'carrier-salt', 'both-ciphertexts'];
@@ -17,15 +17,15 @@ const hex = value => Buffer.from(value).toString('hex');
 const sha3 = value => crypto.createHash('sha3-512').update(value).digest('hex');
 
 export async function fixture() {
-  const resolved = await buildNodeV3SymmetricExploratoryPlan({ cryptoModule: crypto, runtimeCrypto: crypto.webcrypto });
-  const digestProvider = createNodeNativeExploratoryDigestProvider({ cryptoModule: crypto, resolved });
+  const resolved = await buildNodeSymmetricPlan({ cryptoModule: crypto, runtimeCrypto: crypto.webcrypto });
+  const digestProvider = createNodeNativeDigestProvider({ cryptoModule: crypto, resolved });
   const seed = bytes(64, 0);
   const { publicKey, secretKey } = ml_kem1024.keygen(seed);
   const { cipherText, sharedSecret } = ml_kem1024.encapsulate(publicKey, bytes(32, 0xa0));
   assert.deepEqual(ml_kem1024.decapsulate(cipherText, secretKey), sharedSecret);
   secretKey.fill(0);
-  assert.deepEqual(expandNodeNativeV3MlKemSeed({ seed, cryptoModule: crypto }).publicKey, publicKey);
-  assert.deepEqual(decapsulateNodeNativeV3MlKemSeed({ seed, ciphertext: cipherText, cryptoModule: crypto }), sharedSecret);
+  assert.deepEqual(expandNodeNativeMlKemSeed({ seed, cryptoModule: crypto }).publicKey, publicKey);
+  assert.deepEqual(decapsulateNodeNativeMlKemSeed({ seed, ciphertext: cipherText, cryptoModule: crypto }), sharedSecret);
   const hqcKey = bytes(7237, 0x23);
   hqcKey[7236] &= 0x1f;
   const hqcCiphertext = bytes(14421, 0x41);

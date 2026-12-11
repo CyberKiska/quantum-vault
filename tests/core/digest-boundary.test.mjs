@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import {
-  runV3DigestBoundaryCheck,
-  validateV3DigestBoundaryRegistry,
+  runDigestBoundaryCheck,
+  validateDigestBoundaryRegistry,
 } from '../../scripts/verify-digest-boundary.mjs';
 
 const REGISTRY_PATH = 'docs/schema/v3/registry/digest-boundaries.json';
@@ -33,10 +33,10 @@ async function withDigestBoundaryTree(callback) {
 }
 
 test('digest boundary registry closes every implementation surface without enabling creation', async () => {
-  const report = await runV3DigestBoundaryCheck();
+  const report = await runDigestBoundaryCheck();
   assert.deepEqual(report, {
     enabledCreationDigests: 0,
-    fileCount: 81,
+    fileCount: 85,
     format: 'quantum-vault-v3-digest-boundary-registry/v1',
     registeredClasses: 10,
     registeredSurfaces: 4,
@@ -50,7 +50,7 @@ test('a retired digest implementation cannot return outside the scanned V3 tree'
       const p = resolve(root, file);
       await mkdir(dirname(p), { recursive: true });
       await writeFile(p, '');
-      await assert.rejects(runV3DigestBoundaryCheck({ root }), /retired digest surface is present/);
+      await assert.rejects(runDigestBoundaryCheck({ root }), /retired digest surface is present/);
       await rm(p);
     }
   });
@@ -58,13 +58,13 @@ test('a retired digest implementation cannot return outside the scanned V3 tree'
 
 test('digest boundary permits labels and negative-vector text but rejects planted implementations', async () => {
   await withDigestBoundaryTree(async (root) => {
-    const plantedPath = resolve(root, 'src/core/crypto/v3/planted-digest.js');
+    const plantedPath = resolve(root, 'src/core/crypto/planted-digest.js');
     await writeFile(plantedPath, [
       "export const labels = ['SHA-256', 'SHA3-256', 'SHA3-512'];",
       "export const negativeImportText = \"from '@noble/hashes/sha3.js'\";",
       '',
     ].join('\n'));
-    const labelsOnly = await runV3DigestBoundaryCheck({ root });
+    const labelsOnly = await runDigestBoundaryCheck({ root });
     assert.equal(labelsOnly.enabledCreationDigests, 0);
 
     await writeFile(plantedPath, [
@@ -73,7 +73,7 @@ test('digest boundary permits labels and negative-vector text but rejects plante
       '',
     ].join('\n'));
     await assert.rejects(
-      () => runV3DigestBoundaryCheck({ root }),
+      () => runDigestBoundaryCheck({ root }),
       /unregistered implementation surface/,
     );
 
@@ -84,7 +84,7 @@ test('digest boundary permits labels and negative-vector text but rejects plante
       '',
     ].join('\n'));
     await assert.rejects(
-      () => runV3DigestBoundaryCheck({ root }),
+      () => runDigestBoundaryCheck({ root }),
       /unregistered implementation surface/,
     );
   });
@@ -94,13 +94,13 @@ test('digest boundary rejects wildcard, status, ordering, and occurrence-count r
   const registry = await loadRegistry();
   for (const mutate of [
     (value) => { value.status = 'accepted'; },
-    (value) => { value.scan.roots[0] = 'src/core/crypto/v3/**'; },
+    (value) => { value.scan.roots[0] = 'src/core/crypto/**'; },
     (value) => { value.classes.reverse(); },
     (value) => { value.rules[0].expectedOccurrences = 0; },
     (value) => { value.rules.push(structuredClone(value.rules[0])); },
   ]) {
     const value = structuredClone(registry);
     mutate(value);
-    assert.throws(() => validateV3DigestBoundaryRegistry(value));
+    assert.throws(() => validateDigestBoundaryRegistry(value));
   }
 });

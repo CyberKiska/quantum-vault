@@ -1,13 +1,13 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { webcrypto } from 'node:crypto';
-import { createBrowserBundledExploratoryAdapters } from '../src/core/crypto/v3/providers/browser-bundled.js';
-import { createBrowserWebCryptoExploratoryAdapter } from '../src/core/crypto/v3/providers/browser-webcrypto.js';
-import { buildBrowserV3ExploratoryPlan } from '../src/core/crypto/v3/providers/browser-v3-plan.js';
-import { createNodeNativeExploratoryAdapter } from '../src/core/crypto/v3/providers/node-native.js';
-import { createNodeWebCryptoExploratoryAdapter } from '../src/core/crypto/v3/providers/node-webcrypto.js';
-import { V3_EXPLORATORY_REQUIRED_OPERATION_IDS } from '../src/core/crypto/v3/providers/plan-builder.js';
-import { executeExploratoryProviderPublicTestPlan } from '../src/core/crypto/v3/providers/public-test-plan.js';
+import { createBrowserBundledAdapters } from '../src/core/crypto/providers/browser-bundled.js';
+import { createBrowserWebCryptoAdapter } from '../src/core/crypto/providers/browser-webcrypto.js';
+import { buildBrowserPlan } from '../src/core/crypto/providers/browser-plan.js';
+import { createNodeNativeAdapter } from '../src/core/crypto/providers/node-native.js';
+import { createNodeWebCryptoAdapter } from '../src/core/crypto/providers/node-webcrypto.js';
+import { REQUIRED_OPERATION_IDS } from '../src/core/crypto/providers/plan-builder.js';
+import { executeProviderPublicTestPlan } from '../src/core/crypto/providers/public-test-plan.js';
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -28,7 +28,7 @@ function assertExactArray(actual, expected, label) {
 }
 
 async function verifyProviderSourceBoundary(root) {
-  const providerRoot = resolve(root, 'src/core/crypto/v3/providers');
+  const providerRoot = resolve(root, 'src/core/crypto/providers');
   const files = (await readdir(providerRoot)).filter((name) => name.endsWith('.js')).sort(compareText);
   const forbiddenNetworkOrPersistence = /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|localStorage|sessionStorage|indexedDB|caches)\b/;
   for (const file of files) {
@@ -42,7 +42,7 @@ async function verifyProviderSourceBoundary(root) {
   return files.length;
 }
 
-export async function runV3CryptoProviderBoundaryCheck({ root = process.cwd() } = {}) {
+export async function runCryptoProviderBoundaryCheck({ root = process.cwd() } = {}) {
   const registryRoot = resolve(root, 'docs/schema/v3/registry');
   const [auditRegistry, candidateRegistry, operationRegistry] = await Promise.all([
     readJson(resolve(registryRoot, 'provider-audit-scopes.json')),
@@ -54,10 +54,10 @@ export async function runV3CryptoProviderBoundaryCheck({ root = process.cwd() } 
   assert(auditRegistry.status === 'proposed-blocker-ledger', 'provider audit scopes must retain their blocker ledger');
 
   const adapters = [
-    createBrowserWebCryptoExploratoryAdapter({ runtimeCrypto: webcrypto }),
-    ...createBrowserBundledExploratoryAdapters(),
-    createNodeNativeExploratoryAdapter(),
-    createNodeWebCryptoExploratoryAdapter(),
+    createBrowserWebCryptoAdapter({ runtimeCrypto: webcrypto }),
+    ...createBrowserBundledAdapters(),
+    createNodeNativeAdapter(),
+    createNodeWebCryptoAdapter(),
   ];
   const candidates = new Map(candidateRegistry.providers.map((provider) => [provider.id, provider]));
   const audits = new Map(auditRegistry.records.map((record) => [record.id, record]));
@@ -84,32 +84,32 @@ export async function runV3CryptoProviderBoundaryCheck({ root = process.cwd() } 
   }
 
   const operations = new Map(operationRegistry.operations.map((operation) => [operation.id, operation]));
-  for (const operationId of V3_EXPLORATORY_REQUIRED_OPERATION_IDS) {
+  for (const operationId of REQUIRED_OPERATION_IDS) {
     assert(operations.get(operationId)?.status === 'proposed-disabled', `required operation is not proposed-disabled: ${operationId}`);
   }
-  const browser = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: webcrypto });
+  const browser = await buildBrowserPlan({ runtimeCrypto: webcrypto });
   assert(browser.plan.status === 'resolved-disabled'
-    && browser.plan.assignments.length === V3_EXPLORATORY_REQUIRED_OPERATION_IDS.length, 'browser module API-shape plan did not resolve disabled');
-  const publicTests = await executeExploratoryProviderPublicTestPlan({
+    && browser.plan.assignments.length === REQUIRED_OPERATION_IDS.length, 'browser module API-shape plan did not resolve disabled');
+  const publicTests = await executeProviderPublicTestPlan({
     adapters: browser.adapters,
     plan: browser.plan,
   });
   assert(publicTests.status === 'passed-nonqualifying'
-    && publicTests.results.length === V3_EXPLORATORY_REQUIRED_OPERATION_IDS.length, 'browser module public-test plan is incomplete');
+    && publicTests.results.length === REQUIRED_OPERATION_IDS.length, 'browser module public-test plan is incomplete');
   const sourceFileCount = await verifyProviderSourceBoundary(root);
   return Object.freeze({
     browserPublicTests: publicTests.results.length,
     bundledAuditBlockedAdapters,
     enabledOperations: 0,
     registeredAdapters: adapters.length,
-    requiredOperations: V3_EXPLORATORY_REQUIRED_OPERATION_IDS.length,
+    requiredOperations: REQUIRED_OPERATION_IDS.length,
     sourceFileCount,
     status: 'exploratory-disabled',
   });
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  runV3CryptoProviderBoundaryCheck().then((report) => {
+  runCryptoProviderBoundaryCheck().then((report) => {
     console.log(`V3 crypto provider boundary: VALID DISABLED (${report.registeredAdapters} adapters, ${report.requiredOperations} required operations, ${report.browserPublicTests} public tests, ${report.enabledOperations} enabled)`);
   }).catch((error) => {
     console.error(`V3 crypto provider boundary: FAIL: ${error.message}`);

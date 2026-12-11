@@ -4,37 +4,37 @@ import { readFile } from 'node:fs/promises';
 import { before, test } from 'node:test';
 import { toHex } from '../../src/core/crypto/bytes.js';
 import {
-  V3_CORE_DIGEST_ALGORITHM_ID, V3_CORE_DIGEST_BYTES, V3_FORMAT_GENERATION, V3_HASH_FRAME_PROFILE_ID,
+  CORE_DIGEST_ALGORITHM_ID, CORE_DIGEST_BYTES, FORMAT_GENERATION, HASH_FRAME_PROFILE_ID,
 } from '../../src/core/crypto/constants.js';
 import {
-  V3_DIGEST_ERROR_CODES,
-  V3_DIGEST_PROFILE_STATUS,
-  V3_DIGEST_PROFILE_SELF_TEST_PURPOSE,
-  V3_DIGEST_PURPOSES,
-  compareV3DigestBytes,
-  compareV3TypedReferences,
-  createExploratoryV3TypedReference,
-  digestExploratoryV3HashFrame,
-  digestExploratoryV3HashFrameStreaming,
-  encodeExploratoryV3HashFrame,
-  validateV3TypedReference,
-} from '../../src/core/crypto/v3/digest-profile.js';
+  DIGEST_ERROR_CODES,
+  DIGEST_PROFILE_STATUS,
+  DIGEST_PROFILE_SELF_TEST_PURPOSE,
+  DIGEST_PURPOSES,
+  compareDigestBytes,
+  compareTypedReferences,
+  createTypedReference,
+  digestHashFrame,
+  digestHashFrameStreaming,
+  encodeHashFrame,
+  validateTypedReference,
+} from '../../src/core/crypto/digest-profile.js';
 import {
-  V3_SHA3_512_ONE_SHOT_MAXIMUM_BYTES,
-  V3_SHA3_512_STREAM_MAXIMUM_BYTES,
-  V3_SHA3_512_UPDATE_MAXIMUM_BYTES,
-} from '../../src/core/crypto/v3/providers/digest-operation.js';
-import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
-import { createNodeNativeExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/node-native.js';
-import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
-import { buildNodeV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/node-v3-plan.js';
+  SHA3_512_ONE_SHOT_MAXIMUM_BYTES,
+  SHA3_512_STREAM_MAXIMUM_BYTES,
+  SHA3_512_UPDATE_MAXIMUM_BYTES,
+} from '../../src/core/crypto/providers/digest-operation.js';
+import { createBrowserBundledDigestProvider } from '../../src/core/crypto/providers/browser-bundled.js';
+import { createNodeNativeDigestProvider } from '../../src/core/crypto/providers/node-native.js';
+import { buildBrowserPlan } from '../../src/core/crypto/providers/browser-plan.js';
+import { buildNodePlan } from '../../src/core/crypto/providers/node-plan.js';
 
 let provider;
 let resolved;
 
 before(async () => {
-  resolved = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
-  provider = createBrowserBundledExploratoryDigestProvider({ resolved });
+  resolved = await buildBrowserPlan({ runtimeCrypto: nodeCrypto.webcrypto });
+  provider = createBrowserBundledDigestProvider({ resolved });
 });
 
 function bytes(value) {
@@ -140,20 +140,20 @@ test('plan-bound SHA3 provider stays exploratory-disabled and passes FIPS 202 KA
 });
 
 test('the exploratory V3 digest profile identifies its exact algorithm and preimage', () => {
-  assert.equal(V3_DIGEST_PROFILE_STATUS, 'exploratory-disabled');
-  assert.equal(V3_CORE_DIGEST_ALGORITHM_ID, 'QV-DIGEST-SHA3-512-v1');
-  assert.equal(V3_CORE_DIGEST_BYTES, 64);
-  assert.equal(V3_FORMAT_GENERATION, 'qv-v3');
-  assert.equal(V3_HASH_FRAME_PROFILE_ID, 'qv-hash-frame-v1');
+  assert.equal(DIGEST_PROFILE_STATUS, 'exploratory-disabled');
+  assert.equal(CORE_DIGEST_ALGORITHM_ID, 'QV-DIGEST-SHA3-512-v1');
+  assert.equal(CORE_DIGEST_BYTES, 64);
+  assert.equal(FORMAT_GENERATION, 'qv-v3');
+  assert.equal(HASH_FRAME_PROFILE_ID, 'qv-hash-frame-v1');
 });
 
 test('closed implementation purpose registry exactly mirrors the machine preimage registry', async () => {
   const registry = JSON.parse(await readFile('docs/schema/v3/registry/preimages.json', 'utf8'));
   assert.equal(registry.digestAlgorithm, 'QV-DIGEST-SHA3-512-v1');
   assert.equal(registry.preimageProfile, 'qv-hash-frame-v1');
-  assert.equal(registry.entries.length, Object.keys(V3_DIGEST_PURPOSES).length);
+  assert.equal(registry.entries.length, Object.keys(DIGEST_PURPOSES).length);
   for (const entry of registry.entries) {
-    const implementation = V3_DIGEST_PURPOSES[entry.id];
+    const implementation = DIGEST_PURPOSES[entry.id];
     assert.ok(implementation, entry.id);
     assert.equal(implementation.purposeId, entry.purpose, entry.id);
     assert.equal(implementation.objectType, entry.objectType, entry.id);
@@ -172,11 +172,11 @@ test('central kernel reproduces every active source-derived frame and digest KAT
   for (const entry of registry.entries) {
     if (!entry.conformanceVector) continue;
     const vector = JSON.parse(await readFile(entry.conformanceVector.bundlePath, 'utf8'));
-    const purpose = V3_DIGEST_PURPOSES[entry.id];
+    const purpose = DIGEST_PURPOSES[entry.id];
     const fields = vector.fields.map(decodeKatField);
-    const frame = encodeExploratoryV3HashFrame({ fields, purpose });
+    const frame = encodeHashFrame({ fields, purpose });
     assert.equal(toHex(frame), vector.expectedFrameHex, `${entry.id} frame`);
-    const digest = digestExploratoryV3HashFrame({ digestProvider: provider, fields, purpose });
+    const digest = digestHashFrame({ digestProvider: provider, fields, purpose });
     assert.equal(toHex(digest), vector.expectedDigestValue, `${entry.id} digest`);
     verified += 1;
   }
@@ -186,11 +186,11 @@ test('central kernel reproduces every active source-derived frame and digest KAT
 test('exact Node 26.13 native provider reproduces every active digest KAT', {
   skip: process.version !== 'v26.14.0',
 }, async () => {
-  const nodeResolved = await buildNodeV3ExploratoryPlan({
+  const nodeResolved = await buildNodePlan({
     cryptoModule: nodeCrypto,
     runtimeCrypto: nodeCrypto.webcrypto,
   });
-  const nodeProvider = createNodeNativeExploratoryDigestProvider({
+  const nodeProvider = createNodeNativeDigestProvider({
     cryptoModule: nodeCrypto,
     resolved: nodeResolved,
     runtimeVersion: process.version,
@@ -203,10 +203,10 @@ test('exact Node 26.13 native provider reproduces every active digest KAT', {
     if (!entry.conformanceVector) continue;
     const vector = JSON.parse(await readFile(entry.conformanceVector.bundlePath, 'utf8'));
     const fields = vector.fields.map(decodeKatField);
-    const digest = digestExploratoryV3HashFrame({
+    const digest = digestHashFrame({
       digestProvider: nodeProvider,
       fields,
-      purpose: V3_DIGEST_PURPOSES[entry.id],
+      purpose: DIGEST_PURPOSES[entry.id],
     });
     assert.equal(toHex(digest), vector.expectedDigestValue, `${entry.id} digest`);
     verified += 1;
@@ -220,20 +220,20 @@ test('public-key reference frame and SHA3-512 digest reproduce the recorded sour
     'utf8',
   ));
   const fields = vector.fields.map(decodeKatField);
-  const frame = encodeExploratoryV3HashFrame({
+  const frame = encodeHashFrame({
     fields,
-    purpose: V3_DIGEST_PURPOSES.publicKeyRef,
+    purpose: DIGEST_PURPOSES.publicKeyRef,
   });
   assert.equal(toHex(frame), vector.expectedFrameHex);
-  const digest = digestExploratoryV3HashFrame({
+  const digest = digestHashFrame({
     digestProvider: provider,
     fields,
-    purpose: V3_DIGEST_PURPOSES.publicKeyRef,
+    purpose: DIGEST_PURPOSES.publicKeyRef,
   });
   assert.equal(toHex(digest), vector.expectedDigestValue);
-  assert.deepEqual(createExploratoryV3TypedReference({
+  assert.deepEqual(createTypedReference({
     digest,
-    purpose: V3_DIGEST_PURPOSES.publicKeyRef,
+    purpose: DIGEST_PURPOSES.publicKeyRef,
   }), {
     digestAlgorithm: 'QV-DIGEST-SHA3-512-v1',
     digestValue: vector.expectedDigestValue,
@@ -242,59 +242,59 @@ test('public-key reference frame and SHA3-512 digest reproduce the recorded sour
 });
 
 test('all six framing types distinguish optional absence, explicit null, and empty octets', () => {
-  const absent = encodeExploratoryV3HashFrame({
+  const absent = encodeHashFrame({
     fields: selfTestFields({ optional: 'absent', uint64: 0xffff_ffff_ffff_ffffn }),
-    purpose: V3_DIGEST_PROFILE_SELF_TEST_PURPOSE,
+    purpose: DIGEST_PROFILE_SELF_TEST_PURPOSE,
   });
-  const empty = encodeExploratoryV3HashFrame({
+  const empty = encodeHashFrame({
     fields: selfTestFields({ optional: 'empty', uint64: 0xffff_ffff_ffff_ffffn }),
-    purpose: V3_DIGEST_PROFILE_SELF_TEST_PURPOSE,
+    purpose: DIGEST_PROFILE_SELF_TEST_PURPOSE,
   });
   assert.notEqual(toHex(absent), toHex(empty));
   assert.equal(absent[absent.byteLength - 1], 0);
   assert.equal(empty.byteLength, absent.byteLength + 12);
   assert.throws(
-    () => createExploratoryV3TypedReference({
+    () => createTypedReference({
       digest: provider.oneShot(absent),
-      purpose: V3_DIGEST_PROFILE_SELF_TEST_PURPOSE,
+      purpose: DIGEST_PROFILE_SELF_TEST_PURPOSE,
     }),
-    assertDigestError(V3_DIGEST_ERROR_CODES.UNSUPPORTED_PURPOSE),
+    assertDigestError(DIGEST_ERROR_CODES.UNSUPPORTED_PURPOSE),
   );
 });
 
 test('purpose separation changes frames and digests for identical canonical input', () => {
   const fields = [{ id: 1, type: 'CANONICAL_JCS', value: bytes('{"a":1}') }];
-  const stateFrame = encodeExploratoryV3HashFrame({ fields, purpose: V3_DIGEST_PURPOSES.stateId });
-  const cohortFrame = encodeExploratoryV3HashFrame({ fields, purpose: V3_DIGEST_PURPOSES.cohortId });
+  const stateFrame = encodeHashFrame({ fields, purpose: DIGEST_PURPOSES.stateId });
+  const cohortFrame = encodeHashFrame({ fields, purpose: DIGEST_PURPOSES.cohortId });
   assert.notEqual(toHex(stateFrame), toHex(cohortFrame));
-  assert.equal(compareV3DigestBytes(provider.oneShot(stateFrame), provider.oneShot(cohortFrame)), false);
+  assert.equal(compareDigestBytes(provider.oneShot(stateFrame), provider.oneShot(cohortFrame)), false);
 });
 
 test('one-shot and streaming frame digests agree for rate and partition boundaries', async () => {
   for (const length of [0, 1, 63, 64, 65, 71, 72, 73]) {
     const input = Uint8Array.from({ length }, (_, index) => (index * 131 + length) & 0xff);
-    const expected = digestExploratoryV3HashFrame({
+    const expected = digestHashFrame({
       digestProvider: provider,
       fields: payloadFields(input),
-      purpose: V3_DIGEST_PURPOSES.payloadId,
+      purpose: DIGEST_PURPOSES.payloadId,
     });
     for (const widths of [[1], [2, 3, 5, 7], [71, 1, 72, 73]]) {
-      const actual = await digestExploratoryV3HashFrameStreaming({
+      const actual = await digestHashFrameStreaming({
         digestProvider: provider,
         fields: payloadStreamingFields(partition(input, widths), input.byteLength),
-        purpose: V3_DIGEST_PURPOSES.payloadId,
+        purpose: DIGEST_PURPOSES.payloadId,
       });
-      assert.equal(compareV3DigestBytes(actual, expected), true, `${length}:${widths}`);
+      assert.equal(compareDigestBytes(actual, expected), true, `${length}:${widths}`);
     }
   }
 });
 
 test('randomized deterministic stream partitions preserve the exact frame digest', async () => {
   const input = Uint8Array.from({ length: 32_777 }, (_, index) => (index * 17 + 91) & 0xff);
-  const expected = digestExploratoryV3HashFrame({
+  const expected = digestHashFrame({
     digestProvider: provider,
     fields: payloadFields(input),
-    purpose: V3_DIGEST_PURPOSES.payloadId,
+    purpose: DIGEST_PURPOSES.payloadId,
   });
   let seed = 0x12345678;
   for (let run = 0; run < 16; run += 1) {
@@ -305,12 +305,12 @@ test('randomized deterministic stream partitions preserve the exact frame digest
       seed ^= seed << 5;
       widths.push((seed >>> 0) % 1024 + 1);
     }
-    const actual = await digestExploratoryV3HashFrameStreaming({
+    const actual = await digestHashFrameStreaming({
       digestProvider: provider,
       fields: payloadStreamingFields(partition(input, widths), input.byteLength),
-      purpose: V3_DIGEST_PURPOSES.payloadId,
+      purpose: DIGEST_PURPOSES.payloadId,
     });
-    assert.equal(compareV3DigestBytes(actual, expected), true, `partition run ${run}`);
+    assert.equal(compareDigestBytes(actual, expected), true, `partition run ${run}`);
   }
 });
 
@@ -329,17 +329,17 @@ test('frame construction rejects type confusion, ordering, field-set, JCS, and i
   ];
   for (const fields of invalidCases) {
     assert.throws(
-      () => encodeExploratoryV3HashFrame({ fields, purpose: V3_DIGEST_PROFILE_SELF_TEST_PURPOSE }),
-      assertDigestError(V3_DIGEST_ERROR_CODES.INVALID_FRAME),
+      () => encodeHashFrame({ fields, purpose: DIGEST_PROFILE_SELF_TEST_PURPOSE }),
+      assertDigestError(DIGEST_ERROR_CODES.INVALID_FRAME),
     );
   }
   for (const noncanonical of ['{"a":1 }', '{"a":1,"a":1}', '{"b":2,"a":1}', '\ufeff{"a":1}']) {
     assert.throws(
-      () => encodeExploratoryV3HashFrame({
+      () => encodeHashFrame({
         fields: [{ id: 1, type: 'CANONICAL_JCS', value: bytes(noncanonical) }],
-        purpose: V3_DIGEST_PURPOSES.stateId,
+        purpose: DIGEST_PURPOSES.stateId,
       }),
-      assertDigestError(V3_DIGEST_ERROR_CODES.INVALID_FRAME),
+      assertDigestError(DIGEST_ERROR_CODES.INVALID_FRAME),
     );
   }
 });
@@ -356,9 +356,9 @@ test('tuple segmentation, prefix, and extension changes never collapse', () => {
   segmented[1].value = 'suite-c';
   const extended = structuredClone(first);
   extended[3].value = new Uint8Array([1, 2, 0]);
-  const frames = [first, segmented, extended].map((fields) => encodeExploratoryV3HashFrame({
+  const frames = [first, segmented, extended].map((fields) => encodeHashFrame({
     fields,
-    purpose: V3_DIGEST_PURPOSES.publicKeyRef,
+    purpose: DIGEST_PURPOSES.publicKeyRef,
   }));
   assert.equal(new Set(frames.map(toHex)).size, frames.length);
   assert.equal(new Set(frames.map((frame) => toHex(provider.oneShot(frame)))).size, frames.length);
@@ -368,20 +368,20 @@ test('streaming rejects early EOF, trailing extension, oversized chunks, and hos
   const cases = [
     payloadStreamingFields([new Uint8Array([1])], 2),
     payloadStreamingFields([new Uint8Array([1, 2])], 1),
-    payloadStreamingFields([new Uint8Array(V3_SHA3_512_UPDATE_MAXIMUM_BYTES + 1)], V3_SHA3_512_UPDATE_MAXIMUM_BYTES + 1),
-    payloadStreamingFields([], V3_SHA3_512_STREAM_MAXIMUM_BYTES),
+    payloadStreamingFields([new Uint8Array(SHA3_512_UPDATE_MAXIMUM_BYTES + 1)], SHA3_512_UPDATE_MAXIMUM_BYTES + 1),
+    payloadStreamingFields([], SHA3_512_STREAM_MAXIMUM_BYTES),
     payloadStreamingFields([], 0x1_0000_0000_0000_0000n),
   ];
   for (const fields of cases) {
     await assert.rejects(
-      () => digestExploratoryV3HashFrameStreaming({
+      () => digestHashFrameStreaming({
         digestProvider: provider,
         fields,
-        purpose: V3_DIGEST_PURPOSES.payloadId,
+        purpose: DIGEST_PURPOSES.payloadId,
       }),
       (error) => [
-        V3_DIGEST_ERROR_CODES.INVALID_FRAME,
-        V3_DIGEST_ERROR_CODES.RESOURCE_LIMIT,
+        DIGEST_ERROR_CODES.INVALID_FRAME,
+        DIGEST_ERROR_CODES.RESOURCE_LIMIT,
       ].includes(error?.code),
     );
   }
@@ -420,13 +420,13 @@ test('stream cancellation is terminal before the next provider update and emits 
     }
   }
   await assert.rejects(
-    () => digestExploratoryV3HashFrameStreaming({
+    () => digestHashFrameStreaming({
       digestProvider: instrumented,
       fields: payloadStreamingFields(source(), 2),
-      purpose: V3_DIGEST_PURPOSES.payloadId,
+      purpose: DIGEST_PURPOSES.payloadId,
       signal: controller.signal,
     }),
-    assertDigestError(V3_DIGEST_ERROR_CODES.CANCELLED),
+    assertDigestError(DIGEST_ERROR_CODES.CANCELLED),
   );
   assert.equal(updates, updatesAtAbort);
   assert.equal(finalizations, 0);
@@ -446,12 +446,12 @@ test('provider binding rejects an altered whole-suite assignment and non-pinned 
     },
   };
   assert.throws(
-    () => createBrowserBundledExploratoryDigestProvider({ resolved: altered }),
+    () => createBrowserBundledDigestProvider({ resolved: altered }),
     (error) => error?.code === 'provider-contract-invalid',
   );
   const poisoned = new Proxy({}, { get() { throw new Error('crypto must not be read'); } });
   assert.throws(
-    () => createNodeNativeExploratoryDigestProvider({
+    () => createNodeNativeDigestProvider({
       cryptoModule: poisoned,
       resolved,
       runtimeVersion: 'v26.8.0',
@@ -462,14 +462,14 @@ test('provider binding rejects an altered whole-suite assignment and non-pinned 
 
 test('typed references require exact metadata, lowercase 64-byte digest, and constant-time digest comparison', () => {
   const digest = provider.oneShot(bytes('reference-test'));
-  const reference = createExploratoryV3TypedReference({
+  const reference = createTypedReference({
     digest,
-    purpose: V3_DIGEST_PURPOSES.stateId,
+    purpose: DIGEST_PURPOSES.stateId,
   });
-  assert.deepEqual(validateV3TypedReference(reference), reference);
-  assert.equal(compareV3TypedReferences(reference, structuredClone(reference)), true);
+  assert.deepEqual(validateTypedReference(reference), reference);
+  assert.equal(compareTypedReferences(reference, structuredClone(reference)), true);
   const changed = { ...reference, digestValue: `${reference.digestValue.slice(0, -2)}00` };
-  assert.equal(compareV3TypedReferences(reference, changed), false);
+  assert.equal(compareTypedReferences(reference, changed), false);
   const invalid = [
     { ...reference, digestAlgorithm: 'QV-DIGEST-SHA3-256-v1' },
     { ...reference, digestValue: reference.digestValue.slice(2) },
@@ -481,29 +481,29 @@ test('typed references require exact metadata, lowercase 64-byte digest, and con
   ];
   for (const value of invalid) {
     assert.throws(
-      () => validateV3TypedReference(value),
-      assertDigestError(V3_DIGEST_ERROR_CODES.INVALID_REFERENCE),
+      () => validateTypedReference(value),
+      assertDigestError(DIGEST_ERROR_CODES.INVALID_REFERENCE),
     );
   }
   assert.throws(
-    () => createExploratoryV3TypedReference({
+    () => createTypedReference({
       digest: new Uint8Array(63),
-      purpose: V3_DIGEST_PURPOSES.stateId,
+      purpose: DIGEST_PURPOSES.stateId,
     }),
-    assertDigestError(V3_DIGEST_ERROR_CODES.INVALID_REFERENCE),
+    assertDigestError(DIGEST_ERROR_CODES.INVALID_REFERENCE),
   );
   assert.throws(
-    () => createExploratoryV3TypedReference({
+    () => createTypedReference({
       digest: new Uint8Array(65),
-      purpose: V3_DIGEST_PURPOSES.stateId,
+      purpose: DIGEST_PURPOSES.stateId,
     }),
-    assertDigestError(V3_DIGEST_ERROR_CODES.INVALID_REFERENCE),
+    assertDigestError(DIGEST_ERROR_CODES.INVALID_REFERENCE),
   );
 });
 
 test('one-shot provider rejects one-over-limit before hashing', () => {
   assert.throws(
-    () => provider.oneShot(new Uint8Array(V3_SHA3_512_ONE_SHOT_MAXIMUM_BYTES + 1)),
+    () => provider.oneShot(new Uint8Array(SHA3_512_ONE_SHOT_MAXIMUM_BYTES + 1)),
     (error) => error?.code === 'provider-input-invalid',
   );
 });

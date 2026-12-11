@@ -2,29 +2,29 @@ import assert from 'node:assert/strict';
 import * as nodeCrypto from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { before, test } from 'node:test';
-import { V3_PAYLOAD_MAXIMUM_BYTES } from '../../src/core/crypto/constants.js';
+import { PAYLOAD_MAXIMUM_BYTES } from '../../src/core/crypto/constants.js';
 import {
-  V3_DIGEST_BENCHMARK_BOUNDARY_BYTES,
-  V3_DIGEST_BENCHMARK_BROWSER_NETWORK_POLICY,
-  V3_DIGEST_BENCHMARK_FORMAT,
-  V3_DIGEST_BENCHMARK_STATUS,
-  createV3DigestBenchmarkConfiguration,
-  defineV3DigestBenchmarkConfiguration,
-  runV3DigestProfileBenchmark,
-} from '../../src/core/crypto/v3/digest-benchmark.js';
-import { createBrowserBundledExploratoryDigestProvider } from '../../src/core/crypto/v3/providers/browser-bundled.js';
-import { buildBrowserV3ExploratoryPlan } from '../../src/core/crypto/v3/providers/browser-v3-plan.js';
-import { V3_SHA3_512_UPDATE_MAXIMUM_BYTES } from '../../src/core/crypto/v3/providers/digest-operation.js';
+  DIGEST_BENCHMARK_BOUNDARY_BYTES,
+  DIGEST_BENCHMARK_BROWSER_NETWORK_POLICY,
+  DIGEST_BENCHMARK_FORMAT,
+  DIGEST_BENCHMARK_STATUS,
+  createDigestBenchmarkConfiguration,
+  defineDigestBenchmarkConfiguration,
+  runDigestProfileBenchmark,
+} from '../../src/core/crypto/digest-benchmark.js';
+import { createBrowserBundledDigestProvider } from '../../src/core/crypto/providers/browser-bundled.js';
+import { buildBrowserPlan } from '../../src/core/crypto/providers/browser-plan.js';
+import { SHA3_512_UPDATE_MAXIMUM_BYTES } from '../../src/core/crypto/providers/digest-operation.js';
 
 let provider;
 
 before(async () => {
-  const resolved = await buildBrowserV3ExploratoryPlan({ runtimeCrypto: nodeCrypto.webcrypto });
-  provider = createBrowserBundledExploratoryDigestProvider({ resolved });
+  const resolved = await buildBrowserPlan({ runtimeCrypto: nodeCrypto.webcrypto });
+  provider = createBrowserBundledDigestProvider({ resolved });
 });
 
 function testConfiguration(overrides = {}) {
-  return defineV3DigestBenchmarkConfiguration({
+  return defineDigestBenchmarkConfiguration({
     boundaryIterations: 3,
     cancellationBytes: 8 * 1024 * 1024,
     chunkBytes: 1024 * 1024,
@@ -43,33 +43,33 @@ test('digest benchmark configurations close quick/full resource geometry', async
     'docs/schema/v3/resource-measurements/limits.json',
     'utf8',
   ));
-  const quick = createV3DigestBenchmarkConfiguration('quick');
-  const full = createV3DigestBenchmarkConfiguration('full');
-  assert.equal(V3_PAYLOAD_MAXIMUM_BYTES, limits.streaming.payloadPlaintextMaximumBytes);
-  assert.equal(V3_SHA3_512_UPDATE_MAXIMUM_BYTES, limits.sha3_512.streamUpdateMaximumBytes);
-  assert.equal(quick.maximumArtifactMeasuredBytes < V3_PAYLOAD_MAXIMUM_BYTES, true);
-  assert.equal(full.maximumArtifactMeasuredBytes, V3_PAYLOAD_MAXIMUM_BYTES);
-  assert.equal(full.chunkBytes, V3_SHA3_512_UPDATE_MAXIMUM_BYTES);
+  const quick = createDigestBenchmarkConfiguration('quick');
+  const full = createDigestBenchmarkConfiguration('full');
+  assert.equal(PAYLOAD_MAXIMUM_BYTES, limits.streaming.payloadPlaintextMaximumBytes);
+  assert.equal(SHA3_512_UPDATE_MAXIMUM_BYTES, limits.sha3_512.streamUpdateMaximumBytes);
+  assert.equal(quick.maximumArtifactMeasuredBytes < PAYLOAD_MAXIMUM_BYTES, true);
+  assert.equal(full.maximumArtifactMeasuredBytes, PAYLOAD_MAXIMUM_BYTES);
+  assert.equal(full.chunkBytes, SHA3_512_UPDATE_MAXIMUM_BYTES);
   for (const mutate of [
     (value) => { value.extra = true; },
-    (value) => { value.chunkBytes = V3_SHA3_512_UPDATE_MAXIMUM_BYTES + 1; },
-    (value) => { value.maximumArtifactMeasuredBytes = V3_PAYLOAD_MAXIMUM_BYTES + 1; },
+    (value) => { value.chunkBytes = SHA3_512_UPDATE_MAXIMUM_BYTES + 1; },
+    (value) => { value.maximumArtifactMeasuredBytes = PAYLOAD_MAXIMUM_BYTES + 1; },
     (value) => { value.mode = 'full'; },
   ]) {
     const value = { ...testConfiguration() };
     mutate(value);
-    assert.throws(() => defineV3DigestBenchmarkConfiguration(value));
+    assert.throws(() => defineDigestBenchmarkConfiguration(value));
   }
 });
 
 test('digest benchmark covers primitive/framed boundaries, partitions, throughput, maximum, memory, and cancellation', async () => {
-  const report = await runV3DigestProfileBenchmark({
+  const report = await runDigestProfileBenchmark({
     configuration: testConfiguration(),
     digestProvider: provider,
     runtime: { kind: 'test', name: 'node-browser-bundle' },
   });
-  assert.equal(report.format, V3_DIGEST_BENCHMARK_FORMAT);
-  assert.equal(report.status, V3_DIGEST_BENCHMARK_STATUS);
+  assert.equal(report.format, DIGEST_BENCHMARK_FORMAT);
+  assert.equal(report.status, DIGEST_BENCHMARK_STATUS);
   assert.equal(report.operationallyEnabled, false);
   assert.equal(report.productionEligible, false);
   assert.equal(report.releaseEligible, false);
@@ -82,11 +82,11 @@ test('digest benchmark covers primitive/framed boundaries, partitions, throughpu
   });
   assert.deepEqual(
     report.primitiveBoundaries.map(({ byteLength }) => byteLength),
-    V3_DIGEST_BENCHMARK_BOUNDARY_BYTES,
+    DIGEST_BENCHMARK_BOUNDARY_BYTES,
   );
   assert.deepEqual(
     report.framedBoundaries.map(({ payloadBytes }) => payloadBytes),
-    V3_DIGEST_BENCHMARK_BOUNDARY_BYTES,
+    DIGEST_BENCHMARK_BOUNDARY_BYTES,
   );
   assert.equal(new Set(report.primitiveBoundaries.map(({ digestHex }) => digestHex)).size, 4);
   assert.equal(new Set(report.framedBoundaries.map(({ digestHex }) => digestHex)).size, 4);
@@ -105,14 +105,14 @@ test('digest benchmark covers primitive/framed boundaries, partitions, throughpu
     report.maximumArtifact,
   ]) {
     assert.equal(run.allocation.liveBytes, 0);
-    assert(run.allocation.maximumSingleAllocationBytes <= V3_SHA3_512_UPDATE_MAXIMUM_BYTES);
+    assert(run.allocation.maximumSingleAllocationBytes <= SHA3_512_UPDATE_MAXIMUM_BYTES);
     assert.match(run.memory.before.source, /^(browser-performance-memory|node-process-memory-usage|unavailable)$/);
   }
   assert(report.throughput.throughputMiBPerSecond > 0);
   assert.equal(report.maximumArtifact.fullMaximumMeasured, false);
-  assert.equal(report.maximumArtifact.declaredMaximumBytes, V3_PAYLOAD_MAXIMUM_BYTES);
+  assert.equal(report.maximumArtifact.declaredMaximumBytes, PAYLOAD_MAXIMUM_BYTES);
   assert.deepEqual(report.maximumArtifact.preflight, {
-    declaredBytes: V3_PAYLOAD_MAXIMUM_BYTES + 1,
+    declaredBytes: PAYLOAD_MAXIMUM_BYTES + 1,
     providerCalls: 0,
     rejectedBeforeProvider: true,
   });
@@ -120,7 +120,7 @@ test('digest benchmark covers primitive/framed boundaries, partitions, throughpu
   assert.equal(report.cancellation.providerBytesAfterSignal, 0);
   assert.equal(report.cancellation.finalizeCalls, 0);
   assert.equal(report.cancellation.allocation.liveBytes, 0);
-  assert(report.cancellation.maximumUpdateBytes <= V3_SHA3_512_UPDATE_MAXIMUM_BYTES);
+  assert(report.cancellation.maximumUpdateBytes <= SHA3_512_UPDATE_MAXIMUM_BYTES);
   assert(report.cancellation.scheduledToSignalMilliseconds >= 0);
   assert(report.cancellation.signalToObservationMilliseconds >= 0);
   assert.equal(report.claimLimits.some((entry) => entry.includes('universal pass threshold')), true);
@@ -137,7 +137,7 @@ test('digest benchmark rejects forged provider enablement before provider execut
     productionEligible: true,
   });
   await assert.rejects(
-    () => runV3DigestProfileBenchmark({
+    () => runDigestProfileBenchmark({
       configuration: testConfiguration(),
       digestProvider: forged,
       runtime: { kind: 'test' },
@@ -152,7 +152,7 @@ test('digest benchmark rejects insecure or network-active browser runtimes', asy
     browser: 'test-browser',
     browserVersion: '1.0.0',
     kind: 'browser',
-    networkPolicy: V3_DIGEST_BENCHMARK_BROWSER_NETWORK_POLICY,
+    networkPolicy: DIGEST_BENCHMARK_BROWSER_NETWORK_POLICY,
     networkRequests: 0,
     platform: 'test-platform',
     secureContext: true,
@@ -164,7 +164,7 @@ test('digest benchmark rejects insecure or network-active browser runtimes', asy
     { networkPolicy: 'allow-network' },
   ]) {
     await assert.rejects(
-      () => runV3DigestProfileBenchmark({
+      () => runDigestProfileBenchmark({
         configuration: testConfiguration(),
         digestProvider: provider,
         runtime: { ...runtime, ...mutation },

@@ -4,36 +4,36 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { ml_dsa87 } from '@noble/post-quantum/ml-dsa.js';
 import { slh_dsa_sha2_256s } from '@noble/post-quantum/slh-dsa.js';
 import { canonicalizeJsonToBytes } from '../../../../src/core/crypto/manifest/jcs.js';
-import { readExploratoryV3ArchiveState } from '../../../../src/core/crypto/v3/archive-objects/archive-state.js';
+import { readArchiveState } from '../../../../src/core/crypto/archive-objects/archive-state.js';
 import {
-  deriveExploratoryV3MlDsa87PublicKeyReference,
-  V3_ML_DSA_87_SIGNATURE_SUITE_ID,
-} from '../../../../src/core/crypto/v3/auth/ml-dsa-87-key.js';
+  deriveMlDsa87PublicKeyReference,
+  ML_DSA_87_SIGNATURE_SUITE_ID,
+} from '../../../../src/core/crypto/auth/ml-dsa-87-key.js';
 import {
-  deriveExploratoryV3SlhDsaSha2_256sPublicKeyReference,
-  V3_SLH_DSA_SHA2_256S_SIGNATURE_SUITE_ID,
-} from '../../../../src/core/crypto/v3/auth/slh-dsa-sha2-256s-key.js';
-import { encodeExploratoryV3QsigVector } from '../../../../src/core/crypto/v3/auth/qsig.js';
-import { APPROVAL_AUDIT_PROFILE } from '../../../../scripts/lib/v31-governed-approval-auditor.mjs';
-import { assertV3M2QualifiedFixtureRuntime } from '../../../../scripts/lib/v3-m2-qualified-runtime.mjs';
+  deriveSlhDsaSha2_256sPublicKeyReference,
+  SLH_DSA_SHA2_256S_SIGNATURE_SUITE_ID,
+} from '../../../../src/core/crypto/auth/slh-dsa-sha2-256s-key.js';
+import { encodeQsigVector } from '../../../../src/core/crypto/auth/qsig.js';
+import { APPROVAL_AUDIT_PROFILE } from '../../../../scripts/lib/governed-approval-auditor.mjs';
+import { assertQualifiedFixtureRuntime } from '../../../../scripts/lib/qualified-runtime.mjs';
 import { createDigestProvider, governance, request } from '../generate.mjs';
 
-assertV3M2QualifiedFixtureRuntime({ node: process.version, openssl: process.versions.openssl });
+assertQualifiedFixtureRuntime({ node: process.version, openssl: process.versions.openssl });
 const digestProvider = await createDigestProvider();
 const suite = [
   {
     family: 'ML-DSA',
     impl: ml_dsa87,
     code: 1,
-    id: V3_ML_DSA_87_SIGNATURE_SUITE_ID,
-    derive: deriveExploratoryV3MlDsa87PublicKeyReference,
+    id: ML_DSA_87_SIGNATURE_SUITE_ID,
+    derive: deriveMlDsa87PublicKeyReference,
   },
   {
     family: 'SLH-DSA',
     impl: slh_dsa_sha2_256s,
     code: 2,
-    id: V3_SLH_DSA_SHA2_256S_SIGNATURE_SUITE_ID,
-    derive: deriveExploratoryV3SlhDsaSha2_256sPublicKeyReference,
+    id: SLH_DSA_SHA2_256S_SIGNATURE_SUITE_ID,
+    derive: deriveSlhDsaSha2_256sPublicKeyReference,
   },
 ];
 const keys = suite.map((s) => s.impl.keygen(new Uint8Array(s.impl.lengths.seed).fill(101 + s.code)));
@@ -69,7 +69,7 @@ for (const mode of ['dual', 'any', 'unauthorized', 'integrity']) {
     archiveApprovalPolicyRef: policyRef,
     operatingProfileId: 'QV-OPERATING-AUDITED-ARCHIVE-v1',
   };
-  const { reference: target } = readExploratoryV3ArchiveState({
+  const { reference: target } = readArchiveState({
     bytes: canonicalizeJsonToBytes(state),
     digestProvider,
   });
@@ -79,7 +79,7 @@ for (const mode of ['dual', 'any', 'unauthorized', 'integrity']) {
     const sigInput = request({ signerKeyRef, signatureSuite: id }, policyRef, target, governance);
     const sig = impl.sign(sigInput, key.secretKey, { extraEntropy: false });
     return Buffer.from(
-      encodeExploratoryV3QsigVector({ signatureInputBytes: sigInput, signatureBytes: sig, suiteCode: code }),
+      encodeQsigVector({ signatureInputBytes: sigInput, signatureBytes: sig, suiteCode: code }),
     ).toString('base64');
   });
   const vector = {
@@ -103,7 +103,7 @@ for (const mode of ['dual', 'any', 'unauthorized', 'integrity']) {
       ]]
     ) {
       vector[name] = Buffer.from(
-        encodeExploratoryV3QsigVector({
+        encodeQsigVector({
           signatureInputBytes: message,
           signatureBytes: sig,
           suiteCode: 1,

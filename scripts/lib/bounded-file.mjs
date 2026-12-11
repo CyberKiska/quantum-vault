@@ -72,7 +72,7 @@ async function assertPathSnapshotUnchanged(rootDir, path, snapshot) {
   }
 }
 
-export async function readBoundedV3ReviewFile(path, maxBytes, label, { rootDir = null } = {}) {
+export async function readBoundedReviewFile(path, maxBytes, label, { rootDir = null } = {}) {
   const containmentSnapshot = rootDir
     ? await snapshotContainedPath(rootDir, path, 'file', label)
     : null;

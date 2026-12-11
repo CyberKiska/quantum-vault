@@ -10,7 +10,7 @@ The review, sign-off and successor-authorization machinery (G0 readiness, review
 
 ## Checks
 
-- `npm run v3:registries` validates closed shapes, uniqueness, references, ordering and the preimage DAG.
-- `npm run v3:provider-matrix` checks per-operation provider candidates and audit-scope records.
-- `npm run v3:corpus-manifest` validates the public corpus plan.
-- Opt-in public-data probes: `npm run --silent v3:provider-probe:node`, `npm run --silent v3:provider-probe:browser -- --browser=chromium` and `npm run --silent v3:provider-probe:openssl`.
+- `npm run registries` validates closed shapes, uniqueness, references, ordering and the preimage DAG.
+- `npm run provider-matrix` checks per-operation provider candidates and audit-scope records.
+- `npm run corpus-manifest` validates the public corpus plan.
+- Opt-in public-data probes: `npm run --silent provider-probe:node`, `npm run --silent provider-probe:browser -- --browser=chromium` and `npm run --silent provider-probe:openssl`.

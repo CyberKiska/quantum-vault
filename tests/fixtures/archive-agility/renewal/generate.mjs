@@ -4,13 +4,13 @@ import { writeFile } from 'node:fs/promises';
 import { slh_dsa_sha2_256s as slh } from '@noble/post-quantum/slh-dsa.js';
 import { canonicalizeJsonToBytes as jcs } from '../../../../src/core/crypto/manifest/jcs.js';
 import {
-  deriveExploratoryV3SlhDsaSha2_256sPublicKeyReference as derive,
-  V3_SLH_DSA_SHA2_256S_SIGNATURE_SUITE_ID as suite,
-} from '../../../../src/core/crypto/v3/auth/slh-dsa-sha2-256s-key.js';
-import { encodeExploratoryV3QsigVector } from '../../../../src/core/crypto/v3/auth/qsig.js';
+  deriveSlhDsaSha2_256sPublicKeyReference as derive,
+  SLH_DSA_SHA2_256S_SIGNATURE_SUITE_ID as suite,
+} from '../../../../src/core/crypto/auth/slh-dsa-sha2-256s-key.js';
+import { encodeQsigVector } from '../../../../src/core/crypto/auth/qsig.js';
 import { createDigestProvider } from '../generate.mjs';
-import { assertV3M2QualifiedFixtureRuntime } from '../../../../scripts/lib/v3-m2-qualified-runtime.mjs';
-assertV3M2QualifiedFixtureRuntime({ node: process.version, openssl: process.versions.openssl });
+import { assertQualifiedFixtureRuntime } from '../../../../scripts/lib/qualified-runtime.mjs';
+assertQualifiedFixtureRuntime({ node: process.version, openssl: process.versions.openssl });
 const profile = 'QV-LOCAL-EVIDENCE-SUCCESSION-EXPERIMENT-v1', realm = '31'.repeat(32);
 export function hash(label, parts) {
   const sha = crypto.createHash('sha3-512').update(profile + '\0' + label + '\0', 'ascii');
@@ -99,7 +99,7 @@ const responses = [oldKey, newKey].map((key, i) => {
     version: 3,
   });
   const signatureBytes = slh.sign(message, key.secretKey, { extraEntropy: false });
-  return b64(encodeExploratoryV3QsigVector({ suiteCode: 2, signatureInputBytes: message, signatureBytes }));
+  return b64(encodeQsigVector({ suiteCode: 2, signatureInputBytes: message, signatureBytes }));
 });
 const alternateFirst = b64(
   slh.sign(parts[1], witness.secretKey, { extraEntropy: new Uint8Array(32).fill(99) }),

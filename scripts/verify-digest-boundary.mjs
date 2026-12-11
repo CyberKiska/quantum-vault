@@ -68,7 +68,7 @@ function ruleKey(rule) {
   return [rule.path, rule.detector, rule.binding].join('\0');
 }
 
-export function validateV3DigestBoundaryRegistry(registry) {
+export function validateDigestBoundaryRegistry(registry) {
   exactKeys(registry, ['classes', 'format', 'ownerAdr', 'rules', 'scan', 'status'], 'digest boundary registry');
   assert(registry.format === REGISTRY_FORMAT, 'digest boundary registry format mismatch');
   assert(registry.ownerAdr === '001', 'digest boundary registry owner mismatch');
@@ -257,13 +257,13 @@ function discoverSourceSurfaces(path, source, registry, surfaces, creationPath) 
   }
 }
 
-export async function runV3DigestBoundaryCheck({ root = process.cwd() } = {}) {
+export async function runDigestBoundaryCheck({ root = process.cwd() } = {}) {
   for (const path of RETIRED_DIGEST_PATHS) {
     try { await lstat(resolve(root, path)); }
     catch (error) { if (error.code === 'ENOENT') continue; throw error; }
     throw new Error(`retired digest surface is present: ${path}`);
   }
-  const registry = validateV3DigestBoundaryRegistry(await readJsonStrict(
+  const registry = validateDigestBoundaryRegistry(await readJsonStrict(
     containedPath(root, REGISTRY_PATH),
     { maxBytes: 1024 * 1024 },
   ));
@@ -301,7 +301,7 @@ export async function runV3DigestBoundaryCheck({ root = process.cwd() } = {}) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  runV3DigestBoundaryCheck().then((report) => {
+  runDigestBoundaryCheck().then((report) => {
     console.log(`V3 digest boundary: VALID PROPOSED-DISABLED (${report.registeredClasses} classes, ${report.registeredSurfaces} exact surfaces, ${report.fileCount} source files, ${report.enabledCreationDigests} enabled creation digests)`);
   }).catch((error) => {
     console.error(`V3 digest boundary: FAIL: ${error.message}`);

@@ -1,6 +1,6 @@
 import * as nodeCrypto from 'node:crypto';
-import { buildNodeV3ExploratoryPlan } from '../src/core/crypto/v3/providers/node-v3-plan.js';
-import { executeExploratoryProviderPublicTestPlan } from '../src/core/crypto/v3/providers/public-test-plan.js';
+import { buildNodePlan } from '../src/core/crypto/providers/node-plan.js';
+import { executeProviderPublicTestPlan } from '../src/core/crypto/providers/public-test-plan.js';
 
 function parseArguments(args) {
   if (args.length === 0) return { requireExactNode: false };
@@ -8,10 +8,10 @@ function parseArguments(args) {
   throw new Error('usage: node scripts/provider-selftest.mjs [--require-exact-node]');
 }
 
-export async function runV3NodeProviderSelfTest({
+export async function runNodeProviderSelfTest({
   requireExactNode = false,
 } = {}) {
-  const resolved = await buildNodeV3ExploratoryPlan({
+  const resolved = await buildNodePlan({
     cryptoModule: nodeCrypto,
     runtimeCrypto: nodeCrypto.webcrypto,
   });
@@ -26,7 +26,7 @@ export async function runV3NodeProviderSelfTest({
       status: exactRuntime ? 'unsupported-provider-plan' : 'unsupported-exact-runtime-mismatch',
     });
   }
-  const report = await executeExploratoryProviderPublicTestPlan({
+  const report = await executeProviderPublicTestPlan({
     adapters: resolved.adapters,
     plan: resolved.plan,
   });
@@ -47,7 +47,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.error(`V3 provider self-test: FAIL: ${error.message}`);
     process.exit(1);
   }
-  runV3NodeProviderSelfTest(options).then((report) => {
+  runNodeProviderSelfTest(options).then((report) => {
     const label = report.status === 'passed-nonqualifying' ? 'PASS NONQUALIFYING' : 'UNSUPPORTED';
     console.log(`V3 provider self-test: ${label} (${report.nodeVersion}; ${report.passedTests} public tests; ${report.enabledOperations} enabled operations)`);
   }).catch((error) => {

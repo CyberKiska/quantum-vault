@@ -54,7 +54,7 @@ test('product code uses no classical public-key cryptography', () => {
     }
   }
   assert.ok(count > 100, 'the scan must cover the product tree');
-  assert.ok(readFileSync(join(ROOT, 'scripts/v3-offline-reader.mjs')).length > 0);
+  assert.ok(readFileSync(join(ROOT, 'scripts/offline-reader.mjs')).length > 0);
   assert.deepEqual(findings, []);
 });
 

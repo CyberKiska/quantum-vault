@@ -3,20 +3,20 @@ import { ml_dsa87 } from '@noble/post-quantum/ml-dsa.js';
 import { slh_dsa_sha2_256s } from '@noble/post-quantum/slh-dsa.js';
 import * as crypto from 'node:crypto';
 import { canonicalizeJsonToBytes } from '../../../src/core/crypto/manifest/jcs.js';
-import { V3_COMPOSITE_SIGNATURE_SUITE_ID, V3_SIGNATURE_SUITE_ID } from '../../../src/core/crypto/v3/archive-objects/signature-input.js';
-import { deriveExploratoryV3MlDsa87PublicKeyReference } from '../../../src/core/crypto/v3/auth/ml-dsa-87-key.js';
-import { compositeSignerReferences, encodeExploratoryV3QsigVector } from '../../../src/core/crypto/v3/auth/qsig.js';
-import { createNodeNativeExploratoryDigestProvider } from '../../../src/core/crypto/v3/providers/node-native.js';
-import { buildNodeV3SymmetricExploratoryPlan } from '../../../src/core/crypto/v3/providers/node-v3-plan.js';
+import { COMPOSITE_SIGNATURE_SUITE_ID, SIGNATURE_SUITE_ID } from '../../../src/core/crypto/archive-objects/signature-input.js';
+import { deriveMlDsa87PublicKeyReference } from '../../../src/core/crypto/auth/ml-dsa-87-key.js';
+import { compositeSignerReferences, encodeQsigVector } from '../../../src/core/crypto/auth/qsig.js';
+import { createNodeNativeDigestProvider } from '../../../src/core/crypto/providers/node-native.js';
+import { buildNodeSymmetricPlan } from '../../../src/core/crypto/providers/node-plan.js';
 
-export const candidateSuiteId = V3_COMPOSITE_SIGNATURE_SUITE_ID;
+export const candidateSuiteId = COMPOSITE_SIGNATURE_SUITE_ID;
 export const vectorUrl = new URL('./noble.qsig', import.meta.url);
 export const suite1Url = new URL('./ml-dsa.qsig', import.meta.url);
 const algorithms = [ml_dsa87, slh_dsa_sha2_256s];
 const seed = length => Uint8Array.from({ length }, (_, i) => i);
 export async function digest() {
-  const resolved = await buildNodeV3SymmetricExploratoryPlan({ cryptoModule: crypto, runtimeCrypto: crypto.webcrypto });
-  return createNodeNativeExploratoryDigestProvider({ resolved, cryptoModule: crypto });
+  const resolved = await buildNodeSymmetricPlan({ cryptoModule: crypto, runtimeCrypto: crypto.webcrypto });
+  return createNodeNativeDigestProvider({ resolved, cryptoModule: crypto });
 }
 
 async function receiptInput(signatureSuite, signerKeyRef, componentRefs) {
@@ -38,7 +38,7 @@ export async function generate() {
     const refs = compositeSignerReferences({ publicKeyBytes: raw, digestProvider });
     const signatureInputBytes = await receiptInput(candidateSuiteId, refs.reference, refs.componentRefs);
     const sigs = algorithms.map((alg, i) => alg.sign(signatureInputBytes, keys[i].secretKey, { extraEntropy: false }));
-    return encodeExploratoryV3QsigVector({ candidateSuiteId, suiteCode: 3, embeddedPublicKeyBytes: raw,
+    return encodeQsigVector({ candidateSuiteId, suiteCode: 3, embeddedPublicKeyBytes: raw,
       signatureBytes: Buffer.concat(sigs), signatureInputBytes });
   } finally { for (const key of keys) key.secretKey.fill(0); }
 }
@@ -48,9 +48,9 @@ export async function generateSuite1() {
   const digestProvider = await digest();
   const key = ml_dsa87.keygen(seed(32));
   try {
-    const { reference } = deriveExploratoryV3MlDsa87PublicKeyReference({ digestProvider, publicKeyBytes: key.publicKey });
-    const signatureInputBytes = await receiptInput(V3_SIGNATURE_SUITE_ID, reference, null);
-    return encodeExploratoryV3QsigVector({ candidateSuiteId: V3_SIGNATURE_SUITE_ID, suiteCode: 1,
+    const { reference } = deriveMlDsa87PublicKeyReference({ digestProvider, publicKeyBytes: key.publicKey });
+    const signatureInputBytes = await receiptInput(SIGNATURE_SUITE_ID, reference, null);
+    return encodeQsigVector({ candidateSuiteId: SIGNATURE_SUITE_ID, suiteCode: 1,
       embeddedPublicKeyBytes: key.publicKey, signatureInputBytes,
       signatureBytes: ml_dsa87.sign(signatureInputBytes, key.secretKey, { extraEntropy: false }) });
   } finally { key.secretKey.fill(0); }

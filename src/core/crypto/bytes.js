@@ -103,13 +103,3 @@ export function asciiBytes(text) {
     return out;
 }
 
-export async function digestSha256(bytes) {
-    if (!(bytes instanceof Uint8Array)) {
-        throw new Error('SHA-256 input must be Uint8Array');
-    }
-    const subtle = globalThis.crypto?.subtle;
-    if (!subtle) {
-        throw new Error('Web Crypto API is not available in current runtime');
-    }
-    return new Uint8Array(await subtle.digest('SHA-256', bytes));
-}

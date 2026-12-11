@@ -2,7 +2,7 @@
 
 The registry selects one named construction per family and operation. It has no negotiation, aliases, downloaded entries, or provider probe. Its availability describes exploratory code paths. Formal authorization and release gates remain independent. Only an explicit named receipt experiment can select composite QSIG, and it verifies both signatures. Numeric codes are public and local to their binary family. A value in 0x8000–0xFFFF is refused. A retired entry can open historical bytes only under its enumerated operations.
 
-Run `node tests/experiments/suite-registry/generate-v3-suite-registry.mjs --check` to verify the JS table against the schema, composition IDs and KEM / QSIG contracts. Add `--rust-root PATH` to check the Rust table and its corpus against those same bytes. Omit `--check` to regenerate. Normal readers use static data. Binary formats dispatch before calling an authorization hook, resolving candidate keys or drawing randomness. A refusal exposes a public classification only. The retired cases in the shared corpus use synthetic fixtures and allocate no code in either binary family.
+Run `node tests/experiments/suite-registry/generate-suite-registry.mjs --check` to verify the JS table against the schema, composition IDs and KEM / QSIG contracts. Add `--rust-root PATH` to check the Rust table and its corpus against those same bytes. Omit `--check` to regenerate. Normal readers use static data. Binary formats dispatch before calling an authorization hook, resolving candidate keys or drawing randomness. A refusal exposes a public classification only. The retired cases in the shared corpus use synthetic fixtures and allocate no code in either binary family.
 
 ## Reserved sealed carrier, code 2
 

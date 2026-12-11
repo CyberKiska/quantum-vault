@@ -7,9 +7,9 @@ npm ci
 npm run test:core
 npm run test:cli
 npm run corpus:verify
-npm run v3:format-spec
+npm run format-spec
 ```
 
-For changes to the self-contained launcher, build a fresh directory and test its actual `qv` entry point. Platform-specific drills and the observed qualification limits are documented in the [offline kit guide](docs/v3-offline-kit.md).
+For changes to the self-contained launcher, build a fresh directory and test its actual `qv` entry point. Platform-specific drills and the observed qualification limits are documented in the [offline kit guide](docs/offline-kit.md).
 
 For wire-format changes, keep the registries, specification, vectors and companion reader consistent. Use synthetic inputs in tests and published examples.

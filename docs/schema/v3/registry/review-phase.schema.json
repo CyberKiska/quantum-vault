@@ -21,7 +21,7 @@
       "const": [
         "docs/schema/corpus/v3/vectors",
         "rust/qv-verify",
-        "src/core/crypto/v3"
+        "src/core/crypto"
       ]
     },
     "groundworkProtectedPaths": {

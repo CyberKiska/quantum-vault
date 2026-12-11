@@ -20,10 +20,10 @@ test('the private npm package contains only the V3 reader source and its guide',
   );
   const [{ files }] = JSON.parse(stdout);
   const paths = files.map(file => file.path);
-  const allowed = ['LICENSE', 'README.md', 'package.json', 'docs/README.md', 'docs/v3-offline-kit.md',
-    'scripts/build-v3-offline-reader.mjs', 'scripts/build-v3-posix-adapter.mjs', 'scripts/v3-offline-reader.mjs'];
+  const allowed = ['LICENSE', 'README.md', 'package.json', 'docs/README.md', 'docs/offline-kit.md',
+    'scripts/build-offline-reader.mjs', 'scripts/build-posix-adapter.mjs', 'scripts/offline-reader.mjs'];
   assert.deepEqual(paths.filter(p => !p.startsWith('src/')).sort(), allowed.sort());
-  for (const file of ['src/core/cli/native/v3-posix.c', 'src/core/crypto/v3/create-archive.js']) {
+  for (const file of ['src/core/cli/native/posix.c', 'src/core/crypto/create-archive.js']) {
     assert.ok(paths.includes(file), file);
   }
 });

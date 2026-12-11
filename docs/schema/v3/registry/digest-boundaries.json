@@ -7,7 +7,7 @@
     "maximumFileBytes": 1048576,
     "maximumFiles": 256,
     "maximumTotalBytes": 16777216,
-    "roots": ["src/core/crypto/v3"]
+    "roots": ["src/core/crypto"]
   },
   "classes": [
     { "id": "evidence-renewal-digest", "status": "reserved-disabled" },
@@ -28,7 +28,7 @@
       "detector": "esm-import",
       "expectedOccurrences": 1,
       "localBinding": "kmac256",
-      "path": "src/core/crypto/v3/providers/browser-bundled.js",
+      "path": "src/core/crypto/providers/browser-bundled.js",
       "primitive": "SP 800-185 KMAC256",
       "purpose": "Exploratory-disabled fixed-output keyed provider operations",
       "specifier": "@noble/hashes/sha3-addons.js"
@@ -39,7 +39,7 @@
       "detector": "esm-import",
       "expectedOccurrences": 1,
       "localBinding": "sha3_512",
-      "path": "src/core/crypto/v3/providers/browser-bundled.js",
+      "path": "src/core/crypto/providers/browser-bundled.js",
       "primitive": "FIPS 202 SHA3-512",
       "purpose": "Narrow exploratory browser provider because WebCrypto lacks SHA3-512",
       "specifier": "@noble/hashes/sha3.js"
@@ -50,7 +50,7 @@
       "detector": "esm-import",
       "expectedOccurrences": 1,
       "localBinding": "ml_kem1024",
-      "path": "src/core/crypto/v3/providers/browser-bundled.js",
+      "path": "src/core/crypto/providers/browser-bundled.js",
       "primitive": "FIPS 203 ML-KEM-1024 internal SHAKE/SHA3",
       "purpose": "Exploratory-disabled final-standard ML-KEM provider internals",
       "specifier": "@noble/post-quantum/ml-kem.js"
@@ -60,7 +60,7 @@
       "class": "qv-core-creation-digest",
       "detector": "injected-create-hash",
       "expectedOccurrences": 4,
-      "path": "src/core/crypto/v3/providers/node-native.js",
+      "path": "src/core/crypto/providers/node-native.js",
       "primitive": "Node.js/OpenSSL SHA3-512",
       "purpose": "Exact-runtime exploratory native provider KAT, one-shot, and streaming operations",
       "receiver": "cryptoModule"
