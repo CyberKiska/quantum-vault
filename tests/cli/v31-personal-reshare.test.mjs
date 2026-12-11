@@ -84,6 +84,11 @@ test('owner-signed same-state threshold handoff and cold old/new restore with bo
   const delivered = transition.result.outputs.filter((e) => e.kind === 'capsule').map((e) => e.outputPath);
   const verify = { intent: oldPins[0], ownerPublicKey, receipt, successorIntent: pins[0] };
   assert.equal((await call('check-reshare', verify, { cold: true })).result.continuityVerified, true);
+  // The Rust reader checks the same suite-1 receipt from the same configuration.
+  const rustCheck = () => spawnSync('/usr/bin/sandbox-exec', ['-p', policy, rust, '--json', 'v3', 'check-reshare', '--config', config],
+    { cwd: root, env: { HOME: home, PATH: '/usr/bin:/bin' } });
+  const independentReceipt = rustCheck();
+  assert.equal(independentReceipt.status, 0, independentReceipt.stdout.toString());
   const altered = fs.readFileSync(receipt);
   assert.equal(altered.subarray(0, 4).toString('ascii'), 'QVSG');
   const inputLength = altered.readUInt32BE(12);
@@ -94,6 +99,7 @@ test('owner-signed same-state threshold handoff and cold old/new restore with bo
   altered.set(changedInput, 24);
   const other = path.join(root, 'changed'); fs.writeFileSync(other, altered);
   assert.equal((await call('check-reshare', { ...verify, receipt: other }, {cold:true})).code, 1);
+  assert.notEqual(rustCheck().status, 0);
   assert.equal((await call('check-reshare', { ...verify, successorIntent: oldPins[1] }, {cold:true})).code, 1);
   for (const [selected, pin, t] of [[capsules,oldPins[0],3],[delivered,pins[1],2]]) {
     for (const list of subsets(selected.length,t).subsets) {

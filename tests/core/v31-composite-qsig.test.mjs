@@ -8,7 +8,7 @@ import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 import { encodeExploratoryV3QsigVector, inspectExploratoryV3Qsig, verifyExploratoryV3Qsig } from '../../src/core/crypto/v3/auth/qsig.js';
 import { signCandidateCompositeQsig, createNodeNativeV3SlhDsaSha2_256sVerificationProvider } from '../../src/core/crypto/v3/providers/node-native-slh-dsa.js';
 import { createNodeNativeV3MlDsa87VerificationProvider } from '../../src/core/crypto/v3/providers/node-native-ml-dsa.js';
-import { candidateSuiteId, digest, syntheticNativeKeys, vectorUrl } from '../experiments/composite-qsig/generate.mjs';
+import { candidateSuiteId, digest, generate, generateSuite1, suite1Url, syntheticNativeKeys, vectorUrl } from '../experiments/composite-qsig/generate.mjs';
 
 let fixture, digestProvider, parsed;
 const selector = () => ({ candidateSuiteId, digestProvider });
@@ -96,4 +96,28 @@ test('removing, relabeling or replacing a component cannot import authority', as
     const single = encodeExploratoryV3QsigVector({ suiteCode, signatureInputBytes: input, signatureBytes: componentSig, embeddedPublicKeyBytes: key });
     assert.throws(() => inspectExploratoryV3Qsig({ bytes: single, digestProvider }));
   }
+});
+
+test('the suite-1 reshare receipt vector is reproducible and verifies only unchanged', async () => {
+  assert.deepEqual(Buffer.from(await generate()), fixture);
+  const bytes = await readFile(suite1Url);
+  assert.deepEqual(Buffer.from(await generateSuite1()), bytes);
+  const suite = 'ML-DSA-87-FIPS204-PURE-v1';
+  const ml = createNodeNativeV3MlDsa87VerificationProvider({ cryptoModule: crypto });
+  const check = (wire) => verifyExploratoryV3Qsig({ bytes: wire, candidateSuiteId: suite, digestProvider,
+    verifier: { offline: true, networkKeyDiscovery: false, verify: (req) => ml.verify(req) } });
+  const p = inspectExploratoryV3Qsig({ bytes, candidateSuiteId: suite, digestProvider });
+  assert.equal(p.signatureInput.value.continuityRecord.profile, 'QV-PERSONAL-RESHARE-CONTINUITY-QSIG-v1');
+  assert.equal('componentSignerKeyRefs' in p.signatureInput.value, false);
+  assert.equal((await check(bytes)).valid, true);
+  const signatureStart = 24 + p.signatureInputBytes.length;
+  const flipped = bytes.slice(); flipped[signatureStart] ^= 1;
+  assert.equal((await check(flipped)).valid, false);
+  assert.throws(() => inspectExploratoryV3Qsig({ bytes, candidateSuiteId, digestProvider }), { code: 'unsupported-suite' });
+  const body = JSON.parse(Buffer.from(p.signatureInputBytes).toString());
+  body.continuityRecord.successor.threshold = body.continuityRecord.predecessor.threshold;
+  body.continuityRecord.successor.capsules = body.continuityRecord.predecessor.capsules;
+  const same = encodeExploratoryV3QsigVector({ candidateSuiteId: suite, suiteCode: 1, signatureInputBytes: canonicalizeJsonToBytes(body),
+    signatureBytes: p.signatureBytes, embeddedPublicKeyBytes: p.embeddedPublicKeyBytes });
+  assert.throws(() => inspectExploratoryV3Qsig({ bytes: same, candidateSuiteId: suite, digestProvider }));
 });

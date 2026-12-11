@@ -12,7 +12,7 @@ at all (see [Custody modes](#custody-modes)).
 
 | Archive and operation | JavaScript | Rust |
 | --- | --- | --- |
-| Create a V3 kit, provision a key, rotate a capsule or reshare | Built `qv` on the recorded macOS arm64 / local APFS tuple | `qvault-cli v3 provision-key`, `create`, `rotate`, `reshare` or `check-reshare` with the same configuration, on the same tuple |
+| Create a V3 kit, provision a key, rotate a capsule or reshare | Built `qv` on macOS arm64 (any OS build) with local APFS | `qvault-cli v3 provision-key`, `create`, `rotate`, `reshare` or `check-reshare` with the same configuration, on the same platform |
 | Inspect, verify or restore a V3 kit | Built `qv inspect`, `verify` or `restore`; another macOS arm64 build requires explicit acknowledgement | Unix `qvault-cli v3 inspect`, `verify` or `restore` |
 | Restore a predecessor QVqcont-7 archive | Historical `qv restore` | Historical `qvault-cli restore` |
 
@@ -661,6 +661,8 @@ Run `qv reshare /absolute/config.json` with an independently retained old intent
 The canonical JSON config has `capsules` (explicit input paths), `intent`, `ownerPublicKey`, `threshold`, `capsuleDirectories` (one existing private directory for each new share), `pinOutputs` (two new files in separate private directories), `receiptOutput` (a new file in another private directory), and `acknowledgeIndependentRetention: true`. Use absolute paths. Keep old copies available until you have checked the new set. The per-file commit report identifies files made visible if publication stops.
 
 Verify the signed handoff on the receiving machine with `qv check-reshare /absolute/config.json`. Provide the independently retained old `intent` and `ownerPublicKey`, the candidate `successorIntent` and the detached `receipt`. Verify the new capsules with that successor pin and retain independent copies. The new threshold, Shamir shares and cohort pin change. The same encrypted payload, recovery route and DEK remain in use. An old quorum still recovers the original data. Removing that confidentiality path requires re-encryption.
+
+The receipt is a QSIG file (`QVSG`, wrapper version 1). Its signature input is the canonical JSON `quantum-vault-signature-input/v3` object with `purpose` `personal-reshare-continuity`, `target` the successor `custody-cohort` reference, all three `authorizationContext` references `null`, and one extra member, `continuityRecord`. That record has exactly `profile` (`QV-PERSONAL-RESHARE-CONTINUITY-QSIG-v1`), the `stateRef`, `envelopeRef`, `payloadRef` and `recoveryRouteRef` shared by both cohorts, and `predecessor` and `successor`, each with exactly `cohortRef`, `shareEpoch` (0 and 1), `threshold` and `capsules` (2 ≤ threshold < capsules ≤ 16). The two cohorts must differ and so must their threshold or capsule count. The default suite is `ML-DSA-87-FIPS204-PURE-v1` (QSIG suite code 1). The composite suite (code 3) adds `componentSignerKeyRefs`, the ML-DSA-87 and SLH-DSA references in that order. Both readers verify the shared vectors `tests/experiments/composite-qsig/ml-dsa.qsig` and `noble.qsig`.
 
 ### What the carrier size discloses
 
