@@ -19,7 +19,8 @@ import { PERSONAL_INVENTORY_PROFILE_ID } from '../../src/core/crypto/archive-obj
 
 test('packaged restore selects its spool from the whole kit and enforces the default representation limit', {
   skip: (process.platform !== 'darwin' || process.arch !== 'arm64' || process.version !== 'v26.14.0'
-    || process.versions.openssl !== '3.5.9') && 'requires the packaged reader runtime on darwin arm64',
+    || process.versions.openssl !== '3.5.9') && 'requires the packaged reader runtime on darwin arm64'
+    || (!process.env.QV_READER && process.env.QV_QUALIFY !== '1') && 'set QV_QUALIFY=1 or QV_READER to build or use the reader',
 }, async t => {
   const root = fs.mkdtempSync('/private/tmp/qv-recovery-bounds-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
