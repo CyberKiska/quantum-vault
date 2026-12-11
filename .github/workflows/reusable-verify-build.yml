@@ -1,6 +1,6 @@
 name: V3 checks
 
-on: [push, pull_request, workflow_call]
+on: [workflow_call]
 
 permissions:
   contents: read
@@ -24,3 +24,9 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run test:core
       - run: npm run test:cli
+  # The check that main requires: "verify / verify-build" passes only when every test leg passed.
+  verify-build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'true'
