@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { checkV3M2Cancellation as check, failV3M2, V3_M2_ERROR_CODES } from '../../crypto/v3/m2/common.js';
+import { checkV3M2Cancellation as check, V3M2Error, V3_M2_ERROR_CODES } from '../../crypto/v3/m2/common.js';
 import { admitLargeRecovery, sourceRecoveryLimits } from '../../crypto/v3/m2/recovery-resource-limits.js';
 import { createExploratoryV3VerifiedSnapshotByteSource, defineExploratoryV3ImmutableByteSource,
   V3_BYTE_SOURCE_READ_MAXIMUM_BYTES } from '../../crypto/v3/m2/byte-source.js';
@@ -9,6 +9,12 @@ import { classifyExploratoryV3Artifact, classifyExploratoryV3ArtifactSource } fr
 import { V3_KIT_CAPSULE_MAXIMUM_BYTES, V3_KIT_RECOVERY_MAXIMUM_INPUTS, withV3KitCapsuleSnapshots } from './v3-node-kit-recovery.js';
 
 const read = promisify(fs.read);
+
+// Input sizes and free space are visible to whoever holds the inputs, so these
+// refusals name the limit; content-dependent limits keep the coarse error.
+export function publicResourceLimit(error = new V3M2Error(V3_M2_ERROR_CODES.RESOURCE_LIMIT)) {
+  return error?.code === V3_M2_ERROR_CODES.RESOURCE_LIMIT ? Object.assign(error, { reader: { error: 'resource-limit' } }) : error;
+}
 
 function openCapsule(adapter, filePath, maximum) {
   if (!path.isAbsolute(filePath) || path.normalize(filePath) !== filePath) throw new Error('invalid capsule path');
@@ -76,13 +82,13 @@ export async function withV3HeldCapsuleFiles({ adapter, paths, resourceProfile, 
     for (const path of paths) {
       check(signal);
       try { files.push(openCapsule(adapter, path, limits.carrier)); unused.push('unreadable'); } catch (error) {
-        if (resourceProfile === 'large' && error?.status === 'resource-limit') failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+        if (resourceProfile === 'large' && error?.status === 'resource-limit') throw publicResourceLimit();
         files.push(null);
         unused.push(error?.status === 'resource-limit' ? 'resource-limit' : 'unreadable');
       }
     }
     if (files.reduce((sum, f) => sum + (f?.size ?? 0), 0) > limits.batch) {
-      if (resourceProfile === 'large') failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+      if (resourceProfile === 'large') throw publicResourceLimit();
       throw new Error('capsule batch exceeds local maximum');
     }
     return await consume(files, unused, closeInputs);
@@ -120,7 +126,9 @@ export async function withV3KitRecoveryFiles({ adapter, paths, digestProvider, r
       }
       inputs.push(source);
     }
-    const admission = resourceProfile === 'large' ? admitLargeRecovery(files.filter(Boolean).map(file => file.size)) : undefined;
+    let admission;
+    try { admission = resourceProfile === 'large' ? admitLargeRecovery(files.filter(Boolean).map(file => file.size)) : undefined; }
+    catch (error) { throw publicResourceLimit(error); }
     if (prepareRecovery) digestProvider = await prepareRecovery(admission, files.map(Boolean));
     else if (admission) digestProvider = await preflightLarge(admission, files.map(Boolean));
     const sourceCapsules = [], readable = [];

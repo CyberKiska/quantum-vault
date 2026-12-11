@@ -266,6 +266,10 @@ if (process.env.QV_M3_QUALIFY !== '1') {
         assert.equal(denied.code, 1); assert.equal(denied.result.error, 'invalid-configuration');
       }
       const request = { capsules: selected, intent: pin, output, keyRef: [], keyBackup: [] };
+      const overRestore = await launch('restore', { ...request, capsules: [selected[0], oversized], resourceProfile: 'large' }).done;
+      assert.equal(overRestore.code, 1);
+      assert.equal(overRestore.result.error, 'resource-limit');
+      assert.equal(fs.existsSync(output), false);
       const refused = await launch('restore', request).done;
       assert.equal(refused.code, 1);
       assert.equal(fs.existsSync(output), false);

@@ -128,7 +128,8 @@ test('large creation refuses insufficient disk before provider setup and any ten
   let calls = 0;
   try {
     await assert.rejects(createV3StreamedTransparentKit({ ...options(d), heldSource: held,
-      adapter: { ...adapter, availableDiskBytes: () => 0n }, makeProvider() { calls++; return provider; } }), /disk preflight/);
+      adapter: { ...adapter, availableDiskBytes: () => 0n }, makeProvider() { calls++; return provider; } }),
+      { code: 'resource-limit', reader: { error: 'resource-limit' } });
   } finally { held.close(); }
   assert.equal(calls, 0);
   assert.deepEqual(state(d), [0,0,0]);

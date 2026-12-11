@@ -14,7 +14,7 @@ import { exploratoryV3AdapterEnvironment } from './v3-platform-tuples.js';
 import { createExploratoryV3FileSpoolOperations, createV3StreamedCreatorStorage, publishV3StreamedKitFile, readExploratoryV3File } from './v3-node-file-transaction.js';
 import { V3_EXTERNAL_BACKUP_BYTES } from '../../crypto/v3/recipient-keys/external-backup.js';
 import { withExploratoryV3EphemeralRecipientKey, withExploratoryV3ExternalRecipientKey, exportExploratoryV3ExternalRecipientKey } from './v3-pkcs8-backup.js';
-import { withV3KitRecoveryFiles } from './v3-node-kit-inputs.js';
+import { publicResourceLimit, withV3KitRecoveryFiles } from './v3-node-kit-inputs.js';
 import { recoverExploratoryV3Kit, createExploratoryV3DigestSelfCheckPublication } from './v3-node-kit-recovery.js';
 import { fingerprintExploratoryV3PublicKeyReference } from './v3-key-fingerprint.js';
 import { captureRetentionDirectories, verifyDeliveredPin, runMinimalSubsetChecks, validateCustodianRecipients,
@@ -45,10 +45,13 @@ export async function createV3StreamedKit({ adapter, heldSource, makeProvider, c
   const independent = perRecipient ? [...perRecipient] : [capsuleDirectory];
   const directories = perRecipient ? independent : Array(geometry.capsules).fill(capsuleDirectory);
   const parents = captureRetentionDirectories({ adapter, directories: [...independent, ...pins.map(p => path.dirname(p)), ...(owner ? [path.dirname(ownerKey.outputPath)] : [])] });
-  const budget = planExploratoryV3StreamedCreation({ entryBytes: heldSource.byteLength, custody, paddingFloorClassId, fragmentCount: geometry.capsules, recoveryCount: geometry.threshold });
-  const retentionFiles = pins.map(pin => ({ directoryPath: path.dirname(pin), bytes: 4096 }));
-  if (owner) retentionFiles.push({ directoryPath: path.dirname(ownerKey.outputPath), bytes: V3_EXTERNAL_BACKUP_BYTES + 4096 });
-  const storage = createV3StreamedCreatorStorage({ adapter, directories, retentionFiles, budget, expectedParents: parents, signal });
+  let budget, storage;
+  try {
+    budget = planExploratoryV3StreamedCreation({ entryBytes: heldSource.byteLength, custody, paddingFloorClassId, fragmentCount: geometry.capsules, recoveryCount: geometry.threshold });
+    const retentionFiles = pins.map(pin => ({ directoryPath: path.dirname(pin), bytes: 4096 }));
+    if (owner) retentionFiles.push({ directoryPath: path.dirname(ownerKey.outputPath), bytes: V3_EXTERNAL_BACKUP_BYTES + 4096 });
+    storage = createV3StreamedCreatorStorage({ adapter, directories, retentionFiles, budget, expectedParents: parents, signal });
+  } catch (error) { throw publicResourceLimit(error); }
   const provider = await makeProvider();
   if (provider.profile !== profile) throw new Error('provider profile mismatch');
   const captured = await heldSource.verifiedEntrySource(provider.digestProvider);

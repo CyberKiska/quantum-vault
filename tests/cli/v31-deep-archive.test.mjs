@@ -97,7 +97,7 @@ test('large recovery admits carrier and disk bounds before hashing or opening ke
       assert.fail('admission should refuse before hashing');
     } }, assert.fail);
   fs.truncateSync(file, cap + 1);
-  await assert.rejects(attempt(), limit);
+  await assert.rejects(attempt(), { code: 'resource-limit', reader: { error: 'resource-limit' } });
   assert.equal(diskProbes, 0);
   fs.truncateSync(file, cap);
   const admission = admitLargeRecovery([cap]);

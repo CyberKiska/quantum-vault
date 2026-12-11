@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setImmediate as yieldToSignal } from 'node:timers/promises';
-import { checkV3M2Cancellation as check } from '../../crypto/v3/m2/common.js';
+import { checkV3M2Cancellation as check, failV3M2, V3_M2_ERROR_CODES } from '../../crypto/v3/m2/common.js';
 import { defineExploratoryV3ImmutableByteSource, readExploratoryV3ByteSource, V3_BYTE_SOURCE_READ_MAXIMUM_BYTES } from '../../crypto/v3/m2/byte-source.js';
 import { isExploratoryV3StreamedCreationBudget } from '../../crypto/v3/m2/qvfr.js';
 import { admitLargeRecovery, checkLargeRecoveryAdmission } from '../../crypto/v3/m2/recovery-resource-limits.js';
@@ -216,7 +216,8 @@ export function createV3StreamedCreatorStorage({ adapter, budget, directories, r
       const required = repeated.get(identity.dev);
       const available = adapter.availableDiskBytes(fd);
       if (!same(identity, expectedParents.get(directoryPath)) || !Number.isSafeInteger(required)
-        || typeof available !== 'bigint' || available < BigInt(required)) throw new Error('streamed creator disk preflight failed');
+        || typeof available !== 'bigint') throw new Error('streamed creator disk preflight failed');
+      if (available < BigInt(required)) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
     } finally { fs.closeSync(fd); }
   }
   const pool = fileStoreOperations({ adapter, directoryPath: scratchDirectory, expectedParentIdentity: scratch,
