@@ -182,8 +182,7 @@ export async function createV3StreamedKit({ adapter, heldSource, makeProvider, c
     intentBytes?.fill(0); key?.passphrase.fill(0); key?.backup.fill(0);
     for (const item of custodians ?? []) item.publicKey.fill(0);
   }
-  return Object.freeze({ status: 'exploratory-disabled', conformingBytesEnabled: false, productionEligible: false, releaseEligible: false,
-    kitComplete: kitComplete && !distinct, outputs: Object.freeze(outputs), errorCode: kitComplete ? null : signal?.aborted ? 'cancelled' : 'kit-incomplete',
+  return Object.freeze({ kitComplete: kitComplete && !distinct, outputs: Object.freeze(outputs), errorCode: kitComplete ? null : signal?.aborted ? 'cancelled' : 'kit-incomplete',
     resourceProfile: 'large', independentRetention: 'acknowledged-not-proven', durableCustody: 'not-established',
     ...(distinct ? { kitDelivered: kitComplete, custodianConfirmation: kitComplete ? 'pending' : 'not-applicable',
       custodyMode: 'custodian-keys', openingKeyConcentration: 'one-distinct-key-per-capsule', creatorHoldsOpeningKey: false,

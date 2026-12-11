@@ -16,7 +16,7 @@ at all (see [Custody modes](#custody-modes)).
 | Inspect, verify or restore a V3 kit | Built `qv inspect`, `verify` or `restore`; another macOS arm64 build requires explicit acknowledgement | Unix `qvault-cli v3 inspect`, `verify` or `restore` |
 | Restore a predecessor QVqcont-7 archive | Historical `qv restore` | Historical `qvault-cli restore` |
 
-Both experimental readers use the independently retained cohort pin. Default kits restore one file. Named multi-entry kits restore the complete authenticated tree into a new directory. Use the separately preserved tools below for predecessor archives.
+Both readers use the independently retained cohort pin. Default kits restore one file. Named multi-entry kits restore the complete authenticated tree into a new directory. Use the separately preserved tools below for predecessor archives.
 
 ### Recovering a historical archive
 
@@ -108,7 +108,7 @@ sealed capsules. A pair suffices with the matching backup, secret and pin.
 
 Single-entry `restore` and `verify` accept the optional configuration member
 `"resourceProfile": "large"`. It selects descriptor-backed inputs and encrypted
-disk scratch. This exploratory profile admits up to 1,073,768,068 bytes per
+disk scratch. This profile admits up to 1,073,768,068 bytes per
 carrier, 1,100,000,000 bytes per encoded QVPL or QVRP and 1,000,000,000 bytes
 per output entry. Free space and the stage 11 memory and work budgets also
 limit each attempt.

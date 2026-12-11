@@ -223,8 +223,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
     source.fill(0); backup.fill(0); password.fill(0); protectedExport?.fill(0); intentBytes?.fill(0);
     for (const bytes of archive?.capsules ?? []) bytes.fill(0);
   }
-  return Object.freeze({ status: 'exploratory-disabled', conformingBytesEnabled: false,
-    productionEligible: false, releaseEligible: false, kitComplete, outputs: Object.freeze(outputs), errorCode,
+  return Object.freeze({ kitComplete, outputs: Object.freeze(outputs), errorCode,
     independentRetention: 'acknowledged-not-proven', durableCustody: 'not-established',
     deliveryCheck: subsetCheckResult(plan, checks), custodyMode: 'owner-key', privateMetadata: entryLayout ? 'operator-chosen' : metadataChoice(privateMetadata),
     ...(kitComplete ? { keyBackupSha3_512 } : {}), openingKeyConcentration: 'one-owner-key-for-every-capsule',
@@ -305,8 +304,7 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateS
     for (const bytes of [...(archive?.capsules ?? []), ...(archive?.selfCheckCapsules ?? [])]) bytes.fill(0);
     for (const custodian of custodians) custodian.publicKey.fill(0);
   }
-  return Object.freeze({ status: 'exploratory-disabled', conformingBytesEnabled: false,
-    productionEligible: false, releaseEligible: false, kitDelivered: kitComplete, kitComplete: false,
+  return Object.freeze({ kitDelivered: kitComplete, kitComplete: false,
     custodianConfirmation: kitComplete ? 'pending' : 'not-applicable', outputs: Object.freeze(outputs), errorCode,
     independentRetention: 'acknowledged-not-proven', durableCustody: 'not-established',
     custodyMode: 'custodian-keys', openingKeyConcentration: 'one-distinct-key-per-capsule', creatorHoldsOpeningKey: false,
@@ -430,8 +428,7 @@ export async function createExploratoryV3TransparentKit({ sourceBytes, revalidat
     source.fill(0); intentBytes?.fill(0);
     for (const bytes of archive?.capsules ?? []) bytes.fill(0);
   }
-  return Object.freeze({ status: 'exploratory-disabled', conformingBytesEnabled: false,
-    productionEligible: false, releaseEligible: false, kitComplete, outputs: Object.freeze(outputs), errorCode,
+  return Object.freeze({ kitComplete, outputs: Object.freeze(outputs), errorCode,
     independentRetention: 'acknowledged-not-proven', durableCustody: 'not-established',
     deliveryCheck: subsetCheckResult(plan, checks), custodyMode: 'transparent', disclosure: 'complete-inner-capsule-public',
     openingKeyConcentration: 'none-no-recipient-private-key',

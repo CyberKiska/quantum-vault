@@ -129,10 +129,12 @@ test('the launcher closes its command grammar and reports its independently hash
     QV_SECRET_SOURCE: 'untrusted', PATH: '/missing' } });
   assert.equal(version.code, 0);
   const sha3 = createHash('sha3-512').update(fs.readFileSync(path.join(reader, 'reader-manifest.json'))).digest('hex');
-  assert.deepEqual([version.result.version, version.result.readerManifestSha3_512, version.result.productionEligible,
-    version.result.releaseEligible, version.result.conformingBytesEnabled], [
-    JSON.parse(fs.readFileSync(path.join(repository, 'package.json'))).version, sha3, false, false, false,
+  assert.deepEqual([version.result.version, version.result.readerManifestSha3_512], [
+    JSON.parse(fs.readFileSync(path.join(repository, 'package.json'))).version, sha3,
   ]);
+  for (const label of ['status', 'productionEligible', 'releaseEligible', 'conformingBytesEnabled']) {
+    assert.equal(Object.hasOwn(version.result, label), false, label);
+  }
   assert.deepEqual([version.result.node, version.result.openssl, version.result.platform, version.result.arch],
     [process.version, process.versions.openssl, process.platform, process.arch]);
   assert.match(version.result.osBuild, /^[0-9A-Za-z]+$/u);

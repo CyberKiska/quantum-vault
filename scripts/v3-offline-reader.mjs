@@ -42,7 +42,6 @@ const root = path.dirname(self);
 const controller = new AbortController();
 for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGTSTP']) process.on(name, () => controller.abort());
 const signal = controller.signal;
-const DISABLED = { status: 'exploratory-disabled', conformingBytesEnabled: false, productionEligible: false };
 const FIELDS = {
   audit: ['capsules'],
   'clean-orphan': ['directory', 'namespace'],
@@ -98,7 +97,7 @@ const keyContainers = [];
 async function run() {
   const { command, configPath, profile } = await stage('invalid-configuration', {}, () => invocation(process.argv.slice(2)));
   if (command === 'help') {
-    console.log(JSON.stringify({ ...DISABLED, commands: [...verbs, 'version', 'probe'], usage: [
+    console.log(JSON.stringify({ commands: [...verbs, 'version', 'probe'], usage: [
       'qv provision-key|inspect|audit|verify|restore|rotate|reshare|check-reshare|clean-orphan /absolute/config.json',
       'qv create [--custody owner-key|distinct-custodian|transparent] /absolute/config.json',
       `qv create --profile ${V3_PERSONAL_THRESHOLD_PROFILE_ID}|${V3_PERSONAL_INVENTORY_PROFILE_ID} /absolute/config.json`,
@@ -121,9 +120,9 @@ async function run() {
   if (command === 'version') {
     const inventory = await stage('unsupported-environment', { component: 'reader-manifest' },
       () => verifyV3ReaderInventory(root));
-    console.log(JSON.stringify({ ...DISABLED, version: QV_PRODUCT_VERSION, environment,
+    console.log(JSON.stringify({ version: QV_PRODUCT_VERSION, environment,
       readerManifestSha3_512: inventory.identity, node: process.version, openssl: process.versions.openssl,
-      platform: process.platform, arch: process.arch, osBuild: adapter.osBuild, releaseEligible: false }));
+      platform: process.platform, arch: process.arch, osBuild: adapter.osBuild }));
     return;
   }
   if (command === 'probe') {
@@ -281,13 +280,13 @@ async function run() {
         const receiptBytes = await input('receipt', RESHARE_RECEIPT_MAXIMUM_BYTES);
         const digestProvider = receiptBytes[0] === 0x7b ? undefined : (await createExploratoryV3NodeRecoveryProvider({ profile: 'transparent', signal })).digestProvider;
         const ownerSlhPublicKey = config.ownerSlhPublicKey ? await input('ownerSlhPublicKey', 82) : null;
-        result = { ...DISABLED, environment, continuityVerified: verifyPersonalReshareReceipt({ receiptBytes, digestProvider,
+        result = { environment, continuityVerified: verifyPersonalReshareReceipt({ receiptBytes, digestProvider,
           receiptSuiteId: config.receiptSuiteId, ownerSlhPublicKey,
           ownerPublicKey, predecessorIntent: recoveryPin, successorIntent }) };
       } else {
         const preservedReader = await checkExploratoryV3PreservedReader(root, { profile: 'transparent' });
         const privateKey = await stage('secret-input-invalid', {}, () => readPersonalReshareSigningKey({ adapter, signal }));
-        result = { ...DISABLED, environment, ...await publishPersonalReshare({ adapter, provider, preservedReader, config,
+        result = { environment, ...await publishPersonalReshare({ adapter, provider, preservedReader, config,
           recoveryIntent: recoveryPin, ownerPublicKey, privateKey, signal }) };
         ok = result.reshared === true;
       }
@@ -303,10 +302,10 @@ async function run() {
         : await auditExploratoryV3Kit({ count: config.capsules.length, signal,
           read: index => readExploratoryV3File({ adapter, filePath: config.capsules[index], maximum: V3_QVCS_LOCAL_MAXIMUM_BYTES }),
           recoveryIntent: recoveryPin, digestProvider: provider.digestProvider });
-      result = { ...DISABLED, environment, ...audit };
+      result = { environment, ...audit };
     } else if (command === 'inspect') {
       // Outer grammar only, by the operator's own positions: no key, no opening.
-      result = { ...DISABLED, environment, artifacts: config.artifacts.map((filePath) => {
+      result = { environment, artifacts: config.artifacts.map((filePath) => {
         try {
           const { conformingBytesEnabled, operationallyEnabled, plaintextReleaseEnabled, productionEligible,
             releaseEligible, status, ...facts } = classifyExploratoryV3Artifact({ signal,
@@ -318,7 +317,7 @@ async function run() {
       // Removes the staging namespace a crashed publication left behind, which may hold recovered plaintext. It never
       // resumes or publishes, and refuses a locked (active) transaction, a symbolic link and any other name.
       const clean = V3_TREE_NAMESPACE.test(config.namespace) ? inspectV3DirectoryOrphan : inspectExploratoryV3FileOrphan;
-      result = { ...DISABLED, environment, ...await stage('orphan-refused', {}, () => clean({
+      result = { environment, ...await stage('orphan-refused', {}, () => clean({
         adapter, directoryPath: config.directory, namespace: config.namespace })) };
     } else if (command === 'provision-key') {
       passphrase = await stage('secret-input-invalid', {}, readSecret);
@@ -350,7 +349,7 @@ async function run() {
               claimedPublicKeyRef, consume: () => true }) === true;
         } catch { ok = false; }
       }
-      result = { ...DISABLED, environment, keyProvisioned: ok,
+      result = { environment, keyProvisioned: ok,
         ...(ok ? { keyBackupSha3_512, fingerprint: fingerprintExploratoryV3PublicKeyReference(publicKeyRef) } : {}), outputs };
     } else if (command === 'rotate') {
       // The capsule's own custodian reseals it to a new key. The pin anchors the capsule first; the old carrier is
@@ -367,7 +366,7 @@ async function run() {
       });
       (await input('capsule', V3_KIT_CAPSULE_MAXIMUM_BYTES)).fill(0);
       passphrase = await stage('secret-input-invalid', {}, readSecret);
-      result = { ...DISABLED, environment, ...await rotateExploratoryV3Capsule({ adapter, provider, capsulePath: config.capsule,
+      result = { environment, ...await rotateExploratoryV3Capsule({ adapter, provider, capsulePath: config.capsule,
         backup, passphrase, claimedPublicKeyRef: keyRef, expectedCohortRef: intent.expectedCohortRef, newRecipient,
         outputPath: config.output, signal }) };
       ok = result.rotated === true;
@@ -513,8 +512,8 @@ async function run() {
               keys: backups.map((backup, index) => ({ backup, passphrase: passphrases[index], claimedPublicKeyRef: keyRefs[index] })) });
           }
           result = command === 'restore'
-            ? { ...DISABLED, environment, publication: publication.outcome(), inputs: capsuleStatus(), kitComplete: null }
-            : { ...DISABLED, environment, recoverable: publication.complete, inputs: capsuleStatus() };
+            ? { environment, publication: publication.outcome(), inputs: capsuleStatus(), kitComplete: null }
+            : { environment, recoverable: publication.complete, inputs: capsuleStatus() };
           ok = command === 'restore'
             ? result.publication.visibility === 'committed' && result.publication.cleanup === 'complete'
             : result.recoverable;
@@ -527,7 +526,7 @@ async function run() {
 }
 try { await run(); } catch (error) {
   // Hidden per-key, capsule-content, filename and authentication failures are not diagnostics.
-  console.log(JSON.stringify({ status: 'exploratory-disabled', environment, ...(signal.aborted ? { error: 'cancelled' }
+  console.log(JSON.stringify({ environment, ...(signal.aborted ? { error: 'cancelled' }
     : error?.reader ?? { error: error?.code === V3_M2_ERROR_CODES.UNANCHORED ? 'unanchored' : 'locked-or-incomplete' }),
   inputs: capsuleStatus?.(), kitComplete: false, recoverable: false,
   publication: publication?.outcome?.() ?? { visibility: 'not-committed' } }));

@@ -279,8 +279,7 @@ test('a damaged spare capsule is excluded by position; drill and inspection reve
   const drill = await cli('verify', writeConfig('drill.json',
     { ...drillConfig, capsules: [capsules[0], capsules[1], damaged] }), { cold: true });
   assert.equal(drill.code, 0, JSON.stringify(drill));
-  assert.deepEqual(drill.result, { status: 'exploratory-disabled', conformingBytesEnabled: false,
-    productionEligible: false, environment: 'qualified', recoverable: true, inputs: ['opened', 'opened', 'locked-or-corrupt'] });
+  assert.deepEqual(drill.result, { environment: 'qualified', recoverable: true, inputs: ['opened', 'opened', 'locked-or-corrupt'] });
   assert.deepEqual(fs.readdirSync(path.join(good.r, 'restore')).sort(), before, 'a drill writes no plaintext');
   const failedDrill = await cli('verify', writeConfig('failed-drill.json',
     { ...drillConfig, capsules: [capsules[0], truncated] }), { cold: true });
