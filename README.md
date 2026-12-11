@@ -4,7 +4,7 @@ By default, Quantum Vault creates three capsules. Their holders arrange independ
 
 The named personal transparent profiles support 3–16 capsules and thresholds from 2 up to one less than the capsule count. The creator checks every minimum subset when there are at most 35, and cyclic windows for larger combinations. It also checks the full set.
 
-The self-contained `qv` launcher accepts one source file by default. With the named personal multi-entry profile it accepts 2–16 files totalling up to 2,000,000 bytes. This is release candidate 3.1.0-rc.2. One owner maintains it, and it has had no independent security audit. Its tests use synthetic data. Power-loss durability has not been established.
+The self-contained `qv` launcher accepts one source file by default. With the named personal multi-entry profile it accepts 2–16 files totalling up to 2,000,000 bytes. This is release candidate 3.1.0-rc.2. It has had no independent security audit. Its tests use synthetic data. Power-loss durability has not been established.
 
 ## Build an offline kit
 

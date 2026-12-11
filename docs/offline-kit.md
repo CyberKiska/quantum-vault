@@ -1,8 +1,8 @@
 # V3 offline kit and recovery
 
 The self-contained `qv` launcher operates on V3 archives. This is release candidate
-3.1.0-rc.2. One owner maintains it, it has had no independent security audit, and its
-tests use synthetic data. Default creation
+3.1.0-rc.2. It has had no independent security audit, and its tests use synthetic
+data. Default creation
 supports one file of at most 2,000,000 bytes, with two shares and two fragments required
 out of three capsules (or any threshold t of n capsules, 2 <= t < n <= 16, when requested),
 sealed either to one explicitly supplied owner ML-KEM-1024 key,
