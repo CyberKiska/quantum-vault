@@ -305,9 +305,7 @@ architecture, OS build and environment classification. It verifies the listed fi
 and reports the lowercase SHA3-512 of the exact canonical `reader-manifest.json`
 bytes in `readerManifestSha3_512`. Compare that digest with an independently
 retained copy. The manifest also records the compiler identity, target and SDK that built
-`posix.node`; the build refuses a compiler outside the allowlist in
-`scripts/build-posix-adapter.mjs`. A compiler joins that list only through a platform
-requalification that ran on it; an Xcode update alone does not add one. The same manifest can be checked on any macOS arm64 build.
+`posix.node`. Any Xcode version can build the adapter. The same manifest can be checked on any macOS arm64 build.
 
 `/absolute/reader/qv probe` checks the exact runtime,
 provider plan and native adapter load. Creation also checks
