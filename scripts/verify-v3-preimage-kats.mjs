@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
-import { readBoundedV3ReviewFile } from './build-v3-private-review-bundle.mjs';
+import { readBoundedV3ReviewFile } from './lib/bounded-file.mjs';
 import { parseJsonBytesStrict } from './lib/strict-json.mjs';
 import { verifyV3PreimageKat } from './lib/v3-preimage-kat.mjs';
 import {

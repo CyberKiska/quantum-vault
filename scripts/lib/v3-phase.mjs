@@ -1,8 +1,6 @@
 import { resolve } from 'node:path';
-import { readBoundedV3ReviewFile } from '../build-v3-private-review-bundle.mjs';
+import { readBoundedV3ReviewFile } from './bounded-file.mjs';
 import { parseJsonBytesStrict } from './strict-json.mjs';
-import { V3_GROUNDWORK_BASELINE_PROFILE } from './v3-groundwork-baseline.mjs';
-import { V3_M1_PROTECTED_ROOTS } from './v3-g0-transition.mjs';
 
 export const V3_REVIEW_PHASE_FORMAT = 'quantum-vault-v3-review-phase/v3';
 
@@ -13,7 +11,12 @@ export const V3_REVIEW_PHASES = Object.freeze([
   'm1-implementation',
 ]);
 
-export const V3_M1_IMPLEMENTATION_ROOTS = V3_M1_PROTECTED_ROOTS;
+const V3_GROUNDWORK_BASELINE_PROFILE = 'QV-G0-CODE-BASELINE-JCS-v2';
+export const V3_M1_IMPLEMENTATION_ROOTS = Object.freeze([
+  'docs/schema/corpus/v3/vectors',
+  'rust/qv-verify',
+  'src/core/crypto/v3',
+]);
 
 export const V3_GROUNDWORK_PROTECTED_PATHS = Object.freeze([
   '.gitattributes',

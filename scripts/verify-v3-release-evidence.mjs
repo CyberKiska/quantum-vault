@@ -965,15 +965,6 @@ export async function runV3ReleaseEvidenceCheck({ evidenceDir, rootDir, phase } 
       lockfile,
       requireComplete: resolvedPhase === 'm1-implementation',
     };
-    if (resolvedPhase === 'm1-implementation') {
-      const { runV3G0ReadinessCheck } = await import('./verify-v3-g0-readiness.mjs');
-      const readiness = await runV3G0ReadinessCheck({ rootDir: resolvedRoot });
-      assert(readiness.result === 'verified-ready', `M1 release-evidence validation is blocked by G0: ${readiness.blockers.map((blocker) => blocker.code).join(', ')}`);
-      return {
-        ...verifyV3ReleaseEvidenceG0AcceptedDisabledCandidate(progressInputs),
-        phase: 'm1-accepted',
-      };
-    }
     return verifyV3ReleaseEvidenceProgress(progressInputs);
   }
   const schemas = {};
