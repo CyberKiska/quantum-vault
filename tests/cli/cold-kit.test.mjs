@@ -546,9 +546,9 @@ test('source mutation after call uses the initial snapshot; fake reader evidence
 
 test('the reader carries its own runtime and no configuration, external key tool or library', () => {
   assert.deepEqual(fs.readdirSync(reader).sort(),
-    ['RECOVERY.md', 'node', 'qv', 'reader-manifest.json', 'reader.mjs', 'posix.node']);
+    ['RECOVERY.md', 'node', 'posix.node', 'qv', 'reader-manifest.json', 'reader.mjs']);
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(reader, 'reader-manifest.json'), 'utf8')).files),
-    ['RECOVERY.md', 'node', 'qv', 'reader.mjs', 'posix.node']);
+    ['RECOVERY.md', 'node', 'posix.node', 'qv', 'reader.mjs']);
 });
 
 test('the launcher clears an inherited NODE_OPTIONS that a direct run would execute', () => {
