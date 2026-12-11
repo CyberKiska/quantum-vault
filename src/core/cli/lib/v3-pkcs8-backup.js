@@ -1,16 +1,23 @@
+import { checkLargeRecoveryAdmission } from '../../crypto/v3/m2/recovery-resource-limits.js';
 // Key backup as a standard RFC 5958 EncryptedPrivateKeyInfo, produced and consumed
 // by the pinned Node/OpenSSL itself. Not a QV encrypted-key format: only the closed
 // PBES2/PBKDF2-HMAC-SHA256/AES-256-CBC profile of external-backup.js is admitted.
-import { createPrivateKey } from 'node:crypto';
+import { createHash, createPrivateKey } from 'node:crypto';
 import { deriveExploratoryV3RecipientPublicKeyReference, encodeExploratoryV3RecipientSeedKey,
   withExploratoryV3ValidatedRecipientCandidates } from '../../crypto/v3/m2/qvcs.js';
 import { validateV3TypedReference } from '../../crypto/v3/digest-profile.js';
 import { checkV3M2Cancellation as check, requireUnsharedBytes } from '../../crypto/v3/m2/common.js';
 
-import { validateExploratoryV3ExternalBackup } from '../../crypto/v3/recipient-keys/external-backup.js';
+import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../../crypto/v3/recipient-keys/external-backup.js';
 import { encodeExploratoryV3RecipientPublicKeySpki } from '../../crypto/v3/recipient-keys/public-key-wrapper.js';
 
 const FAILURE = 'external protected-key operation failed';
+
+// Public integrity reference for exactly one encrypted backup.
+export function protectedBackupSha3_512(backup) {
+  requireUnsharedBytes(backup, V3_EXTERNAL_BACKUP_BYTES);
+  return createHash('sha3-512').update(backup).digest('hex');
+}
 
 // A generated 256-bit secret, not a human password: PBKDF2 is not memory-hard, so
 // the backup must not be weaker than the ML-KEM-1024/AES-256 sealing it protects.
@@ -68,9 +75,16 @@ function protectSeedKey(privateKeyDer, secret) {
 // One or more custodians' keys opened together, each under its own secret. Any key that does not open fails
 // the whole call: a custodian is told to retry without that key rather than having it silently dropped.
 export const V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT = 3;
-export async function withExploratoryV3ExternalRecipientKeys({ keys, provider, consume, signal }) {
-  if (!Array.isArray(keys) || keys.length < 1 || keys.length > V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT) {
-    throw new Error('one to three recipient keys required');
+export const V3_LARGE_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT = 16;
+export function admittedV3RecipientKeyMaximum(admission) {
+  if (admission === undefined) return V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT;
+  checkLargeRecoveryAdmission(admission);
+  return V3_LARGE_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT;
+}
+export async function withExploratoryV3ExternalRecipientKeys({ keys, provider, consume, signal, admission }) {
+  const maximum = admittedV3RecipientKeyMaximum(admission);
+  if (!Array.isArray(keys) || keys.length < 1 || keys.length > maximum) {
+    throw new Error(admission ? 'one to sixteen recipient keys required' : 'one to three recipient keys required');
   }
   const prepared = [];
   try {

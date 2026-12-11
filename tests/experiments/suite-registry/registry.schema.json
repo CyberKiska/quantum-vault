@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.invalid/experiments/suite-registry-v2.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "authorization",
+    "rows",
+    "statusDetail",
+    "excludedCodeRanges",
+    "allowedSignatureSuiteIds"
+  ],
+  "properties": {
+    "format": {
+      "const": "qv-candidate-suite-registry/v2"
+    },
+    "authorization": {
+      "const": "exploratory-disabled"
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "family",
+          "id",
+          "code",
+          "rank",
+          "lifecycle",
+          "operations",
+          "components",
+          "geometry",
+          "providers",
+          "symbol"
+        ],
+        "properties": {
+          "family": {
+            "enum": [
+              "archive",
+              "envelope",
+              "payload",
+              "sealed",
+              "signature",
+              "slot",
+              "slot-set"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "code": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 32767
+              }
+            ]
+          },
+          "rank": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lifecycle": {
+            "enum": [
+              "enabled",
+              "experimental",
+              "reserved",
+              "retired"
+            ]
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "open",
+                "create",
+                "verify"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "geometry": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {
+              "recordPlaintextMaximumBytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "recordMaximumCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "outerCoreBytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "headerBytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "kemCiphertextBytes": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "noncePrefixBytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "nonceIndexBytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "signatureBytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "keyBytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "providers": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {
+              "js": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rust": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "minItems": 1
+    },
+    "statusDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reserved",
+        "experimental",
+        "retired"
+      ],
+      "properties": {
+        "reserved": {
+          "const": "provider-unavailable"
+        },
+        "experimental": {
+          "const": "disabled-by-policy"
+        },
+        "retired": {
+          "const": "retired-for-operation"
+        }
+      }
+    },
+    "excludedCodeRanges": {
+      "const": [
+        [
+          0,
+          0
+        ],
+        [
+          32768,
+          65535
+        ]
+      ]
+    },
+    "allowedSignatureSuiteIds": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        },
+        "minItems": 1,
+        "uniqueItems": true
+      }
+    }
+  }
+}

@@ -7,7 +7,9 @@ import { afterEach, test } from 'node:test';
 import { createExploratoryV3EncryptedTransactionalSpool, rollbackExploratoryV3EncryptedTransactionalSpool,
   withExploratoryV3ReconstructedQvplSpoolRecords } from '../../src/core/crypto/v3/m2/transactional-spool.js';
 import { createExploratoryV3NodeRecoveryProvider } from '../../src/core/cli/lib/v3-node-recovery-provider.js';
-import { loadExploratoryV3PosixAdapter, createExploratoryV3FileSpoolOperations, createExploratoryV3FileTransaction,
+import { planExploratoryV3StreamedCreation } from '../../src/core/crypto/v3/m2/qvfr.js';
+import { createExploratoryV3MemoryByteSource } from '../../src/core/crypto/v3/m2/byte-source.js';
+import { publishV3StreamedKitFile, loadExploratoryV3PosixAdapter, createExploratoryV3FileSpoolOperations, createExploratoryV3FileTransaction,
   publishExploratoryV3File, inspectExploratoryV3FileOrphan, readExploratoryV3File } from '../../src/core/cli/lib/v3-node-file-transaction.js';
 if (process.env.QV_M3_QUALIFY !== '1') {
   test('M3 platform qualification is explicitly invoked', { skip: 'set QV_M3_QUALIFY=1 with the exact offline toolchain' }, () => {});
@@ -19,6 +21,33 @@ const bytes = new TextEncoder().encode('public synthetic publication\n');
 const root = () => { const r = fs.mkdtempSync('/private/tmp/qv-m3-file-'); roots.push(r); return r; };
 afterEach(() => { for (const r of roots.splice(0)) fs.rmSync(r, { recursive: true, force: true }); });
 const fail = () => { throw Object.assign(new Error('injected disk failure'), { code: 'ENOSPC' }); };
+
+test('streamed carrier publication commits a complete unlinked inode and refuses an existing name', async () => {
+  const directory = root(), outputPath = path.join(directory, 'carrier.qvct');
+  const bytes = Buffer.alloc(134_567, 65), source = createExploratoryV3MemoryByteSource(bytes);
+  const budget = planExploratoryV3StreamedCreation({ entryBytes: bytes.length, fragmentCount: 3, recoveryCount: 2 });
+  const expectedSha3 = createHash('sha3-512').update(bytes).digest('hex');
+  const options = { adapter, outputPath, source, expectedSha3, budget, expectedParentIdentity: fs.statSync(directory) };
+  for (const fault of ['before-carrier-clone', 'after-carrier-clone']) {
+    const done = await publishV3StreamedKitFile({ ...options, testOnlyFault(point) {
+      if (point === fault) {
+        const namespace = fs.readdirSync(directory).find(name => name.startsWith('.qv-v3-transaction-'));
+        assert.deepEqual(fs.readdirSync(path.join(directory, namespace)), []);
+        throw new Error('injected');
+      }
+    } });
+    const committed = fault === 'after-carrier-clone';
+    assert.equal(done.visibility, committed ? 'committed' : 'not-committed');
+    assert.equal(done.cleanup, 'complete');
+    assert.deepEqual(fs.readdirSync(directory), committed ? ['carrier.qvct'] : []);
+    if (committed) assert.ok(fs.readFileSync(outputPath).equals(bytes));
+  }
+  fs.writeFileSync(outputPath, 'existing');
+  const refused = await publishV3StreamedKitFile(options);
+  assert.equal(refused.visibility, 'not-committed');
+  assert.equal(refused.cleanup, 'complete');
+  assert.equal(fs.readFileSync(outputPath, 'utf8'), 'existing');
+});
 
 test('real no-replace file, exclusive collision, symlink target and symlink ancestor', () => {
   const directory = root(), outputPath = path.join(directory, 'out');

@@ -1,3 +1,4 @@
+import { sourceRecoveryLimits } from './recovery-resource-limits.js';
 import { V3_DISCLOSURE_PROFILE_IDS } from '../disclosure/profiles.js';
 import { V3_INVENTORY_DESCRIPTOR_PROFILE_ID, V3_PERSONAL_INVENTORY_PROFILE_ID, V3_PERSONAL_MAXIMUM_CAPSULES, V3_PINNED_TRANSPARENT_PROFILES,
   V3_PERSONAL_THRESHOLD_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID } from '../archive-objects/archive-state.js';
@@ -48,6 +49,7 @@ import {
   V3_QVFR_PROFILE_ID,
   V3_QVFR_WIRE_MAXIMUM_BYTES,
   admitExploratoryV3AuthenticatedQvfrSource,
+  isExploratoryV3EncodedFragmentSource,
   disposeExploratoryV3Qvfr,
   readExploratoryV3Qvfr,
   readExploratoryV3QvfrSource,
@@ -62,6 +64,8 @@ import {
   V3_BYTE_SOURCE_READ_MAXIMUM_BYTES,
   defineExploratoryV3ImmutableByteSource,
   isExploratoryV3SeekableImmutableByteSource,
+  isExploratoryV3StableSnapshotByteSource,
+  withExploratoryV3PrefixedByteSource,
   readExploratoryV3ByteSource,
   sliceExploratoryV3ImmutableByteSource,
 } from './byte-source.js';
@@ -117,6 +121,43 @@ export function exploratoryV3QvicEncodedLength({ closureLength, descriptorLength
   return V3_QVIC_HEADER_BYTES + descriptorLength + V3_QVSH_BYTES + closureLength + fragmentLength;
 }
 
+function writeQvicHeader(output, descriptorLength, closureLength, fragmentLength) {
+  output.set(MAGIC);
+  writeUint(output, 4, 2, 3);
+  writeUint(output, 8, 4, descriptorLength);
+  writeUint(output, 12, 2, V3_QVSH_BYTES);
+  writeUint(output, 16, 8, closureLength);
+  writeUint(output, 24, 8, fragmentLength);
+}
+
+export async function withExploratoryV3QvicCreationSource({ descriptorBytes, closureCarrierBytes, shareBytes,
+  fragmentSource, carrierKind, participantBinding = null, digestProvider, signal }, consume) {
+  checkV3M2Cancellation(signal);
+  requireUnsharedBytes(descriptorBytes);
+  requireUnsharedBytes(closureCarrierBytes);
+  requireUnsharedBytes(shareBytes, V3_QVSH_BYTES);
+  if (typeof consume !== 'function' || (!isExploratoryV3EncodedFragmentSource(fragmentSource)
+    && !isExploratoryV3StableSnapshotByteSource(fragmentSource, digestProvider))) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const controlLength = V3_QVIC_HEADER_BYTES + descriptorBytes.length + shareBytes.length + closureCarrierBytes.length;
+  if (controlLength > V3_BYTE_SOURCE_READ_MAXIMUM_BYTES || !descriptorBytes.length || !closureCarrierBytes.length
+    || fragmentSource.byteLength < BigInt(V3_QVFR_HEADER_BYTES)
+    || BigInt(controlLength) + fragmentSource.byteLength > BigInt(sourceRecoveryLimits('large').carrier)) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  const prefix = new Uint8Array(controlLength);
+  try {
+    writeQvicHeader(prefix, descriptorBytes.length, closureCarrierBytes.length, fragmentSource.byteLength);
+    prefix.set(descriptorBytes, V3_QVIC_HEADER_BYTES);
+    prefix.set(shareBytes, V3_QVIC_HEADER_BYTES + descriptorBytes.length);
+    prefix.set(closureCarrierBytes, V3_QVIC_HEADER_BYTES + descriptorBytes.length + shareBytes.length);
+    return await withExploratoryV3PrefixedByteSource({ prefix, source: fragmentSource, signal }, async inner => {
+      const checked = await verifyExploratoryV3QvicSource({ source: inner, resourceProfile: 'large', carrierKind,
+        digestProvider, participantBinding, signal });
+      try { return await consume(inner); } finally { disposeExploratoryV3VerifiedQvic({ verifiedCapsule: checked }); }
+    });
+  } finally { prefix.fill(0); }
+}
+
 export async function writeExploratoryV3Qvic({
   carrierKind = 'qvct',
   closureCarrierBytes: closureInput,
@@ -145,12 +186,7 @@ export async function writeExploratoryV3Qvic({
       || BigInt(total) > V3_QVIC_WIRE_MAXIMUM_BYTES
       || total > V3_QVIC_LOCAL_MAXIMUM_BYTES) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
     output = new Uint8Array(total);
-    output.set(MAGIC);
-    writeUint(output, 4, 2, 3);
-    writeUint(output, 8, 4, descriptorBytes.byteLength);
-    writeUint(output, 12, 2, V3_QVSH_BYTES);
-    writeUint(output, 16, 8, closureCarrierBytes.byteLength);
-    writeUint(output, 24, 8, fragmentBytes.byteLength);
+    writeQvicHeader(output, descriptorBytes.length, closureCarrierBytes.length, fragmentBytes.length);
     let offset = V3_QVIC_HEADER_BYTES;
     for (const value of [descriptorBytes, shareBytes, closureCarrierBytes, fragmentBytes]) {
       output.set(value, offset);
@@ -1105,6 +1141,7 @@ export async function verifyExploratoryV3Qvic({
 
 export async function verifyExploratoryV3QvicSource({
   source,
+  resourceProfile,
   carrierKind = 'qvct',
   digestProvider,
   participantBinding = null,
@@ -1120,7 +1157,7 @@ export async function verifyExploratoryV3QvicSource({
   if (!isExploratoryV3SeekableImmutableByteSource(source)) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
-  if (source.byteLength > BigInt(V3_QVIC_LOCAL_MAXIMUM_BYTES)) {
+  if (source.byteLength > BigInt(sourceRecoveryLimits(resourceProfile).carrier)) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
   const capsule = await readExploratoryV3QvicSource({ source, digestProvider, signal });

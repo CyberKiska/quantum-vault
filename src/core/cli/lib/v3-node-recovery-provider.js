@@ -1,6 +1,8 @@
 import * as crypto from 'node:crypto';
 import { buildNodeV3ExploratoryPlan, buildNodeV3SymmetricExploratoryPlan } from '../../crypto/v3/providers/node-v3-plan.js';
-import { createNodeNativeExploratoryDigestProvider, decapsulateNodeNativeV3MlKemSeed, expandNodeNativeV3MlKemSeed }
+import { buildExploratoryV3ProviderPlan } from '../../crypto/v3/providers/plan-builder.js';
+import { V3_DIGEST_OPERATION_IDS } from '../../crypto/v3/providers/digest-operation.js';
+import { createNodeNativeExploratoryAdapter, createNodeNativeExploratoryDigestProvider, decapsulateNodeNativeV3MlKemSeed, expandNodeNativeV3MlKemSeed }
   from '../../crypto/v3/providers/node-native.js';
 import { runExploratoryV3QvcsRecoveryProviderPreflight } from '../../crypto/v3/m2/recovery-provider-preflight.js';
 import { defineExploratoryV3QvcsOperations } from '../../crypto/v3/m2/qvcs.js';
@@ -18,6 +20,15 @@ export function assertExploratoryV3NodeRuntime() {
   if (process.version !== 'v26.14.0' || process.versions.openssl !== '3.5.9') {
     throw new Error('V3 requires Node 26.14.0 / OpenSSL 3.5.9');
   }
+}
+
+export async function createExploratoryV3NodeAuditDigestProvider({ signal }) {
+  assertExploratoryV3NodeRuntime();
+  const resolved = await buildExploratoryV3ProviderPlan({
+    adapters: [createNodeNativeExploratoryAdapter({ cryptoModule: crypto })],
+    requiredOperationIds: V3_DIGEST_OPERATION_IDS, probeOnlyRequiredOperations: true, signal,
+  });
+  return createNodeNativeExploratoryDigestProvider({ cryptoModule: crypto, resolved });
 }
 
 export async function createExploratoryV3NodeRecoveryProvider({ profile = 'sealed', signal } = {}) {

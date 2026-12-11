@@ -7,7 +7,7 @@ import { exploratoryV3PersonalGeometry, snapshotV3CreationLayout, personalThresh
   V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES } from '../../crypto/v3/create-archive.js';
 import { exportExploratoryV3RecoveryIntent, importExploratoryV3RecoveryIntent } from '../../crypto/v3/m2/recovery-intent.js';
 import { compareV3TypedReferences, validateV3TypedReference } from '../../crypto/v3/digest-profile.js';
-import { assertExploratoryV3BackupSecret, exportExploratoryV3ExternalRecipientKey,
+import { assertExploratoryV3BackupSecret, protectedBackupSha3_512, exportExploratoryV3ExternalRecipientKey,
   withExploratoryV3EphemeralRecipientKey, withExploratoryV3ExternalRecipientKey } from './v3-pkcs8-backup.js';
 import { deriveExploratoryV3RecipientPublicKeyReference } from '../../crypto/v3/m2/qvcs.js';
 import { classifyExploratoryV3Artifact } from '../../crypto/v3/artifact-classification.js';
@@ -88,15 +88,19 @@ export function createKitPublisher({ adapter, parents, outputs, signal, testOnly
 export function publishPins({ publish, adapter, pins, intentBytes, signal }) {
   for (const pin of pins) {
     publish('cohort-pin', pin, intentBytes);
-    const readback = readExploratoryV3File({ adapter, filePath: pin, maximum: 4096 });
-    importExploratoryV3RecoveryIntent(readback, { signal });
-    if (readback.length !== intentBytes.length || !readback.every((byte, index) => byte === intentBytes[index])) throw new Error('pin readback mismatch');
+    verifyDeliveredPin({ adapter, pin, intentBytes, signal });
   }
+}
+
+export function verifyDeliveredPin({ adapter, pin, intentBytes, signal }) {
+  const readback = readExploratoryV3File({ adapter, filePath: pin, maximum: 4096 });
+  importExploratoryV3RecoveryIntent(readback, { signal });
+  if (readback.length !== intentBytes.length || !readback.every((byte, index) => byte === intentBytes[index])) throw new Error('pin readback mismatch');
 }
 
 // Recovers from every planned subset and then from the full set, recording each outcome in `checks` as it
 // happens so a cancellation leaves the truthful partial record. `recover(positions, operations)` throws on failure.
-async function runMinimalSubsetChecks({ checks, plan, sinks, recover, signal, testOnlyFault, event, count }) {
+export async function runMinimalSubsetChecks({ checks, plan, sinks, recover, signal, testOnlyFault, event, count }) {
   const attempt = async (positions, sink) => {
     check(signal);
     try { await recover(positions, sink.operations); } catch (error) {
@@ -114,7 +118,7 @@ async function runMinimalSubsetChecks({ checks, plan, sinks, recover, signal, te
   return checks.subsets.every((r) => r.recovered) && checks.fullSet === true;
 }
 
-const subsetCheckResult = (plan, checks) => Object.freeze({ subsetSize: plan.subsets[0].length, cap: V3_KIT_SELF_CHECK_SUBSET_CAP,
+export const subsetCheckResult = (plan, checks) => Object.freeze({ subsetSize: plan.subsets[0].length, cap: V3_KIT_SELF_CHECK_SUBSET_CAP,
   cover: plan.cover, planned: plan.subsets.length, subsets: Object.freeze(checks.subsets), fullSet: checks.fullSet });
 
 // Local result only: never attach this shared inventory to recipient deliveries.
@@ -144,7 +148,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
   const sinks = [...plan.subsets, null].map(() => createExploratoryV3SelfCheckPublication(source, entryLayout));
   const checks = { subsets: [], fullSet: null };
   const outputs = [];
-  let archive, protectedExport, intentBytes;
+  let archive, protectedExport, keyBackupSha3_512, intentBytes;
   let kitComplete = false, errorCode = null;
   try {
     await withExploratoryV3ExternalRecipientKey({ provider, backup, passphrase: password,
@@ -172,9 +176,11 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
     await revalidateSource?.();
     const publish = createKitPublisher({ adapter, parents, outputs, signal, testOnlyFault });
     for (const capsule of archive.capsules) publish('capsule', path.join(capsuleDirectory, `${randomUUID()}.qvcs`), capsule);
+    keyBackupSha3_512 = protectedBackupSha3_512(protectedExport);
     publish('protected-key', keyBackupPath, protectedExport);
     const keyReadback = readExploratoryV3File({ adapter, filePath: keyBackupPath, maximum: V3_EXTERNAL_BACKUP_BYTES });
     try {
+      if (protectedBackupSha3_512(keyReadback) !== keyBackupSha3_512) throw new Error('protected key readback mismatch');
       await withExploratoryV3ExternalRecipientKey({ provider, backup: keyReadback,
         passphrase: password, claimedPublicKeyRef: keyRef, signal, consume: () => true });
     } finally { keyReadback.fill(0); }
@@ -189,6 +195,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
     const deliveredPaths = outputs.filter((o) => o.kind === 'capsule').map((o) => o.outputPath);
     const keyReadbackForChecks = readExploratoryV3File({ adapter, filePath: keyBackupPath, maximum: V3_EXTERNAL_BACKUP_BYTES });
     try {
+      if (protectedBackupSha3_512(keyReadbackForChecks) !== keyBackupSha3_512) throw new Error('protected key readback mismatch');
       await withExploratoryV3ExternalRecipientKey({ provider, backup: keyReadbackForChecks,
         passphrase: password, claimedPublicKeyRef: keyRef, signal, consume: async (candidates) => {
           const recoverySnapshot = importExploratoryV3RecoveryIntent(intentBytes);
@@ -220,7 +227,7 @@ export async function createExploratoryV3ArchiveKit({ sourceBytes, revalidateSou
     productionEligible: false, releaseEligible: false, kitComplete, outputs: Object.freeze(outputs), errorCode,
     independentRetention: 'acknowledged-not-proven', durableCustody: 'not-established',
     deliveryCheck: subsetCheckResult(plan, checks), custodyMode: 'owner-key', privateMetadata: entryLayout ? 'operator-chosen' : metadataChoice(privateMetadata),
-    openingKeyConcentration: 'one-owner-key-for-every-capsule',
+    ...(kitComplete ? { keyBackupSha3_512 } : {}), openingKeyConcentration: 'one-owner-key-for-every-capsule',
     pinLoss: 'loss-of-all-copies-blocks-anchored-recovery', reader: preservedReader.identity });
 }
 
@@ -310,7 +317,7 @@ export async function createExploratoryV3CustodianKit({ sourceBytes, revalidateS
 }
 
 // One validated key per capsule: each public key must be canonical and equal its own reference, and no key repeats.
-function validateCustodianRecipients({ recipients, provider, count }) {
+export function validateCustodianRecipients({ recipients, provider, count }) {
   if (!Array.isArray(recipients) || recipients.length !== count) throw new Error('one custodian key per capsule required');
   const seen = new Set(), custodians = [];
   try {

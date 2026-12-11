@@ -423,15 +423,17 @@ function prepareStage11(stage10, signal, { allowSourceBacked = false } = {}) {
   return normalized;
 }
 
-function prepareTransactionalPublicationStage11(stage10, signal) {
+function prepareTransactionalPublicationStage11(stage10, signal, maximumQvplBytes) {
   const normalized = normalizeStage11Capsules(stage10, signal);
   const { capsules, context } = normalized;
-  const originalLength = capsules[0].capsule.fragment.originalLength;
-  if (!Number.isSafeInteger(originalLength) || originalLength < 1) {
+  if (!Number.isSafeInteger(maximumQvplBytes) || maximumQvplBytes < 1
+    || BigInt(maximumQvplBytes) > V3_PAYLOAD_WIRE_MAXIMUM_BYTES) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
-  if (BigInt(originalLength) > V3_PAYLOAD_WIRE_MAXIMUM_BYTES) {
-    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  for (const { capsule } of capsules) {
+    const { originalLength } = capsule.fragment;
+    if (!Number.isSafeInteger(originalLength) || originalLength < 1) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+    if (originalLength > maximumQvplBytes) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
   if (capsules.length < context.fragmentRecoveryCount) {
     failV3M2(V3_M2_ERROR_CODES.INSUFFICIENT_FRAGMENT_COVERAGE);
@@ -820,6 +822,8 @@ async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal
   authorizePlaintextRelease,
   authorizeSecretWork,
   digestProvider,
+  largeAdmission,
+  maximumQvplBytes = Number(V3_PAYLOAD_WIRE_MAXIMUM_BYTES),
   maximumRepresentationBytes,
   maximumRsWorkUnits,
   payloadOperations,
@@ -838,7 +842,9 @@ async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal
     || typeof stage12PublicationOperations?.commit !== 'function') {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
-  const normalized = prepareTransactionalPublicationStage11(stage10, signal);
+  if (maximumRepresentationBytes !== undefined && (!Number.isSafeInteger(maximumRepresentationBytes)
+    || maximumRepresentationBytes < 0)) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  const normalized = prepareTransactionalPublicationStage11(stage10, signal, maximumQvplBytes);
   const { capsules, context } = normalized;
   ({ digestProvider, payloadOperations, slotOperations, transactionalSpoolOperations } =
     requireStage11ProviderOperationBinding(stage10, digestProvider, {
@@ -869,7 +875,7 @@ async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal
     stage: ({ expectedByteLength, signal: stageSignal, source }) => (
       createExploratoryV3EncryptedTransactionalSpool({
         digestProvider,
-        maximumTotalPlaintextBytes: V3_PAYLOAD_WIRE_MAXIMUM_BYTES,
+        maximumTotalPlaintextBytes: maximumQvplBytes,
         operations: transactionalSpoolOperations,
         signal: stageSignal,
         source,
@@ -901,8 +907,7 @@ async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal
               parsedPayload.header.representationRootRef,
               context.representationManifestRef,
             )) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
-          if (maximumRepresentationBytes !== undefined && (!Number.isSafeInteger(maximumRepresentationBytes)
-            || maximumRepresentationBytes < 0 || parsedPayload.header.plaintextLength > maximumRepresentationBytes)) {
+          if (maximumRepresentationBytes !== undefined && parsedPayload.header.plaintextLength > maximumRepresentationBytes) {
             failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
           }
           const smallPayload = parsedPayload.header.plaintextLength
@@ -1075,6 +1080,7 @@ async function reconstructExploratoryV3ArchiveToTransactionalPublicationInternal
         signal,
         spool,
       }),
+      largeAdmission,
       ...(maximumRsWorkUnits === undefined ? {} : { maximumRsWorkUnits }),
       operations: tentativeOutputOperations,
       signal,

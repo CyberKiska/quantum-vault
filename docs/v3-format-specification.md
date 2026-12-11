@@ -3803,6 +3803,22 @@ The committed vectors make the statements above executable. An independent reade
   - `status`: `proposed-disabled-synthetic-test-data-not-release-evidence`
 <!-- /qv-block -->
 
+### Candidate suite admission and successor objects
+
+A reader selects a suite by the exact registered code within its wire family, or by the complete registered identifier in a JSON object. Each operation checks the lifecycle before using candidate keys or cryptographic providers. Unknown values, experimental-range codes and reserved suites have separate diagnostic details. A candidate provider cannot turn a reserved suite into an available one. The generated tables in both languages derive from the [closed suite registry](../tests/experiments/suite-registry/registry.json).
+
+| Boundary | Implemented behavior |
+| --- | --- |
+| QVCS 1 | Both codecs create and open the ML-KEM-1024 suite. |
+| QVCS 2 | The reserved ML-KEM-1024 + HQC-5 v5.1 layout has a 16,089-byte header. Either reader refuses it before secret work, and creators refuse it before drawing randomness. |
+| QSIG 1 / 2 | Suite 1 is the ordinary ML-DSA-87 continuity receipt. Pure SLH-DSA suite 2 retains its separate exploratory verifier. |
+| QSIG 3 | The named receipt policy requires ML-DSA-87 and SLH-DSA-SHA2-256s signatures over the same canonical input, both component public-key references, and independent retained public keys. |
+| ArchiveState | The explicit successor codec binds the sealed-suite floor into the complete canonical state. Selecting this codec requires the field. Historical readers continue to verify historical state identities. |
+
+The proposed suite-2 combiner is the SP 800-56C Rev. 2 one-step KMAC256 construction. It concatenates the fixed-length ML-KEM and HQC secrets in that order, uses the default 132-byte zero salt, customization `KDF` and a 256-bit output. Its fixed information commits to the exact suite, both ciphertexts, both component public-key references and the carrier context. Its executable vectors and byte grammar are in the [combiner contract](../tests/experiments/composite-kem/contract.json). The three named v2 sealed context frames commit to the corresponding outer core or full header. Per-record bounds, nonce construction and KMAC roles are in the [suite-2 layout](../tests/experiments/suite-registry/sealed-suite-2.json).
+
+Suite codes and header lengths are clear fields. An observer can distinguish suite 1 from the reserved suite-2 layout and compare padding classes. A sealed cohort uses one admitted suite for all members. The successor codec requires exact suite-1 equality for its current floor. It checks the candidate state against an independently retained pin on reseal. These checks, KATs and supplier interoperation do not establish cryptographic robustness, anonymity across suites, production suitability or authorization of archive approvals.
+
 ## 10. Maintaining this document
 
 1. The registries, schemas and vectors own every constant; this document never becomes a second source of truth.

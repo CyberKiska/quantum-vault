@@ -1,3 +1,4 @@
+import { defineExploratoryV3ImmutableByteSource, isExploratoryV3SeekableImmutableByteSource, readExploratoryV3ByteSource } from './byte-source.js';
 import { timingSafeEqual } from '../../bytes.js';
 import {
   V3_M2_ERROR_CODES,
@@ -42,14 +43,22 @@ function capacityFor(length) {
 }
 
 // The smallest padding class that holds the sealed plaintext of an inner capsule of this length.
-export function exploratoryV3QvspPaddedSizeClassFor(innerCapsuleLength) {
+function smallestClass(innerCapsuleLength, maximum) {
   if (!Number.isSafeInteger(innerCapsuleLength) || innerCapsuleLength < 0) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   const required = BigInt(V3_QVSP_PRELUDE_BYTES) + BigInt(innerCapsuleLength);
   const index = V3_QVCS_PADDING_CAPACITIES.findIndex((capacity) => capacity >= required);
-  if (index < 0 || V3_QVCS_PADDING_CAPACITIES[index] > BigInt(V3_QVSP_LOCAL_MAXIMUM_BYTES)) {
+  if (index < 0 || V3_QVCS_PADDING_CAPACITIES[index] > BigInt(maximum)) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
   return index + 1;
+}
+
+export function exploratoryV3QvspPaddedSizeClassFor(innerCapsuleLength) {
+  return smallestClass(innerCapsuleLength, V3_QVSP_LOCAL_MAXIMUM_BYTES);
+}
+
+export function exploratoryV3QvspCreatorSizeClassFor(innerCapsuleLength) {
+  return smallestClass(innerCapsuleLength, 512 * 1024 * 1024);
 }
 
 function validateBinding(kind, participantSetReferenceDigest, participantId) {
@@ -300,6 +309,59 @@ export function readExploratoryV3Qvsp({ bytes: input, signal }) {
 }
 
 // `paddedSizeClassId` may name a larger class than the smallest fit, so that siblings and reseals share one size.
+function writeQvspPrelude(output, innerLength, participantBindingKind, recipientPublicKeyReferenceDigest, participantSetReferenceDigest, participantId) {
+  const view = new DataView(output.buffer);
+  output.set(MAGIC);
+  view.setUint16(4, 1, false);
+  view.setUint16(8, 3, false);
+  view.setUint16(10, 1, false);
+  view.setUint16(12, 1, false);
+  output[14] = participantBindingKind;
+  output.set(recipientPublicKeyReferenceDigest, 16);
+  output.set(participantSetReferenceDigest, 80);
+  output.set(participantId, 144);
+  view.setBigUint64(176, BigInt(innerLength), false);
+}
+
+export function createExploratoryV3QvspCreationSource({ innerCapsuleSource: inner, paddedSizeClassId,
+  participantBindingKind, participantId, participantSetReferenceDigest, recipientPublicKeyReferenceDigest, signal }) {
+  checkV3M2Cancellation(signal);
+  if (!isExploratoryV3SeekableImmutableByteSource(inner) || inner.byteLength < 1n || inner.byteLength > 512n * 1024n ** 2n) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  const innerLength = Number(inner.byteLength);
+  const smallest = exploratoryV3QvspCreatorSizeClassFor(innerLength);
+  const classId = paddedSizeClassId ?? smallest;
+  const capacity = V3_QVCS_PADDING_CAPACITIES[classId - 1];
+  if (!Number.isSafeInteger(classId) || classId < smallest || capacity === undefined || capacity > 512n * 1024n ** 2n) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  bytes(recipientPublicKeyReferenceDigest, 64);
+  bytes(participantSetReferenceDigest, 64);
+  bytes(participantId, 32);
+  validateBinding(participantBindingKind, participantSetReferenceDigest, participantId);
+  const prefix = new Uint8Array(V3_QVSP_PRELUDE_BYTES);
+  writeQvspPrelude(prefix, innerLength, participantBindingKind, recipientPublicKeyReferenceDigest, participantSetReferenceDigest, participantId);
+  let active = true;
+  const source = defineExploratoryV3ImmutableByteSource({ byteLength: capacity, async read({ length, offset, signal: readSignal }) {
+    if (!active) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+    const start = Number(offset), end = start + length;
+    const innerStart = Math.max(start, prefix.length), innerEnd = Math.min(end, prefix.length + innerLength);
+    const output = new Uint8Array(length);
+    try {
+      if (start < prefix.length) output.set(prefix.subarray(start, Math.min(end, prefix.length)));
+      if (innerEnd > innerStart) {
+        const part = await readExploratoryV3ByteSource({ source: inner, length: innerEnd - innerStart,
+          offset: BigInt(innerStart - prefix.length), signal: readSignal });
+        try { if (!active) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED); output.set(part, innerStart - start); }
+        finally { part.fill(0); }
+      }
+      return output;
+    } catch (error) { output.fill(0); throw error; }
+  } });
+  return Object.freeze({ source, paddedSizeClassId: classId, dispose() { active = false; prefix.fill(0); } });
+}
+
 export function writeExploratoryV3Qvsp({
   innerCapsuleBytes: innerInput,
   paddedSizeClassId,
@@ -322,17 +384,7 @@ export function writeExploratoryV3Qvsp({
   const capacity = V3_QVCS_PADDING_CAPACITIES[classId - 1];
   if (capacity > BigInt(V3_QVSP_LOCAL_MAXIMUM_BYTES)) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   const output = new Uint8Array(Number(capacity));
-  const view = new DataView(output.buffer);
-  output.set(MAGIC);
-  view.setUint16(4, 1, false);
-  view.setUint16(8, 3, false);
-  view.setUint16(10, 1, false);
-  view.setUint16(12, 1, false);
-  output[14] = participantBindingKind;
-  output.set(recipientPublicKeyReferenceDigest, 16);
-  output.set(participantSetReferenceDigest, 80);
-  output.set(participantId, 144);
-  view.setBigUint64(176, BigInt(innerInput.byteLength), false);
+  writeQvspPrelude(output, innerInput.length, participantBindingKind, recipientPublicKeyReferenceDigest, participantSetReferenceDigest, participantId);
   output.set(innerInput, V3_QVSP_PRELUDE_BYTES);
   try {
     const parsed = readExploratoryV3Qvsp({ bytes: output, signal });

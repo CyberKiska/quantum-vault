@@ -1,0 +1,35 @@
+(* One transparent 2-of-3 recovery basis. The third share is outside this
+   experiment. Private channels stand for the retained pin and honest custody. *)
+type key.
+free net: channel.
+free local: channel [private].
+free pin: channel [private].
+free payload: bitstring [private].
+free adversaryData: bitstring.
+free adversaryKey: key.
+fun a(key, bitstring): bitstring.
+fun b(key, bitstring): bitstring.
+reduc forall k:key, r:bitstring; combine(a(k,r), b(k,r)) = k.
+fun enc(bitstring, key, bitstring): bitstring.
+reduc forall m:bitstring, k:key, r:bitstring; dec(enc(m,k,r), k, r) = m.
+fun cohort(bitstring, bitstring, bitstring, bitstring): bitstring.
+event created(bitstring,bitstring).
+event released(bitstring,bitstring).
+query attacker(payload).
+query c:bitstring, m:bitstring; event(released(c,m)) ==> event(created(c,m)).
+query c:bitstring; event(released(c,payload)).
+let recover(input:channel, trusted:bitstring) =
+  in(input,(x:bitstring,y:bitstring,ct:bitstring,r:bitstring));
+  let observed = cohort(x,y,ct,r) in
+  if observed = trusted then
+    let k = combine(x,y) in
+    let m = dec(ct,k,r) in
+    event released(observed,m).
+process
+  ( ! (new k:key; new r:bitstring;
+       let x = a(k,r) in let y = b(k,r) in let ct = enc(payload,k,r) in
+       let c = cohort(x,y,ct,r) in
+       event created(c,payload);
+       out(net,(x,ct,r,c)); (* one publicly compromised share *)
+       (out(pin,c) | out(local,(x,y,ct,r)))))
+  | (!in(pin,c:bitstring); (recover(net,c) | recover(local,c)))

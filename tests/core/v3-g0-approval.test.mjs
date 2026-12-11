@@ -12,6 +12,7 @@ import {
   assertV3G0CryptographicallyVerifiedAuthorizationReport,
   v3G0AuthorityKeyRecord,
   verifyV3G0ApprovalSet,
+  verifyV3G0PolicyRecord,
 } from '../../scripts/lib/v3-g0-approval.mjs';
 import {
   V3_M1_DELTA_POLICY,
@@ -128,6 +129,17 @@ function approvalSet(context = setup()) {
     context.envelope(context.identities[2], 'independent-reviewer'),
   ];
 }
+
+test('authority key identifiers bind exactly one canonical public-key encoding', () => {
+  const { policy } = setup();
+  assert.doesNotThrow(() => verifyV3G0PolicyRecord(policy));
+  const changed = structuredClone(policy);
+  const key = changed.principals[0].keys[0];
+  const extraData = Buffer.concat([Buffer.from(key.publicKeyValue, 'base64'), Buffer.alloc(1)]);
+  key.publicKeyValue = extraData.toString('base64');
+  key.keyId = 'QV-KEYID-SHA3-512:' + createHash('sha3-512').update(extraData).digest('hex');
+  assert.throws(() => verifyV3G0PolicyRecord(changed));
+});
 
 test('deployment-local ML-DSA policy verifies automated and technical principals for one exact transition', () => {
   const context = setup();

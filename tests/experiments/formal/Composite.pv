@@ -1,0 +1,35 @@
+(* Hypothetical two-family design; the product does not admit suite 2. *)
+type sk.
+type pk.
+type coins.
+type key.
+free net: channel.
+free message:bitstring [private].
+free suite2:bitstring.
+fun mlpk(sk):pk.
+fun hqpk(sk):pk.
+fun mlct(pk,coins):bitstring.
+fun hqct(pk,coins):bitstring.
+fun mlss(pk,coins):key.
+fun hqss(pk,coins):key.
+reduc forall s:sk,r:coins; mldec(s,mlct(mlpk(s),r))=mlss(mlpk(s),r).
+reduc forall s:sk,r:coins; hqdec(s,hqct(hqpk(s),r))=hqss(hqpk(s),r).
+fun mix(key,key,pk,pk,bitstring,bitstring,bitstring):key.
+fun seal(bitstring,key):bitstring.
+reduc forall m:bitstring,k:key; open(seal(m,k),k)=m.
+event opened(bitstring).
+query attacker(message).
+query event(opened(message)).
+process
+ new sa:sk; new sb:sk;
+ let pa=mlpk(sa) in let pb=hqpk(sb) in
+ new ra:coins; new rb:coins;
+ let ca=mlct(pa,ra) in let cb=hqct(pb,rb) in
+ let a=mlss(pa,ra) in let b=hqss(pb,rb) in
+ let k=mix(a,b,pa,pb,ca,cb,suite2) in
+ let data=seal(message,k) in
+ out(net,(pa,pb,ca,cb,data));
+ out(net,suite2); (* family compromise control *)
+ let ar=mldec(sa,ca) in let br=hqdec(sb,cb) in
+ let recovered=open(data,mix(ar,br,pa,pb,ca,cb,suite2)) in
+ event opened(recovered)

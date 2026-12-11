@@ -1,4 +1,4 @@
-import { captureV3KitCreationSource } from '../../src/core/cli/lib/v3-node-creator-source.js';
+import { openV3CreatorSourceFile, captureV3KitCreationSource } from '../../src/core/cli/lib/v3-node-creator-source.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,6 +13,8 @@ import { createExploratoryV3SelfCheckPublication, recoverExploratoryV3Kit }
 import { importExploratoryV3RecoveryIntent } from '../../src/core/crypto/v3/m2/recovery-intent.js';
 import { checkExploratoryV3PreservedReader } from '../../src/core/cli/lib/v3-offline-reader.js';
 import { loadExploratoryV3PosixAdapter } from '../../src/core/cli/lib/v3-node-file-transaction.js';
+import { createV3StreamedTransparentKit } from '../../src/core/cli/lib/v3-node-streamed-transparent-kit.js';
+import { V3_PERSONAL_INVENTORY_PROFILE_ID } from '../../src/core/crypto/v3/archive-objects/archive-state.js';
 import { createReaderCli } from '../helpers/v3-m3-reader-cli.mjs';
 
 // Platform suite: transparent mode needs no recipient opening key input. It still creates archive secrets.
@@ -47,6 +49,90 @@ before(async () => {
   preservedReader = await checkExploratoryV3PreservedReader(reader, { profile: 'transparent' });
 });
 after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+for (const threshold of [2, 3]) test(`large transparent inventory reopens all ${threshold}-of-4 subsets`, async () => {
+  const d = layout('large-four-' + threshold), file = path.join(d.r, 'source');
+  const input = Buffer.alloc(120_001, threshold); fs.writeFileSync(file, input);
+  const capsuleDirectories = Array.from({ length: 4 }, (_, i) => path.join(d.r, 'capsule-' + i));
+  for (const directory of capsuleDirectories) fs.mkdirSync(directory, { mode: 0o700 });
+  const config = { acknowledgeIndependentRetention: true, capsuleDirectories, threshold, pinOutputs: d.pinOutputs,
+    resourceProfile: 'large', source: file };
+  const created = await cli(['create', '--profile', V3_PERSONAL_INVENTORY_PROFILE_ID], writeConfig('four-inventory-' + threshold, config));
+  assert.equal(created.code, 0, JSON.stringify(created));
+  assert.equal(created.result.deliveryCheck.subsets.length, threshold === 2 ? 6 : 4);
+  assert.ok(created.result.deliveryCheck.subsets.every(s => s.recovered)); assert.equal(created.result.deliveryCheck.fullSet, true);
+  const capsules = created.result.outputs.filter(o => o.kind === 'capsule').slice(4 - threshold).map(o => o.outputPath);
+  const output = path.join(d.r, 'restore', 'entry');
+  const opened = await cli('restore', writeConfig('four-inventory-restore-' + threshold, { capsules, output, intent: d.pinOutputs[0],
+    keyBackup: [], keyRef: [], resourceProfile: 'large' }));
+  assert.equal(opened.code, 0, JSON.stringify(opened)); assert.deepEqual(fs.readFileSync(output), input);
+});
+
+test('large eight-of-sixteen transparent inventory checks cyclic quorums and independently restores its parity half', async () => {
+  const d = layout('large-eight-sixteen'), file = path.join(d.r, 'source'), input = Buffer.alloc(80_193, 0x86);
+  fs.writeFileSync(file, input);
+  const capsuleDirectories = Array.from({ length: 16 }, (_, i) => path.join(d.r, 'capsule-' + i));
+  for (const dir of capsuleDirectories) fs.mkdirSync(dir, { mode: 0o700 });
+  const created = await cli(['create', '--profile', V3_PERSONAL_INVENTORY_PROFILE_ID], writeConfig('eight-sixteen-create', {
+    acknowledgeIndependentRetention: true, capsuleDirectories, threshold: 8, pinOutputs: d.pinOutputs, source: file, resourceProfile: 'large' }));
+  assert.equal(created.code, 0, JSON.stringify(created));
+  const checks = created.result.deliveryCheck;
+  assert.equal(checks.cover, 'cyclic-windows'); assert.equal(checks.subsets.length, 16);
+  assert.ok(checks.subsets.every(s => s.recovered)); assert.equal(checks.fullSet, true);
+  const output = path.join(d.r, 'restore', 'entry');
+  const restored = await cli('restore', writeConfig('eight-sixteen-parity', { capsules: created.result.outputs.slice(8, 16).map(o => o.outputPath),
+    keyBackup: [], keyRef: [], intent: d.pinOutputs[0], resourceProfile: 'large', output }));
+  assert.equal(restored.code, 0, JSON.stringify(restored)); assert.deepEqual(fs.readFileSync(output), input);
+});
+
+test('large transparent creation publishes all checked carriers and preserves both independent pins', async () => {
+  const d = layout('streamed'), sourcePath = path.join(d.r, 'entry.bin');
+  const entry = Buffer.alloc(2_000_001, 0x52);
+  fs.writeFileSync(sourcePath, entry);
+  const request = { acknowledgeIndependentRetention: true, capsuleDirectory: d.capsuleDirectory, pinOutputs: d.pinOutputs,
+    source: sourcePath, resourceProfile: 'large' };
+  const created = await cli(['create', '--custody', 'transparent'], writeConfig('large-create.json', request));
+  assert.equal(created.code, 0, JSON.stringify(created));
+  assert.equal(created.result.kitComplete, true);
+  assert.deepEqual(created.result.deliveryCheck.subsets.map(s => s.recovered), [true,true,true]);
+  assert.equal(created.result.deliveryCheck.fullSet, true);
+  assert.deepEqual(created.result.readback, { capsules: 3, framing: 3, byteIdentical: 3 });
+  assert.deepEqual(state(d), [3,1,1]);
+  assert.ok(fs.readFileSync(d.pinOutputs[0]).equals(fs.readFileSync(d.pinOutputs[1])));
+  const capsules = created.result.outputs.filter(o => o.kind === 'capsule').map(o => o.outputPath);
+  const output = path.join(d.r, 'restore', 'entry');
+  const restored = await cli('restore', writeConfig('large-created-restore.json', { capsules: [capsules[0],capsules[2]],
+    intent: d.pinOutputs[1], keyBackup: [], keyRef: [], output, resourceProfile: 'large' }));
+  assert.equal(restored.code, 0, JSON.stringify(restored));
+  assert.ok(fs.readFileSync(output).equals(entry));
+
+  const refused = layout('large-refusals');
+  const bad = { ...request, capsuleDirectory: refused.capsuleDirectory, pinOutputs: refused.pinOutputs };
+  fs.truncateSync(sourcePath, 1_000_000_001);
+  const over = await cli(['create', '--custody', 'transparent'], writeConfig('large-over.json', bad));
+  assert.equal(over.code, 1);
+  assert.equal(over.result.error, 'input-unusable');
+  assert.deepEqual(state(refused), [0,0,0]);
+  const unsupported = await cli(['create', '--profile', V3_PERSONAL_INVENTORY_PROFILE_ID], writeConfig('large-geometry.json',
+    { acknowledgeIndependentRetention: true, threshold: 3, capsuleDirectories: Array(17).fill(refused.capsuleDirectory),
+      source: sourcePath, resourceProfile: 'large', pinOutputs: refused.pinOutputs }));
+  assert.equal(unsupported.code, 1);
+  assert.equal(unsupported.result.error, 'invalid-configuration');
+  assert.deepEqual(state(refused), [0,0,0]);
+});
+
+test('large creation refuses insufficient disk before provider setup and any tentative store', async () => {
+  const d = layout('streamed-disk'), sourcePath = path.join(d.r, 'entry.bin');
+  fs.writeFileSync(sourcePath, 'bounded');
+  const held = openV3CreatorSourceFile({ adapter, filePath: sourcePath, maximum: 1_000_000_000 });
+  let calls = 0;
+  try {
+    await assert.rejects(createV3StreamedTransparentKit({ ...options(d), heldSource: held,
+      adapter: { ...adapter, availableDiskBytes: () => 0n }, makeProvider() { calls++; return provider; } }), /disk preflight/);
+  } finally { held.close(); }
+  assert.equal(calls, 0);
+  assert.deepEqual(state(d), [0,0,0]);
+});
 
 test('source replacement after self-check prevents the first transparent kit output', async () => {
   const d = layout('source-changed');

@@ -211,3 +211,37 @@ test('ArchiveState reader enforces the personal/governed null and reference unio
   assert.equal(result.status, 'exploratory-disabled');
   assert.equal(result.operationallyEnabled, false);
 });
+
+test('explicit successor binds the exact sealed floor, cohort and independent state pin', async () => {
+  const { createCandidateV3FloorArchiveState, readCandidateV3FloorArchiveState, checkCandidateV3FloorReseal }
+    = await import('../../src/core/crypto/v3/archive-objects/archive-state.js');
+  const { createSchemaRegistry } = await import('../../scripts/lib/json-schema-lite.mjs');
+  const vectorRoot = 'tests/experiments/suite-registry/';
+  const v = JSON.parse(await readFile(vectorRoot + 'archive-state-floor.kat.json'));
+  const doc = await readFile(vectorRoot + 'archive-state-floor.schema.json');
+  const old = await readFile('docs/schema/v3/archive-state.schema.json');
+  assert.equal(nodeCrypto.hash('sha256', doc), v.candidateSchemaSha256);
+  assert.equal(nodeCrypto.hash('sha256', old), v.oldSchemaSha256);
+  const schemas = [JSON.parse(doc), JSON.parse(await readFile('docs/schema/v3/common-types.schema.json'))];
+  const registry = createSchemaRegistry(schemas.map(schema => ({ uri: schema.$id, schema })));
+  const historicalBytes = canonicalizeJsonToBytes(v.source);
+  const digestProvider = provider;
+  const suiteIds = [v.floorId, v.floorId];
+  const historical = readExploratoryV3ArchiveState({ bytes: historicalBytes, digestProvider });
+  assert.equal(historical.reference.digestValue, v.historicalStateDigest);
+  const state = createCandidateV3FloorArchiveState({ historicalBytes, digestProvider, suiteIds });
+  const candidate = bytes => readCandidateV3FloorArchiveState({ bytes, digestProvider });
+  const reseal = (ids, ref) => checkCandidateV3FloorReseal({ bytes: state.canonicalBytes, digestProvider, expectedStateRef: ref, suiteIds: ids });
+  assert.equal(state.reference.digestValue, v.successorStateDigest);
+  assert.equal(candidate(state.canonicalBytes).reference.digestValue, v.successorStateDigest);
+  registry.validate(schemas[0].$id, state.value);
+  assert.deepEqual(reseal(suiteIds, state.reference).canonicalBytes, state.canonicalBytes);
+  assert.throws(() => candidate(historicalBytes));
+  assert.throws(() => readExploratoryV3ArchiveState({ bytes: state.canonicalBytes, digestProvider }));
+  for (const malformed of [v.source, { ...state.value, sealedCarrierSuiteFloorId: 'UNKNOWN' }, { ...state.value, cryptoSuiteId: 'UNKNOWN' }]) {
+    assert.throws(() => registry.validate(schemas[0].$id, malformed));
+    assert.throws(() => candidate(canonicalizeJsonToBytes(malformed)));
+  }
+  for (const ids of [[], [1], ['UNKNOWN'], [v.floorId, 'UNKNOWN']]) assert.throws(() => reseal(ids, state.reference));
+  assert.throws(() => reseal(suiteIds, historical.reference));
+});

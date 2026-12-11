@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { createExploratoryV3NodeRecoveryProvider } from '../../src/core/cli/lib/v3-node-recovery-provider.js';
-import { exportExploratoryV3ExternalRecipientKey, provisionExploratoryV3ExternalRecipientKey,
+import { protectedBackupSha3_512, exportExploratoryV3ExternalRecipientKey, provisionExploratoryV3ExternalRecipientKey,
   withExploratoryV3ExternalRecipientKey, withExploratoryV3ExternalRecipientKeys } from '../../src/core/cli/lib/v3-pkcs8-backup.js';
 import { deriveExploratoryV3RecipientPublicKeyReference } from '../../src/core/crypto/v3/m2/qvcs.js';
 import { decodeExploratoryV3RecipientPublicKeySpki } from '../../src/core/crypto/v3/recipient-keys/public-key-wrapper.js';
@@ -28,6 +28,15 @@ before(async () => {
   fixture = await buildV3M3RecipientFixture(provider);
 });
 after(() => { fixture?.dispose(); });
+
+test('an independent ciphertext digest detects every one-bit backup alteration before key use', () => {
+  const expected = protectedBackupSha3_512(vector);
+  for (let bit = 0; bit < vector.length * 8; bit++) {
+    const different = Uint8Array.from(vector);
+    different[bit >>> 3] ^= 1 << (bit & 7);
+    assert.notEqual(protectedBackupSha3_512(different), expected);
+  }
+});
 
 test('PKCS#8 backup readback reuses exact key admission and rejects loss, corruption and wrong password', async () => {
   const recipient = fixture.candidate;

@@ -1,3 +1,4 @@
+import { sourceRecoveryLimits } from './recovery-resource-limits.js';
 import { timingSafeEqual } from '../../bytes.js';
 import {
   V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES,
@@ -17,6 +18,7 @@ import {
   isExploratoryV3PublicQvicSourceRefusal,
   verifyExploratoryV3Qvic,
   verifyExploratoryV3QvicSource,
+  withExploratoryV3QvicCreationSource,
 } from './qvic.js';
 import { assertV3ExploratoryDigestProvider } from '../providers/digest-operation.js';
 import {
@@ -25,6 +27,7 @@ import {
   isExploratoryV3StableSnapshotByteSource,
   readExploratoryV3ByteSource,
   sliceExploratoryV3ImmutableByteSource,
+  withExploratoryV3PrefixedByteSource,
 } from './byte-source.js';
 import {
   bindExploratoryV3RecoveryDigestProvider,
@@ -182,27 +185,49 @@ async function qvctSourceParts(source, signal) {
   } finally { header.fill(0); }
 }
 
-function requireOperationalQvctSource(source) {
+function requireOperationalQvctSource(source, resourceProfile) {
   if (!isExploratoryV3SeekableImmutableByteSource(source)) {
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
-  if (source.byteLength > BigInt(V3_QVCT_LOCAL_MAXIMUM_BYTES)) {
+  if (source.byteLength > BigInt(sourceRecoveryLimits(resourceProfile).carrier)) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
 }
 
-function requireOperationalQvctSourceBatch(sources, digestProvider) {
+function requireOperationalQvctSourceBatch(sources, digestProvider, resourceProfile) {
+  const limits = sourceRecoveryLimits(resourceProfile);
+  if (resourceProfile === 'large' && sources.length > 16) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   let aggregateBytes = 0n;
   for (const source of sources) {
-    requireOperationalQvctSource(source);
+    requireOperationalQvctSource(source, resourceProfile);
     if (!isExploratoryV3StableSnapshotByteSource(source, digestProvider)) {
       failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
     }
     aggregateBytes += source.byteLength;
-    if (aggregateBytes > BigInt(V3_M2_IN_MEMORY_RECOVERY_BATCH_MAXIMUM_BYTES)) {
+    if (aggregateBytes > BigInt(limits.batch)) {
       failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
     }
   }
+}
+
+function writeQvctHeader(output, innerLength) {
+  output.set(MAGIC);
+  const view = new DataView(output.buffer, output.byteOffset, output.byteLength);
+  view.setUint16(4, 3, false);
+  view.setBigUint64(8, BigInt(innerLength), false);
+}
+
+export async function withExploratoryV3QvctCreationSource(options, consume) {
+  if (typeof consume !== 'function') failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  const { signal } = options;
+  return withExploratoryV3QvicCreationSource({ ...options, carrierKind: 'qvct', participantBinding: null }, inner => {
+    if (inner.byteLength + BigInt(V3_QVCT_HEADER_BYTES) > BigInt(sourceRecoveryLimits('large').carrier)) {
+      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    }
+    const prefix = new Uint8Array(V3_QVCT_HEADER_BYTES);
+    writeQvctHeader(prefix, inner.byteLength);
+    return withExploratoryV3PrefixedByteSource({ prefix, source: inner, signal }, consume);
+  });
 }
 
 export async function writeExploratoryV3Qvct({ innerCapsuleBytes: input, digestProvider, signal }) {
@@ -220,10 +245,7 @@ export async function writeExploratoryV3Qvct({ innerCapsuleBytes: input, digestP
       bytes: inner, carrierKind: 'qvct', digestProvider, signal,
     });
     output = new Uint8Array(total);
-    output.set(MAGIC);
-    const view = new DataView(output.buffer);
-    view.setUint16(4, 3, false);
-    view.setBigUint64(8, BigInt(inner.byteLength), false);
+    writeQvctHeader(output, inner.byteLength);
     output.set(inner, V3_QVCT_HEADER_BYTES);
     const parsed = readExploratoryV3QvctStructure({ bytes: output, signal });
     const result = disabledV3M2Result({
@@ -307,8 +329,8 @@ export async function readExploratoryV3QvctStructureSource({ source, signal }) {
   });
 }
 
-export async function openExploratoryV3QvctSource({ source, digestProvider, signal }) {
-  requireOperationalQvctSource(source);
+export async function openExploratoryV3QvctSource({ source, digestProvider, resourceProfile, signal }) {
+  requireOperationalQvctSource(source, resourceProfile);
   checkV3M2Cancellation(signal);
   let firstIdentity;
   let secondIdentity;
@@ -320,6 +342,7 @@ export async function openExploratoryV3QvctSource({ source, digestProvider, sign
     verifiedCapsule = await verifyExploratoryV3QvicSource({
       source: parts.innerSource,
       carrierKind: 'qvct',
+      resourceProfile,
       digestProvider,
       signal,
     });
@@ -549,6 +572,7 @@ export async function withExploratoryV3QvctRecoveryBatch({
 
 export async function withExploratoryV3QvctSourceRecoveryBatch({
   authorizeSecretWork,
+  resourceProfile,
   consume,
   digestProvider,
   excludeUnopened = false,
@@ -563,7 +587,7 @@ export async function withExploratoryV3QvctSourceRecoveryBatch({
     sources, authorizeSecretWork, consume, testOnlyWorkCounter,
   );
   const structures = [];
-  requireOperationalQvctSourceBatch(snapshot, digestProvider);
+  requireOperationalQvctSourceBatch(snapshot, digestProvider, resourceProfile);
   checkV3M2Cancellation(signal);
   for (const source of snapshot) {
     structures.push(await readExploratoryV3QvctStructureSource({ source, signal }));
@@ -593,7 +617,7 @@ export async function withExploratoryV3QvctSourceRecoveryBatch({
       let verifiedCapsule;
       try {
         ({ verifiedCapsule } = await openExploratoryV3QvctSource({
-          digestProvider: stableDigestProvider, signal, source,
+          digestProvider: stableDigestProvider, resourceProfile, signal, source,
         }));
       } catch (error) {
         if (!excludeUnopened || signal?.aborted || !isExploratoryV3PublicQvicSourceRefusal(error)) throw error;

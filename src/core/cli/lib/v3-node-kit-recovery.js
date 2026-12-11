@@ -8,6 +8,7 @@ import { defineExploratoryV3TransactionalSpoolOperations,
   defineExploratoryV3Stage12QvrpPublicationOperations } from '../../crypto/v3/m2/transactional-spool.js';
 import { checkV3M2Cancellation as check, failV3M2, V3_M2_ERROR_CODES } from '../../crypto/v3/m2/common.js';
 import { V3_QVRP_LOCAL_MAXIMUM_BYTES } from '../../crypto/v3/m2/qvrp.js';
+import { checkLargeRecoveryAdmission } from '../../crypto/v3/m2/recovery-resource-limits.js';
 import { classifyExploratoryV3Artifact } from '../../crypto/v3/artifact-classification.js';
 
 // Encrypted rollback storage for a small reconstruction stays in process memory, with no persistent intermediate
@@ -77,8 +78,14 @@ export async function withV3KitCapsuleSnapshots(paths, read, consume) {
 }
 
 export async function recoverExploratoryV3Kit({ provider, candidates, sourceCapsules, capsules = sourceCapsules, closeInputs, recoveryIntent,
-  transactionalSpoolOperations = createExploratoryV3KitMemorySpool(provider),
+  resourceProfile, admission,
+  transactionalSpoolOperations,
   publication, signal, excludeUnopened = false, report = {} }) {
+  if (resourceProfile !== undefined || admission !== undefined) {
+    if (resourceProfile !== 'large' || !sourceCapsules || !transactionalSpoolOperations) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+    checkLargeRecoveryAdmission(admission, sourceCapsules);
+  }
+  transactionalSpoolOperations ??= createExploratoryV3KitMemorySpool(provider);
   // The recovery lane takes one input too: a custodian confirms that their own key opens their own capsule.
   if (!Array.isArray(capsules) || capsules.length < (excludeUnopened ? 1 : 2)
     || capsules.length > V3_KIT_RECOVERY_MAXIMUM_INPUTS
@@ -107,8 +114,9 @@ export async function recoverExploratoryV3Kit({ provider, candidates, sourceCaps
       operations: carrierOperations, recoveryProviderPlan, report, signal, excludeUnopened: excludeUnopened && !pinnedProfile };
     if (sourceCapsules) {
       const sources = items.map((item) => item.source);
-      return transparent ? withExploratoryV3QvctSourceRecoveryBatch({ ...args, sources })
-        : withExploratoryV3QvcsSourceRecoveryBatch({ ...args, candidates, sources, spoolOperations: transactionalSpoolOperations });
+      return transparent ? withExploratoryV3QvctSourceRecoveryBatch({ ...args, resourceProfile, sources })
+        : withExploratoryV3QvcsSourceRecoveryBatch({ ...args, resourceProfile, candidates, sources,
+          maximumAuthenticatedQvfrBytes: admission?.qvpl, spoolOperations: transactionalSpoolOperations });
     }
     return transparent ? withExploratoryV3QvctRecoveryBatch({ ...args, carriers: items })
       : withExploratoryV3QvcsRecoveryBatch({ ...args, candidates, carriers: items });
@@ -151,9 +159,12 @@ export async function recoverExploratoryV3Kit({ provider, candidates, sourceCaps
   try {
     return await open(inputs, async (verified) => {
       const stage10 = aggregateExploratoryV3RecoveryCapsules({ capsules: verified, recoveryIntent, signal });
-      return reconstructExploratoryV3ArchiveToTransactionalPublication({ ...provider, stage10,
-        maximumRepresentationBytes: V3_QVRP_LOCAL_MAXIMUM_BYTES,
-        authorizeSecretWork: async () => true, authorizePlaintextRelease: async ({ entryCount }) => {
+      return reconstructExploratoryV3ArchiveToTransactionalPublication({ ...provider, stage10, largeAdmission: admission,
+        maximumQvplBytes: admission?.qvpl ?? 17 * 1024 * 1024,
+        maximumRepresentationBytes: admission?.qvpl ?? V3_QVRP_LOCAL_MAXIMUM_BYTES,
+        maximumRsWorkUnits: admission?.maximumRsWorkUnits,
+        authorizeSecretWork: async () => true, authorizePlaintextRelease: async ({ aggregateEntryBytes, entryCount }) => {
+          if (admission && (entryCount !== 1 || BigInt(aggregateEntryBytes) > BigInt(admission.entry))) return false;
           const multiple = recoveryIntent.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID;
           if (multiple ? entryCount < 2 || entryCount > 128 : entryCount !== 1) return false;
           // All source fragments have been consumed before plaintext publication.
@@ -181,8 +192,13 @@ export function createExploratoryV3DiscardPublication(validateDirectory) {
 }
 
 export function createExploratoryV3SelfCheckPublication(expectedBytes, layout) {
-  const expectedLength = expectedBytes.length;
-  const expectedDigest = createHash('sha3-512').update(expectedBytes).digest('hex');
+  return createExploratoryV3DigestSelfCheckPublication(expectedBytes.length, createHash('sha3-512').update(expectedBytes).digest('hex'), layout);
+}
+
+export function createExploratoryV3DigestSelfCheckPublication(expectedLength, expectedDigest, layout) {
+  if (!Number.isSafeInteger(expectedLength) || expectedLength < 0 || !/^[0-9a-f]{128}$/.test(expectedDigest)) {
+    throw new Error('invalid expected entry digest or length');
+  }
   let hash, entryIndex = 0, length = 0, complete = false;
   return { get complete() { return complete; },
     operations: defineExploratoryV3Stage12QvrpPublicationOperations({

@@ -86,6 +86,33 @@ const packaged = (args, { directory = reader, fd = 'ignore', env = {} } = {}) =>
   return { code: run.status, result: JSON.parse(run.stdout) };
 };
 
+test('restore reports a committed output and exits nonzero when stage cleanup fails', async () => {
+  const shim = path.join(root, 'post-commit-fault');
+  fs.mkdirSync(path.join(shim, 'v3-posix.node'), { recursive: true });
+  const entryPoint = path.join(shim, 'reader.mjs');
+  fs.copyFileSync(path.join(reader, 'reader.mjs'), entryPoint);
+  fs.writeFileSync(path.join(shim, 'v3-posix.node', 'index.js'), `
+    const native = require(${JSON.stringify(path.join(reader, 'v3-posix.node'))});
+    module.exports = { ...native, unlinkAt(fd, name, flags) {
+      if (name === 'output') throw new Error('injected stage unlink failure');
+      return native.unlinkAt(fd, name, flags);
+    } };
+  `);
+  const kit = kits.transparent;
+  const output = path.join(root, 'restore', 'cleanup-fault');
+  const run = await cli('restore', config({ capsules: kit.capsules.slice(0, 2), intent: kit.pin,
+    keyBackup: [], keyRef: [], output }), { entry: entryPoint });
+  const { visibility, cleanup, namespace } = run.result.publication;
+  assert.deepEqual([run.code, visibility, cleanup], [1, 'committed', 'incomplete']);
+  assert.deepEqual(fs.readFileSync(output), entry);
+  const directory = path.dirname(output);
+  assert.equal(fs.statSync(output).ino, fs.statSync(path.join(directory, namespace, 'output')).ino);
+  const cleaned = await cli('clean-orphan', config({ directory, namespace }));
+  assert.deepEqual([cleaned.code, cleaned.result.cleanup], [0, 'complete']);
+  assert.equal(fs.existsSync(path.join(directory, namespace)), false);
+  assert.deepEqual(fs.readFileSync(output), entry);
+});
+
 test('the launcher closes its command grammar and reports its independently hashed manifest', () => {
   const help = packaged(['--help']);
   assert.equal(help.code, 0);

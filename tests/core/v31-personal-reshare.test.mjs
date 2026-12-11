@@ -83,9 +83,11 @@ test('a personal 2-of-3 cohort reshares into a signed 3-of-5 successor; a cohort
   const input = { capsules: old.capsules.slice(1), recoveryIntent: old.recoveryIntent, provider, ownerPublicKey, privateKey };
   const next = await preparePersonalReshare({ ...input, threshold: 3, count: 5 });
   assert.equal(next.capsules.length, 5);
-  assert.equal(verifyPersonalReshareReceipt({ receiptBytes: next.receiptBytes, ownerPublicKey,
+  assert.equal(verifyPersonalReshareReceipt({ receiptBytes: next.receiptBytes, digestProvider: provider.digestProvider, ownerPublicKey,
     predecessorIntent: old.recoveryIntent, successorIntent: next.recoveryIntent }), true);
-  const { record } = JSON.parse(Buffer.from(next.receiptBytes));
+  const { inspectExploratoryV3Qsig } = await import('../../src/core/crypto/v3/auth/qsig.js');
+  const record = inspectExploratoryV3Qsig({ bytes: next.receiptBytes, digestProvider: provider.digestProvider,
+    candidateSuiteId: 'ML-DSA-87-FIPS204-PURE-v1' }).signatureInput.value.continuityRecord;
   assert.deepEqual([record.predecessor.threshold, record.predecessor.capsules, record.successor.threshold, record.successor.capsules], [2, 3, 3, 5]);
   await assert.rejects(preparePersonalReshare({ ...input, threshold: 2, count: 17 }), /unsupported successor geometry/);
   await assert.rejects(preparePersonalReshare({ ...input, threshold: 2, count: 3 }), /unsupported predecessor or unchanged geometry/);

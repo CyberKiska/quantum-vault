@@ -1,10 +1,11 @@
 // V3 product commands run from the self-contained launcher.
-import { auditExploratoryV3Kit, V3_KIT_AUDIT_MAXIMUM_INPUTS } from '../src/core/cli/lib/v3-node-kit-audit.js';
+import { auditExploratoryV3Kit, auditExploratoryV3LargeKit, V3_KIT_AUDIT_MAXIMUM_INPUTS } from '../src/core/cli/lib/v3-node-kit-audit.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertExploratoryV3NodeRuntime, createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-node-recovery-provider.js';
+import { assertExploratoryV3NodeRuntime, createExploratoryV3NodeAuditDigestProvider, createExploratoryV3NodeRecoveryProvider } from '../src/core/cli/lib/v3-node-recovery-provider.js';
 import { loadExploratoryV3PosixAdapter, readExploratoryV3File, createExploratoryV3SingleEntryPublication,
-  V3_FILE_NAMESPACE, publishExploratoryV3File, inspectExploratoryV3FileOrphan, createExploratoryV3FileSpoolOperations } from '../src/core/cli/lib/v3-node-file-transaction.js';
+  V3_FILE_NAMESPACE, publishExploratoryV3File, inspectExploratoryV3FileOrphan, createExploratoryV3FileSpoolOperations,
+  preflightLargeRecoveryDisk } from '../src/core/cli/lib/v3-node-file-transaction.js';
 import { createExploratoryV3ArchiveKit, createExploratoryV3CustodianKit,
   createExploratoryV3TransparentKit } from '../src/core/cli/lib/v3-node-kit-transaction.js';
 import { exploratoryV3AdapterEnvironment } from '../src/core/cli/lib/v3-platform-tuples.js';
@@ -13,8 +14,8 @@ import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit,
 import { withV3KitRecoveryFiles } from '../src/core/cli/lib/v3-node-kit-inputs.js';
 import { rotateExploratoryV3Capsule } from '../src/core/cli/lib/v3-node-kit-rotation.js';
 import { checkExploratoryV3PreservedReader, verifyV3ReaderInventory } from '../src/core/cli/lib/v3-offline-reader.js';
-import { provisionExploratoryV3ExternalRecipientKey,
-  V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT, withExploratoryV3ExternalRecipientKey,
+import { protectedBackupSha3_512, provisionExploratoryV3ExternalRecipientKey,
+  V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT, V3_LARGE_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT, withExploratoryV3ExternalRecipientKey,
   withExploratoryV3ExternalRecipientKeys } from '../src/core/cli/lib/v3-pkcs8-backup.js';
 import { readV3BackupSecrets } from '../src/core/cli/lib/v3-secret-input.js';
 import { canonicalizeJsonToBytes } from '../src/core/crypto/manifest/jcs.js';
@@ -26,9 +27,11 @@ import { deriveExploratoryV3RecipientPublicKeyReference, V3_QVCS_LOCAL_MAXIMUM_B
 import { importExploratoryV3RecoveryIntent } from '../src/core/crypto/v3/m2/recovery-intent.js';
 import { assertExploratoryV3PrivateEntryMetadata } from '../src/core/crypto/v3/m2/qvrp.js';
 import { fingerprintExploratoryV3PublicKeyReference } from '../src/core/cli/lib/v3-key-fingerprint.js';
-import { captureV3KitCreationSource, captureV3KitCreationSources } from '../src/core/cli/lib/v3-node-creator-source.js';
+import { createV3StreamedKit, createV3StreamedTransparentKit } from '../src/core/cli/lib/v3-node-streamed-transparent-kit.js';
+import { V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES } from '../src/core/crypto/v3/m2/qvrp.js';
+import { captureV3KitCreationSource, captureV3KitCreationSources, openV3CreatorSourceFile } from '../src/core/cli/lib/v3-node-creator-source.js';
 import { V3_PINNED_TRANSPARENT_PROFILES, V3_PERSONAL_INVENTORY_PROFILE_ID, V3_PERSONAL_MULTI_ENTRY_PROFILE_ID, V3_PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/v3/archive-objects/archive-state.js';
-import { publishPersonalReshare, verifyPersonalReshareReceipt, readPersonalReshareSigningKey } from '../src/core/cli/lib/v3-node-kit-reshare.js';
+import { publishPersonalReshare, verifyPersonalReshareReceipt, RESHARE_RECEIPT_MAXIMUM_BYTES, readPersonalReshareSigningKey } from '../src/core/cli/lib/v3-node-kit-reshare.js';
 import { assertV3PaddingFloorClass, exploratoryV3PersonalGeometry, personalThresholdGeometry, reshareGeometry } from '../src/core/crypto/v3/create-archive.js';
 import { planV3PrivateDirectory, createV3DirectoryPublication, inspectV3DirectoryOrphan, V3_TREE_NAMESPACE } from '../src/core/cli/lib/v3-node-directory-publication.js';
 import { V3_EXTERNAL_BACKUP_BYTES, validateExploratoryV3ExternalBackup } from '../src/core/crypto/v3/recipient-keys/external-backup.js';
@@ -113,7 +116,7 @@ async function run() {
     environment = exploratoryV3AdapterEnvironment(loaded);
     return loaded;
   });
-  const readSecrets = (count) => readV3BackupSecrets(count, { terminal: process.env.QV_SECRET_SOURCE === 'tty', signal, adapter });
+  const readSecrets = (count, admission) => readV3BackupSecrets(count, { admission, terminal: process.env.QV_SECRET_SOURCE === 'tty', signal, adapter });
   const readSecret = async () => (await readSecrets(1))[0];
   if (command === 'version') {
     const inventory = await stage('unsupported-environment', { component: 'reader-manifest' },
@@ -154,7 +157,22 @@ async function run() {
       const multiple = profile === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID;
       const fields = multiple ? FIELDS[command].map((name) => name === 'source' ? 'sources' : name) : FIELDS[command];
       const optional = new Set(bounds || command === 'clean-orphan' ? ['acknowledgeUnqualifiedEnvironment'] : creating && !multiple ? ['logicalName', 'mediaType'] : []);
+      if (command === 'check-reshare') {
+        optional.add('receiptSuiteId'); optional.add('ownerSlhPublicKey');
+        if (Object.hasOwn(value, 'receiptSuiteId') || Object.hasOwn(value, 'ownerSlhPublicKey')) {
+          if (value.receiptSuiteId !== 'QV-QSIG-ML-DSA-87-SLH-DSA-SHA2-256s-PURE-v1'
+            || typeof value.ownerSlhPublicKey !== 'string' || !path.isAbsolute(value.ownerSlhPublicKey)
+            || path.normalize(value.ownerSlhPublicKey) !== value.ownerSlhPublicKey || value.ownerSlhPublicKey.includes('\0')) throw new Error();
+        }
+      }
       if (command === 'restore') optional.add('outputMode');
+      if (command === 'audit' || command === 'restore' || command === 'verify' || (creating && !multiple)) {
+        optional.add('resourceProfile');
+        if (Object.hasOwn(value, 'resourceProfile')) {
+          if (value.resourceProfile !== 'large') throw new Error();
+          if (creating) exploratoryV3PersonalGeometry({ threshold: value.threshold ?? 2, capsules: value.capsuleCount ?? value.capsuleDirectories?.length ?? 3 });
+        }
+      }
       // audit may compare the capsules with an independently retained pin.
       if (command === 'audit') optional.add('intent');
       if (command === 'audit' && Object.hasOwn(value, 'intent') && !(typeof value.intent === 'string'
@@ -210,7 +228,8 @@ async function run() {
       if (creating && (value.pinOutputs.length !== 2 || new Set(value.pinOutputs).size !== 2)) throw new Error();
       if (command === 'verify' || command === 'restore') {
         const count = (item) => Array.isArray(item) ? item.length : 1;
-        if (count(value.keyBackup) !== count(value.keyRef) || count(value.keyBackup) > V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT) throw new Error();
+        const maximum = value.resourceProfile === 'large' ? V3_LARGE_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT : V3_EXTERNAL_RECIPIENT_KEY_MAXIMUM_COUNT;
+        if (count(value.keyBackup) !== count(value.keyRef) || count(value.keyBackup) > maximum) throw new Error();
       }
       return value;
     });
@@ -223,19 +242,29 @@ async function run() {
       || (command === 'audit' && Object.hasOwn(config, 'intent'))) ? await stage('input-unusable', { input: 'intent' }, () =>
       importExploratoryV3RecoveryIntent(readExploratoryV3File({ adapter, filePath: config.intent, maximum: 4096 }), { signal })) : null;
     const pinnedProfile = recoveryPin?.expectedArchiveStateProfileId !== undefined;
+    if (command !== 'audit' && config.resourceProfile === 'large' && (config.outputMode === 'directory'
+      || recoveryPin?.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID)) {
+      throw Object.assign(new Error(), { reader: { error: 'invalid-configuration' } });
+    }
     if (command === 'restore' && recoveryPin.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID
       && config.outputMode !== 'directory') throw new Error('multi-entry recovery requires directory output');
     if (pinnedProfile && (command === 'rotate' || (V3_PINNED_TRANSPARENT_PROFILES.includes(recoveryPin.expectedArchiveStateProfileId) && !transparent))) {
       throw new Error('unsupported command or custody for pinned profile');
     }
-    const provider = ['inspect', 'check-reshare', 'clean-orphan'].includes(command) ? null : await stage('unsupported-environment', { component: 'runtime' },
+    const makeProvider = () => stage('unsupported-environment', { component: 'runtime' },
       () => createExploratoryV3NodeRecoveryProvider({ profile: transparent ? 'transparent' : 'sealed', signal }));
+    let provider = recovery || ['inspect', 'check-reshare', 'clean-orphan'].includes(command) || config.resourceProfile === 'large'
+      ? null : await makeProvider();
     const readInput = (filePath, name, maximum, parse = (bytes) => bytes) => stage('input-unusable', { input: name },
       () => parse(readExploratoryV3File({ adapter, filePath, maximum })));
     const input = (name, maximum, parse) => readInput(config[name], name, maximum, parse);
     const captureSource = () => stage('input-unusable', { input: 'source' },
       () => profile === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID ? captureV3KitCreationSources({ adapter, sources: config.sources, signal })
         : captureV3KitCreationSource({ adapter, filePath: config.source, signal }));
+    const captureCreationSource = () => config.resourceProfile === 'large'
+      ? stage('input-unusable', { input: 'source' }, () =>
+        openV3CreatorSourceFile({ adapter, filePath: config.source, maximum: V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES, signal }))
+      : captureSource();
     const reference = (bytes) => {
       const value = validateV3TypedReference(decodeV3CanonicalJson(bytes, { maximumBytes: 4096 }).value);
       if (value.objectType !== 'public-key') throw new Error();
@@ -255,8 +284,11 @@ async function run() {
       const ownerPublicKey = await input('ownerPublicKey', 4096);
       if (command === 'check-reshare') {
         const successorIntent = await input('successorIntent', 4096, importExploratoryV3RecoveryIntent);
-        const receiptBytes = await input('receipt', 16_384);
-        result = { ...DISABLED, environment, continuityVerified: verifyPersonalReshareReceipt({ receiptBytes,
+        const receiptBytes = await input('receipt', RESHARE_RECEIPT_MAXIMUM_BYTES);
+        const digestProvider = receiptBytes[0] === 0x7b ? undefined : (await createExploratoryV3NodeRecoveryProvider({ profile: 'transparent', signal })).digestProvider;
+        const ownerSlhPublicKey = config.ownerSlhPublicKey ? await input('ownerSlhPublicKey', 82) : null;
+        result = { ...DISABLED, environment, continuityVerified: verifyPersonalReshareReceipt({ receiptBytes, digestProvider,
+          receiptSuiteId: config.receiptSuiteId, ownerSlhPublicKey,
           ownerPublicKey, predecessorIntent: recoveryPin, successorIntent }) };
       } else {
         const preservedReader = await checkExploratoryV3PreservedReader(root, { profile: 'transparent' });
@@ -267,9 +299,17 @@ async function run() {
       }
     } else if (command === 'audit') {
       // Keyless: transparent capsules are authenticated, never opened. Inputs are reported by position, cohorts by ordinal.
-      result = { ...DISABLED, environment, ...await auditExploratoryV3Kit({ count: config.capsules.length, signal,
-        read: (index) => readExploratoryV3File({ adapter, filePath: config.capsules[index], maximum: V3_QVCS_LOCAL_MAXIMUM_BYTES }),
-        recoveryIntent: recoveryPin ?? undefined, digestProvider: provider.digestProvider }) };
+      const audit = config.resourceProfile === 'large'
+        ? await auditExploratoryV3LargeKit({ adapter, paths: config.capsules, signal, recoveryIntent: recoveryPin,
+          makeDigestProvider: () => stage('unsupported-environment', { component: 'runtime' }, () => createExploratoryV3NodeAuditDigestProvider({ signal })) })
+          .catch(error => {
+            if (error.code === V3_M2_ERROR_CODES.RESOURCE_LIMIT) throw Object.assign(error, { reader: { error: 'resource-limit' } });
+            throw error;
+          })
+        : await auditExploratoryV3Kit({ count: config.capsules.length, signal,
+          read: index => readExploratoryV3File({ adapter, filePath: config.capsules[index], maximum: V3_QVCS_LOCAL_MAXIMUM_BYTES }),
+          recoveryIntent: recoveryPin, digestProvider: provider.digestProvider });
+      result = { ...DISABLED, environment, ...audit };
     } else if (command === 'inspect') {
       // Outer grammar only, by the operator's own positions: no key, no opening.
       result = { ...DISABLED, environment, artifacts: config.artifacts.map((filePath) => {
@@ -291,6 +331,7 @@ async function run() {
       const { backup, publicKeyRef, publicKeySpki } = await provisionExploratoryV3ExternalRecipientKey({
         passphrase, provider, signal });
       const referencePath = `${config.keyBackupOutput}.public-ref.json`, publicKeyPath = `${config.keyBackupOutput}.public-key.der`;
+      const keyBackupSha3_512 = protectedBackupSha3_512(backup);
       const outputs = [publish('protected-key', config.keyBackupOutput, backup)];
       backup.fill(0);
       // The public key is what a creator needs to seal a capsule to this custodian; it is not secret.
@@ -307,14 +348,16 @@ async function run() {
           const derived = deriveExploratoryV3RecipientPublicKeyReference({ digestProvider: provider.digestProvider, signal,
             publicKey: decodeExploratoryV3RecipientPublicKeySpki(readExploratoryV3File({ adapter, filePath: publicKeyPath,
               maximum: V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES })) });
-          ok = compareV3TypedReferences(derived, claimedPublicKeyRef)
+          const writtenBackup = readExploratoryV3File({ adapter, filePath: config.keyBackupOutput, maximum: V3_EXTERNAL_BACKUP_BYTES });
+          ok = protectedBackupSha3_512(writtenBackup) === keyBackupSha3_512
+            && compareV3TypedReferences(publicKeyRef, claimedPublicKeyRef) && compareV3TypedReferences(derived, claimedPublicKeyRef)
             && await withExploratoryV3ExternalRecipientKey({ provider, passphrase, signal,
-              backup: readExploratoryV3File({ adapter, filePath: config.keyBackupOutput, maximum: V3_EXTERNAL_BACKUP_BYTES }),
+              backup: writtenBackup,
               claimedPublicKeyRef, consume: () => true }) === true;
         } catch { ok = false; }
       }
       result = { ...DISABLED, environment, keyProvisioned: ok,
-        ...(ok ? { fingerprint: fingerprintExploratoryV3PublicKeyReference(publicKeyRef) } : {}), outputs };
+        ...(ok ? { keyBackupSha3_512, fingerprint: fingerprintExploratoryV3PublicKeyReference(publicKeyRef) } : {}), outputs };
     } else if (command === 'rotate') {
       // The capsule's own custodian reseals it to a new key. The pin anchors the capsule first; the old carrier is
       // only read, and the new one is a no-replace file.
@@ -336,22 +379,24 @@ async function run() {
       ok = result.rotated === true;
     } else if (command === 'create-transparent' || command === 'create-threshold') {
       // No recipient opening key; custody of the public capsule files protects the recovery secret and DEK.
-      const source = await captureSource();
+      const large = config.resourceProfile === 'large';
+      const source = await captureCreationSource();
       try {
-        result = await createExploratoryV3TransparentKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate,
-          entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, provider, adapter, signal, privateMetadata,
-          capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs,
+        const options = { adapter, signal, privateMetadata, capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs,
           personalThreshold: command === 'create-threshold' ? { profileId: profile, threshold: config.threshold,
             capsuleDirectories: config.capsuleDirectories } : undefined,
           acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
-          preservedReader: await checkExploratoryV3PreservedReader(root, { profile: 'transparent' }) });
+          preservedReader: await checkExploratoryV3PreservedReader(root, { profile: 'transparent' }) };
+        result = large ? await createV3StreamedTransparentKit({ ...options, heldSource: source, makeProvider })
+          : await createExploratoryV3TransparentKit({ ...options, sourceBytes: source.bytes, revalidateSource: source.revalidate,
+            entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, provider });
       } finally { source.close(); }
       result = { ...result, environment };
       ok = result.kitComplete === true;
     } else if (command === 'create-custodian') {
       // The creator holds no opening key: it takes each custodian's public key and no secret.
-      const source = await captureSource();
-      try {
+      const source = await captureCreationSource();
+      async function loadRecipients(provider) {
         const recipients = [];
         for (const filePath of config.publicKeys) {
           recipients.push(await readInput(filePath, 'publicKeys', V3_RECIPIENT_PUBLIC_KEY_SPKI_BYTES, (spki) => {
@@ -363,12 +408,19 @@ async function run() {
         await stage('input-unusable', { input: 'publicKeys' }, () => {
           if (new Set(recipients.map(({ publicKeyRef }) => publicKeyRef.digestValue)).size !== recipients.length) throw new Error();
         });
-        result = await createExploratoryV3CustodianKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate,
-          entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, paddingFloorClassId: config.paddingFloorClassId, recipients, provider, adapter, signal, privateMetadata,
-          geometry: config.threshold === undefined ? undefined : { threshold: config.threshold, capsules: config.publicKeys.length },
-          capsuleDirectories: config.capsuleDirectories, pinPaths: config.pinOutputs,
-          acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
-          preservedReader: await checkExploratoryV3PreservedReader(root) });
+        return recipients;
+      }
+      try {
+        const options = { adapter, signal, privateMetadata, paddingFloorClassId: config.paddingFloorClassId,
+          pinPaths: config.pinOutputs, acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
+          preservedReader: await checkExploratoryV3PreservedReader(root) };
+        result = config.resourceProfile === 'large' ? await createV3StreamedKit({ ...options, custody: 'distinct-custodian',
+          heldSource: source, makeProvider, geometry: { threshold: config.threshold ?? 2, capsules: config.publicKeys.length },
+          custodianKeys: { directories: config.capsuleDirectories, load: loadRecipients } })
+          : await createExploratoryV3CustodianKit({ ...options, sourceBytes: source.bytes, revalidateSource: source.revalidate,
+            entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, recipients: await loadRecipients(provider), provider,
+            geometry: config.threshold === undefined ? undefined : { threshold: config.threshold, capsules: config.publicKeys.length },
+            capsuleDirectories: config.capsuleDirectories });
       } finally { source.close(); }
       result = { ...result, environment };
       ok = result.kitDelivered === true;
@@ -380,30 +432,58 @@ async function run() {
       const keyPaths = command === 'create' ? [config.keyBackup] : asList(config.keyBackup);
       const refPaths = command === 'create' ? [config.keyRef] : asList(config.keyRef);
       const backups = [], keyRefs = [];
-      for (const filePath of keyPaths) {
-        const backup = await readInput(filePath, 'keyBackup', V3_EXTERNAL_BACKUP_BYTES, (bytes) => { validateExploratoryV3ExternalBackup(bytes); return bytes; });
-        backups.push(backup); keyContainers.push(backup);
+      async function loadKeyInputs() {
+        for (const filePath of keyPaths) {
+          const backup = await readInput(filePath, 'keyBackup', V3_EXTERNAL_BACKUP_BYTES, (bytes) => { validateExploratoryV3ExternalBackup(bytes); return bytes; });
+          backups.push(backup); keyContainers.push(backup);
+        }
+        for (const filePath of refPaths) keyRefs.push(await readInput(filePath, 'keyRef', 4096, reference));
+        await stage('input-unusable', { input: 'keyRef' }, () => {
+          if (new Set(keyRefs.map((ref) => ref.digestValue)).size !== keyRefs.length) throw new Error();
+        });
       }
-      for (const filePath of refPaths) keyRefs.push(await readInput(filePath, 'keyRef', 4096, reference));
-      await stage('input-unusable', { input: 'keyRef' }, () => {
-        if (new Set(keyRefs.map((ref) => ref.digestValue)).size !== keyRefs.length) throw new Error();
-      });
+      if (!recovery && config.resourceProfile !== 'large') await loadKeyInputs();
       if (command === 'create') {
-        const source = await captureSource();
+        const source = await captureCreationSource();
         try {
-          passphrase = await stage('secret-input-invalid', {}, readSecret);
-          result = await createExploratoryV3ArchiveKit({ sourceBytes: source.bytes, revalidateSource: source.revalidate,
-          entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined, paddingFloorClassId: config.paddingFloorClassId, recipientBackup: backups[0],
-            geometry: config.threshold === undefined ? undefined : { threshold: config.threshold, capsules: config.capsuleCount },
-            recipientRef: keyRefs[0], passphrase, provider, adapter, signal, privateMetadata,
-            capsuleDirectory: config.capsuleDirectory, pinPaths: config.pinOutputs, keyBackupPath: config.keyBackupOutput,
+          const options = { adapter, signal, privateMetadata, capsuleDirectory: config.capsuleDirectory,
+            paddingFloorClassId: config.paddingFloorClassId, pinPaths: config.pinOutputs,
             acknowledgeIndependentRetention: config.acknowledgeIndependentRetention,
-            preservedReader: await checkExploratoryV3PreservedReader(root) });
+            preservedReader: await checkExploratoryV3PreservedReader(root) };
+          if (config.resourceProfile === 'large') {
+            result = await createV3StreamedKit({ ...options, custody: 'owner-key', heldSource: source, makeProvider,
+              geometry: { threshold: config.threshold ?? 2, capsules: config.capsuleCount ?? 3 },
+              ownerKey: { outputPath: config.keyBackupOutput, async load() {
+                await loadKeyInputs();
+                passphrase = await stage('secret-input-invalid', {}, readSecret);
+                return { backup: backups[0], claimedPublicKeyRef: keyRefs[0], passphrase };
+              } } });
+          } else {
+            passphrase = await stage('secret-input-invalid', {}, readSecret);
+            result = await createExploratoryV3ArchiveKit({ ...options, sourceBytes: source.bytes, revalidateSource: source.revalidate,
+              entryLayout: source.entryLayout, profileId: source.entryLayout ? profile : undefined,
+              geometry: config.threshold === undefined ? undefined : { threshold: config.threshold, capsules: config.capsuleCount },
+              recipientBackup: backups[0], recipientRef: keyRefs[0], passphrase, provider, keyBackupPath: config.keyBackupOutput });
+          }
         } finally { source.close(); }
         result = { ...result, environment };
         ok = result.kitComplete === true;
       } else {
-        await withV3KitRecoveryFiles({ adapter, paths: config.capsules, digestProvider: provider.digestProvider, signal },
+        let scratchDirectory, expectedParentIdentity;
+        await withV3KitRecoveryFiles({ adapter, paths: config.capsules, digestProvider: provider?.digestProvider,
+          resourceProfile: config.resourceProfile, signal, prepareRecovery: async (admission, readable) => {
+            await stage('input-unusable', { input: 'capsules' }, () => {
+              if (readable.filter(Boolean).length < (command === 'restore' ? 2 : 1)
+                || (pinnedProfile && readable.includes(false))) throw new Error();
+            });
+            if (admission) {
+              scratchDirectory = command === 'restore' ? path.dirname(config.output) : adapter.userTemporaryDirectory();
+              expectedParentIdentity = await stage('resource-limit', {}, () => preflightLargeRecoveryDisk({
+                adapter, directoryPath: scratchDirectory, admission, restore: command === 'restore' }));
+            }
+            provider = await makeProvider();
+            return provider.digestProvider;
+          } },
           async (selection, readable) => {
           const report = {};
           capsuleStatus = () => {
@@ -418,27 +498,32 @@ async function run() {
               ?? selection.capsules.map((bytes) => classifyExploratoryV3Artifact({ bytes, signal }).carrier);
             if (new Set(carriers.filter(Boolean)).size > 1) throw new Error();
           });
+          await loadKeyInputs();
           publication = command === 'restore'
-            ? (config.outputMode === 'directory' ? createV3DirectoryPublication : createExploratoryV3SingleEntryPublication)({ adapter, outputPath: config.output })
+            ? (config.outputMode === 'directory' ? createV3DirectoryPublication : createExploratoryV3SingleEntryPublication)({
+              adapter, outputPath: config.output, admission: selection.admission, expectedParentIdentity })
             : createExploratoryV3DiscardPublication(recoveryPin.expectedArchiveStateProfileId === V3_PERSONAL_MULTI_ENTRY_PROFILE_ID ? planV3PrivateDirectory : undefined);
           // No keys is the transparent case: nothing to read on fd 3, and sealed capsules then simply report locked.
-          passphrases = backups.length === 0 ? [] : await stage('secret-input-invalid', {}, () => readSecrets(backups.length));
+          passphrases = backups.length === 0 ? [] : await stage('secret-input-invalid', {}, () => readSecrets(backups.length, selection.admission));
           const transactionalSpoolOperations = v3KitNeedsFileSpool(selection) ? createExploratoryV3FileSpoolOperations({
             adapter, cryptographicOperations: provider.spoolCryptography,
-            directoryPath: command === 'restore' ? path.dirname(config.output) : undefined,
+            admission: selection.admission, expectedParentIdentity,
+            directoryPath: scratchDirectory ?? (command === 'restore' ? path.dirname(config.output) : undefined),
           }) : undefined;
           const attempt = (candidates) => recoverExploratoryV3Kit({ provider, candidates, ...selection, recoveryIntent: intent,
             transactionalSpoolOperations,
             publication: publication.operations, excludeUnopened: true, report, signal });
           if (backups.length === 0) await attempt([]);
           else {
-            await withExploratoryV3ExternalRecipientKeys({ provider, signal, consume: attempt,
+            await withExploratoryV3ExternalRecipientKeys({ provider, signal, admission: selection.admission, consume: attempt,
               keys: backups.map((backup, index) => ({ backup, passphrase: passphrases[index], claimedPublicKeyRef: keyRefs[index] })) });
           }
           result = command === 'restore'
             ? { ...DISABLED, environment, publication: publication.outcome(), inputs: capsuleStatus(), kitComplete: null }
             : { ...DISABLED, environment, recoverable: publication.complete, inputs: capsuleStatus() };
-          ok = command === 'restore' ? result.publication.visibility === 'committed' : result.recoverable;
+          ok = command === 'restore'
+            ? result.publication.visibility === 'committed' && result.publication.cleanup === 'complete'
+            : result.recoverable;
         });
       }
     }

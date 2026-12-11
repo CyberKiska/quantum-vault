@@ -44,16 +44,17 @@ const MESSAGES = Object.freeze({
 });
 
 export class V3M2Error extends Error {
-  constructor(code) {
+  constructor(code, detail) {
     if (!Object.hasOwn(MESSAGES, code)) throw new TypeError('unknown V3 M2 error code');
     super(MESSAGES[code]);
     this.name = 'V3M2Error';
     this.code = code;
+    if (detail !== undefined) this.detail = detail;
   }
 }
 
-export function failV3M2(code) {
-  throw new V3M2Error(code);
+export function failV3M2(code, detail) {
+  throw new V3M2Error(code, detail);
 }
 
 export function checkV3M2Cancellation(signal) {

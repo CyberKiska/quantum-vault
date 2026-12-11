@@ -21,6 +21,7 @@ export const V3_SIGNATURE_INPUT_SCHEMA = 'quantum-vault-signature-input/v3';
 export const V3_SIGNATURE_INPUT_VERSION = 3;
 export const V3_SIGNATURE_SUITE_ID = 'ML-DSA-87-FIPS204-PURE-v1';
 export const V3_SLH_DSA_SIGNATURE_SUITE_ID = 'SLH-DSA-SHA2-256s-FIPS205-PURE-v1';
+export const V3_COMPOSITE_SIGNATURE_SUITE_ID = 'QV-QSIG-ML-DSA-87-SLH-DSA-SHA2-256s-PURE-v1';
 export const V3_SIGNATURE_REQUEST_PROFILE_ID = 'QV-SIGNATURE-REQUEST-v1';
 
 const REQUIRED_FIELDS = Object.freeze([
@@ -114,14 +115,39 @@ function resolvePurposeRow(input, context) {
   return matches[0];
 }
 
-export function readExploratoryV3SignatureInput({ bytes, digestProvider }) {
+export const RESHARE_QSIG_RECORD_PROFILE = 'QV-PERSONAL-RESHARE-CONTINUITY-QSIG-v1';
+
+export function validateQsigReshareRecord(record) {
+  requireExactKeys(record, ['profile', 'stateRef', 'envelopeRef', 'payloadRef', 'recoveryRouteRef', 'predecessor', 'successor']);
+  requireV3ExactValue(record.profile, RESHARE_QSIG_RECORD_PROFILE, V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID);
+  for (const [field, type] of Object.entries({ stateRef: 'archive-state', envelopeRef: 'envelope',
+    payloadRef: 'immutable-payload', recoveryRouteRef: 'recovery-route' })) requireV3TypedReference(record[field], type);
+  for (const [epoch, branch] of [record.predecessor, record.successor].entries()) {
+    requireExactKeys(branch, ['cohortRef', 'shareEpoch', 'threshold', 'capsules']);
+    requireV3TypedReference(branch.cohortRef, 'custody-cohort');
+    if (branch.shareEpoch !== epoch || !Number.isInteger(branch.threshold) || !Number.isInteger(branch.capsules)
+      || branch.threshold < 2 || branch.threshold >= branch.capsules || branch.capsules > 16) {
+      failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID);
+    }
+  }
+  if (compareV3TypedReferences(record.predecessor.cohortRef, record.successor.cohortRef)
+    || (record.predecessor.threshold === record.successor.threshold && record.predecessor.capsules === record.successor.capsules)) {
+    failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.RELATIONSHIP_INVALID);
+  }
+}
+
+export function readExploratoryV3SignatureInput({ bytes, digestProvider, candidateSuiteId = null }) {
+  const composite = candidateSuiteId === V3_COMPOSITE_SIGNATURE_SUITE_ID;
+  const receipt = candidateSuiteId !== null;
+  if (receipt && !composite && candidateSuiteId !== V3_SIGNATURE_SUITE_ID) failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_SUITE);
+  const fieldsForSuite = receipt ? [...REQUIRED_FIELDS, 'continuityRecord', ...(composite ? ['componentSignerKeyRefs'] : [])] : REQUIRED_FIELDS;
   const decoded = decodeV3ArchiveObject(bytes, {
-    maximumArrayItems: 0,
+    maximumArrayItems: composite ? 2 : 0,
     maximumBytes: V3_DECODER_LIMITS.controlObjectMaximumBytes,
-    maximumDepth: 3,
-    maximumObjectMembers: REQUIRED_FIELDS.length,
+    maximumDepth: receipt ? 5 : 3,
+    maximumObjectMembers: fieldsForSuite.length,
     maximumStringUtf8Bytes: 128,
-    requiredFields: REQUIRED_FIELDS,
+    requiredFields: fieldsForSuite,
   });
   const input = decoded.value;
   requireV3ExactValue(
@@ -140,7 +166,18 @@ export function readExploratoryV3SignatureInput({ bytes, digestProvider }) {
     V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID,
   );
   requireV3AsciiId(input.purpose);
-  if (input.signatureSuite !== V3_SIGNATURE_SUITE_ID
+  if (receipt) {
+    if (input.signatureSuite !== candidateSuiteId || input.purpose !== 'personal-reshare-continuity') {
+      failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_SUITE);
+    }
+    validateQsigReshareRecord(input.continuityRecord);
+  }
+  if (composite) {
+    if (!Array.isArray(input.componentSignerKeyRefs) || input.componentSignerKeyRefs.length !== 2) {
+      failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.FORMAT_INVALID);
+    }
+    for (const ref of input.componentSignerKeyRefs) requireV3TypedReference(ref, 'public-key');
+  } else if (input.signatureSuite !== V3_SIGNATURE_SUITE_ID
     && input.signatureSuite !== V3_SLH_DSA_SIGNATURE_SUITE_ID) {
     failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_SUITE);
   }
@@ -152,7 +189,15 @@ export function readExploratoryV3SignatureInput({ bytes, digestProvider }) {
     governanceRootRef: normalizeNullableReference(input.authorizationContext.governanceRootRef),
     policyRef: normalizeNullableReference(input.authorizationContext.policyRef),
   });
-  const purposeRow = resolvePurposeRow(input, context);
+  let purposeRow;
+  if (receipt) {
+    if (!compareV3TypedReferences(input.target, input.continuityRecord.successor.cohortRef) || Object.values(context).some(value => value !== null)) {
+      failV3ArchiveObject(V3_ARCHIVE_OBJECT_ERROR_CODES.RELATIONSHIP_INVALID);
+    }
+    purposeRow = { contextMode: 'independently-retained-owner', eligibility: 'reserved-disabled' };
+  } else {
+    purposeRow = resolvePurposeRow(input, context);
+  }
 
   const fields = Object.freeze([
     Object.freeze({ id: 1, type: 'ASCII_ID', value: V3_SIGNATURE_REQUEST_PROFILE_ID }),

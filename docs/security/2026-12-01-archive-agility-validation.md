@@ -2,7 +2,7 @@
 
 **2026-12-01, synthetic data.** The [ADR and roadmap](../adr/2026-12-01-offline-archive-agility.md) describe the proposed production decisions. The experiment checks whether both readers can require two ordinary QSIG responses for the same independently pinned decision, reject the loss of either component, and report the mathematical result separately from authorization.
 
-## Source and toolchain
+## Historical source and toolchain (1 December 2026)
 
 | Repository | Upstream V3 tip | Included handoff | P0 baseline |
 | --- | --- | --- | --- |

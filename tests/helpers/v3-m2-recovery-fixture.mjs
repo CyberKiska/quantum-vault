@@ -29,6 +29,8 @@ import {
 import {
   V3_QVFR_SYMBOL_BYTES,
   readExploratoryV3Qvfr,
+  readExploratoryV3QvfrSource,
+  V3_QVFR_LOCAL_FRAGMENT_MAXIMUM_BYTES,
   writeExploratoryV3QvfrSet,
 } from '../../src/core/crypto/v3/m2/qvfr.js';
 import { writeExploratoryV3QvshSet } from '../../src/core/crypto/v3/m2/qvsh.js';
@@ -403,7 +405,12 @@ async function buildLargeSystematicFragments(source, digestProvider, tamperParit
       if (tamperParity) frame[36] ^= 1;
     }
     try {
-      fragments.push(await readExploratoryV3Qvfr({ bytes: frame, digestProvider }));
+      if (frame.length <= V3_QVFR_LOCAL_FRAGMENT_MAXIMUM_BYTES) {
+        fragments.push(await readExploratoryV3Qvfr({ bytes: frame, digestProvider }));
+      } else {
+        const fragment = await readExploratoryV3QvfrSource({ source: createExploratoryV3MemoryByteSource(frame), digestProvider, signal });
+        fragments.push({ fragmentReference: fragment.fragmentReference, totalBytes: fragment.totalBytes, frameChunks: [frame.slice()] });
+      }
     } finally { frame.fill(0); }
   }
   return Object.freeze(fragments);
@@ -670,7 +677,9 @@ export async function buildV3M2RecoveryFixture({
     shareCount,
     threshold: shareThreshold,
   });
-  const fragments = streamedEntry
+  // The independent maximum-size oracle implements the 2-of-3 matrix. Other
+  // geometries use the existing writer within its per-fragment allocation cap.
+  const fragments = streamedEntry && shareCount === 3 && fragmentRecoveryCount === 2
     ? await buildLargeSystematicFragments(
       payloadFrameBytes,
       digestProvider,

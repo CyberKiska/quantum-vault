@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createExploratoryV3DiscardPublication, recoverExploratoryV3Kit } from '../../src/core/cli/lib/v3-node-kit-recovery.js';
@@ -111,4 +112,24 @@ test('a keyless audit groups authentic capsules by cohort ordinal and names miss
   // Nothing in the report identifies an archive, a cohort or a file.
   assert.doesNotMatch(JSON.stringify(report), /[0-9a-f]{32}|qvct|qvcs|\//u);
   await assert.rejects(auditExploratoryV3Kit({ count: 17, read: readInput, digestProvider: provider.digestProvider }), /audit input count/);
+});
+
+test('large audit checks the last held size before requesting a digest provider', async t => {
+  const { auditExploratoryV3LargeKit } = await import('../../src/core/cli/lib/v3-node-kit-audit.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qv-audit-admission-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const first = path.join(dir, 'first'), over = path.join(dir, 'over');
+  fs.copyFileSync(path.join(fixture, 'positive-0.qvct'), first);
+  fs.writeFileSync(over, ''); fs.truncateSync(over, 1_073_768_069);
+  const opened = [];
+  const adapter = {
+    openDirectory: dirPath => { assert.equal(dirPath, dir); return fs.openSync(dir, 'r'); },
+    openAt: (_dir, name) => { const fd = fs.openSync(path.join(dir, name), 'r'); opened.push(fd); return fd; },
+  };
+  let calls = 0;
+  await assert.rejects(auditExploratoryV3LargeKit({ adapter, paths: [first, over],
+    makeDigestProvider: () => { calls++; } }), { code: 'resource-limit' });
+  assert.equal(opened.length, 2);
+  assert.equal(calls, 0);
+  for (const fd of opened) assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' });
 });

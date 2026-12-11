@@ -87,6 +87,11 @@ rollback storage in memory.
 
 The JS reader now restores this corpus through held descriptors, 64 KiB
 input block commitments, and descriptor-relative, unlinked encrypted scratch.
+The packaged reader also covers the snapshot path. A 3-of-4 fixture puts a
+2,097,153-byte QVPL across three selected QVCT capsules, each at most 1,050,268
+bytes. Recovery must select the encrypted file spool from their combined size.
+The ordinary packaged test on the supported runtime also checks the 8,388,608-byte
+encoded QVRP maximum and refuses one byte more before output publication.
 On the pinned arm64 machine, fresh network-isolated processes restored each
 sealed pair and a transparent pair. The test measures child peak RSS against
 a 256 MiB regression ceiling. Scratch remains encrypted until released by
@@ -230,3 +235,338 @@ and 64 Mi-unit RS budgets. A successor profile must admit all coexisting
 inputs and disk spools, authenticate rereads, enforce total work before
 secret handling and publish the full output transactionally. Measure every
 custody mode through both packaged readers before enabling creation.
+
+### Stage 11 admission in the packaged reader
+
+The ordinary reader admits at most 17 MiB of reconstructed QVPL and 8 MiB of
+encoded QVRP. Once stage 10 supplies authenticated fragment headers, check
+their declared QVPL lengths before requesting stage 11 secret work, constructing
+an RS matrix or opening a reconstruction spool. The spool must receive the same
+ceiling. Check the encrypted representation's authenticated length as soon as the
+reconstructed payload header is available, before share reconstruction. A sealed
+carrier hides the fragment header until the carrier has been authenticated.
+
+### Explicit large recovery resource envelope
+
+The single-entry restore and verify commands may select `"resourceProfile": "large"`
+in their local configuration. This option changes resource admission
+only. It carries no wire value, grants no new disclosure permission and does
+not enable creation. Use descriptor-backed snapshots and encrypted file spools
+for every selected input. Refuse an unknown profile or a multi-entry directory
+request in this lane.
+
+Before reading a passphrase or invoking a secret operation, admit one through
+sixteen held carrier lengths (at least two for restore), each at most
+1,073,768,068 bytes. Bound their sum by sixteen times that cap. The sum of the
+supplied lengths bounds the reconstructed QVPL since each selected fragment
+includes its zero-padded share of the frame. Limit both QVPL and QVRP to the
+smaller of that sum and 1,100,000,000 bytes. An independent 1,000,000,000-byte
+ceiling applies to the output entry.
+
+Reserve a work budget from this public length bound and the submitted count.
+Include the final partial stripe, the matrix cost and every extra fragment.
+Enforce the exact authenticated charge again before performing RS work. The
+9 MiB live-secret ceiling still applies. The JS large RS reader halves its
+input range until both phases fit. During a fragment read, reserve the
+decoded stripe, the QVPL output and spool assembly records, one range per
+basis fragment, at most one extra fragment range and a range-sized snapshot
+at the byte-source handoff. Reserve two full QVFR records for the AES-GCM
+provider's plaintext and the spool's validated copy, even for a short read.
+During QVPL staging the basis ranges and stripe remain live across the yield.
+Reserve six output records for the yielded record, the spool input snapshot,
+the assembly record, the two encryption input copies and the WebCrypto input
+copy. Use the larger of the read and output bounds. The ordinary profile
+keeps its existing full-record preflight. Source-backed tests cover all
+extra rows in an 8-of-16 full set and enforce the actual 128 KiB read limit
+on every fragment of a 12-of-13 full set with full-sized spool records.
+
+Preflight the local scratch volume before reading secrets. Account for encrypted
+fragment, QVPL and QVRP stores, 24-byte record overheads, and the temporary
+final entry for restore. Read free space via Darwin `fstatfs` on the held
+directory descriptor. The virtual `/dev/fd` pathname reports devfs capacity.
+Keep the per-file and aggregate write limits and fail closed if another process
+uses the space after admission.
+
+A packaged, network-denied Darwin 27.2 arm64/APFS drill on 2026-12-10 recovered
+a 37,748,736-byte encoded QVRP from audit QVCT files of 18,890,096 and
+18,889,968 bytes. The ordinary reader refused the inputs, and the explicit
+large reader recovered the expected SHA3-512 with a peak child RSS of
+189,497,344 bytes. This sample covers a 2-of-3 transparent inventory with a
+single entry. The 1,000,000,000-byte ceiling requires its own cold drills.
+
+### Single-entry creator representation
+
+Build a single-entry QVRP from the held source in bounded passes. Validate its
+private metadata and 1,000,000,000-byte cap before reading the file. Compute
+the domain-separated entry reference from the captured ranges, then form the
+canonical manifest, 24-byte QVRP header and eight-byte entry-length prefix.
+Only these small control bytes may be retained. Hash the complete encoded
+stream and require the payload encryptor to reproduce that digest while
+encrypting it. The representation view expires with its consumer. The creator
+must revalidate the original descriptor and pathname before publication.
+
+The `--with-representation` mode of the creator benchmark exercised a
+1,000,000,000-byte generated entry on the same Darwin/APFS tuple. The source
+occupied 1,007,681,536 bytes on disk. Its SHA3-512 matched an independent
+Python hashlib computation over the published SHAKE fixture recipe. The
+creator generated a 1,000,000,529-byte QVRP and parsed it back, encrypted it
+into a 1,000,024,170-byte QVPL and reread its payload reference. Capture,
+representation validation, encryption, sync and source revalidation took
+32.589 s in this run. The final frame readback took 5.751 s. The unlinked
+ciphertext file occupied 1,006,637,056 bytes and the worker peaked at
+192,724,992 bytes RSS. These measurements stop before RS and carrier
+assembly and do not qualify a delivered kit.
+
+### Source-backed capsule controls
+
+Assemble QVIC from a checked fragment range and the ordinary descriptor,
+share and closure bytes. Expose it only inside a scoped callback after
+checking the same joins as the recovery reader. The creator owns the small
+control region and wipes it at scope exit. A transparent outer carrier adds
+only its 16-byte QVCT header. Writing and verifying deliveries must use
+bounded ranges and compare the complete readback before accepting the kit.
+
+The transparent creator can assemble a tentative cohort by combining these
+sources with the existing envelope, state, Shamir shares and Merkle tree.
+The ordinary and streamed writers must use the same state and descriptor
+builders. Tentative storage may hold QVPL and QVFR ciphertext only. Reparse
+the complete QVPL reference before using it, and remove every fragment and
+payload store after the consumer returns, including cancellation and refusal.
+
+A 2-of-3 transparent inventory cohort was generated from the same
+1,000,000,000-byte entry using this core entry point. A private harness wrote
+the three capsule views as files and exported the cohort pin. The carriers
+contained 500,026,737, 500,026,737 and 500,026,609 bytes. QVPL plus three
+QVFR stores peaked at 2,500,069,618 logical bytes and used 2,529,837,056
+allocated APFS bytes. The process, including synthetic source generation,
+took 88.493 s and reached 240,877,568 bytes RSS. The separately measured
+2,500,000-byte 3-of-5 cohort completed in 0.364 s with a 6,679,466-byte
+scratch peak. Neither run exercises packaged creator publication.
+
+### Opt-in transparent file delivery on APFS
+
+For a streamed transparent carrier, create an empty 0600 file inside the
+private locked namespace and unlink it before writing the share or any other
+carrier byte. Check the complete staged digest, sync the descriptor, and use
+Darwin `fclonefileat` to install the complete inode contents at a new name.
+This operation requires both descriptors to refer to the same volume. Stage
+each delivery on its own output volume. Treat `EEXIST` as a refusal and keep
+the existing file. Confirm the delivered digest, parent identity, access
+mode, and file and directory full sync before confirming delivery. A kill
+before the clone can leave the existing empty scratch namespace; a kill
+after it can also leave a complete delivered carrier. The JS creator
+publishes each independently retained pin through the same unlinked-file
+primitive after all capsule checks. An interruption during the JS pin write,
+before publication, leaves an empty private namespace.
+
+A separate packaged restore took the first and third carrier from the
+full-size inventory cohort. On the qualified Darwin/APFS tuple, with network
+and source-tree access denied, the child published exactly 1,000,000,000
+bytes with the expected digest, confirmed full sync and complete cleanup.
+It took 128.004 s and peaked at 233,259,008 bytes RSS.
+
+On Darwin 27.2/APFS the creator signal drill delivered real SIGKILL and
+SIGTERM during the first QVPL write, during the first QVFR write, after the
+second of three carrier commits, and during the first pin write. A test-only
+child synchronizes the parent signal on descriptor 3. It uses the normal
+creator and filesystem adapter, while a fresh packaged `clean-orphan` removes
+each empty namespace after SIGKILL. SIGTERM rolled back every incomplete
+store. The four final carrier counts were respectively 0, 0, 2 and 3 for
+both signals. Both pin directories were empty in all eight cases. This drill
+used a 524,288-byte synthetic entry to target the commit boundaries.
+
+### Source-backed sealed carrier
+
+The creator retains the same QVSP prelude, common padding class, ML-KEM
+recipient binding and per-record key/AAD contexts as the ordinary writer.
+Read the inner capsule in at most 1 MiB ranges, generate the zero padding for
+each record on demand, and keep ciphertext in private tentative storage.
+Before a carrier can leave the creator, reparse its framing, decrypt the
+staged records with the creation keys and compare each plaintext range to
+the independently checked QVSP source, including every zero-padding byte.
+No raw QVSP or inner capsule may be written to a named stage.
+
+### Independent reader observations on a new transparent inventory kit
+
+On local arm64 macOS APFS, the independently generated 2-of-3 inventory contained a single 1,000,000,000-byte synthetic entry. Fresh offline copies recovered from positions 0 and 2 and matched the independently computed full SHA3-512. Rust took 62.88 s and peaked at 19,595,264 bytes RSS. Packaged JS took 128.004 s and peaked at 233,259,008 bytes RSS. These measurements cover this exact geometry, carrier and platform. Filesystem read caching was not controlled. For a 37,748,189-byte entry the Rust verify and restore observations were 2.29 s / 18,628,608 bytes and 2.38 s / 18,530,304 bytes respectively.
+
+Rust creator interruption tests on the smaller input covered QVPL generation, QVFR construction, after two published capsules and during the first pin. Both SIGKILL and SIGTERM were observed at all four boundaries. During crypto stages the unlinked descriptors left no visible capsules, pins or named stage. At the two-capsule boundary both published capsules survived. Rust writes the public pin bytes into a named mode-0600 `output.stage` inside a private directory. SIGKILL before the first pin link left three capsules and zero published pins and can leave a partial or complete public pin in that stage. The SIGTERM handler could complete the current pin before stopping. Each named SIGKILL remnant was removed by the normal cleanup command.
+
+### Single-entry JS owner-key creator
+
+The large owner-key creator accepts the initial 2-of-3 geometry and the same
+explicit padding floors as the ordinary command. The three carriers share the
+smallest permitted class that contains every inner capsule. Reserve one
+extra encrypted store per carrier and up to 512 MiB padded plaintext per
+carrier. Keep the source and all stores scoped through the prepublication
+recovery of all three pairs and the full set. Re-export the protected backup
+to its retention directory, read it back with the checked public reference,
+and reopen the delivered carriers for all four checks. Publish the pins after
+those checks. A qualified packaged cold run recovered the first and third
+carriers after deleting the original 2,200,001-byte source, backup and
+reference. The recovered entry matched byte for byte.
+
+### Single-entry distinct-custodian creator
+
+Admit exactly three distinct public recipients and 2-of-3 recovery. Budget
+six sealed ciphertext stores, three for delivery and three for independent
+recovery using a temporary key. Each pair and the full set recover the
+source using the temporary copies of the same QVICs. Re-read the confirmed
+physical releases and compare framing and SHA3-512 for every intended
+recipient, then publish the pins. Retain public fingerprints in the
+operator’s report. The creator has no custodian opening key and reports
+`kitDelivered: true`, `kitComplete: false` and pending confirmation.
+
+Independent cold Rust recovery of newly created 37,748,189-byte JS owner
+and distinct-custodian entries opened the first and third of three
+67,112,068-byte QVCS carriers with the retained keys. Source digests matched.
+Owner recovery took 7.461 s at 22,511,616 bytes maximum RSS.
+Distinct-custodian recovery took 4.457 s at 24,674,304 bytes maximum RSS.
+Both used a fresh private home with network and repository reads denied.
+
+
+### Packaged 1 GB transparent inventory and four-carrier creation
+
+The packaged `create --profile QV-PERSONAL-TRANSPARENT-INVENTORY-v1`
+created a new 2-of-3 cohort from 1,000,000,000 independently generated bytes
+on Darwin/APFS. It ran in a fresh home with the original source tree and
+network denied. Each of the three minimal pairs and the full set recovered
+the expected source digest before issuance and again from the delivered
+files. Both independently published pins were byte-identical. The five
+output directories held three carriers and two pins. The creator took
+1,331.82 s and reached 534,396,928 bytes maximum RSS. This run used the
+reader built at `f821dcf`, before the pin writer began cloning from an unlinked file descriptor.
+The earlier 2.50 GB scratch figure describes logical core writer stores.
+The host free space delta during the packaged run included concurrent
+smaller tests and cannot isolate the creator’s disk peak.
+
+The single-entry creator also admits 2-of-4 and 3-of-4. Every minimal
+subset and the full set are checked under the existing prepublication and
+delivery rules. Owner and transparent creation check the delivered subsets.
+Distinct custody checks throwaway-key copies of the same inner capsules
+and compares each actual delivery. The initial transparent custody retains
+its fixed 2-of-3 command. The transparent inventory and threshold profiles
+accept explicit geometry. Larger counts require separate resource evidence.
+
+
+### Larger personal quorums and key admission
+
+The opt-in single-entry personal creator accepts the normal 2 ≤ t < n ≤ 16
+geometry. The large reader accepts up to 16 externally protected opening
+keys after its file-length and disk preflight. The ordinary three-key limit
+is unchanged. Public admission bounds one operation to 16 files and 16 keys.
+The passphrase pipe accepts exactly the admitted number of 65-byte records.
+The recorded 4-of-7 distinct-custodian test recovered a physical set with
+four independent backups and checked all 35 minimal subsets before delivery.
+The 8-of-16 transparent inventory test covered 16 cyclic windows and the full
+set before and after delivery, and a fresh reader recovered the last eight
+positions. These geometry tests used 70,031 and 80,193-byte sources.
+
+
+The creator releases its intermediate QVPL after all QVFRs pass their
+commitment checks. Each sealed QVFR store is retired after the recipient
+and any throwaway copies have completed encryption and plaintext readback.
+Transparent carriers borrow their fragment until delivery. After all
+carrier files are published, the creator closes every writer store before
+opening the delivered files for their independent checks.
+
+
+### Paired transparent 2-of-3 delivery at the entry limit
+
+The packaged JS creator took 1,331.82 s to write and verify a 1,000,000,000-byte synthetic entry. Its largest resident set was 534,396,928 bytes. The standalone Rust reader restored that exact delivery from capsules 0 and 2 in 60.65 s, with a peak RSS of 20,758,528 bytes. The native Rust creator took 328.05 s with 31,031,296 bytes RSS. Its peak observed allocation across its own simultaneous scratch and visible outputs was 4,046,471,168 bytes. Packaged JS recovered that separate Rust delivery in 124.961 s with 232,488,960 bytes RSS. Both recoveries matched the independent source SHA3-512. Measurements used local APFS on the recorded macOS ARM64 tuple. A volume-wide change measured during concurrent small jobs is unsuitable as an allocation limit for an individual creator.
+
+At 2,000,001 bytes per entry, JS and Rust checked all minimal quorums and
+the full set for 2-of-3, 2-of-4 and 3-of-4. For Rust-produced owner,
+distinct and transparent kits the JS reader recovered 48 selections. For
+JS-produced owner, distinct and both personal transparent variants
+(threshold and inventory), Rust recovered 64 selections. Each run used a new
+destination, checked its length and source digest, and cleaned its output.
+The JS producer run used the integration with clear public suite preflight;
+the Rust consumer included the 16-key large adapter. Separately, a genuine
+8-of-16 inventory had a 9,000,001-byte entry and fragments exceeding 1 MiB.
+The packaged JS full-set restore took 4.230 s at 217,153,536 bytes peak RSS. Rust recovered the same full set in 1.919 s and the parity-only selection in 0.953 s; both outputs matched the independently recorded SHA3-512.
+
+The qualified JS process-signal suite also interrupted the first QVCS
+ciphertext write for both owner and independent custodian keys, the owner
+protected-backup write, and distinct delivery immediately after the second
+capsule commit. Both SIGTERM and SIGKILL were delivered at each boundary.
+No carrier survived either interrupted first seal. The backup-write case
+retained three complete carriers, an empty backup directory and no pins.
+The distinct two-commit case retained two complete carriers in the specified
+custodian directories and no pins. SIGTERM removed its unfinished stores.
+The packaged orphan cleaner removed the empty private namespaces left after
+SIGKILL. Together with the transparent cases, 16 process interruptions ran.
+
+### Sealed owner measurement and mixed-generation recovery
+
+On the same local APFS platform, the Rust creator at `7964a24` delivered a
+2-of-3 sealed owner kit with a 1,000,000,000-byte entry. All three pairs and
+the full set passed before and after delivery. Creation took 491.50 seconds,
+with 32,833,536 bytes peak RSS and 4,188,041,216 bytes of simultaneously
+observed allocated disk space. The standalone Rust reader recovered
+coordinates 0 and 2 in 67.97 seconds, reached 23,822,336 bytes RSS and
+matched the independent source SHA3-512. An attempted packaged JS restore
+opened both carriers and stopped at the operator's disk reserve before
+publication. This initial run established the full-size native owner round trip. The
+subsequent full matrix below includes completed sealed cross-reader cases.
+
+For portable large recovery, select capsules from the pinned generation.
+Given an additional sealed carrier of another generation, the explicit
+large Rust reader refuses the invocation during public header preflight.
+The packaged JavaScript reader can exclude that position and continue when
+the remaining inputs independently authenticate the required quorum.
+
+## Physical 1 GB candidate measurements
+
+Candidate `d916343e2d19` (JavaScript) and `b827c87666d3` (Rust). At 2026-12-10T23:42:50+00:00, 18/18 creator cases, 36/36 file publications and 8/8 pinned inventory audits had passed.
+
+Each credited restoration installed a 1,000,000,000-byte file and independently read it back with the expected source SHA3-512. The transparent cases and the JavaScript sealed creator used one synthetic sequence. The Rust sealed creator used a second, independently generated sequence with its own expected digest.
+
+Each operation cell reports elapsed seconds / maximum RSS in MiB / sampled peak allocated disk in GiB. A dash means its evidence is pending. Completed kits also require both cold readers and both auditors for the inventory profile.
+
+| Creator | Custody or profile | Threshold | Creator (s / MiB / GiB) | JS cold (s / MiB / GiB) | Rust cold (s / MiB / GiB) | Complete |
+|---|---|---|---:|---:|---:|---|
+| JS | Ordinary transparent | 2/3 | 1266.6 / 495.5 / 3.28 | 125.8 / 204.1 / 2.82 | 62.1 / 21.9 / 1.88 | yes |
+| JS | Transparent threshold | 2/3 | 1315.4 / 500.7 / 3.28 | 136.4 / 208.2 / 2.80 | 63.3 / 23.0 / 1.88 | yes |
+| JS | Transparent threshold | 4/5 | 2199.2 / 508.8 / 3.05 | 157.2 / 207.0 / 2.80 | 65.2 / 23.1 / 1.92 | yes |
+| JS | Transparent inventory | 2/3 | 1412.3 / 451.2 / 3.30 | 134.7 / 206.5 / 2.81 | 64.8 / 22.1 / 1.87 | yes |
+| JS | Transparent inventory | 4/5 | 2336.5 / 471.2 / 3.05 | 171.1 / 226.0 / 2.81 | 69.9 / 23.1 / 1.93 | yes |
+| JS | Sealed owner key | 2/3 | 1394.3 / 468.6 / 4.81 | 149.5 / 234.3 / 3.75 | 73.6 / 25.2 / 1.88 | yes |
+| JS | Sealed owner key | 4/5 | 2356.7 / 445.0 / 4.32 | 192.8 / 230.1 / 3.75 | 91.2 / 25.7 / 1.90 | yes |
+| JS | Sealed distinct custodians | 2/3 | 806.9 / 484.1 / 6.35 | 148.3 / 247.9 / 3.75 | 77.6 / 25.8 / 1.88 | yes |
+| JS | Sealed distinct custodians | 4/5 | 1281.8 / 514.0 / 5.64 | 198.0 / 241.0 / 3.75 | 80.5 / 24.9 / 1.90 | yes |
+| Rust | Ordinary transparent | 2/3 | 481.8 / 29.4 / 3.77 | 132.4 / 221.0 / 2.81 | 63.8 / 23.0 / 1.88 | yes |
+| Rust | Transparent threshold | 2/3 | 485.7 / 27.5 / 3.76 | 136.1 / 202.9 / 2.81 | 64.5 / 19.2 / 1.87 | yes |
+| Rust | Transparent threshold | 4/5 | 773.5 / 30.2 / 3.34 | 172.0 / 215.3 / 2.80 | 70.1 / 23.0 / 1.92 | yes |
+| Rust | Transparent inventory | 2/3 | 518.8 / 30.6 / 3.78 | 140.5 / 210.8 / 2.80 | 74.0 / 24.0 / 1.89 | yes |
+| Rust | Transparent inventory | 4/5 | 802.6 / 31.3 / 3.33 | 174.0 / 217.9 / 2.81 | 70.5 / 23.8 / 1.92 | yes |
+| Rust | Sealed owner key | 2/3 | 547.2 / 31.1 / 3.89 | 145.8 / 235.9 / 3.74 | 75.4 / 24.2 / 1.89 | yes |
+| Rust | Sealed owner key | 4/5 | 836.9 / 30.4 / 3.46 | 206.3 / 246.1 / 3.75 | 88.5 / 28.9 / 1.90 | yes |
+| Rust | Sealed distinct custodians | 2/3 | 294.5 / 30.0 / 5.45 | 152.7 / 235.5 / 3.73 | 75.1 / 24.7 / 1.88 | yes |
+| Rust | Sealed distinct custodians | 4/5 | 441.2 / 29.7 / 4.79 | 212.6 / 247.3 / 3.74 | 81.3 / 28.3 / 1.89 | yes |
+
+The lowest sampled free space across credited operations was 43.16 GiB on the shared APFS volume. The reserve was 15 GiB.
+
+| Keyless inventory audit | Pinned checks | Elapsed range (s) | Peak RSS (MiB) | Peak sampled allocation (GiB) |
+|---|---:|---:|---:|---:|
+| JS keyless audit | 4/4 | 20.8–23.9 | 233.8 | 0.00 |
+| Rust keyless audit | 4/4 | 6.3–9.2 | 7.0 | 0.00 |
+
+## Regression investigation thresholds
+
+For a repeat on the same host under comparable concurrent load, investigate a peak above the limit for that role. Each limit uses 125% of the maximum observed across the complete series, rounded upward to 16 MiB for RSS and 0.5 GiB for sampled disk allocation. Acceptance decisions and runtime admission use their independent criteria.
+
+| Role | Completed observations | RSS investigation threshold (MiB) | Sampled disk investigation threshold (GiB) |
+|---|---:|---:|---:|
+| JS creator | 9 | 656 | 8.0 |
+| JS cold reader | 18 | 320 | 5.0 |
+| JS keyless audit | 4 | 304 | 0.0 |
+| Rust creator | 9 | 48 | 7.0 |
+| Rust cold reader | 18 | 48 | 2.5 |
+| Rust keyless audit | 4 | 16 | 0.0 |
+
+Elapsed time includes concurrent workloads. RSS is process-local. Disk allocation is sampled by inode and APFS clones may share storage. A sampled zero records no observed allocated blocks. Free-space minima reflect all workloads on the volume. Each restore uses a fresh process and destination. OS file cache state is uncontrolled. The measurement host uses the qualified macOS/arm64 APFS configuration. Long-term custody and production qualification remain outside these measurements.
+
+### Rust creator signal coverage on the measured binaries
+
+Each of eight observable creation and delivery boundaries was interrupted once with SIGTERM and once with SIGKILL. In all eight SIGTERM cases the command returned a cancellation and an incomplete kit. The eight SIGKILL processes ended before emitting a result. Two kills left a named output stage, one containing 240 bytes of public pin data and one containing a 198-byte protected owner backup. Both files had mode 0600 within a mode-0700 staging directory. The packaged orphan cleaner removed both. Readback confirmed unchanged sizes and digests for previously committed carriers. SIGTERM could complete the first pin or the protected backup without completing the second pin or the backup key reference. These observations concern process interruption on the measured APFS host.

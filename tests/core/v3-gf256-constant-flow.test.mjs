@@ -58,3 +58,47 @@ test('the two fields differ, with the committed spot values', () => {
   assert.equal(multiplyExploratoryV3ReedSolomonField(0x80, 0x02), 0x1d);
   assert.notEqual(multiplyExploratoryV3ShamirField(0x80, 0x02), multiplyExploratoryV3ReedSolomonField(0x80, 0x02));
 });
+
+// Spec oracle: form the full polynomial product first, then perform long division.
+function polynomialRemainder(dividend, divisor) {
+  const divisorDegree = 31 - Math.clz32(divisor);
+  for (let degree = 31 - Math.clz32(dividend); degree >= divisorDegree; degree--) {
+    if (dividend & (1 << degree)) dividend ^= divisor << (degree - divisorDegree);
+  }
+  return dividend;
+}
+
+function polynomialProduct(left, right, modulus) {
+  let product = 0;
+  for (let bit = 0; bit < 8; bit++) if (right & (1 << bit)) product ^= left << bit;
+  return polynomialRemainder(product, modulus);
+}
+
+function irreducibleDegreeEight(modulus) {
+  for (let divisor = 2; divisor < 32; divisor++) {
+    if (polynomialRemainder(modulus, divisor) === 0) return false;
+  }
+  return true;
+}
+
+test('independent polynomial division checks both field tables and the RS evaluation points', () => {
+  for (const modulus of [0x11b, 0x11d]) {
+    assert.ok(irreducibleDegreeEight(modulus));
+    const multiply = modulus === 0x11b ? multiplyExploratoryV3ShamirField : multiplyExploratoryV3ReedSolomonField;
+    for (let left = 0; left < 256; left++) {
+      for (let right = 0; right < 256; right++) assert.equal(multiply(left, right), polynomialProduct(left, right, modulus));
+    }
+  }
+  for (const reducible of [0x11c, 0x11f]) assert.equal(irreducibleDegreeEight(reducible), false);
+  const order = (base) => {
+    let point = 1;
+    for (let count = 1; count <= 255; count++) {
+      point = polynomialProduct(point, base, 0x11d);
+      if (point === 1) return count;
+    }
+    throw new Error('evaluation point did not cycle');
+  };
+  assert.equal(order(2), 255);
+  assert.equal(order(10), 5);
+  assert.notEqual(multiplyExploratoryV3ShamirField(0x80, 2), polynomialProduct(0x80, 2, 0x11d));
+});

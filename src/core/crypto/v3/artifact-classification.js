@@ -33,21 +33,22 @@ function outerFacts(carrier, structure, byteLength) {
     innerMetadata: 'public', kind: 'transparent-capsule',
   });
 }
-function invalid(carrier, error) {
+function invalid(carrier, error, requireSupportedSealedSuite) {
+  if (requireSupportedSealedSuite && carrier === 'qvcs' && error?.code === V3_M2_ERROR_CODES.UNSUPPORTED_SUITE) throw error;
   if (!REASONS.includes(error?.code)) throw error;
   return disabledV3M2Result({ carrier, kind: 'invalid', reason: error.code });
 }
-export function classifyExploratoryV3Artifact({ bytes, signal }) {
+export function classifyExploratoryV3Artifact({ bytes, signal, requireSupportedSealedSuite = false }) {
   checkV3M2Cancellation(signal);
   requireUnsharedBytes(bytes);
   const carrier = carrierOf(bytes);
   if (!carrier) return disabledV3M2Result({ kind: 'unsupported' });
   const read = carrier === 'qvcs' ? readExploratoryV3QvcsStructure : readExploratoryV3QvctStructure;
   try { return outerFacts(carrier, read({ bytes, signal }), bytes.length); }
-  catch (error) { return invalid(carrier, error); }
+  catch (error) { return invalid(carrier, error, requireSupportedSealedSuite); }
 }
 
-export async function classifyExploratoryV3ArtifactSource({ source, signal }) {
+export async function classifyExploratoryV3ArtifactSource({ source, signal, requireSupportedSealedSuite = false }) {
   checkV3M2Cancellation(signal);
   if (source.byteLength < 4n) return disabledV3M2Result({ kind: 'unsupported' });
   const header = await readExploratoryV3ByteSource({ source, offset: 0n, length: 4, signal });
@@ -56,5 +57,5 @@ export async function classifyExploratoryV3ArtifactSource({ source, signal }) {
   if (!carrier) return disabledV3M2Result({ kind: 'unsupported' });
   const read = carrier === 'qvcs' ? readExploratoryV3QvcsStructureSource : readExploratoryV3QvctStructureSource;
   try { return outerFacts(carrier, await read({ source, signal }), Number(source.byteLength)); }
-  catch (error) { return invalid(carrier, error); }
+  catch (error) { return invalid(carrier, error, requireSupportedSealedSuite); }
 }

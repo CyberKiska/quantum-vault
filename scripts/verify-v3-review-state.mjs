@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { canonicalizeJsonToBytes as canonical } from '../src/core/crypto/manifest/jcs.js';
+import { verifySuccessorCheckpoint } from './lib/v3-m1-authorization.mjs';
 import { lstat, readdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -87,6 +90,7 @@ export function evaluateV3ReviewPhase({
   detectedImplementationRoots,
   groundworkBaselineRecord,
   currentGroundworkManifest,
+  successorReceipt,
 }) {
   assertV3ReviewPhaseRecord(phaseRecord);
   assert(Array.isArray(detectedImplementationRoots), 'detected M1 implementation roots are missing');
@@ -97,7 +101,10 @@ export function evaluateV3ReviewPhase({
     && groundworkBaselineRecord.digestValue === phaseRecord.groundworkBaselineRef.digestValue,
   'groundwork baseline record does not match the review phase reference');
   assert(JSON.stringify(groundworkBaselineRecord.subject.manifest.paths) === JSON.stringify(V3_GROUNDWORK_PROTECTED_PATHS), 'groundwork baseline record paths differ from the verifier-owned closed set');
-  if (phaseRecord.phase !== 'm1-exploratory') {
+  if (phaseRecord.phase === 'm1-implementation' && verifiedSuccessors.has(successorReceipt)) {
+    assert(successorReceipt.baselineDigest === groundworkBaselineRecord.digestValue &&
+      successorReceipt.liveManifestDigest === manifestDigest(currentGroundworkManifest), 'successor receipt does not cover the current protected files');
+  } else if (phaseRecord.phase !== 'm1-exploratory') {
     verifyV3GroundworkBaselineAgainstCurrent(groundworkBaselineRecord, currentGroundworkManifest);
   }
   if (['g0-groundwork', 'g0-review'].includes(phaseRecord.phase) && detectedImplementationRoots.length > 0) {
@@ -114,10 +121,23 @@ export function evaluateV3ReviewPhase({
   };
 }
 
-export function verifyV3M1AcceptanceCheckpoint() {
-  throw new Error(
-    'M1 transition is blocked until an immutable G0-acceptance checkpoint and predecessor-receipt verifier bind the reviewed subject, dispositions, authenticated approvals, protected baseline manifest, and pre-implementation code scope',
-  );
+const verifiedSuccessors = new WeakSet();
+const manifestDigest = manifest => createHash('sha3-512').update(canonical(manifest)).digest('hex');
+export function verifyV3M1AcceptanceCheckpoint(root, bundle, pins) {
+  if (!root || !bundle || !pins) throw new Error('M1 transition is blocked until an immutable G0-acceptance checkpoint and independently pinned successor chain are supplied');
+  return verifySuccessorCheckpoint(root, bundle, pins).then(receipt => {
+    verifiedSuccessors.add(receipt);
+    return receipt;
+  });
+}
+
+async function successorEvidence(root) {
+  const { QV_M1_EVIDENCE: file, QV_M1_CHECKPOINT_DIGEST: checkpointDigest,
+    QV_M1_POLICY_DIGEST: policyDigest, QV_M1_TIP_DIGEST: expectedTip } = process.env;
+  if (!file) return verifyV3M1AcceptanceCheckpoint();
+  const raw = await readBoundedV3ReviewFile(resolve(file), 16 * 1024 * 1024, 'M1 evidence');
+  return verifyV3M1AcceptanceCheckpoint(root, parseJsonBytesStrict(raw, { maxBytes: 16 * 1024 * 1024, maxDepth: 64 }),
+    { checkpointDigest, policyDigest, expectedTip });
 }
 
 export function g0ReviewValidationModeForDispositionStatus(status) {
@@ -176,7 +196,9 @@ export async function runV3ReviewStateCheck({ rootDir } = {}) {
     rootDir: resolvedRoot,
     reference: phaseRecord.groundworkBaselineRef,
   });
-  const baselineSourceVerifier = phaseRecord.phase === 'm1-exploratory'
+  const implementation = phaseRecord.phase === 'm1-implementation';
+  const successorReceipt = implementation ? await successorEvidence(resolvedRoot) : undefined;
+  const baselineSourceVerifier = implementation || phaseRecord.phase === 'm1-exploratory'
     ? verifyV3GroundworkBaselineHistoryAgainstRepository
     : verifyV3GroundworkBaselineSourceAgainstRepository;
   const initialSource = await baselineSourceVerifier({
@@ -186,14 +208,14 @@ export async function runV3ReviewStateCheck({ rootDir } = {}) {
   const liveTree = () => buildV3ReviewProtectedTree({
     rootDir: resolvedRoot,
     paths: [...V3_GROUNDWORK_PROTECTED_PATHS],
-  }, phaseRecord.phase);
+  }, implementation ? 'm1-exploratory' : phaseRecord.phase);
   const currentGroundworkManifest = await liveTree();
   const detectedImplementationRoots = await detectV3M1ImplementationRoots(resolvedRoot);
   const phase = evaluateV3ReviewPhase({
     currentGroundworkManifest,
     detectedImplementationRoots,
     groundworkBaselineRecord: initialBaseline.record,
-    phaseRecord,
+    successorReceipt, phaseRecord,
   });
   if (phase.requireBlockedSnapshot || phase.requireExploratoryReadiness) {
     await runV3AdrCompletenessCheck({ registryDir: resolve(resolvedRoot, 'docs/schema/v3/registry') });
@@ -220,7 +242,7 @@ export async function runV3ReviewStateCheck({ rootDir } = {}) {
       await runV3ReviewProgressCheck({ registryDir: resolve(resolvedRoot, 'docs/schema/v3/registry') });
     }
   } else {
-    verifyV3M1AcceptanceCheckpoint();
+    assert(successorReceipt.currentGitCommit === initialSource.currentGitCommit, 'authorized successor differs from live revision');
   }
   const [finalPhase, finalBaseline, finalGroundworkManifest, finalSource] = await Promise.all([
     readV3ReviewPhaseRecordWithBytes({ rootDir: resolvedRoot }),
@@ -244,7 +266,10 @@ export async function runV3ReviewStateCheck({ rootDir } = {}) {
   await assertClosedRepositoryRoot(resolvedRoot);
   const finalImplementationRoots = await detectV3M1ImplementationRoots(resolvedRoot);
   assert(JSON.stringify(finalImplementationRoots) === JSON.stringify(detectedImplementationRoots), 'M1 implementation-root state changed during review-state verification');
+  const finalReceipt = implementation ? await successorEvidence(resolvedRoot) : undefined;
+  if (implementation) assert(finalReceipt.expectedTip === successorReceipt.expectedTip && finalReceipt.checkpointDigest === successorReceipt.checkpointDigest && finalReceipt.currentGitCommit === finalSource.currentGitCommit && finalReceipt.baselineDigest === successorReceipt.baselineDigest, 'authorized chain changed during verification');
   evaluateV3ReviewPhase({
+    successorReceipt: finalReceipt,
     currentGroundworkManifest: finalGroundworkManifest,
     detectedImplementationRoots: finalImplementationRoots,
     groundworkBaselineRecord: finalBaseline.record,

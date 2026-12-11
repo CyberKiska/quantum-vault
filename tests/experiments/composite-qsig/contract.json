@@ -1,0 +1,70 @@
+{
+  "format": "qv-candidate-composite-qsig/v1",
+  "code": 3,
+  "id": "QV-QSIG-ML-DSA-87-SLH-DSA-SHA2-256s-PURE-v1",
+  "componentIds": [
+    "ML-DSA-87-FIPS204-PURE-v1",
+    "SLH-DSA-SHA2-256s-FIPS205-PURE-v1"
+  ],
+  "signatureBytes": [
+    4627,
+    29792
+  ],
+  "publicKeyBytes": [
+    2592,
+    64
+  ],
+  "canonicalPublicKeyEncodingId": "ML-DSA-87-SLH-DSA-SHA2-256s-RAW-PK-v1",
+  "nativeContextHex": "",
+  "signatureInputMaximumBytes": 16384,
+  "carrierMaximumBytes": 53483,
+  "enabledPurposes": [],
+  "allowedSignatureSuiteIds": {
+    "archive-state-approval": [
+      "ML-DSA-87-FIPS204-PURE-v1"
+    ],
+    "continuity-result-ratification": [
+      "ML-DSA-87-FIPS204-PURE-v1"
+    ],
+    "crypto-policy-issuance": [
+      "ML-DSA-87-FIPS204-PURE-v1"
+    ],
+    "custody-capsule-acceptance": [
+      "ML-DSA-87-FIPS204-PURE-v1"
+    ],
+    "custody-ceremony-result-attestation": [
+      "ML-DSA-87-FIPS204-PURE-v1"
+    ],
+    "evidence-renewal-plan-authorization": [
+      "ML-DSA-87-FIPS204-PURE-v1"
+    ],
+    "evidence-renewal-result-ratification": [
+      "ML-DSA-87-FIPS204-PURE-v1"
+    ],
+    "governance-root-issuance": [
+      "ML-DSA-87-FIPS204-PURE-v1"
+    ],
+    "governance-root-rotation": [
+      "ML-DSA-87-FIPS204-PURE-v1"
+    ],
+    "governance-statement-issuance": [
+      "ML-DSA-87-FIPS204-PURE-v1"
+    ],
+    "recipient-route-acceptance": [
+      "ML-DSA-87-FIPS204-PURE-v1"
+    ],
+    "stewardship-decision-authorization": [
+      "ML-DSA-87-FIPS204-PURE-v1"
+    ],
+    "transformation-claim-attestation": [
+      "ML-DSA-87-FIPS204-PURE-v1"
+    ],
+    "transformation-plan-authorization": [
+      "ML-DSA-87-FIPS204-PURE-v1"
+    ],
+    "personal-reshare-continuity": [
+      "ML-DSA-87-FIPS204-PURE-v1",
+      "QV-QSIG-ML-DSA-87-SLH-DSA-SHA2-256s-PURE-v1"
+    ]
+  }
+}

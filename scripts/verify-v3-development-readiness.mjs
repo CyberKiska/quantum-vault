@@ -80,6 +80,12 @@ export async function runV3DevelopmentReadinessCheck({ rootDir } = {}) {
   const registryDir = resolve(resolvedRoot, 'docs/schema/v3/registry');
   const releaseEvidenceDir = resolve(resolvedRoot, 'docs/schema/v3/release-evidence');
   const phase = await readV3ReviewPhase({ rootDir: resolvedRoot });
+  if (phase === 'm1-implementation') {
+    const state = await runV3ReviewStateCheck({ rootDir: resolvedRoot });
+    assert(state.phase === phase && state.requireG0AcceptanceCheckpoint && state.requireG0Readiness,
+      'accepted-development state lacks independently verified checkpoint and successor chain');
+    return { phase, status: 'authorized-successor-development', implementationRoots: state.detectedImplementationRoots };
+  }
   assert(phase === V3_EXPLORATORY_PHASE, 'development readiness requires the committed m1-exploratory phase');
 
   const [
@@ -131,6 +137,10 @@ export async function runV3DevelopmentReadinessCheck({ rootDir } = {}) {
 
 async function main() {
   const report = await runV3DevelopmentReadinessCheck();
+  if (report.phase === 'm1-implementation') {
+    console.log('V3 development readiness: verified authorized successor chain; release eligibility is a separate gate');
+    return;
+  }
   console.log(`V3 development readiness: READY (${report.phase}; nonconforming only; ${report.implementationRoots.length} implementation roots; 0 provider operations enabled)`);
 }
 

@@ -3,7 +3,8 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { setImmediate as yieldToSignal } from 'node:timers/promises';
 import { checkV3M2Cancellation as check } from '../../crypto/v3/m2/common.js';
-import { validateV3MultiEntryNames } from '../../crypto/v3/m2/qvrp.js';
+import { createExploratoryV3VerifiedSnapshotByteSource, defineExploratoryV3ImmutableByteSource } from '../../crypto/v3/m2/byte-source.js';
+import { V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES, validateV3MultiEntryNames } from '../../crypto/v3/m2/qvrp.js';
 import { V3_INITIAL_CREATION_MAXIMUM_ENTRY_BYTES } from '../../crypto/v3/create-archive.js';
 
 const stat = (fd) => fs.fstatSync(fd, { bigint: true });
@@ -76,7 +77,34 @@ export function openV3CreatorSourceFile({ adapter, filePath, maximum, signal }) 
         return digest;
       } finally { buffer?.fill(0); reading = false; }
     }
-    return Object.freeze({ byteLength, identity: `${initial.dev}:${initial.ino}`, checkBinding, scan, close });
+    async function verifiedEntrySource(digestProvider) {
+      if (closed || reading || byteLength > V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES) throw new Error('creator source unavailable');
+      reading = true;
+      try {
+        checkBinding();
+        const source = defineExploratoryV3ImmutableByteSource({ byteLength, async read({ offset, length, signal: readSignal }) {
+          await yieldToSignal();
+          check(readSignal);
+          if (closed) throw new Error('creator source closed');
+          const bytes = new Uint8Array(length);
+          try {
+            let done = 0;
+            while (done < length) {
+              const count = fs.readSync(fd, bytes, done, length - done, Number(offset) + done);
+              if (!count) throw new Error('creator source truncated');
+              done += count;
+            }
+            return bytes;
+          } catch (error) { bytes.fill(0); throw error; }
+        } });
+        const snapshot = await createExploratoryV3VerifiedSnapshotByteSource({ source, digestProvider, resourceProfile: 'large', signal });
+        checkBinding();
+        if (expectedDigest !== undefined && expectedDigest !== snapshot.sha3_512) throw new Error('creator source differs from initial capture');
+        expectedDigest = snapshot.sha3_512;
+        return snapshot;
+      } finally { reading = false; }
+    }
+    return Object.freeze({ byteLength, identity: `${initial.dev}:${initial.ino}`, checkBinding, scan, verifiedEntrySource, close });
   } catch (error) { close(); throw error; }
 }
 

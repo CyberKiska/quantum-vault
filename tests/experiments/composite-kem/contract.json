@@ -1,0 +1,22 @@
+{
+  "format": "qv-composite-kem-kat-contract/v1",
+  "status": "candidate-kat-only",
+  "suiteId": "QV-CAPSULE-ML-KEM-1024-HQC-5-KMAC256-AES-256-GCM-RECORDS-v1",
+  "generation": 3,
+  "suiteCode": 2,
+  "keyGenerationId": "QV-KEY-OBJECT-GENERATION-1",
+  "keyProfiles": [
+    ["ML-KEM-1024-FIPS203-v1", "ML-KEM-1024-RAW-EK-v1", 1568],
+    ["HQC-5-SPEC-5.1-v1", "HQC-5-SPEC-5.1-RAW-EK-v1", 7237],
+    ["ML-KEM-1024-HQC-5-SPEC-5.1-v1", "ML-KEM-1024-HQC-5-SPEC-5.1-RAW-EK-v1", 8805]
+  ],
+  "ciphertextBytes": [1568, 14421],
+  "componentSecretBytes": [32, 32],
+  "zeroSaltBytes": 132,
+  "customization": "KDF",
+  "outputBits": 256,
+  "purposes": {
+    "composite-kem-combiner/v1": ["ASCII_ID", "OCTETS", "OCTETS", "CANONICAL_JCS", "CANONICAL_JCS", "OCTETS"],
+    "composite-kem-carrier-context/v1": ["UINT64", "UINT64", "OCTETS", "CANONICAL_JCS"]
+  }
+}

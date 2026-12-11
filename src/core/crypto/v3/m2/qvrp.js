@@ -25,9 +25,12 @@ import {
   V3_BYTE_SOURCE_READ_MAXIMUM_BYTES,
   defineExploratoryV3ImmutableByteSource,
   isExploratoryV3ImmutableByteSource,
+  isExploratoryV3StableSnapshotByteSource,
   readExploratoryV3ByteSource,
+  withExploratoryV3PrefixedByteSource,
 } from './byte-source.js';
 
+export const V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES = 1_000_000_000;
 export const V3_QVRP_HEADER_BYTES = 24;
 export const V3_QVRP_MANIFEST_MAXIMUM_BYTES = 1_048_552;
 export const V3_QVRP_ENTRY_MAXIMUM_COUNT = 4_096;
@@ -1003,6 +1006,43 @@ function readOwnedQvrp(input, digestProvider, signal) {
     throw error;
   } finally {
     decoded?.canonicalBytes.fill(0);
+  }
+}
+
+// A bounded, borrowed view of the exact wire bytes. Only the control prefix is
+// retained; the entry comes from the verified source on every consuming pass.
+export async function withExploratoryV3SingleEntryQvrpSource({ source, privateMetadata, salt, digestProvider, signal }, consume) {
+  checkV3M2Cancellation(signal);
+  const metadata = assertExploratoryV3PrivateEntryMetadata(privateMetadata);
+  if (typeof consume !== 'function' || typeof salt !== 'string' || !/^[0-9a-f]{64}$/.test(salt)
+    || !isExploratoryV3StableSnapshotByteSource(source, digestProvider)) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
+  if (source.byteLength > BigInt(V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES)) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  const digest = await sourceEntryReference({ source, byteLength: source.byteLength, offset: 0n, digestProvider, signal });
+  const manifest = { entries: [{ ...metadata, length: Number(source.byteLength), digest }], profile: 'QV-PRIVATE-REPRESENTATION-v1',
+    salt, schema: 'quantum-vault-private-representation-manifest/v3', version: 3 };
+  const manifestBytes = canonicalizeJsonToBytes(manifest);
+  let prefix, expectedPlaintextSha3_512;
+  try {
+    const representationRootRef = readExploratoryV3RepresentationManifest({ bytes: manifestBytes, digestProvider, signal }).reference;
+    prefix = new Uint8Array(V3_QVRP_HEADER_BYTES + manifestBytes.length + 8);
+    prefix.set(MAGIC);
+    const view = new DataView(prefix.buffer);
+    view.setUint16(4, 1);
+    view.setUint32(8, manifestBytes.length);
+    view.setUint32(12, 1);
+    writeU64(view, 16, source.byteLength);
+    prefix.set(manifestBytes, V3_QVRP_HEADER_BYTES);
+    writeU64(view, prefix.length - 8, source.byteLength);
+    const hash = digestProvider.createStream({ signal });
+    hash.update(prefix);
+    for await (const chunk of sourceRangeChunks(source, 0n, source.byteLength, signal)) hash.update(chunk);
+    expectedPlaintextSha3_512 = requireUnsharedBytes(hash.finalize(), 64);
+    return await withExploratoryV3PrefixedByteSource({ prefix, source, signal },
+      representation => consume(Object.freeze({ source: representation, representationRootRef, expectedPlaintextSha3_512 })));
+  } finally {
+    prefix?.fill(0);
+    manifestBytes.fill(0);
+    expectedPlaintextSha3_512?.fill(0);
   }
 }
 

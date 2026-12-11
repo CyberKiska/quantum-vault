@@ -42,9 +42,10 @@ Distinct-custodian recovery needs that material for two of the three recipients,
 or capsules resealed by them for the recovering recipient. Transparent kits require
 only the capsules, pin and reader.
 
-In owner-key mode one key for all capsules concentrates risk. Fewer than two capsules
-reveal nothing with or without the key, but the key is a single point of loss, and anyone
-who obtains the key backup, its secret and any two capsules can read the archive. In
+In the default owner-key kit, a single capsule supplies fewer shares and fragments than
+recovery requires. The carrier exposes its suite and padded size. Loss of the owner key
+blocks every opening. Anyone who obtains its backup, its secret and two capsules can
+recover the archive. In
 custodian-key mode each custodian is responsible for their own key, secret and reference,
 and losing one key costs one capsule.
 
@@ -66,8 +67,8 @@ recipient's sealed capsule. Fresh UUID filenames reveal no private source name.
 Readback and acknowledgement establish local observations; they do not prove
 separate media, durable custody, recipient delivery, anonymity, or future survival.
 For owner-key and transparent creation, the creator reopens the delivered
-capsules and checks every minimum quorum and the complete set with a discard
-sink. Consult `deliveryCheck` for the individual results. In distinct-custodian
+capsules and checks the complete set with a discard sink. It checks all minimum quorums
+when there are at most 35, and deterministic cyclic windows above that limit. Consult `deliveryCheck` for the individual results. In distinct-custodian
 mode the creator checks reconstruction with throwaway-key copies, then verifies
 the framing and bytes of the delivered capsules. Each custodian must confirm
 their own opening key. Until then the result reports a pending custodian confirmation. A later cold restore tests the actual retained media and keys.
@@ -99,19 +100,43 @@ Default creation accepts a single entry of up to 2,000,000 bytes in each custody
 mode. At 2,000,001 bytes it reports `input-unusable` for `source` before
 publishing any kit files.
 
-For a single-entry restore or verify, the packaged JS reader admits up to sixteen
+By default, for a single-entry restore or verify the packaged JS reader admits up to sixteen
 capsule paths, at most 17 MiB per input and 64 MiB in total. The encoded
 representation limit is 8 MiB, including the manifest and framing. The
 genuine maximum-size test has an 8,388,062-byte entry and 16,779,268-byte
 sealed capsules. A pair suffices with the matching backup, secret and pin.
 
-If any admitted file exceeds 1,050,268 bytes, the reader holds the input
+Single-entry `restore` and `verify` accept the optional configuration member
+`"resourceProfile": "large"`. It selects descriptor-backed inputs and encrypted
+disk scratch. This exploratory profile admits up to 1,073,768,068 bytes per
+carrier, 1,100,000,000 bytes per encoded QVPL or QVRP and 1,000,000,000 bytes
+per output entry. Free space and the stage 11 memory and work budgets also
+limit each attempt.
+
+The same resource option selects source-backed creation for a single entry.
+The owner, distinct-custodian and named transparent threshold/inventory
+profiles accept `2 ≤ threshold < capsule count ≤ 16`. The unqualified
+transparent command retains its default 2-of-3 geometry. The source cap is
+1,000,000,000 bytes. The creator reserves space for temporary ciphertext,
+complete carriers, pins and recovery scratch before opening the backup.
+
+The creator checks every threshold-size subset when there are at most 35.
+Larger sets use a deterministic covering of cyclic windows. It also checks
+the full set. Owner mode checks again with the delivered protected backup
+and reports its SHA3-512 on success. Distinct custody requires one public
+key and one private delivery directory for every recipient. The creator
+checks ephemeral-key copies of the same inner capsules and confirms the
+framing and complete ciphertext of the delivered files. Each custodian
+can confirm opening with their own key. Multi-entry directories keep their
+ordinary creation and extraction bounds.
+
+In the default profile, if any admitted file exceeds 1,050,268 bytes, the reader holds the input
 descriptors and checks the SHA3-512 of each block it rereads. During
 reconstruction it stores authenticated ciphertext in private temporary files.
 It unlinks each one before writing ciphertext; the spool key lives in the
 process. Restore places scratch beside the destination. Verify uses the
 macOS per-user temporary directory. Both require space for encrypted scratch,
-bounded to 64 MiB per operation, plus space for the final entry on restore.
+bounded to 64 MiB per operation in the default profile, plus space for the final entry on restore.
 The existing small-kit path keeps its rollback storage in memory.
 For the file-backed path, an ambiguous error from the pinned provider while
 decrypting a record stops the current selection. Select an intact pair and
@@ -131,7 +156,7 @@ The default kits in this table use a two-of-three threshold. Keep the pin, reade
 | Mode | Command | Opening keys | If a key is lost or compromised |
 | --- | --- | --- | --- |
 | Owner key | `create` | one key opens every capsule | Lost: every capsule is lost. Compromised: every capsule becomes readable at once |
-| Custodian keys | `create --custody distinct-custodian` | exactly one distinct key per capsule | Lost: one capsule. Compromised: one capsule; fewer than two capsules still reveal nothing |
+| Custodian keys | `create --custody distinct-custodian` | exactly one distinct key per capsule | Lost: one capsule. Compromised: one capsule can be opened, exposing its inner metadata, share and fragment. Default recovery still requires two distinct coordinates |
 | Transparent | `create --custody transparent` | no recipient opening key | Each capsule exposes one recovery share. Any two capsule files recover the archive, so protection is custody of the files alone |
 
 Transparent mode is a deliberate disclosure choice, not a fallback: each capsule is a public
@@ -159,6 +184,8 @@ the other capsules. Each custodian can confirm that their key opens their capsul
 `verify`, on that one capsule: the capsule reports `opened`, and `recoverable` is
 `false` because one capsule is below the threshold. A key that fails to open its capsule
 is `locked-or-corrupt`; a wrong key and damage are deliberately not distinguished.
+
+Keep the successful `keyBackupSha3_512` value on independently retained media. Before using that encrypted backup, compare `openssl dgst -sha3-512 BACKUP` with the retained value. Each fresh encryption of the same key produces its own digest. The public key fingerprint identifies the recipient.
 
 `provision-key` prints the key's **fingerprint**, eight groups of four hexadecimal digits
 taken from its public key reference, and custodian creation prints the fingerprint of every
@@ -447,7 +474,9 @@ the written files and from all three. The result reports `custodyMode: transpare
   from the current key.
 - `output`: one new destination for the new carrier; an existing file is never replaced.
 
-Rotation opens the old carrier with the old key and seals the same authenticated inner
+Rotation accepts an ordinary sealed capsule with a cohort-only pin. The launcher refuses
+rotation for a pin that also names an archive-state profile. It opens the old carrier with
+the old key and seals the same authenticated inner
 capsule to the new key. The archive, state and cohort do not change, so the old pin, the
 other capsules and the old carrier keep working: recovery counts the old and the new carrier
 once (`duplicate`). The result reports `rotated`, the publication outcome and a readback
@@ -463,8 +492,9 @@ new key is already used by another capsule of the kit stays the operator's respo
   resealed replacement together for a smaller one); no directory discovery.
 - `intent`: one independently retained pin path, never selected from a capsule.
 - `keyBackup` and `keyRef`: paths to the retained encrypted key and public-reference file,
-  or, for custodian keys, two parallel lists of up to three paths (one entry per custodian
-  present). Supply one secret per key, each as 64 lowercase hexadecimal characters and one
+  or, for custodian keys, two parallel lists (one entry per custodian present). Ordinary
+  recovery reads up to three keys. The explicit large profile reads up to sixteen keys
+  after input and disk admission, with at most 16 × 16 key/carrier trials. Supply one secret per key, each as 64 lowercase hexadecimal characters and one
   LF, in the order of the keys. A key that does not open fails the whole attempt, so retry
   without it; the same key twice is refused. For a transparent kit give empty lists
   (`"keyBackup": []`, `"keyRef": []`): nothing is read from fd 3, and sealed capsules supplied
@@ -481,7 +511,8 @@ only whether the kit is recoverable. Use it as a periodic drill; it writes no pl
 `inspect` takes `artifacts`, one to sixteen explicit paths. It reads the clear
 outer framing only and opens nothing. A sealed capsule reports its format
 generation, suite, padded size class, record count and byte length; nothing inside
-it is shown, and capsules of one distribution are indistinguishable. Other files
+it is shown. Siblings use one padding class. A matching size can narrow an observer’s
+search, and recipient-key privacy has not been established. Other files
 report `unsupported`, `invalid` with a framing reason, or `unreadable`.
 
 `audit` takes `capsules`, one to sixteen explicit paths, and an optional
@@ -496,6 +527,14 @@ present ones meet the threshold, whether it carries an inventory and, with an
 appearance; the report names no archive, cohort or path. Meeting the threshold
 here does not show that the payload is recoverable; `verify` does that.
 
+For a large transparent inventory set, add `"resourceProfile":"large"` to the
+same audit configuration. Audit holds the regular input files, admits their
+sizes before reading carrier content, and checks each complete transparent
+capsule by bounded reads. It accepts at most 1,073,768,068 bytes per input and
+16 such inputs in total. An oversized input refuses the request. The ordinary
+audit retains its 17 MiB local input limit. Both modes accept the same optional
+pin and return the same positional report.
+
 ## Results and refusals
 
 Recovery needs only the inputs above, the secret, the complete reader and a
@@ -509,7 +548,7 @@ must produce the expected output digest. No alternate route is ever tried.
 | `opened` | the supplied key opened and authenticated it |
 | `locked-or-corrupt` | it did not open; a wrong key and damage are deliberately not distinguished |
 | `format-invalid`, `unsupported`, `resource-limit` | its outer framing is not a usable sealed capsule; `resource-limit` also names a file over the 17 MiB capsule bound, which is never read |
-| `duplicate` | An earlier input already supplied this authenticated coordinate. Default kits count it once. Named personal threshold and multi-entry kits refuse the selection. |
+| `duplicate` | An earlier input already supplied this authenticated coordinate. Default kits count it once. Named personal threshold, transparent inventory and multi-entry kits refuse the selection. |
 | `unreadable` | the file could not be opened or read |
 | `fixity-failed`, `format-invalid`, `context-mismatch` and the other public classes | a transparent capsule that does not verify; unlike a sealed one it needs no key, so its failure is named |
 
@@ -556,6 +595,10 @@ staged file and for the directories involved; there is no fallback to a weaker f
 a failed full sync reports `unconfirmed`. Power-loss durability is still not
 established: no power-loss test was run and the drive's own behaviour is outside this claim. Never retry by replacing a visible destination. A partial kit leaves
 its visible files intact and is reported incomplete.
+
+`restore` exits with status 1 when staging cleanup is incomplete, even if the
+requested output is already committed. Keep the committed output. Use the reported
+`publication.namespace` and the output’s parent directory with `clean-orphan`.
 
 After a crash, inspect the explicitly chosen output and look in its directory for a
 private `.qv-v3-transaction-<uuid>` namespace. A restore that died before its commit
@@ -657,3 +700,20 @@ The following byte counts were measured by passing synthetic inner byte strings 
 | 1,000,000 | 1,048,576 | 48,392 |
 
 The current QVRP binds exact lengths and rejects trailing bytes. Finer representation-level size hiding would require a separate authenticated framing profile, its own admission bounds and cross-reader vectors. Existing sealed buckets remain the available size-hiding mechanism.
+
+### Refusal diagnostics across the paired CLIs
+
+For portable automation, record success or refusal, the explicit result and the state of the destination. The JS wrapper exits 1 on a refused restore or incomplete cleanup. The Rust wrapper has dedicated refusal exit codes, including 9 for certain output-transaction refusals. Before recovery the wrappers may report different diagnostic classes because they validate different configuration representations. Preserve the established per-CLI mappings. Both readers must preserve existing destinations and disclose any incomplete cleanup after a committed result. A successful link can leave output visible even when the process exits unsuccessfully.
+
+An ordinary envelope admits a matching threshold route alongside further registered slots. Product-generated kits currently write a single threshold slot. For archives requiring a sole threshold opening path, select the named personal profile that enforces that cardinality in its reader.
+
+### Suite selection during recovery
+
+| Input | Reader action |
+| --- | --- |
+| Ordinary sealed kit | Restore a suite-1 capsule using its ML-KEM-1024 owner or designated custodian key and the independent cohort pin. |
+| Sealed suite code 2 | The diagnostic is `unsupported-suite` with `provider-unavailable`. The reader stops before requesting secret work. |
+| Newly created reshare receipt | Verify its ML-DSA-87 QSIG with the independent owner public key and both retained cohort pins. |
+| Explicit composite receipt | Supply the exact composite `receiptSuiteId` and the independently retained SLH SPKI file in `ownerSlhPublicKey`, in addition to the ML owner key. Both signatures must verify. |
+
+Ordinary kit creation selects suite 1. A development HQC or FrodoKEM build does not change this choice. The sealed suite code and outer header size remain visible. Keep the original historical reader and independent pin for each historical kit.

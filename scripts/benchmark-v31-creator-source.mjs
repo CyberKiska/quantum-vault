@@ -14,9 +14,12 @@ import { defineExploratoryV3ImmutableByteSource } from '../src/core/crypto/v3/m2
 import { withExploratoryV3EncodedQvfrSet, readExploratoryV3QvfrSource, withExploratoryV3StreamedReconstructedQvpl,
   defineExploratoryV3QvfrTentativeOutputOperations } from '../src/core/crypto/v3/m2/qvfr.js';
 import { readExploratoryV3PayloadFrameSource } from '../src/core/crypto/v3/qenc/framing.js';
+import { readExploratoryV3QvrpSource, V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES, withExploratoryV3SingleEntryQvrpSource } from '../src/core/crypto/v3/m2/qvrp.js';
 import { stageExploratoryV3PayloadSource } from '../src/core/crypto/v3/qenc/payload.js';
 
-const total = 2 ** 30;
+const [native, mode, workerSource] = process.argv.slice(2);
+const representationMode = mode === '--with-representation' || mode === '--representation';
+const total = representationMode ? V3_STREAMED_CREATION_MAXIMUM_ENTRY_BYTES : 2 ** 30;
 const blockBytes = 1024 * 1024;
 const expectedPayload = 'c3ea7b5db61a6f52a394cbf2362a2ac0a046ce8eaf603abe212f6fcc3e756b87362586a52bc4e76a24fcc1c16da58ead125cdc142d63446df2403c4bee84ba01';
 const expectedFragments = [
@@ -24,13 +27,14 @@ const expectedFragments = [
   '43f4c8e34a6f415a56690dc62e444d7913574f5f96bffd2e71453ba70a184379bdcb4419f21ee0cbbaf9ebb7e73851b183b2c4b59b96ccb18e62fe33a8b8f422',
   '95e7f6c8abba5a2d6050b6c69d5a7e1a46c4199d759740885abbfb3e4eab52475909bd66a17e6c6f82c5e4cfe371ebf05bdcdf514fcf77d12de0cbdab205cd0f',
 ];
-const expected = 'a15a4290e628c008b631ac9ae1f2737ccb1539debb08ab2caf338e84336c0f60d49c6a3f3686ced30b130f54f9ec13801659e90bf934382f7d41dc37906e1767';
+const expected = representationMode
+  ? '1e2da7b7adc790639cbfe95bc692d1d7d234afec1dd48c687a7933698fb05131f246440702c9088ac8a38c225a1824743d9a251a7fc234ad1b1dbcea2d668fcf'
+  : 'a15a4290e628c008b631ac9ae1f2737ccb1539debb08ab2caf338e84336c0f60d49c6a3f3686ced30b130f54f9ec13801659e90bf934382f7d41dc37906e1767';
 assertExploratoryV3NodeRuntime();
-const [native, mode, workerSource] = process.argv.slice(2);
 if (!native || !path.isAbsolute(native) || process.argv.length > 5
-  || (mode !== undefined && !['--with-payload', '--with-fragments', '--with-fragment-recovery', '--scan', '--payload', '--fragments', '--recover-fragments'].includes(mode))
-  || Boolean(workerSource) !== ['--scan', '--payload', '--fragments', '--recover-fragments'].includes(mode)) {
-  throw new Error('usage: node scripts/benchmark-v31-creator-source.mjs /absolute/path/to/v3-posix.node [--with-payload|--with-fragments|--with-fragment-recovery]');
+  || (mode !== undefined && !['--with-representation', '--representation', '--with-payload', '--with-fragments', '--with-fragment-recovery', '--scan', '--payload', '--fragments', '--recover-fragments'].includes(mode))
+  || Boolean(workerSource) !== ['--scan', '--representation', '--payload', '--fragments', '--recover-fragments'].includes(mode)) {
+  throw new Error('usage: node scripts/benchmark-v31-creator-source.mjs /absolute/path/to/v3-posix.node [--with-representation|--with-payload|--with-fragments|--with-fragment-recovery]');
 }
 const adapter = loadExploratoryV3PosixAdapter(native);
 function fixtureBlock(i) {
@@ -111,7 +115,7 @@ async function measureFragments({ parsed, provider, temporary }) {
   return { verifiedFragmentSetMs: verifiedMs, fragmentDiskBytes: fragmentDisk,
     fragments: refs, pairRecoveryMs, fragmentProcessPeakRssBytes: process.resourceUsage().maxRSS * 1024 };
 }
-if (['--payload','--fragments','--recover-fragments'].includes(mode)) {
+if (['--representation', '--payload','--fragments','--recover-fragments'].includes(mode)) {
   const provider = await createExploratoryV3NodeRecoveryProvider({ profile: 'transparent' });
   const kat = JSON.parse(fs.readFileSync(new URL('../docs/schema/corpus/v3/crypto-suite/composition.kat.json', import.meta.url)));
   const inputFd = fs.openSync(workerSource, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
@@ -125,25 +129,45 @@ if (['--payload','--fragments','--recover-fragments'].includes(mode)) {
         fs.unlinkSync(scratch);
         if (fs.fstatSync(fd).nlink !== 0) throw new Error('scratch is linked');
         let start = performance.now();
-        const crypto = await stageExploratoryV3PayloadSource({ archiveId: kat.inputs.archiveId,
-          // Public fixture key, domain and reference, used only with this fixed synthetic input.
-          dek: Buffer.from(kat.inputs.dek, 'hex'), payloadDomain: Buffer.from('c7'.repeat(32), 'hex'),
-          representationRootRef: kat.source.header.representationRootRef, operations: provider.payloadOperations,
-          digestProvider: provider.digestProvider, source: fileSource(inputFd, true),
-          expectedPlaintextSha3_512: Buffer.from(expected, 'hex'), write(bytes) { writeAll(fd, bytes); return true; } });
+        const stage = representation => stageExploratoryV3PayloadSource({ ...representation, archiveId: kat.inputs.archiveId,
+          // Distinct public fixture domains for the two fixed synthetic inputs.
+          dek: Buffer.from(kat.inputs.dek, 'hex'), payloadDomain: Buffer.from((representationMode ? 'd4' : 'c7').repeat(32), 'hex'),
+          operations: provider.payloadOperations, digestProvider: provider.digestProvider,
+          write(bytes) { writeAll(fd, bytes); return true; } });
+        let crypto, qvrp;
+        if (representationMode) {
+          const held = openV3CreatorSourceFile({ adapter, filePath: workerSource, maximum: total });
+          try {
+            const captured = await held.verifiedEntrySource(provider.digestProvider);
+            if (captured.sha3_512 !== expected) throw new Error('public fixture digest differs');
+            crypto = await withExploratoryV3SingleEntryQvrpSource({ source: captured.source, digestProvider: provider.digestProvider,
+              salt: 'ed'.repeat(32), privateMetadata: { logicalName: 'cap.bin', mediaType: null } }, async representation => {
+              const checked = await readExploratoryV3QvrpSource({ source: representation.source, digestProvider: provider.digestProvider });
+              if (checked.representationReference.digestValue !== representation.representationRootRef.digestValue
+                || checked.metrics.aggregateEntryBytes !== total) throw new Error('representation readback failed');
+              qvrp = { bytes: Number(representation.source.byteLength), sha3_512: Buffer.from(representation.expectedPlaintextSha3_512).toString('hex'),
+                manifestReference: checked.representationReference.digestValue };
+              return stage(representation);
+            });
+            if (await held.scan() !== expected) throw new Error('source changed');
+          } finally { held.close(); }
+        } else {
+          crypto = await stage({ representationRootRef: kat.source.header.representationRootRef,
+            source: fileSource(inputFd, true), expectedPlaintextSha3_512: Buffer.from(expected, 'hex') });
+        }
         fs.fsyncSync(fd);
         const encodeMs = Math.round(performance.now() - start);
         start = performance.now();
         const parsed = await readExploratoryV3PayloadFrameSource({ digestProvider: provider.digestProvider, source: fileSource(fd) });
         const stats = fs.fstatSync(fd);
-        if (parsed.reference.digestValue !== crypto.reference.digestValue || parsed.reference.digestValue !== expectedPayload
+        if (parsed.reference.digestValue !== crypto.reference.digestValue || (!representationMode && parsed.reference.digestValue !== expectedPayload)
           || stats.size !== crypto.frameBytes) {
           throw new Error('staged frame readback failed');
         }
         const frameReadbackMs = Math.round(performance.now() - start);
         const payloadProcessPeakRssBytes = process.resourceUsage().maxRSS * 1024;
-        const stripes = mode === '--payload' ? {} : await measureFragments({ parsed, provider, temporary: tmp });
-        console.log(JSON.stringify({ encodeMs, frameReadbackMs,
+        const stripes = mode === '--payload' || representationMode ? {} : await measureFragments({ parsed, provider, temporary: tmp });
+        console.log(JSON.stringify({ encodeMs, frameReadbackMs, qvrp,
           payloadRefSha3_512: parsed.reference.digestValue, frameBytes: stats.size, scratchDiskBytes: stats.blocks * 512,
           payloadProcessPeakRssBytes, ...stripes }));
       } finally { fs.closeSync(fd); }
@@ -169,7 +193,7 @@ if (['--payload','--fragments','--recover-fragments'].includes(mode)) {
     const start = performance.now();
     try {
       for (let i = 0; i < total / blockBytes; i++) {
-        writeAll(fd, fixtureBlock(i));
+        writeAll(fd, fixtureBlock(i).subarray(0, Math.min(blockBytes, total - i * blockBytes)));
       }
       fs.fsyncSync(fd);
     } finally { fs.closeSync(fd); }
@@ -180,8 +204,8 @@ if (['--payload','--fragments','--recover-fragments'].includes(mode)) {
       if (child.error || child.status !== 0) throw new Error('measurement failed', { cause: child.error ?? child.stderr });
       return JSON.parse(child.stdout);
     }
-    const scans = runWorker('--scan');
-    const operation = { '--with-payload': '--payload', '--with-fragments': '--fragments',
+    const scans = representationMode ? {} : runWorker('--scan');
+    const operation = { '--with-representation': '--representation', '--with-payload': '--payload', '--with-fragments': '--fragments',
       '--with-fragment-recovery': '--recover-fragments' }[mode];
     const payload = operation ? runWorker(operation) : {};
     const stats = fs.statSync(file);

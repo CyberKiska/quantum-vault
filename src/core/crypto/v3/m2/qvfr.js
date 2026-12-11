@@ -1,3 +1,5 @@
+import { checkLargeRecoveryAdmission } from './recovery-resource-limits.js';
+import { V3_QVCS_HEADER_BYTES, V3_QVCS_RECORD_PLAINTEXT_MAXIMUM_BYTES, V3_QVCS_PADDING_CAPACITIES } from './qvcs-geometry.js';
 import { timingSafeEqual, toHex } from '../../bytes.js';
 import {
   V3_DIGEST_ERROR_CODES,
@@ -489,10 +491,52 @@ export async function writeExploratoryV3QvfrSet({
   }
 }
 
+const creationBudgets = new WeakSet();
+
+// Public geometry before keys, randomness or temporary storage. Allow the two
+// bounded control regions, final partial stripe and exact record overhead.
+export function planExploratoryV3StreamedCreation({ entryBytes, fragmentCount: n, recoveryCount: k, custody = 'transparent', paddingFloorClassId }) {
+  if (!Number.isSafeInteger(entryBytes) || entryBytes < 0 || entryBytes > 1_000_000_000
+    || !Number.isSafeInteger(k) || !Number.isSafeInteger(n) || k < 2 || k >= n || n > 16) {
+    failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  }
+  const qvrp = entryBytes + 1_048_576 + 8;
+  const qvpl = 24 + 1_048_576 + qvrp + 24 * Math.ceil(qvrp / 1_048_576);
+  const blocks = Math.ceil(qvpl / (V3_QVFR_SYMBOL_BYTES * k));
+  const fragment = V3_QVFR_HEADER_BYTES + blocks * V3_QVFR_SYMBOL_BYTES;
+  let carrier = fragment + 1_048_576 + 16;
+  let sealedStores = 0;
+  if (custody === 'owner-key' || custody === 'distinct-custodian') {
+    const required = BigInt(fragment + 1_048_576 + 184);
+    const smallest = V3_QVCS_PADDING_CAPACITIES.findIndex(length => length >= required);
+    const floor = paddingFloorClassId ?? 1;
+    const padded = V3_QVCS_PADDING_CAPACITIES[Math.max(floor - 1, smallest)];
+    if (smallest < 0 || !Number.isSafeInteger(floor) || floor < 1 || padded === undefined || padded > 512n * 1024n ** 2n) {
+      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    }
+    carrier = V3_QVCS_HEADER_BYTES + Number(padded) + 24 * Math.ceil(Number(padded) / V3_QVCS_RECORD_PLAINTEXT_MAXIMUM_BYTES);
+    sealedStores = custody === 'owner-key' ? n : 2 * n;
+  } else if (custody !== 'transparent' || paddingFloorClassId !== undefined) failV3M2(V3_M2_ERROR_CODES.POLICY_INELIGIBLE);
+  const rsWork = BigInt(blocks * V3_QVFR_SYMBOL_BYTES * k * n + 2 * k ** 3 + k * k * n);
+  const budget = Object.freeze({ entryBytes, k, n, qvpl, fragment, carrier, rsWork,
+    spoolBytes: qvpl + n * fragment + sealedStores * carrier, maximumStores: n + 1 + sealedStores });
+  creationBudgets.add(budget);
+  return budget;
+}
+
+export function isExploratoryV3StreamedCreationBudget(value) {
+  return creationBudgets.has(value);
+}
+
+const encodedFragmentSources = new WeakSet();
+export function isExploratoryV3EncodedFragmentSource(source) {
+  return encodedFragmentSources.has(source);
+}
+
 // This writer is a private staging primitive. It verifies each fragment's
 // readback and removes all temporary stores after the consumer returns.
 export async function withExploratoryV3EncodedQvfrSet({ source, expectedPayloadRef, digestProvider,
-  fragmentCount: n, recoveryCount: k, openTemporaryFragment, consume, signal }) {
+  fragmentCount: n, recoveryCount: k, creationBudget, openTemporaryFragment, consume, signal }) {
   checkV3M2Cancellation(signal);
   if (!isExploratoryV3SeekableImmutableByteSource(source)
     || !Number.isSafeInteger(n) || !Number.isSafeInteger(k) || k < 2 || k >= n || n > 255
@@ -501,14 +545,25 @@ export async function withExploratoryV3EncodedQvfrSet({ source, expectedPayloadR
   const blocks = (source.byteLength + BigInt(sourceBlockBytes) - 1n) / BigInt(sourceBlockBytes);
   const fragmentBytes = BigInt(V3_QVFR_HEADER_BYTES) + blocks * BigInt(V3_QVFR_SYMBOL_BYTES);
   const work = blocks * BigInt(V3_QVFR_SYMBOL_BYTES * k * n) + BigInt(2 * k ** 3 + k * k * n);
-  if (n > 6 || source.byteLength > 1025n * 1024n ** 2n
+  if (creationBudget !== undefined) {
+    if (!creationBudgets.has(creationBudget) || creationBudget.n !== n || creationBudget.k !== k
+      || source.byteLength > BigInt(creationBudget.qvpl) || fragmentBytes > BigInt(creationBudget.fragment)
+      || work > creationBudget.rsWork) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  } else if (n > 6 || source.byteLength > 1025n * 1024n ** 2n
     || fragmentBytes * BigInt(n) > 2n ** 31n || work > 2n ** 32n) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   const parsedPayload = await readExploratoryV3PayloadFrameSource({ source, digestProvider, signal });
   if (!compareV3TypedReferences(parsedPayload.reference, expectedPayloadRef)) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
   const matrix = generatorMatrix(k, n, createTracker(signal));
   const stripeBlocks = Math.floor((256 * 1024) / sourceBlockBytes);
   const sourceDigest = parsedPayload.sourceSha3_512;
-  const stores = [], fragments = [], releases = [];
+  const stores = [], fragments = [], revocations = [];
+  async function retire(index) {
+    const store = stores[index];
+    if (!store) return;
+    stores[index] = undefined;
+    revocations[index]?.();
+    if (await store.remove() !== true) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
+  }
   try {
     for (let index = 0; index < n; index++) {
       checkV3M2Cancellation(signal);
@@ -571,7 +626,6 @@ export async function withExploratoryV3EncodedQvfrSet({ source, expectedPayloadR
       // Readers may use the verified range source only while the caller's
       // private stores are still live.
       let verifiedSource = snapshot.source;
-      releases.push(() => { verifiedSource = undefined; });
       const checked = defineExploratoryV3ImmutableByteSource({ byteLength: fragmentBytes, async read(args) {
         if (!verifiedSource) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
         const bytes = await readExploratoryV3ByteSource({ ...args, source: verifiedSource });
@@ -581,18 +635,19 @@ export async function withExploratoryV3EncodedQvfrSet({ source, expectedPayloadR
       const fragment = await readExploratoryV3QvfrSource({ source: checked, digestProvider, signal });
       if (fragment.fragmentIndex !== index || fragment.recoveryCount !== k || fragment.fragmentCount !== n
         || fragment.originalLength !== Number(source.byteLength)) failV3M2(V3_M2_ERROR_CODES.FIXITY_FAILED);
+      encodedFragmentSources.add(checked);
+      revocations[index] = () => { verifiedSource = undefined; encodedFragmentSources.delete(checked); };
       fragments.push(Object.freeze({ source: checked, fragmentReference: fragment.fragmentReference,
         totalBytes: fragment.totalBytes, index }));
     }
     checkV3M2Cancellation(signal);
-    const result = await consume(Object.freeze(fragments));
+    const result = await consume(Object.freeze(fragments), retire);
     checkV3M2Cancellation(signal);
     return result;
   } finally {
-    for (const release of releases) release();
     let removed = true;
-    for (const store of stores.reverse()) {
-      try { if (await store.remove() !== true) removed = false; } catch { removed = false; }
+    for (let index = stores.length - 1; index >= 0; index--) {
+      try { await retire(index); } catch { removed = false; }
     }
     if (!removed) failV3M2(V3_M2_ERROR_CODES.STAGING_FAILED);
   }
@@ -927,12 +982,12 @@ function createSecretScratch() {
   };
 }
 
-async function fragmentSourcesEqual(left, right, scratch, signal) {
+async function fragmentSourcesEqual(left, right, scratch, signal, maximum = V3_QVFR_LOCAL_FRAGMENT_MAXIMUM_BYTES) {
   const leftInternal = INTERNALS.get(left);
   const rightInternal = INTERNALS.get(right);
   if (leftInternal.source.byteLength !== rightInternal.source.byteLength) return false;
   if (leftInternal.source === rightInternal.source) return true;
-  if (leftInternal.source.byteLength > BigInt(V3_QVFR_LOCAL_FRAGMENT_MAXIMUM_BYTES)) {
+  if (leftInternal.source.byteLength > BigInt(maximum)) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   }
   let difference = 0;
@@ -1008,6 +1063,7 @@ async function rollbackTentative(operations, output) {
 
 export async function withExploratoryV3StreamedReconstructedQvpl({
   authenticatedFragments,
+  largeAdmission,
   consume,
   maximumRsWorkUnits = V3_QVFR_DEFAULT_MAXIMUM_RS_WORK_UNITS,
   operations: candidateOperations,
@@ -1024,6 +1080,12 @@ export async function withExploratoryV3StreamedReconstructedQvpl({
     failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   }
   if (authenticatedFragments.length > 255) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+  if (largeAdmission !== undefined) {
+    checkLargeRecoveryAdmission(largeAdmission);
+    if (authenticatedFragments.length > 16 || BigInt(maximumRsWorkUnits) > largeAdmission.maximumRsWorkUnits) {
+      failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
+    }
+  }
   const operations = normalizeTentativeOutputOperations(candidateOperations);
   const parsed = [];
   for (const candidate of authenticatedFragments) {
@@ -1031,6 +1093,7 @@ export async function withExploratoryV3StreamedReconstructedQvpl({
   }
   if (parsed.length < 1) failV3M2(V3_M2_ERROR_CODES.FORMAT_INVALID);
   const first = parsed[0];
+  if (largeAdmission && (first.fragmentCount > 16 || first.originalLength > largeAdmission.qvpl)) failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
   const scratch = createSecretScratch();
   const unique = new Map();
   for (const candidate of parsed) {
@@ -1043,7 +1106,7 @@ export async function withExploratoryV3StreamedReconstructedQvpl({
       failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
     }
     const existing = unique.get(candidate.fragmentIndex);
-    if (existing && !(await fragmentSourcesEqual(existing, candidate, scratch, signal))) {
+    if (existing && !(await fragmentSourcesEqual(existing, candidate, scratch, signal, largeAdmission?.spoolFileBytes))) {
       failV3M2(V3_M2_ERROR_CODES.CONTEXT_MISMATCH);
     }
     if (!existing) unique.set(candidate.fragmentIndex, candidate);
@@ -1062,11 +1125,27 @@ export async function withExploratoryV3StreamedReconstructedQvpl({
   const maximumOutputRecordBytes = Math.min(
     first.originalLength, V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES,
   );
-  const scratchPreflight = (basis.length * maximumRecordBytes)
-    + maximumOutputRecordBytes
-    + (extras.length === 0 ? 0 : maximumRecordBytes)
-    + (basis.length * V3_QVFR_SYMBOL_BYTES)
-    + maximumRecordBytes;
+  const stripeBytes = basis.length * V3_QVFR_SYMBOL_BYTES;
+  const liveInputRanges = basis.length + (extras.length ? 1 : 0);
+  let inputRangeBytes = maximumRecordBytes;
+  let scratchPreflight = stripeBytes + maximumOutputRecordBytes
+    + maximumRecordBytes + liveInputRanges * inputRangeBytes;
+  if (largeAdmission) {
+    for (;;) {
+      // A spool read decrypts a whole record and snapshots it. The range
+      // returned from that spool is also snapshotted by the scoped byte source.
+      const readBytes = 2 * maximumRecordBytes + 2 * maximumOutputRecordBytes
+        + (liveInputRanges + 1) * inputRangeBytes;
+      // While the generator yields, its basis ranges remain live. Staging
+      // holds the emitted record, input snapshot, assembly record, two
+      // encryptAndStoreRecord copies and WebCrypto's encryption input.
+      const stageBytes = 6 * maximumOutputRecordBytes + basis.length * inputRangeBytes;
+      scratchPreflight = stripeBytes + Math.max(readBytes, stageBytes);
+      if (scratchPreflight <= V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES
+        || inputRangeBytes < 2 * V3_QVFR_SYMBOL_BYTES) break;
+      inputRangeBytes = Math.floor(inputRangeBytes / 2);
+    }
+  }
   if (!Number.isSafeInteger(scratchPreflight)
     || scratchPreflight > V3_QVFR_TRACKED_SECRET_MAXIMUM_BYTES) {
     failV3M2(V3_M2_ERROR_CODES.RESOURCE_LIMIT);
@@ -1095,7 +1174,7 @@ export async function withExploratoryV3StreamedReconstructedQvpl({
     directExtraCoefficients(decoding, generator, extra.fragmentIndex, tracker),
   ]));
   const sourceRecordCount = Math.ceil(
-    first.totalBytes / V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES,
+    first.totalBytes / inputRangeBytes,
   );
   const outputRecordCount = Math.ceil(
     first.originalLength / V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES,
@@ -1115,9 +1194,9 @@ export async function withExploratoryV3StreamedReconstructedQvpl({
       for (let sourceRecordIndex = 0; sourceRecordIndex < sourceRecordCount;
         sourceRecordIndex += 1) {
         checkV3M2Cancellation(signal);
-        const inputLength = recordLength(BigInt(first.totalBytes), sourceRecordIndex);
-        const inputOffset = BigInt(sourceRecordIndex)
-          * BigInt(V3_QVFR_MAXIMUM_SINGLE_ALLOCATION_BYTES);
+        const start = sourceRecordIndex * inputRangeBytes;
+        const inputLength = Math.min(first.totalBytes - start, inputRangeBytes);
+        const inputOffset = BigInt(start);
         const basisRecords = [];
         try {
           for (const fragment of basis) {

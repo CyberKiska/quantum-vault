@@ -144,6 +144,11 @@ test('kits created by either language are maintained and restored by the other',
   };
   const byJs = await reshare('js', rustThreshold, 'js-reshare', 4, 3);
   const byRust = await reshare('rust', jsThreshold, 'rust-reshare', 5, 3);
+  for (const packet of [byJs.receipt, byRust.receipt]) {
+    const header = fs.readFileSync(packet).subarray(0, 24);
+    assert.equal(header.subarray(0, 4).toString('ascii'), 'QVSG');
+    assert.equal(header.readUInt16BE(10), 1);
+  }
   for (const [predecessor, successor] of [[rustThreshold, byJs], [jsThreshold, byRust]]) {
     for (const checker of ['rust', 'js']) {
       assert.equal(ok(await check(checker, predecessor, successor)).result.continuityVerified, true, checker);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { createPublicKey, generateKeyPairSync } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -30,6 +30,28 @@ test('owner-signed same-state threshold handoff and cold old/new restore with bo
     '--capsule', ...inputs, '--intent', intent, '--output', output], { cwd: root, env: { HOME: home, PATH: '/usr/bin:/bin' } });
   const config = path.join(root, 'config.json');
   const call = async (verb, options, args) => { fs.writeFileSync(config, canonical(options), {mode: 0o600}); return cli(verb, config, args); };
+  // Both verifiers need independent pins for both components. The embedded key is never sufficient.
+  const { candidateSuiteId, syntheticNativeKeys, vectorUrl } = await import('../experiments/composite-qsig/generate.mjs');
+  const files = {};
+  const put = (name, bytes) => { const file = path.join(root, name); fs.writeFileSync(file, bytes, { mode: 0o600 }); return file; };
+  const originalCorpus = new URL('../../docs/schema/corpus/v3/m2/personal-reshare/', import.meta.url);
+  files.intent = put('fixture-old', fs.readFileSync(new URL('old.json', originalCorpus)));
+  files.successorIntent = put('fixture-new', fs.readFileSync(new URL('new.json', originalCorpus)));
+  const owners = syntheticNativeKeys().map(k => createPublicKey(k).export({ format: 'der', type: 'spki' }));
+  files.ownerPublicKey = put('fixture-ml', owners[0]);
+  files.ownerSlhPublicKey = put('fixture-slh', owners[1]);
+  files.receiptSuiteId = candidateSuiteId;
+  for (const [name, url] of [['noble', vectorUrl], ['rust', new URL('./rust.qsig', vectorUrl)]]) {
+    files.receipt = put('fixture-' + name, fs.readFileSync(url));
+    for (const [request, valid] of [[files, true], [{ ...files, ownerSlhPublicKey: files.ownerPublicKey }, false],
+      [{ ...files, successorIntent: files.intent }, false]]) {
+      const result = await call('check-reshare', request, { cold: true });
+      assert.equal(result.code === 0, valid, JSON.stringify(result));
+      const atom = spawnSync('/usr/bin/sandbox-exec', ['-p', policy, rust, '--json', 'v3', 'check-reshare', '--config', config],
+        { cwd: root, env: { HOME: home, PATH: '/usr/bin:/bin' } });
+      assert.equal(atom.status === 0, valid, atom.stdout.toString());
+    }
+  }
   const oldThreshold = 3, oldCount = 4;
   const oldDirs = Array.from({ length: oldCount }, (_, i) => dir('old'+i));
   const oldPins = [0, 1].map((i) => path.join(dir('oldpin'+i), 'intent'));
@@ -62,8 +84,15 @@ test('owner-signed same-state threshold handoff and cold old/new restore with bo
   const delivered = transition.result.outputs.filter((e) => e.kind === 'capsule').map((e) => e.outputPath);
   const verify = { intent: oldPins[0], ownerPublicKey, receipt, successorIntent: pins[0] };
   assert.equal((await call('check-reshare', verify, { cold: true })).result.continuityVerified, true);
-  const altered = JSON.parse(fs.readFileSync(receipt)); altered.record.stateRef.digestValue = '11'.repeat(64);
-  const other = path.join(root,'changed'); fs.writeFileSync(other, canonical(altered));
+  const altered = fs.readFileSync(receipt);
+  assert.equal(altered.subarray(0, 4).toString('ascii'), 'QVSG');
+  const inputLength = altered.readUInt32BE(12);
+  const body = JSON.parse(altered.subarray(24, 24 + inputLength));
+  body.continuityRecord.stateRef.digestValue = '11'.repeat(64);
+  const changedInput = canonical(body);
+  assert.equal(changedInput.length, inputLength);
+  altered.set(changedInput, 24);
+  const other = path.join(root, 'changed'); fs.writeFileSync(other, altered);
   assert.equal((await call('check-reshare', { ...verify, receipt: other }, {cold:true})).code, 1);
   assert.equal((await call('check-reshare', { ...verify, successorIntent: oldPins[1] }, {cold:true})).code, 1);
   for (const [selected, pin, t] of [[capsules,oldPins[0],3],[delivered,pins[1],2]]) {

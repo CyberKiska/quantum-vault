@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import { Socket } from 'node:net';
 import { ReadStream } from 'node:tty';
-import { assertExploratoryV3BackupSecret } from './v3-pkcs8-backup.js';
+import { admittedV3RecipientKeyMaximum, assertExploratoryV3BackupSecret } from './v3-pkcs8-backup.js';
 
 // The launcher determines whether the caller supplied descriptor 3 before Node opens its own descriptors.
-export async function readV3BackupSecrets(count, { terminal, signal, adapter }) {
-  if (!Number.isInteger(count) || count < 1 || count > 3) throw new Error('invalid secret count');
+export async function readV3BackupSecrets(count, { terminal, signal, adapter, admission }) {
+  if (!Number.isInteger(count) || count < 1 || count > admittedV3RecipientKeyMaximum(admission)) throw new Error('invalid secret count');
   signal.throwIfAborted();
   const bytes = Buffer.alloc(65 * count);
   const secrets = [];
