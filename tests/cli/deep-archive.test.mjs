@@ -7,7 +7,7 @@ import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
 import { createReaderCli } from '../helpers/reader-cli.mjs';
 import { sharedKitCases } from '../helpers/rust-companion.mjs';
 
-import { withKitRecoveryFiles } from '../../src/core/cli/lib/node-kit-inputs.js';
+import { withHeldCapsuleFiles, withKitRecoveryFiles } from '../../src/core/cli/lib/node-kit-inputs.js';
 import { admitLargeRecovery, checkLargeRecoveryAdmission, sourceRecoveryLimits } from '../../src/core/crypto/recovery-resource-limits.js';
 import { preflightLargeRecoveryDisk } from '../../src/core/cli/lib/node-file-transaction.js';
 import { KIT_MEMORY_SPOOL_MAXIMUM_BYTES, kitNeedsFileSpool, withKitCapsuleSnapshots } from '../../src/core/cli/lib/node-kit-recovery.js';
@@ -75,6 +75,32 @@ test('file admission rejects an oversized batch before reading capsules or invok
     () => assert.fail('oversized batch admitted')), /batch exceeds/);
   assert.equal(opened.length, 4);
   for (const fd of opened) assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' });
+});
+
+test('ordinary admission charges each held path before deduplication and excludes unopened files', async t => {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'qv-budget-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'first'), alias = path.join(dir, 'linked'), other = path.join(dir, 'last');
+  fs.writeFileSync(file, '');
+  fs.linkSync(file, alias);
+  fs.writeFileSync(other, '');
+  const adapter = { openDirectory: () => fs.openSync(dir, 'r'),
+    openAt: (_, name) => fs.openSync(path.join(dir, name), 'r') };
+  const { carrier, batch } = sourceRecoveryLimits();
+  const admit = paths => withHeldCapsuleFiles({ adapter, paths, maximumInputs: 16 },
+    files => files.map(file => file?.size ?? null));
+  for (const delta of [-1, 0, 1]) {
+    fs.truncateSync(file, carrier + delta);
+    assert.deepEqual(await admit([file]), [delta > 0 ? null : carrier + delta]);
+  }
+  fs.truncateSync(file, carrier);
+  for (const delta of [-1, 0, 1]) {
+    const tail = batch - 3 * carrier + delta;
+    fs.truncateSync(other, tail);
+    const attempt = admit([file, file, alias, other, path.join(dir, 'missing')]);
+    if (delta > 0) await assert.rejects(attempt, /batch exceeds/);
+    else assert.deepEqual(await attempt, [carrier, carrier, carrier, tail, null]);
+  }
 });
 
 test('large recovery admits carrier and disk bounds before hashing or opening keys', async t => {
@@ -146,6 +172,22 @@ test('packaged Deep Archive recovery binds the pin, every carrier and the entire
       fs.writeFileSync(config, canonicalizeJsonToBytes({ capsules, intent, keyBackup: keys, keyRef: keys, output }));
       return cli('restore', config);
     }
+    async function verify(capsules, intent) {
+      fs.writeFileSync(config, canonicalizeJsonToBytes({ capsules, intent, keyBackup: [], keyRef: [] }));
+      return cli('verify', config);
+    }
+    for (const [intent, error] of [[pin, 'locked-or-incomplete'], [vector('extra-slot-pin.json'), 'unanchored']]) {
+      const result = await verify([valid[0]], intent);
+      assert.deepEqual([result.code, result.result.inputs, result.result.recoverable, result.result.error],
+        [1, ['opened'], false, error]);
+    }
+    assert.equal((await restore([valid[0]], pin)).code, 1);
+    assert.equal(fs.existsSync(output), false);
+    const malformed = path.join(dir, 'bad-header.qvct');
+    const bytes = fs.readFileSync(valid[2]);
+    bytes[16] ^= 1;
+    fs.writeFileSync(malformed, bytes);
+    assert.equal((await verify([valid[0], valid[1], malformed], pin)).code, 1);
     for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
       const result = await restore([valid[a], valid[b]], pin);
       assert.equal(result.code, 0, JSON.stringify(result.result));

@@ -1,6 +1,6 @@
 {
   "name": "QuantumVault",
-  "version": "3.1.0-rc.2",
+  "version": "3.1.0-rc.3",
   "private": true,
   "type": "module",
   "engines": {
@@ -37,6 +37,7 @@
     "sealed-carrier": "node scripts/verify-sealed-carrier-registry.mjs",
     "sealed-context-kats": "node scripts/generate-sealed-context-kats.mjs --verify",
     "sealed-context-kats:generate": "node scripts/generate-sealed-context-kats.mjs",
+    "formal-experiments": "python3 tests/experiments/formal/run.py",
     "format-spec": "node scripts/verify-format-specification.mjs",
     "preimage-sources": "node scripts/verify-preimage-sources.mjs",
     "preimage-kats": "node scripts/verify-preimage-kats.mjs",

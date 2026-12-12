@@ -18,7 +18,13 @@ for name, old, new, expected in cases:
         path = Path(temp, "test.pv")
         path.write_text(source.replace(old, new) if old else source)
         run = subprocess.run([sys.argv[1], str(path)], capture_output=True, text=True, check=True)
-        actual = re.findall(r"^RESULT .* is (true|false)\.$", run.stdout, re.MULTILINE)
+        actual = []
+        for line in run.stdout.splitlines():
+            if line.startswith("RESULT "):
+                match = re.search(r" is (true|false)\.$", line)
+                if not match:
+                    raise SystemExit(f"unknown ProVerif result: {line}")
+                actual.append(match.group(1))
         print(name, *[line for line in run.stdout.splitlines() if line.startswith("RESULT")], sep="\n")
         if actual != expected:
             raise SystemExit(f"{name}: expected {expected}, received {actual}")

@@ -9,7 +9,7 @@ import { createMemoryByteSource } from '../../src/core/crypto/byte-source.js';
 const cases = JSON.parse(readFileSync(new URL('../experiments/suite-registry/refusals.json', import.meta.url)));
 
 test('the static suite registry reproduces the closed candidate contract and refusal corpus', () => {
-  execFileSync(process.execPath, ['tests/experiments/suite-registry/generate-suite-registry.mjs', '--check']);
+  execFileSync(process.execPath, ['scripts/generate-suite-registry.mjs', '--check']);
   for (const item of cases) {
     const result = item.syntheticRetired
       ? suiteOperationRefusal({ lifecycle: 'retired', operations: ['open'] }, item.operation)

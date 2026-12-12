@@ -73,6 +73,14 @@ test('SignatureInput reader reproduces the transport-only request-matching KAT',
   assert.equal(result.purposeEligibility, 'proposed-disabled');
 });
 
+test('a reshare purpose without its explicit continuity record is never a generic signature', () => {
+  const value = structuredClone(source.source);
+  value.purpose = 'personal-reshare-continuity';
+  value.target.objectType = 'custody-cohort';
+  value.authorizationContext = { actionContextRef: null, governanceRootRef: null, policyRef: null };
+  assert.throws(() => read(value), { code: ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE });
+});
+
 test('implementation purpose rows exactly mirror the public ordered registry', async () => {
   const registry = JSON.parse(await readFile('docs/schema/v3/registry/signature-purposes.json', 'utf8'));
   assert.deepEqual(

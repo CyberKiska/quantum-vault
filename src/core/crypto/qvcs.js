@@ -1,6 +1,6 @@
 import { sourceRecoveryLimits } from './recovery-resource-limits.js';
 import { SUITES, admitSuite } from './suite-registry.js';
-import { ARCHIVE_STATE_PROFILE_ID } from './archive-objects/archive-state.js';
+import { ARCHIVE_STATE_PROFILE_ID, permitsArchiveTransition } from './archive-objects/archive-state.js';
 import { fromHex, timingSafeEqual, toHex } from './bytes.js';
 import {
   DIGEST_PURPOSES,
@@ -1619,7 +1619,7 @@ export async function resealQvcs({
           failQv(ERROR_CODES.UNANCHORED);
         }
         const state = verifiedCapsule.closure.records.find(({ reference }) => reference.objectType === 'archive-state');
-        if (state?.value.archiveStateProfileId !== ARCHIVE_STATE_PROFILE_ID) failQv(ERROR_CODES.POLICY_INELIGIBLE);
+        if (!permitsArchiveTransition('rotate', state?.value.archiveStateProfileId, ARCHIVE_STATE_PROFILE_ID)) failQv(ERROR_CODES.POLICY_INELIGIBLE);
         let target;
         try { target = validateTypedReference(recipientPublicKeyRef); } catch { failQv(ERROR_CODES.FORMAT_INVALID); }
         if (timingSafeEqual(fromHex(target.digestValue), participantBinding.recipientPublicKeyReferenceDigest)) {

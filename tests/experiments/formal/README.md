@@ -1,12 +1,43 @@
 # Offline models of recovery boundaries
 
-`Publication.tla` models the transparent creator's sequence of per-file publications for three capsules followed by two separately read-back pin copies. The native file transaction stages bytes, links the destination exclusively, syncs, removes staging, then returns to its caller for readback. A process can stop between any two steps. The model permits `clean-orphan` only after a stop. A recorded link is irrevocable in the process-crash model. A second model case uses one authenticated plaintext entry as the output instead of a kit.
+Run `npm run formal-experiments` offline with Python 3.9+ and absolute
+paths in `QV_RUST_ROOT` (companion checkout), `QV_Z3`, `QV_PROVERIF`,
+`QV_JAVA` and `QV_TLC_JAR`. The runner checks the SHA-256 digests in
+`run.py` for the reference arm64 macOS build (Java 21.0.1 launcher,
+TLC 1.8.0, Z3 5.5.0 and locally compiled ProVerif). These checks do
+not authenticate the OS, JVM libraries or build environment. Other builds
+can run the individual scripts below. Missing inputs, changed tools,
+unknown answers and failed checks prevent a successful aggregate result.
 
-Use TLC with its state directory outside the source tree. Set `Pins = TRUE` for the five-file job or `FALSE` for one restored file. `Mutant = 0` is the specified state machine. Values 1, 2 and 3 deliberately permit staging before authentication, premature completion, and deletion of a published link during orphan cleanup. Each mutant should violate an invariant. `check_models.py` runs both positive cases and the three controls with an explicit TLC jar and Java path.
+`Publication.tla` models a three-capsule kit with two separately read-back
+pin copies or one authenticated plaintext output. The intended writer
+syncs the staged file before linking, syncs the directory before readback
+and requires delivery checks before publishing pins. A stop releases
+the writer lock. Two cleaners can compete for an orphan. The abstract
+claim is atomic, and a cold restart is permitted only after cleanup and
+before any visible link. A linked file remains visible after process death.
+A successful delivery event abstracts the required checks for that custody
+mode. The model does not track missing keys or custodian confirmation.
 
-Atomic link and sync are abstract steps. This finite model covers process death at those boundaries. It does not establish drive behaviour after power loss, filesystem race freedom, independent custody, or equivalence of the model to the native code.
+`python3 check_models.py /path/to/java /path/to/tla2tools.jar` explores both
+jobs with TLC, checks that each can finish, then requires seven mutants
+to violate their specific invariants. The mutants allow unauthenticated
+staging, premature completion, deletion of a published link, premature pin
+publication, skipped file or directory sync and cleanup during writing.
+This finite model assumes exclusive links, atomic steps and successful
+syncs. Persistent storage after power loss, OS race freedom, actual process
+traces and conformance of native code require separate evidence.
 
-`python3 check_admission.py /path/to/z3` checks the results of twelve solver queries. The current-product predicates distinguish opening a recognized QVCS carrier from counting its authenticated share. Counting needs the pinned cohort, an authenticated state join, the exact profile and a satisfied disclosure floor. The states abstract away provider availability beyond a Boolean, frame parsing, individual profile grammars, hash collisions and threshold reconstruction. The final five queries describe successor designs: one assumes a robust two-input combiner, and one assumes a pin that commits the exact carrier suite. They test the consequences of those assumptions and the counterexamples when weakened. They neither prove the combiner robust nor establish that the current pin commits the carrier suite.
+`python3 check_admission.py /path/to/z3` checks 19 named queries, removes
+three guards separately and checks detection of a missing query. Header
+recognition, operation permission and private-key availability precede
+opening. Only a successfully opened, authenticated inner object with
+the required joins, policy, disclosure floor and unique coordinate may
+count. Quorum, strict inputs and payload authentication gate release.
+These are abstract checks for a basis containing one candidate. They
+do not model provider behavior, reconstruction or the exclusion algorithm.
+The last five queries assume an ideal two-input combiner and an exact
+successor suite pin. They establish neither assumption for the product.
 
 The local verification used [TLC 1.8.0](https://github.com/tlaplus/tlaplus/releases/tag/v1.8.0) (jar SHA-256 `28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b`) and [Z3 5.5.0](https://github.com/Z3Prover/z3/releases/tag/z3-5.5.0) (arm64 macOS archive SHA-256 `ee0afc8a316653cf3b81a6aeb715d69fe910b761465d2e9f0d8d42de2e6bc44b`).
 

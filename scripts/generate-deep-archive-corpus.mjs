@@ -31,9 +31,9 @@ async function save(name, bytes) {
       expectedWorkCount: 17, workCountUnit: 'stage-9-join-attempts-through-first-refusal', allocationCeilingBytes: 1_050_268, expectedPlaintextCallbackCount: 0 } : {}) });
 }
 await mkdir(directory, { recursive: true });
-for (const kind of personal || multi ? ['positive', 'unequal', 'extra-slot'] : ['positive', 'extra-slot']) {
+for (const kind of ['positive', 'unequal', 'extra-slot']) {
   const fixture = await buildRecoveryFixture({ archiveStateProfileId: profileId,
-    ...(personal ? { shareCount: 4, shareThreshold: 3, fragmentRecoveryCount: kind === 'unequal' ? 2 : 3 } : {}),
+    ...(personal || (!multi && kind === 'unequal') ? { shareCount: 4, shareThreshold: 3, fragmentRecoveryCount: kind === 'unequal' ? 2 : 3 } : {}),
     ...(multi ? { multiEntry: true, shareCount: 4, shareThreshold: 3, fragmentRecoveryCount: kind === 'unequal' ? 2 : 3 } : {}),
     extraThresholdRoute: kind === 'extra-slot' });
   await save(kind + '-pin.json', exportRecoveryIntent({

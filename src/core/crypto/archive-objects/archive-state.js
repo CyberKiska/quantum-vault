@@ -136,6 +136,13 @@ function validateGovernanceMode(state) {
   }
 }
 
+// Local maintenance policy. Callers must separately establish key authority,
+// the pinned cohort and preservation of the operation-specific commitments.
+export function permitsArchiveTransition(operation, from, to) {
+  return (operation === 'rotate' && from === ARCHIVE_STATE_PROFILE_ID && to === ARCHIVE_STATE_PROFILE_ID)
+    || (operation === 'reshare' && from === PERSONAL_THRESHOLD_PROFILE_ID && to === PERSONAL_THRESHOLD_PROFILE_ID);
+}
+
 export function readArchiveState(args) {
   return readState(args, REQUIRED_FIELDS);
 }

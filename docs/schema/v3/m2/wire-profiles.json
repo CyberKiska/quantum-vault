@@ -360,7 +360,7 @@
           "objectType": "archive-state",
           "encoding": "strict-utf8-rfc8785-exact-bytes",
           "schemaPath": "docs/schema/v3/archive-state.schema.json",
-          "semanticValidator": { "registryPath": "docs/schema/v3/preimage-sources/registry.json", "preimageId": "stateId", "semanticValidatorId": "none", "entrySha3_512": "452c2bcef8499b4f669fe42a5dcf084a9301a322b451983a560472912a1dd7bcf825f08865d4a42d497181c8f95386a66630f3e219aa069a262b8fee0e74166c" },
+          "semanticValidator": { "registryPath": "docs/schema/v3/preimage-sources/registry.json", "preimageId": "stateId", "semanticValidatorId": "none", "entrySha3_512": "d6e79a3db77fcf078b611bb7fefc0936490732fb2b3dd24fcb52cd86c4d154f36eda1369b3a9e86733a206d87cc85e85107b7f6aae81c61156a8c24e559deba0" },
           "identityPurposeId": "archive-state-id/v1",
           "preimageId": "stateId",
           "referencePaths": ["/envelopeRef", "/payloadRef", "/publicDescriptionRef?", "/representationManifestRef"],
@@ -584,7 +584,7 @@
         "subchecks": [
           { "suborder": 1, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "after standalone QVEN parsing has already rejected duplicate route slots, require exactly one threshold-recovery slot whose recoveryRouteRef equals descriptor.recoveryRouteRef" },
           { "suborder": 2, "kind": "authenticated-semantic-equality", "failureResult": "context-mismatch", "rule": "require recoveryRoute.thresholdSlotSuiteId = the unique threshold-recovery slot.slotSuiteId" },
-          { "suborder": 3, "kind": "authenticated-semantic-equality", "failureResult": "policy-ineligible", "rule": "require a QVCT carrier and a sole threshold slot for independently pinnable Deep Archive, personal threshold and personal inventory states; also require equal thresholds for the personal threshold and inventory states, and personal holders and shareCount <= 16 for the inventory state or descriptor; for the multi-entry state require a sole threshold slot, equal thresholds and the carrier selected by its disclosure floor; the personal reshared descriptor additionally requires personal holders, a personal threshold state and 2 <= shareThreshold < shareCount <= 16" }
+          { "suborder": 3, "kind": "authenticated-semantic-equality", "failureResult": "policy-ineligible", "rule": "require a QVCT carrier and a sole threshold slot for independently pinnable Deep Archive, personal threshold and personal inventory states; also require equal thresholds for Deep Archive, personal threshold and inventory states, and personal holders and shareCount <= 16 for the inventory state or descriptor; for the multi-entry state require a sole threshold slot, equal thresholds and the carrier selected by its disclosure floor; the personal reshared descriptor additionally requires personal holders, a personal threshold state and 2 <= shareThreshold < shareCount <= 16" }
         ]
       },
       {
@@ -916,6 +916,7 @@
     "creationEnabled": false,
     "carrier": "QVCT",
     "slotKind": "threshold-recovery",
+    "shareAndFragmentThresholdsEqual": true,
     "slotCount": 1,
     "independentPinMembers": ["expectedArchiveStateProfileId", "expectedCohortRef"]
   },

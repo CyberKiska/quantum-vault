@@ -5,8 +5,6 @@ free net: channel.
 free local: channel [private].
 free pin: channel [private].
 free payload: bitstring [private].
-free adversaryData: bitstring.
-free adversaryKey: key.
 fun a(key, bitstring): bitstring.
 fun b(key, bitstring): bitstring.
 reduc forall k:key, r:bitstring; combine(a(k,r), b(k,r)) = k.

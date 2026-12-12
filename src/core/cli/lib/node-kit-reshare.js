@@ -5,7 +5,7 @@ import path from 'node:path';
 import { canonicalizeJsonToBytes as canonical } from '../../crypto/manifest/jcs.js';
 import { decodeCanonicalJson } from '../../crypto/format/canonical-json.js';
 import { compareTypedReferences, validateTypedReference } from '../../crypto/digest-profile.js';
-import { PERSONAL_MAXIMUM_CAPSULES, PERSONAL_THRESHOLD_PROFILE_ID } from '../../crypto/archive-objects/archive-state.js';
+import { permitsArchiveTransition, PERSONAL_MAXIMUM_CAPSULES, PERSONAL_THRESHOLD_PROFILE_ID } from '../../crypto/archive-objects/archive-state.js';
 import { emitResharedPersonalCohort, reshareGeometry } from '../../crypto/create-archive.js';
 import { checkCancellation as check } from '../../crypto/common.js';
 import { exportRecoveryIntent } from '../../crypto/recovery-intent.js';
@@ -27,8 +27,8 @@ import { signCandidateCompositeQsig } from '../../crypto/providers/node-native-s
 
 export const RESHARE_RECEIPT_MAXIMUM_BYTES = 53_483;
 
-const PROFILE = 'QV-PERSONAL-RESHARE-CONTINUITY-ML-DSA-87-v1';
-const CONTEXT = Buffer.from(PROFILE, 'ascii');
+export const HISTORICAL_RECEIPT_PROFILE = 'QV-PERSONAL-RESHARE-CONTINUITY-ML-DSA-87-v1';
+const CONTEXT = Buffer.from(HISTORICAL_RECEIPT_PROFILE, 'ascii');
 const MAX_QVPL = 1_048_576;
 const equal = (a, b) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(b);
 const exact = (value, keys) => value && typeof value === 'object' && !Array.isArray(value)
@@ -106,8 +106,9 @@ export async function signPersonalReshareQsig({ record, digestProvider, ownerPub
 }
 
 export function verifyPersonalReshareReceipt({ receiptBytes, ownerPublicKey, predecessorIntent, successorIntent,
-  digestProvider, receiptSuiteId = SIGNATURE_SUITE_ID, ownerSlhPublicKey = null }) {
-  if (receiptBytes?.[0] !== 0x7b) {
+  digestProvider, receiptSuiteId = SIGNATURE_SUITE_ID, ownerSlhPublicKey = null, historicalReceiptProfile }) {
+  if (historicalReceiptProfile === undefined) {
+    if (receiptBytes?.[0] === 0x7b) throw new Error('expected a QSIG receipt');
     const owner = receiptSigner(receiptSuiteId, ownerPublicKey, ownerSlhPublicKey, digestProvider);
     const inspected = inspectQsig({ bytes: receiptBytes, digestProvider, candidateSuiteId: receiptSuiteId });
     if (!inspected.embeddedPublicKeyBytes || !equal(owner.raw, inspected.embeddedPublicKeyBytes)) throw new Error('wrong receipt owner');
@@ -126,13 +127,14 @@ export function verifyPersonalReshareReceipt({ receiptBytes, ownerPublicKey, pre
     if (!results.every(Boolean)) throw new Error('invalid signed continuity');
     return true;
   }
-  if (receiptSuiteId !== SIGNATURE_SUITE_ID || ownerSlhPublicKey !== null) throw new Error('legacy receipt does not satisfy the selected suite');
+  if (historicalReceiptProfile !== HISTORICAL_RECEIPT_PROFILE || receiptBytes?.[0] !== 0x7b
+    || receiptSuiteId !== SIGNATURE_SUITE_ID || ownerSlhPublicKey !== null) throw new Error('expected a historical receipt');
   const { value } = decodeCanonicalJson(receiptBytes, { maximumBytes: 16_384 });
   if (!exact(value, ['record', 'signatureHex']) || typeof value.signatureHex !== 'string'
     || !/^[0-9a-f]{9254}$/.test(value.signatureHex)) throw new Error('invalid continuity signature framing');
   const { record } = value;
   const refs = { stateRef: 'archive-state', envelopeRef: 'envelope', payloadRef: 'immutable-payload', recoveryRouteRef: 'recovery-route' };
-  if (!exact(record, ['profile', 'predecessor', 'successor', ...Object.keys(refs)]) || record.profile !== PROFILE) throw new Error('invalid continuity record');
+  if (!exact(record, ['profile', 'predecessor', 'successor', ...Object.keys(refs)]) || record.profile !== HISTORICAL_RECEIPT_PROFILE) throw new Error('invalid continuity record');
   for (const [name, kind] of Object.entries(refs)) {
     validateTypedReference(record[name]);
     if (record[name].objectType !== kind) throw new Error('invalid continuity reference');
@@ -159,7 +161,8 @@ async function authenticateSet({ capsules, recoveryIntent, provider, signal }) {
 
 export async function preparePersonalReshare({ capsules, recoveryIntent, provider, threshold, count, ownerPublicKey, privateKey, signal, receiptSuiteId = SIGNATURE_SUITE_ID, ownerSlhPublicKey = null, slhPrivateKey = null }) {
   const geometry = reshareGeometry(threshold, count);
-  if (recoveryIntent.expectedArchiveStateProfileId !== PERSONAL_THRESHOLD_PROFILE_ID || provider.profile !== 'transparent'
+  if (!permitsArchiveTransition('reshare', recoveryIntent.expectedArchiveStateProfileId, PERSONAL_THRESHOLD_PROFILE_ID)
+    || provider.profile !== 'transparent'
     || !Array.isArray(capsules) || capsules.length < 2 || capsules.length > PERSONAL_MAXIMUM_CAPSULES || privateKey?.type !== 'private' || privateKey.asymmetricKeyType !== 'ml-dsa-87'
     || !readOwner(ownerPublicKey).equals(createPublicKey(privateKey))) throw new Error('unusable predecessor or owner authority');
   const input = [], verified = [], borrowed = [];

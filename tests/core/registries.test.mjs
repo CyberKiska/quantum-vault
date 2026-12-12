@@ -32,7 +32,7 @@ test('v3 candidate registries are closed and cross-consistent', async () => {
   assert.equal(report.profiles, 5);
   assert.equal(report.objectTypes, 52);
   assert.equal(report.preimages, 23);
-  assert.equal(report.signatureRows, 18);
+  assert.equal(report.signatureRows, 19);
 });
 
 test('payload and QVFR preimages use their exact distinct frame bounds', async () => {
@@ -306,7 +306,7 @@ test('v3 candidate schemas accept exact personal state/cohort shapes and reject 
     payloadRef: ref('immutable-payload'),
     publicDescriptionRef: null,
     representationManifestRef: ref('representation-manifest'),
-    representationProfileId: 'candidate-representation',
+    representationProfileId: 'QV-PRIVATE-REPRESENTATION-v1',
     schema: 'quantum-vault-archive-state/v3',
     version: 3,
   };
@@ -339,6 +339,11 @@ test('v3 candidate schemas accept exact personal state/cohort shapes and reject 
   };
 
   schemaRegistry.validate(schemas.archiveState.$id, state);
+  for (const field of ['cryptoSuiteId', 'representationProfileId']) {
+    for (const value of ['UNKNOWN-v1', state[field === 'cryptoSuiteId' ? 'representationProfileId' : 'cryptoSuiteId']]) {
+      assert.throws(() => schemaRegistry.validate(schemas.archiveState.$id, { ...state, [field]: value }));
+    }
+  }
   schemaRegistry.validate(schemas.archiveState.$id, {
     ...state,
     archiveApprovalPolicyRef: ref('archive-approval-policy'),

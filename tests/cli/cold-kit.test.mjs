@@ -463,7 +463,8 @@ test('a capsule corrupted or removed after publication leaves the kit visible, c
       const bytes = fs.readFileSync(paths[position]); bytes[bytes.length - 1] ^= 1; fs.writeFileSync(paths[position], bytes);
     } });
     assert.equal(result.kitComplete, false); assert.equal(result.errorCode, 'kit-incomplete');
-    assert.equal(result.outputs.length, 7);
+    assert.equal(result.outputs.length, 5);
+    assert.deepEqual(d.pinPaths.map(pin => fs.existsSync(pin)), [false, false]);
     assert.ok(result.outputs.every((o) => o.visibility === 'committed'));
     // A pair recovers exactly when it avoids the damaged position.
     assert.deepEqual(result.deliveryCheck.subsets.map((r) => [r.capsules.join('-'), r.recovered]),
@@ -478,7 +479,8 @@ test('cancellation between subset checks keeps every published file committed an
   const result = await createArchiveKit({ ...options(d), signal: controller.signal,
     testOnlyFault: (at) => { if (at === 'delivery-subset-recovered:0-1') controller.abort(); } });
   assert.equal(result.kitComplete, false); assert.equal(result.errorCode, 'cancelled');
-  assert.equal(result.outputs.length, 7);
+  assert.equal(result.outputs.length, 5);
+  assert.deepEqual(d.pinPaths.map(pin => fs.existsSync(pin)), [false, false]);
   assert.ok(result.outputs.every((o) => o.visibility === 'committed'));
   assert.equal(result.deliveryCheck.subsets.length, 1); assert.equal(result.deliveryCheck.fullSet, null);
 });

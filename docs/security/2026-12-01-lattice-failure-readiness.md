@@ -6,7 +6,7 @@ Status: exploratory, nonconforming V3/V3.1 work; no production or release claim.
 
 Threat model: assume ML-KEM, ML-DSA, Falcon/FN-DSA, and possibly all lattice primitives fail. This is a stress test, not a claim that any current standardized parameter set is broken.
 
-The [candidate decision](../adr/2026-12-01-lattice-failure-readiness.md) defines the Deep Archive target. The [format specification](../v3-format-specification.md) and exact registries remain authoritative for current candidate bytes. This report records implementation evidence and open gaps; it does not authorize a registry transition or qualify a provider.
+The [candidate decision](../adr/2026-12-01-lattice-failure-readiness.md) defines the Deep Archive target. The [format specification](../format-specification.md) and exact registries remain authoritative for current candidate bytes. This report records implementation evidence and open gaps; it does not authorize a registry transition or qualify a provider.
 
 ## Dependency map
 

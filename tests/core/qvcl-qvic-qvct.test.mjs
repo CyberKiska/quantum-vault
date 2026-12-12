@@ -36,6 +36,7 @@ import {
   verifyQvicSource,
 } from '../../src/core/crypto/qvic.js';
 import {
+  QVCT_HEADER_BYTES,
   QVCT_LOCAL_MAXIMUM_BYTES,
   QVCT_WIRE_MAXIMUM_BYTES,
   defineQvctRecoveryOperations,
@@ -475,6 +476,67 @@ test('the transparent source batch distinguishes duplicate, ineligible and chang
     consume: () => { consumed = true; },
   }), qvError(ERROR_CODES.STAGING_FAILED));
   assert.equal(consumed, false);
+});
+
+test('transparent recovery attributes only direct public refusals in memory and from a snapshot', async () => {
+  const files = await Promise.all([0, 1, 2].map(async i => Uint8Array.from(await readFile(
+    `docs/schema/corpus/v3/m2/deep-archive/positive-${i}.qvct`))));
+  const malformed = files[2].slice();
+  malformed[QVCT_HEADER_BYTES] ^= 1;
+  for (const held of [false, true]) {
+    const batch = (carriers, args) => held
+      ? withQvctSourceRecoveryBatch({ ...args, sources: carriers.map(createMemoryByteSource) })
+      : withQvctRecoveryBatch({ ...args, carriers });
+    const report = {};
+    const args = { digestProvider, authorizeSecretWork: async () => true,
+      excludeUnopened: true, operations: qvctRecoveryOperations(), report };
+    const amended = [files[0], files[1], malformed];
+    await batch(amended, { ...args, consume: opened => assert.equal(opened.length, 2) });
+    assert.deepEqual(report.carrierStatuses, ['opened', 'opened', 'format-invalid']);
+    await assert.rejects(batch(amended, { ...args, excludeUnopened: false, consume: assert.fail }),
+      qvError(ERROR_CODES.FORMAT_INVALID));
+    for (const fault of ['provider', 'digest', 'cancel']) {
+      let leaves = 0, consumed = false;
+      const controller = new AbortController();
+      const provider = Object.freeze({ ...digestProvider, oneShot(bytes, options) {
+        if (Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(128, bytes.length))
+          .includes('cohort-merkle-leaf/v1') && ++leaves === 3) {
+          if (fault === 'provider') throw new QvError(ERROR_CODES.FORMAT_INVALID);
+          if (fault === 'digest') return new Uint8Array(64);
+          controller.abort();
+        }
+        return digestProvider.oneShot(bytes, options);
+      } });
+      await assert.rejects(batch(files, { ...args, digestProvider: provider, signal: controller.signal,
+        consume() { consumed = true; } }), fault === 'cancel' ? qvError(ERROR_CODES.CANCELLED) : undefined, `${held ? 'held' : 'memory'} / ${fault}`);
+      assert.equal(leaves, 3);
+      assert.deepEqual(report.carrierStatuses, ['opened', 'opened']);
+      assert.equal(consumed, false);
+    }
+  }
+});
+
+test('a raw transparent source cannot substitute a valid inner capsule between identity reads', async () => {
+  const [a, b] = await Promise.all([0, 1].map(i => readFile(
+    `docs/schema/corpus/v3/m2/deep-archive/positive-${i}.qvct`)));
+  assert.equal(a.length, b.length);
+  for (const fault of ['replace', 'short']) {
+    let reads = 0, sawInner = false;
+    const handed = [];
+    const source = defineImmutableByteSource({ byteLength: a.length, read({ offset, length }) {
+      // A for selection, B during verification, back to A for a later full scan.
+      const inVerification = reads === 1 && (offset !== 0n || !sawInner);
+      if (offset !== 0n) sawInner = true;
+      if (offset === 0n && length === a.length) reads++;
+      const bytes = inVerification ? b : a;
+      const size = inVerification && fault === 'short' ? length - 1 : length;
+      const chunk = Uint8Array.from(bytes.subarray(Number(offset), Number(offset) + size));
+      handed.push(chunk);
+      return chunk;
+    } });
+    await assert.rejects(openQvctSource({ source, digestProvider }), qvError(ERROR_CODES.STAGING_FAILED));
+    assert.ok(handed.every(bytes => bytes.every(b => b === 0)));
+  }
 });
 
 test('a QVFR read or Merkle digest fault on a spare cannot be excluded after an intact pair', async () => {

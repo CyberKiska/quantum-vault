@@ -42,18 +42,22 @@ def domains():
     suite = load("crypto-suite/composition.json")
     payload, slots, tags = (suite[k] for k in ["payloadCrypto", "slots", "slotSetAuthentication"])
     rows = {}
+    def add(label, purpose):
+        if label in rows:
+            raise ValueError(f"duplicate customization: {label}")
+        rows[label] = purpose
     for rule, purpose in [(payload["encryptionKey"], payload["payloadContextPurpose"]),
                           (payload["ivKey"], payload["payloadContextPurpose"]),
                           (payload["noncePrefix"], "raw payloadDomain (suite-bound IV key)"),
                           (slots["kekDerivation"], slots["slotContextPurpose"] + " (9 or 11 fields)"),
                           (tags["tagKey"], tags["tagKeyContextPurpose"]), (tags["tag"], tags["tagInputPurpose"])]:
         label = re.fullmatch(r"KMAC256\([^,]+,[^,]+,\d+,(QV-v3 [^,)]+)\)", rule).group(1)
-        rows[label] = purpose
+        add(label, purpose)
     sealed = load("m2/sealed-carrier-registry.json")
     contexts = {r["id"]:r["purposeId"] for r in sealed["contexts"]}
     for rule in sealed["providerDispatch"]:
         if "customizationAscii" in rule:
-            rows[rule["customizationAscii"]] = contexts[rule["inputContextId"]]
+            add(rule["customizationAscii"], contexts[rule["inputContextId"]])
     return rows
 
 def literals(paths):
@@ -63,11 +67,11 @@ def literals(paths):
     return result
 
 def run(rust):
-    js = ROOT / "src/core/crypto/v3"
-    rs = rust / "crates/qvault-core/src/v3"
+    js = ROOT / "src/core/crypto"
+    rs = rust / "crates/qvault-core/src"
     rows = domains()
-    for files in [[js/"qenc/slots.js",js/"qenc/payload.js",js/"m2/qvcs.js"],
-                  [js/"m2/recovery-provider-preflight.js"], [rs/"qenc/crypto.rs",rs/"m2/qvcs.rs"]]:
+    for files in [[js/"qenc/slots.js",js/"qenc/payload.js",js/"qvcs.js"],
+                  [js/"recovery-provider-preflight.js"], [rs/"qenc/crypto.rs",rs/"carrier/qvcs.rs"]]:
         observed = literals(files)
         if set(rows) != observed:
             raise ValueError(f"customization set differs: {set(rows) ^ observed}")

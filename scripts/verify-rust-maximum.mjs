@@ -40,7 +40,7 @@ const CARGO_BUILD_TIMEOUT_MS = 15 * 60 * 1_000;
 const RUST_RECOVERY_TIMEOUT_MS = 15 * 60 * 1_000;
 const TERMINATION_GRACE_MS = 5_000;
 const MAXIMUM_CAPTURED_OUTPUT_BYTES = 64 * 1024 * 1024;
-const RUST_TEST_TARGET = '__maximum_recovery';
+const RUST_TEST_TARGET = 'maximum_recovery';
 const RUST_TEST_NAME =
   'physically_recovers_and_transactionally_publishes_the_advertised_8_mib_maximum';
 const RECEIPT_FORMAT = 'quantum-vault-v3-m2-rust-maximum-receipt/v1';

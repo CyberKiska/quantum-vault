@@ -81,13 +81,13 @@ test('any two transparent capsules recover with no key, and one capsule or the f
   assert.equal(alone.recovered, false); assert.deepEqual(alone.inputs, ['opened']); assert.notEqual(alone.error, null);
 });
 
-test('a copy is a duplicate, a damaged capsule names its public failure, and the intact pair still recovers', async () => {
+test('a copy is a duplicate, malformed framing is excluded and a nested integrity failure stops recovery', async () => {
   const [a, b, c] = archive.capsules;
   assert.deepEqual(await attempt([a, Uint8Array.from(a), b]), { recovered: true, inputs: ['opened', 'duplicate', 'opened'], error: null });
   assert.deepEqual(await attempt([a, Uint8Array.from(a)]).then((r) => [r.recovered, r.inputs]), [false, ['opened', 'duplicate']]);
   const damaged = await attempt([a, flip(c, c.length - 1), b]);
-  assert.equal(damaged.recovered, true); assert.equal(damaged.inputs[0], 'opened'); assert.equal(damaged.inputs[2], 'opened');
-  assert.equal(damaged.inputs[1], 'fixity-failed');
+  assert.equal(damaged.recovered, false);
+  assert.equal(damaged.error, 'fixity-failed');
   assert.deepEqual(await attempt([a, c.subarray(0, c.length - 1), b]), { recovered: true, inputs: ['opened', 'format-invalid', 'opened'], error: null });
   assert.deepEqual(await attempt([a, new TextEncoder().encode('QVv1-5-0 predecessor container'), b]),
     { recovered: true, inputs: ['opened', 'unsupported', 'opened'], error: null });

@@ -238,7 +238,7 @@ test('any two transparent capsules recover cold without a recipient key; one doe
   assert.equal(refused.code, 1); assert.deepEqual(refused.result.inputs, ['opened', 'duplicate']); assert.equal(fs.existsSync(single), false);
 });
 
-test('the pin still anchors, a damaged capsule is named, and the transparent profile is plain to inspect', async () => {
+test('a foreign pin cannot anchor and only a direct header refusal can exclude a damaged transparent spare', async () => {
   const strangerPin = path.join(root, 'stranger-pin.json');
   fs.writeFileSync(strangerPin, canonical({ expectedCohortRef: { ...JSON.parse(fs.readFileSync(pin, 'utf8')).expectedCohortRef, digestValue: 'cd'.repeat(64) } }));
   const unanchored = await cli('verify', writeConfig('verify-stranger.json', { capsules: [kit.capsules[0], kit.capsules[1]], intent: strangerPin, keyBackup: [], keyRef: [] }), { cold: true });
@@ -246,7 +246,16 @@ test('the pin still anchors, a damaged capsule is named, and the transparent pro
   const damaged = path.join(kit.r, 'damaged.qvct'), bytes = fs.readFileSync(kit.capsules[2]);
   bytes[bytes.length - 1] ^= 1; fs.writeFileSync(damaged, bytes);
   const spare = await cli('verify', writeConfig('verify-damaged.json', { capsules: [kit.capsules[0], damaged, kit.capsules[1]], intent: pin, keyBackup: [], keyRef: [] }), { cold: true });
-  assert.equal(spare.code, 0, JSON.stringify(spare)); assert.deepEqual(spare.result.inputs, ['opened', 'fixity-failed', 'opened']);
+  assert.equal(spare.code, 1, JSON.stringify(spare));
+  assert.equal(spare.result.recoverable, false);
+  assert.deepEqual(spare.result.inputs, ['opened', 'not-evaluated', 'not-evaluated']);
+  const malformed = fs.readFileSync(kit.capsules[2]);
+  malformed[16] ^= 1;
+  fs.writeFileSync(damaged, malformed);
+  const excluded = await cli('verify', writeConfig('verify-header.json', { capsules: [kit.capsules[0], damaged, kit.capsules[1]],
+    intent: pin, keyBackup: [], keyRef: [] }), { cold: true });
+  assert.equal(excluded.code, 0, JSON.stringify(excluded));
+  assert.deepEqual(excluded.result.inputs, ['opened', 'format-invalid', 'opened']);
   const inspected = await cli('inspect', writeConfig('inspect-transparent.json', { artifacts: [kit.capsules[0], pin] }), { cold: true });
   assert.equal(inspected.code, 0);
   assert.deepEqual(inspected.result.artifacts[0], { byteLength: fs.statSync(kit.capsules[0]).size, carrier: 'qvct', formatGeneration: 3,
@@ -318,6 +327,30 @@ test('a creator self-check that cannot reconstruct publishes nothing', async () 
   assert.deepEqual(state(d), [0, 0, 0]);
 });
 
+test('pins commit independently after delivery, with immediate readback and final reader validation', async () => {
+  for (const [event, expected] of [['before-cohort-pin', 0], ['after-cohort-pin', 1], ['complete', 2]]) {
+    const d = layout('pins-' + event);
+    let count = 0;
+    const result = await createTransparentKit({ ...options(d), testOnlyFault: (at, outcome) => {
+      if (at.startsWith('delivery-subset-recovered:')) {
+        assert.deepEqual(state(d), [3, 0, 0]);
+        count++;
+      }
+      if (at !== event) return;
+      if (at === 'after-cohort-pin') fs.writeFileSync(outcome.outputPath, '{}');
+      else throw new Error('interrupted');
+    } });
+    assert.equal(count, 3);
+    assert.equal(result.deliveryCheck.fullSet, true);
+    assert.equal(result.kitComplete, false);
+    const pins = result.outputs.filter(o => o.kind === 'cohort-pin');
+    assert.equal(pins.length, expected);
+    assert.ok(pins.every(o => o.visibility === 'committed' && o.pathConfirmed
+      && o.cleanup === 'complete' && o.durability === 'full-sync-confirmed'));
+    assert.deepEqual(state(d), [3, Number(expected > 0), Number(expected === 2)]);
+  }
+});
+
 test('a failure or cancellation before publication writes nothing; a failed readback leaves the files visible and incomplete', async () => {
   const early = layout('transparent-early'), controller = new AbortController();
   const stopped = await createTransparentKit({ ...options(early), signal: controller.signal,
@@ -336,14 +369,15 @@ test('a failure or cancellation before publication writes nothing; a failed read
   let corrupted = false;
   const incomplete = await createTransparentKit({ ...options(late), testOnlyFault: (at, outcome) => {
     if (at === 'after-capsule') paths.push(outcome.outputPath);
-    if (at === 'after-cohort-pin' && !corrupted) {
+    if (at === 'delivery-subset-recovered:0-1' && !corrupted) {
       corrupted = true;
       const bytes = fs.readFileSync(paths[1]); bytes[bytes.length - 1] ^= 1; fs.writeFileSync(paths[1], bytes);
     }
   } });
   assert.equal(incomplete.kitComplete, false); assert.equal(incomplete.errorCode, 'kit-incomplete');
-  assert.equal(incomplete.outputs.length, 5); assert.ok(incomplete.outputs.every((o) => o.visibility === 'committed'));
-  assert.deepEqual(incomplete.deliveryCheck.subsets.map((r) => r.recovered), [false, true, false]);
+  assert.deepEqual(state(late), [3, 0, 0]);
+  assert.equal(incomplete.outputs.length, 3); assert.ok(incomplete.outputs.every((o) => o.visibility === 'committed'));
+  assert.deepEqual(incomplete.deliveryCheck.subsets.map((r) => r.recovered), [true, true, false]);
   assert.equal(incomplete.deliveryCheck.fullSet, false);
 });
 
