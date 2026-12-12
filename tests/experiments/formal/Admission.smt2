@@ -1,5 +1,5 @@
-; Finite public admission model. NONE is the transparent carrier's lack of a
-; QVCS suite code. TWO is the disabled research code; UNKNOWN groups the rest.
+; Finite policy model for one candidate in a recovery attempt. Later evidence
+; flags represent successful checks, never untrusted claims in a header.
 (set-logic ALL)
 (declare-datatype Carrier ((QVCT) (QVCS)))
 (declare-datatype Suite ((NONE) (ONE) (TWO) (UNKNOWN)))
@@ -7,38 +7,83 @@
 (declare-const carrier Carrier)
 (declare-const suite Suite)
 (declare-const floor Floor)
+(declare-const operationAllowed Bool)
+(declare-const privateKeyAvailable Bool)
+(declare-const openCheckPassed Bool)
+(declare-const innerCheckPassed Bool)
 (declare-const pinnedCohort Bool)
 (declare-const cohortStateJoin Bool)
 (declare-const pinnedProfile Bool)
-(declare-const privateKeyAvailable Bool)
-(define-fun admittedHeader () Bool
-  (or (and (= carrier QVCT) (= suite NONE)) (and (= carrier QVCS) (= suite ONE))))
-(define-fun mayOpenCarrier () Bool (and (= carrier QVCS) admittedHeader privateKeyAvailable))
+(declare-const profileAllowsCarrier Bool)
+(declare-const uniqueCoordinate Bool)
+(declare-const sufficientSharesAndFragments Bool)
+(declare-const strictInputsSatisfied Bool)
+(declare-const payloadAuthenticated Bool)
+
+; At the outer header, QVCT has no suite selector and TWO is recognized
+; but disabled. Key availability need not imply a usable key.
+(define-fun recognized () Bool
+  (or (and (= carrier QVCT) (= suite NONE))
+      (and (= carrier QVCS) (or (= suite ONE) (= suite TWO)))))
+(define-fun permitted () Bool (and recognized operationAllowed (distinct suite TWO)))
+(define-fun mayUsePrivateKey () Bool (and permitted (= carrier QVCS) privateKeyAvailable))
+(define-fun openedSuccessfully () Bool
+  (and permitted (or (= carrier QVCT) mayUsePrivateKey) openCheckPassed))
+; Eligibility is evaluated only on the authenticated inner object. The
+; disclosure floor and exact profile constraints are independent.
+(define-fun authenticatedInner () Bool (and openedSuccessfully innerCheckPassed))
+(define-fun pinAgreement () Bool (and pinnedCohort cohortStateJoin pinnedProfile))
 (define-fun floorPass () Bool (or (= floor TRANSPARENT) (= carrier QVCS)))
-(define-fun mayCount () Bool (and admittedHeader pinnedCohort cohortStateJoin pinnedProfile floorPass))
-; An honest transparent capsule may count when the committed floor permits it.
-(push)(assert (and mayCount (= carrier QVCT)))(check-sat)(pop)
-; The floor and transitive joins guard counting, after outer carrier opening.
+(define-fun eligible () Bool (and authenticatedInner pinAgreement floorPass profileAllowsCarrier))
+(define-fun mayCount () Bool (and eligible uniqueCoordinate))
+; Release through a quorum containing this candidate. A spare may be
+; excluded. Coverage and strict-input policy are abstract batch checks.
+(define-fun covered () Bool (and mayCount sufficientSharesAndFragments strictInputsSatisfied))
+(define-fun mayRelease () Bool (and covered payloadAuthenticated))
+
+(echo "transparent")
+(push)(assert (and mayCount (= carrier QVCT) (not privateKeyAvailable)))(check-sat)(pop)
+(echo "sealed-release")
+(push)(assert (and mayRelease (= carrier QVCS) (= floor SEALED)))(check-sat)(pop)
+(echo "downgrade")
 (push)(assert (and mayCount (= floor SEALED) (= carrier QVCT)))(check-sat)(pop)
+(echo "missing-join")
 (push)(assert (and mayCount (not (and pinnedCohort cohortStateJoin pinnedProfile))))(check-sat)(pop)
-(push)(assert (and mayOpenCarrier (or (= suite TWO) (= suite UNKNOWN))))(check-sat)(pop)
-; Mutants: omit the floor; treat any QVCS code as eligible for secret work.
-(push)(assert (and admittedHeader pinnedCohort cohortStateJoin pinnedProfile (= floor SEALED) (= carrier QVCT)))(check-sat)(pop)
-(push)(assert (and (= carrier QVCS) (= suite TWO) privateKeyAvailable))(check-sat)(pop)
-; A sealed header can be opened before the inner state has been authenticated.
-(push)(assert (and mayOpenCarrier (not pinnedCohort)))(check-sat)(pop)
-; Design model only. Assume a robust two-input combiner, collision resistance
-; of all serialized bindings, and ideal independently compromised families.
+(echo "disabled-recognized")
+(push)(assert (and recognized (= suite TWO)))(check-sat)(pop)
+(echo "forbidden-key-work")
+(push)(assert (and mayUsePrivateKey (or (= suite TWO) (= suite UNKNOWN) (not operationAllowed))))(check-sat)(pop)
+(echo "early-open")
+(push)(assert (and openedSuccessfully (= carrier QVCS) (not pinnedCohort)))(check-sat)(pop)
+(echo "missing-key")
+(push)(assert (and (= carrier QVCS) mayCount (not privateKeyAvailable)))(check-sat)(pop)
+(echo "unusable-key")
+(push)(assert (and (= carrier QVCS) mayCount privateKeyAvailable (not openCheckPassed)))(check-sat)(pop)
+(echo "unopened")
+(push)(assert (and (= carrier QVCS) mayCount (not openedSuccessfully)))(check-sat)(pop)
+(echo "unauthenticated")
+(push)(assert (and mayCount (not innerCheckPassed)))(check-sat)(pop)
+(echo "ineligible")
+(push)(assert (and mayCount (or (not profileAllowsCarrier) (not uniqueCoordinate))))(check-sat)(pop)
+(echo "below-quorum")
+(push)(assert (and mayCount (not sufficientSharesAndFragments) (not mayRelease)))(check-sat)(pop)
+(echo "early-release")
+(push)(assert (and mayRelease (not (and sufficientSharesAndFragments strictInputsSatisfied payloadAuthenticated))))(check-sat)(pop)
+
+; Hypothetical successor only. Assume a robust ideal combiner and an exact
+; suite pin. The product does not admit TWO.
 (declare-const breakMlKem Bool)
 (declare-const breakHqc Bool)
 (define-fun compositeKnown () Bool (and breakMlKem breakHqc))
+(echo "one-family")
 (push)(assert (and compositeKnown (xor breakMlKem breakHqc)))(check-sat)(pop)
+(echo "both-families")
 (push)(assert (and compositeKnown breakMlKem breakHqc))(check-sat)(pop)
-; Mutant: an OR opening path restores single-family compromise.
+(echo "or-mutant")
 (push)(assert (and (or breakMlKem breakHqc) (xor breakMlKem breakHqc)))(check-sat)(pop)
-; A successor with an exact suite pin must reject any changed suite code.
 (declare-const trustedSuite Suite)
 (define-fun pinnedSuccessor () Bool (and pinnedCohort cohortStateJoin (= trustedSuite suite)))
+(echo "suite-substitution")
 (push)(assert (and pinnedSuccessor (distinct trustedSuite suite)))(check-sat)(pop)
-; Mutant: drop the exact code from the pin; the mismatching pair is reachable.
+(echo "pin-mutant")
 (push)(assert (and pinnedCohort cohortStateJoin (= trustedSuite TWO) (= suite ONE)))(check-sat)(pop)
