@@ -22,11 +22,75 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: npm run test:core
-      - run: npm run test:cli
+      - run: npm run check
+  paired:
+    runs-on: macos-15
+    env:
+      COMPANION: d147b472864be1e0511a11ebf34de1afcd370ca9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: js
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: sozidatel/qv-rs
+          ref: ${{ env.COMPANION }}
+          path: qv-cli
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: js/.nvmrc
+          package-manager-cache: false
+      - name: Prepare pinned inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C qv-cli rev-parse HEAD)" = "$COMPANION"
+          (cd js && npm ci --ignore-scripts --no-audit --no-fund)
+          cd qv-cli
+          pin=$(sed -n 's/^channel = "\([0-9.]*\)"$/\1/p' rust-toolchain.toml)
+          [[ "$pin" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          rustup toolchain install "$pin" --profile minimal --no-self-update
+          rustup run "$pin" cargo fetch --locked
+          archive="$RUNNER_TEMP/openssl.tar.gz"
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 \
+            https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz -o "$archive"
+          third_party/openssl/build.sh "$archive"
+      - name: Compare generated registries, corpus and packaged readers
+        working-directory: js
+        shell: bash
+        env:
+          CARGO_NET_OFFLINE: 'true'
+          RUSTUP_AUTO_INSTALL: '0'
+        run: |
+          set -euo pipefail
+          export QV_ORACLE_ROOT="$PWD" QV_RUST_ROOT="$GITHUB_WORKSPACE/qv-cli"
+          node scripts/generate-suite-registry.mjs --check --rust-root "$QV_RUST_ROOT"
+          (
+            cd "$QV_RUST_ROOT"
+            cargo test --locked --offline -p qvault-core --test corpus_oracle_parity -- --ignored | tee "$RUNNER_TEMP/parity"
+            grep -Fq 'test result: ok. 1 passed' "$RUNNER_TEMP/parity"
+            cargo build --locked --offline -p qvault-cli
+            cargo tree --locked --offline -p qvault-cli -e features > "$RUNNER_TEMP/features"
+            if grep -Eq 'deterministic-test-vectors|fault-injection' "$RUNNER_TEMP/features"; then exit 1; fi
+          )
+          export QV_RUST_BIN="$QV_RUST_ROOT/target/debug/qvault-cli" QV_REQUIRE_RUST=1
+          export QV_READER="$RUNNER_TEMP/reader" QV_QUALIFY=1
+          node scripts/build-offline-reader.mjs "$QV_READER"
+          export QV_NATIVE="$QV_READER/posix.node"
+          test -x "$QV_RUST_BIN" && test -s "$QV_NATIVE"
+          "$QV_READER/qv" version
+          # Run the terminal cases inside an actual pseudo-terminal. Check the
+          # TAP summary too, independently of the script utility's exit code.
+          script -q /dev/null bash -ec 'test -t 0; QV_TTY=1 node --test --test-concurrency=3 --test-reporter=tap tests/cli/*.test.mjs > "$RUNNER_TEMP/paired.tap"'
+          for field in fail skipped cancelled todo; do
+            grep -qx "# $field 0" "$RUNNER_TEMP/paired.tap"
+          done
+          grep -Ex '# pass [1-9][0-9]*' "$RUNNER_TEMP/paired.tap"
   # The check that main requires: "verify / verify-build" passes only when every test leg passed.
   verify-build:
-    needs: test
+    needs: [test, paired]
     runs-on: ubuntu-latest
     steps:
       - run: 'true'
