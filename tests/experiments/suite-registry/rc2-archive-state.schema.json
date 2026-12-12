@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantum-vault.local/schema/v3/archive-state.schema.json",
+  "title": "Quantum Vault v3 candidate ArchiveState",
+  "type": "object",
+  "additionalProperties": false,
+  "oneOf": [
+    { "properties": { "archiveStateProfileId": { "const": "QV-ARCHIVE-STATE-v1" } } },
+    { "properties": {
+      "archiveStateProfileId": { "const": "QV-PERSONAL-MULTI-ENTRY-v1" },
+      "minimumDisclosureProfileId": { "enum": ["QV-DISCLOSURE-TRANSPARENT-AUDIT-v1", "QV-DISCLOSURE-SEALED-METADATA-MINIMIZED-v1"] },
+      "operatingProfileId": { "const": "QV-OPERATING-PERSONAL-BACKUP-v1" }
+    } },
+    { "properties": {
+      "archiveStateProfileId": { "enum": ["QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1", "QV-PERSONAL-TRANSPARENT-THRESHOLD-v1", "QV-PERSONAL-TRANSPARENT-INVENTORY-v1"] },
+      "minimumDisclosureProfileId": { "const": "QV-DISCLOSURE-TRANSPARENT-AUDIT-v1" },
+      "operatingProfileId": { "const": "QV-OPERATING-PERSONAL-BACKUP-v1" }
+    } }
+  ],
+  "allOf": [
+    {
+      "oneOf": [
+        {
+          "required": ["archiveApprovalPolicyRef", "governanceRootRef", "operatingProfileId"],
+          "properties": {
+            "archiveApprovalPolicyRef": { "type": "null" },
+            "governanceRootRef": { "type": "null" },
+            "operatingProfileId": { "const": "QV-OPERATING-PERSONAL-BACKUP-v1" }
+          }
+        },
+        {
+          "required": ["archiveApprovalPolicyRef", "governanceRootRef", "operatingProfileId"],
+          "properties": {
+            "archiveApprovalPolicyRef": { "$ref": "#/$defs/archiveApprovalPolicyRef" },
+            "governanceRootRef": { "$ref": "#/$defs/governanceRootRef" },
+            "operatingProfileId": {
+              "enum": [
+                "QV-OPERATING-AUDITED-ARCHIVE-v1",
+                "QV-OPERATING-LONG-TERM-ARCHIVE-v1"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "required": [
+    "archiveApprovalPolicyRef",
+    "archiveId",
+    "archiveStateProfileId",
+    "canonicalizationProfileId",
+    "cryptoSuiteId",
+    "disclosurePolicyId",
+    "envelopeRef",
+    "formatGeneration",
+    "governanceRootRef",
+    "minimumDisclosureProfileId",
+    "operatingProfileId",
+    "payloadRef",
+    "publicDescriptionRef",
+    "representationManifestRef",
+    "representationProfileId",
+    "schema",
+    "version"
+  ],
+  "properties": {
+    "archiveApprovalPolicyRef": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/archiveApprovalPolicyRef" }
+      ]
+    },
+    "archiveId": { "$ref": "common-types.schema.json#/$defs/hex32" },
+    "archiveStateProfileId": { "enum": ["QV-ARCHIVE-STATE-v1", "QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1", "QV-PERSONAL-TRANSPARENT-THRESHOLD-v1", "QV-PERSONAL-MULTI-ENTRY-v1", "QV-PERSONAL-TRANSPARENT-INVENTORY-v1"] },
+    "canonicalizationProfileId": { "const": "QV-JSON-RFC8785-v1" },
+    "cryptoSuiteId": { "$ref": "common-types.schema.json#/$defs/asciiId" },
+    "disclosurePolicyId": { "const": "QV-DISCLOSURE-FLOOR-SUCCESSOR-ONLY-EXPLICIT-EXPORT-v1" },
+    "envelopeRef": { "$ref": "#/$defs/envelopeRef" },
+    "formatGeneration": { "const": 3 },
+    "governanceRootRef": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/governanceRootRef" }
+      ]
+    },
+    "minimumDisclosureProfileId": {
+      "enum": [
+        "QV-DISCLOSURE-SEALED-METADATA-MINIMIZED-v1",
+        "QV-DISCLOSURE-TRANSPARENT-AUDIT-v1"
+      ]
+    },
+    "operatingProfileId": {
+      "enum": [
+        "QV-OPERATING-AUDITED-ARCHIVE-v1",
+        "QV-OPERATING-LONG-TERM-ARCHIVE-v1",
+        "QV-OPERATING-PERSONAL-BACKUP-v1"
+      ]
+    },
+    "payloadRef": { "$ref": "#/$defs/payloadRef" },
+    "publicDescriptionRef": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/publicDescriptionRef" }
+      ]
+    },
+    "representationManifestRef": { "$ref": "#/$defs/representationManifestRef" },
+    "representationProfileId": { "$ref": "common-types.schema.json#/$defs/asciiId" },
+    "schema": { "const": "quantum-vault-archive-state/v3" },
+    "version": { "const": 3 }
+  },
+  "$defs": {
+    "archiveApprovalPolicyRef": {
+      "allOf": [
+        { "$ref": "common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "archive-approval-policy" } } }
+      ]
+    },
+    "envelopeRef": {
+      "allOf": [
+        { "$ref": "common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "envelope" } } }
+      ]
+    },
+    "governanceRootRef": {
+      "allOf": [
+        { "$ref": "common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "governance-root" } } }
+      ]
+    },
+    "payloadRef": {
+      "allOf": [
+        { "$ref": "common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "immutable-payload" } } }
+      ]
+    },
+    "publicDescriptionRef": {
+      "allOf": [
+        { "$ref": "common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "public-description" } } }
+      ]
+    },
+    "representationManifestRef": {
+      "allOf": [
+        { "$ref": "common-types.schema.json#/$defs/typedReference" },
+        { "properties": { "objectType": { "const": "representation-manifest" } } }
+      ]
+    }
+  }
+}

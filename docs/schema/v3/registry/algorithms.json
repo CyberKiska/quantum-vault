@@ -41,7 +41,7 @@
       "outputBytes": 64
     },
     {
-      "id": "QV-PAYLOAD-KMAC256-AES-256-GCM-v1",
+      "id": "QV-PAYLOAD-AES-256-GCM-CHUNKED-v1",
       "kind": "payload-suite",
       "ownerAdr": "009",
       "eligibility": "proposed-disabled"
@@ -53,17 +53,17 @@
       "eligibility": "proposed-disabled"
     },
     {
-      "id": "QV-SLOT-THRESHOLD-32-KMAC256-AES-256-KW-v1",
-      "kind": "slot-suite",
-      "ownerAdr": "009",
-      "eligibility": "proposed-disabled"
-    },
-    {
-      "id": "QV-SLOTSET-KMAC256-TAG-256-v1",
+      "id": "QV-SLOT-SET-KMAC256-v1",
       "kind": "slot-set-authentication",
       "ownerAdr": "009",
       "eligibility": "proposed-disabled",
       "outputBytes": 32
+    },
+    {
+      "id": "QV-SLOT-THRESHOLD-32-KMAC256-AES-256-KW-v1",
+      "kind": "slot-suite",
+      "ownerAdr": "009",
+      "eligibility": "proposed-disabled"
     }
   ],
   "profiles": [

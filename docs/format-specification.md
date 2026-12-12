@@ -956,7 +956,7 @@ The registered purposes and their field grammars:
         - `type`: `CANONICAL_JCS`
     - `sourceContract`
       - `bundlePath`: `docs/schema/v3/preimage-sources/registry.json`
-      - `entrySha3_512`: `452c2bcef8499b4f669fe42a5dcf084a9301a322b451983a560472912a1dd7bcf825f08865d4a42d497181c8f95386a66630f3e219aa069a262b8fee0e74166c`
+      - `entrySha3_512`: `d6e79a3db77fcf078b611bb7fefc0936490732fb2b3dd24fcb52cd86c4d154f36eda1369b3a9e86733a206d87cc85e85107b7f6aae81c61156a8c24e559deba0`
       - `format`: `quantum-vault-v3-preimage-source-registry/v1`
       - `preimageId`: `stateId`
     - `conformanceVector`
@@ -1285,10 +1285,10 @@ Registered algorithms and profiles:
   | `QV-ARCHIVE-CRYPTO-SUITE-v3-candidate-1` | `archive-suite` | `009` | `proposed-disabled` |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
   | `QV-CAPSULE-ML-KEM-1024-KMAC256-AES-256-GCM-RECORDS-v1` | `sealed-carrier-suite` | `004` | `proposed-disabled` |  |  |  |  |  |  |  |  | 1 | `QV-DISCLOSURE-SEALED-METADATA-MINIMIZED-v1` | `QV-SEALED-CAPSULE-CONTEXT-v1` | 1 | `docs/schema/v3/m2/sealed-carrier-registry.json` |  |
   | `QV-DIGEST-SHA3-512-v1` | `core-digest` | `001` | `proposed-disabled` |  |  |  |  |  |  |  |  |  |  |  |  |  | 64 |
-  | `QV-PAYLOAD-KMAC256-AES-256-GCM-v1` | `payload-suite` | `009` | `proposed-disabled` |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+  | `QV-PAYLOAD-AES-256-GCM-CHUNKED-v1` | `payload-suite` | `009` | `proposed-disabled` |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
   | `QV-SLOT-ML-KEM-1024-KMAC256-AES-256-KW-v1` | `slot-suite` | `009` | `proposed-disabled` |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+  | `QV-SLOT-SET-KMAC256-v1` | `slot-set-authentication` | `009` | `proposed-disabled` |  |  |  |  |  |  |  |  |  |  |  |  |  | 32 |
   | `QV-SLOT-THRESHOLD-32-KMAC256-AES-256-KW-v1` | `slot-suite` | `009` | `proposed-disabled` |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-  | `QV-SLOTSET-KMAC256-TAG-256-v1` | `slot-set-authentication` | `009` | `proposed-disabled` |  |  |  |  |  |  |  |  |  |  |  |  |  | 32 |
 
 - `profiles`
   - [0]
@@ -1719,7 +1719,7 @@ The closure carries the canonical recovery closure, the canonical package snapsh
         - `registryPath`: `docs/schema/v3/preimage-sources/registry.json`
         - `preimageId`: `stateId`
         - `semanticValidatorId`: `none`
-        - `entrySha3_512`: `452c2bcef8499b4f669fe42a5dcf084a9301a322b451983a560472912a1dd7bcf825f08865d4a42d497181c8f95386a66630f3e219aa069a262b8fee0e74166c`
+        - `entrySha3_512`: `d6e79a3db77fcf078b611bb7fefc0936490732fb2b3dd24fcb52cd86c4d154f36eda1369b3a9e86733a206d87cc85e85107b7f6aae81c61156a8c24e559deba0`
       - `identityPurposeId`: `archive-state-id/v1`
       - `preimageId`: `stateId`
       - `referencePaths`
@@ -2004,7 +2004,7 @@ The inner capsule joins the descriptor, one share, the closure and one fragment.
       | --- | --- | --- | --- |
       | 1 | `authenticated-semantic-equality` | `context-mismatch` | `after standalone QVEN parsing has already rejected duplicate route slots, require exactly one threshold-recovery slot whose recoveryRouteRef equals descriptor.recoveryRouteRef` |
       | 2 | `authenticated-semantic-equality` | `context-mismatch` | `require recoveryRoute.thresholdSlotSuiteId = the unique threshold-recovery slot.slotSuiteId` |
-      | 3 | `authenticated-semantic-equality` | `policy-ineligible` | `require a QVCT carrier and a sole threshold slot for independently pinnable Deep Archive, personal threshold and personal inventory states; also require equal thresholds for the personal threshold and inventory states, and personal holders and shareCount <= 16 for the inventory state or descriptor; for the multi-entry state require a sole threshold slot, equal thresholds and the carrier selected by its disclosure floor; the personal reshared descriptor additionally requires personal holders, a personal threshold state and 2 <= shareThreshold < shareCount <= 16` |
+      | 3 | `authenticated-semantic-equality` | `policy-ineligible` | `require a QVCT carrier and a sole threshold slot for independently pinnable Deep Archive, personal threshold and personal inventory states; also require equal thresholds for Deep Archive, personal threshold and inventory states, and personal holders and shareCount <= 16 for the inventory state or descriptor; for the multi-entry state require a sole threshold slot, equal thresholds and the carrier selected by its disclosure floor; the personal reshared descriptor additionally requires personal holders, a personal threshold state and 2 <= shareThreshold < shareCount <= 16` |
 
   - [12]
     - `order`: 13
@@ -3070,6 +3070,7 @@ profile. A mismatch in either direction refuses recovery.
 Before opening carriers, a Deep Archive reader requires every selected input
 to be a readable QVCT and the key list to be empty. The authenticated envelope
 must contain exactly one threshold-recovery slot matching the committed route.
+The share and fragment thresholds must agree at stage 9, join 12.3.
 A sealed substitution, an additional route or a profile mismatch refuses the
 attempt before output. No product creator emits this profile. Independent
 physical custody, absence of retained copies and long-term public authentication
@@ -3689,7 +3690,7 @@ The committed vectors make the statements above executable. An independent reade
 - `deepArchiveCorpus`
   - `format`: `quantum-vault-v31-deep-archive-corpus/v1`
   - `path`: `docs/schema/corpus/v3/m2/deep-archive/index.json`
-  - `sha3_512`: `66d39e061302ec3d5e9d2348af20979cefaded86dc4ba6eb8e2f46d394647a0a4daa6fc7ccde3de71d1bb845514e31287a6a6da32939ef2ff661095f8d7b8b76`
+  - `sha3_512`: `9106fee2016c34328223a0600b2e10a78828546399ff2e156315017231a97efc1d8a75b04019cfca277ef92852629355d868fb3145c80b0f5fb4b571c3115b01`
   - `status`: `exploratory-disabled`
 - `m2RecoveryIntentCorpus`
   - `format`: `quantum-vault-v3-m2-recovery-intent/v1`
@@ -3805,7 +3806,7 @@ The committed vectors make the statements above executable. An independent reade
 
 ### Candidate suite admission and successor objects
 
-A reader selects a suite by the exact registered code within its wire family, or by the complete registered identifier in a JSON object. Each operation checks the lifecycle before using candidate keys or cryptographic providers. Unknown values, experimental-range codes and reserved suites have separate diagnostic details. A candidate provider cannot turn a reserved suite into an available one. The generated tables in both languages derive from the [closed suite registry](../tests/experiments/suite-registry/registry.json).
+A reader selects a suite by the exact registered code within its wire family, or by the complete registered identifier in a JSON object. Each operation checks the lifecycle before using candidate keys or cryptographic providers. Unknown values, experimental-range codes and reserved suites have separate diagnostic details. A candidate provider cannot turn a reserved suite into an available one. The generated tables in both languages derive from the [closed suite registry](schema/v3/suites/registry.json).
 
 | Boundary | Implemented behavior |
 | --- | --- |

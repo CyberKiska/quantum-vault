@@ -28,16 +28,16 @@ const MAX_PAYLOAD_FRAME_BYTES = MAX_PAYLOAD_PLAINTEXT_BYTES
   + PAYLOAD_FRAME_PREFIX_BYTES;
 const MAX_FRAGMENT_FRAME_BYTES = 8_590_659_620;
 const AUTHORITATIVE_CONTROL_SCHEMA_SHA3_512 = Object.freeze({
-  archiveState: 'c5cac3bfca9f5362efe5e3d5f0de9cb28df64e55d0eb602771079f8314c042a28d38cbd426aff21cfda6b14cc4d80fe99b220bc5f34663e9eb9db340b4bfb07d',
+  archiveState: '820ef2bd09aa7987d319c2c0f42fa35591b485262042d4d65e49919e815eaca317aa9d6df18aa45516d437d380e0c3ac3d0e9b642aa6d51cdb48a0a71c232bfb',
   commonTypes: 'd4f76d1348249ade2cf2396cbe300d1c2ad4877471307b420f3a5fc605713af6d1a3640fd7b79c4a24dd3a2dd9c22e539912a6ad8254eb63cf54177854d60994',
   custodyCohort: '28d778c01b1e48cc180a4eabe1efa0caca8e6c2b4c8fd68a0a9fb5948248c5d9bb454088196d21143a1b74e9c5c83278a19e474256d705cd7c3529665e52f48b',
 });
 const AUTHORITATIVE_REGISTRY_TRANSITION_SHA3_512 = Object.freeze({
-  algorithms: '68ed68dc10198b7cdd946530a1d95f207d59de4c30a5c1d9e326e8c2ac6e64062079fc6df47aef51a57162d6a16d6b493f95342c5d9c87ca3c7a50850984a696',
+  algorithms: '627e9f64cb1cb1269bb5ddbf546d28b0f94d6195d136385dce0b0f3dac7421463c1ff0950bd99f1ea06bc73625ca6a9aef24f4eea32aef0edd5d30f9c9a35320',
   errorCodes: '2634355677b0af5d3623a793ab0a26d9bd2937cc1d8207f1004549d415304c9bd4a578ec4c1a42517ee0d7f207f1857441742524c0dc33e87200f91c384a7c52',
   objectTypes: 'cf82d459ef12161093aba60ab61b3953ad95439659546591b43a2ce795cb4b17c4d36e28b881f48ea639de6e24ebad7983b5b737ff4ebb585c20c2173f144008',
-  preimages: 'd1c30b649fe2ffe46c91eda04b165c7ec4eb2e07228673d6e4cfbb9fd111811f9e3d0621cb9f3e062dac5149e6058b63d9b56f6f7f067dcef99d8655ce350b89',
-  signaturePurposes: 'ea760240d5324b21ff7bea0dc204c30e090758700dd40de785bb889a63bbfe06de46b84b2e293e4712b90ce825740a0ecbe2f88a52a6a0e334500c09dd49ce6e',
+  preimages: '358b62d3c66d114c4c0a902f72a4d5d59909249dfb7af1ece9f0f05f99a11b3bfb00a670a6af75c6194f7d0d70f269d545e2cc1c31a5a4d92024e0003db0fa77',
+  signaturePurposes: 'e69158ceae29a759ce50ab11040d562f98c644f1aaa5b2012b671495d11e5d5f88d3e4cd5f8e2881ce79505753013a386efeeed3bc1d3c5811187f45e4ab4335',
 });
 
 const REGISTRY_ELIGIBILITY_ARRAYS = Object.freeze({
@@ -659,7 +659,7 @@ export function verifyRegistryDocuments(
     }
     assert(Array.isArray(entry.enablementAdrs) && entry.enablementAdrs.every((id) => OWNER_ADR.test(id)), `signature purpose ${entry.purpose}/${entry.contextMode} has invalid enablement ADRs`);
   }
-  assert(purposeIndex.size === 18, 'signature purpose registry must contain all 18 ADR 010 context rows');
+  assert(purposeIndex.size === 19, 'expected 18 ADR 010 contexts and the personal reshare receipt');
 
   assertAuthoritativeRegistryTransitionContracts({
     algorithms,

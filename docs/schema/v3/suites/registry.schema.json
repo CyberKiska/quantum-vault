@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://quantum-vault.invalid/experiments/suite-registry-v2.schema.json",
+  "$id": "https://quantum-vault.local/schema/v3/suites/registry.schema.json",
   "type": "object",
   "additionalProperties": false,
   "required": [

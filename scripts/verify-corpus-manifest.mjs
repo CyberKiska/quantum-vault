@@ -66,7 +66,7 @@ const BINARY_CORPORA = Object.freeze([
     status: 'exploratory-disabled',
   },
   {
-    count: 8,
+    count: 13,
     format: 'quantum-vault-v31-deep-archive-corpus/v1',
     member: 'deepArchiveCorpus',
     path: 'docs/schema/corpus/v3/m2/deep-archive/index.json',

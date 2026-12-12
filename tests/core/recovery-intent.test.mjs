@@ -194,7 +194,8 @@ test('Deep Archive pins select the exact state profile and refuse ambiguity', as
   const legacy = { expectedCohortRef: deep.expectedCohortRef };
   assert.equal(admit({ capsules: [capsule], recoveryIntent: deep }).eligibleCapsuleCount, 1);
   assert.throws(() => admit({ capsules: [capsule], recoveryIntent: legacy }), errorIs('unanchored'));
-  const invalid = (await readFile(prefix + 'extra-slot-0.qvct')).subarray(16);
-  await assert.rejects(verified(invalid), errorIs('policy-ineligible'));
+  for (const name of ['extra-slot-0.qvct', 'unequal-0.qvct']) {
+    await assert.rejects(verified((await readFile(prefix + name)).subarray(16)), errorIs('policy-ineligible'));
+  }
   await assert.rejects(verified((await readFile(prefix + 'positive-0.qvct')).subarray(16), 'qvcs'), errorIs('policy-ineligible'));
 });

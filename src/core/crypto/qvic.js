@@ -971,8 +971,7 @@ async function verifyParsedQvic({
     checked(12, 3, envelope.manifest.slots.length === 1
       && (!multiEntry || (carrierKind === 'qvct') === (state.minimumDisclosureProfileId === DISCLOSURE_PROFILE_IDS.transparentAudit))
       && (!transparentRequired || carrierKind === 'qvct')
-      && (![PERSONAL_THRESHOLD_PROFILE_ID, PERSONAL_MULTI_ENTRY_PROFILE_ID, PERSONAL_INVENTORY_PROFILE_ID].includes(state.archiveStateProfileId)
-        || cohort.shareThreshold === cohort.fragmentRecoveryCount)
+      && cohort.shareThreshold === cohort.fragmentRecoveryCount
       // Either side of the inventory pairing admits only personal holders and at most 16 capsules.
       && (!(inventory || inventoryState) || (cohort.participantSetRef === null && cohort.ceremonyResultRef === null
         && cohort.shareCount <= PERSONAL_MAXIMUM_CAPSULES))

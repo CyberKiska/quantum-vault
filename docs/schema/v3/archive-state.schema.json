@@ -73,7 +73,7 @@
     "archiveId": { "$ref": "common-types.schema.json#/$defs/hex32" },
     "archiveStateProfileId": { "enum": ["QV-ARCHIVE-STATE-v1", "QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1", "QV-PERSONAL-TRANSPARENT-THRESHOLD-v1", "QV-PERSONAL-MULTI-ENTRY-v1", "QV-PERSONAL-TRANSPARENT-INVENTORY-v1"] },
     "canonicalizationProfileId": { "const": "QV-JSON-RFC8785-v1" },
-    "cryptoSuiteId": { "$ref": "common-types.schema.json#/$defs/asciiId" },
+    "cryptoSuiteId": { "const": "QV-ARCHIVE-CRYPTO-SUITE-v3-candidate-1" },
     "disclosurePolicyId": { "const": "QV-DISCLOSURE-FLOOR-SUCCESSOR-ONLY-EXPLICIT-EXPORT-v1" },
     "envelopeRef": { "$ref": "#/$defs/envelopeRef" },
     "formatGeneration": { "const": 3 },
@@ -104,7 +104,7 @@
       ]
     },
     "representationManifestRef": { "$ref": "#/$defs/representationManifestRef" },
-    "representationProfileId": { "$ref": "common-types.schema.json#/$defs/asciiId" },
+    "representationProfileId": { "const": "QV-PRIVATE-REPRESENTATION-v1" },
     "schema": { "const": "quantum-vault-archive-state/v3" },
     "version": { "const": 3 }
   },

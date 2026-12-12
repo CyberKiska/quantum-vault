@@ -67,6 +67,7 @@ export const SIGNATURE_PURPOSE_ROWS = Object.freeze([
   row('governance-root-issuance', 'genesis consistency only', 'governance-root', null, null, 'same-target', 'reserved-disabled'),
   row('governance-root-rotation', 'governed', 'governance-root', null, 'governance-policy', 'governance-root', 'reserved-disabled'),
   row('governance-statement-issuance', 'governed', 'governance-statement', null, 'governance-policy', 'governance-root', 'reserved-disabled'),
+  row('personal-reshare-continuity', 'independently-retained-owner', 'custody-cohort', null, null, null, 'reserved-disabled'),
   row('recipient-route-acceptance', 'governed', 'recipient-route-acceptance', 'transformation-plan', 'action-policy', 'governance-root', 'reserved-disabled'),
   row('recipient-route-acceptance', 'local-attribution', 'recipient-route-acceptance', null, null, null, 'reserved-disabled'),
   row('stewardship-decision-authorization', 'governed', 'stewardship-decision', null, 'stewardship-policy', 'governance-root', 'reserved-disabled'),
@@ -189,15 +190,15 @@ export function readSignatureInput({ bytes, digestProvider, candidateSuiteId = n
     governanceRootRef: normalizeNullableReference(input.authorizationContext.governanceRootRef),
     policyRef: normalizeNullableReference(input.authorizationContext.policyRef),
   });
-  let purposeRow;
+  if (receipt !== (input.purpose === 'personal-reshare-continuity')) {
+    failArchiveObject(ARCHIVE_OBJECT_ERROR_CODES.UNSUPPORTED_PROFILE);
+  }
   if (receipt) {
     if (!compareTypedReferences(input.target, input.continuityRecord.successor.cohortRef) || Object.values(context).some(value => value !== null)) {
       failArchiveObject(ARCHIVE_OBJECT_ERROR_CODES.RELATIONSHIP_INVALID);
     }
-    purposeRow = { contextMode: 'independently-retained-owner', eligibility: 'reserved-disabled' };
-  } else {
-    purposeRow = resolvePurposeRow(input, context);
   }
+  const purposeRow = resolvePurposeRow(input, context);
 
   const fields = Object.freeze([
     Object.freeze({ id: 1, type: 'ASCII_ID', value: SIGNATURE_REQUEST_PROFILE_ID }),
