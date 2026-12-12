@@ -3056,6 +3056,29 @@ An ML-KEM-1024 opening key crosses the provider boundary as the 64-byte seed `d 
 
 ## 6. Recovery
 
+### Ordinary carrier admission and continuity
+
+Ordinary recovery admits at most 17 MiB per capsule and 64 MiB in total.
+Each opened regular file within the per-file limit counts once per supplied position,
+including repeated paths, hard links and unrecognized headers. Unreadable files and
+oversized files contribute no bytes and cannot supply a share. Large recovery uses
+its own admission rules.
+
+An ordinary QVCT selection may discard a duplicate or a directly observed public
+framing or policy refusal. The standalone QVSH and QVFR collection erasure rules
+apply before collection admission. They do not authorize ignoring a nested error
+during QVIC verification. Once inside that verification, a digest mismatch,
+unattributed failure, cancellation or changed snapshot stops the transaction.
+A strict profile continues to require every selected input to pass its own rules.
+
+The default `check-reshare` policy accepts QSIG only. For a previously retained JSON receipt,
+set `"historicalReceiptProfile": "QV-PERSONAL-RESHARE-CONTINUITY-ML-DSA-87-v1"`
+in the local check configuration. This read-only profile uses the exact ASCII profile ID as
+the ML-DSA-87 native context and signs the canonical record. QSIG uses an empty native
+context and signs the complete signature input. A format mismatch ends verification.
+Never derive the policy or the expected owner key from the receipt. Verify both cohorts
+separately. A valid statement alone cannot establish which successor is current.
+
 ### Deep Archive candidate recovery
 
 The disabled `QV-DEEP-ARCHIVE-THRESHOLD-QVCT-v1` profile uses the existing

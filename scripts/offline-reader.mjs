@@ -31,7 +31,7 @@ import { createStreamedKit, createStreamedTransparentKit } from '../src/core/cli
 import { STREAMED_CREATION_MAXIMUM_ENTRY_BYTES } from '../src/core/crypto/qvrp.js';
 import { captureKitCreationSource, captureKitCreationSources, openCreatorSourceFile } from '../src/core/cli/lib/node-creator-source.js';
 import { PINNED_TRANSPARENT_PROFILES, PERSONAL_INVENTORY_PROFILE_ID, PERSONAL_MULTI_ENTRY_PROFILE_ID, PERSONAL_THRESHOLD_PROFILE_ID } from '../src/core/crypto/archive-objects/archive-state.js';
-import { publishPersonalReshare, verifyPersonalReshareReceipt, RESHARE_RECEIPT_MAXIMUM_BYTES, readPersonalReshareSigningKey } from '../src/core/cli/lib/node-kit-reshare.js';
+import { HISTORICAL_RECEIPT_PROFILE, publishPersonalReshare, verifyPersonalReshareReceipt, RESHARE_RECEIPT_MAXIMUM_BYTES, readPersonalReshareSigningKey } from '../src/core/cli/lib/node-kit-reshare.js';
 import { assertPaddingFloorClass, personalGeometry, personalThresholdGeometry, reshareGeometry } from '../src/core/crypto/create-archive.js';
 import { planPrivateDirectory, createDirectoryPublication, inspectDirectoryOrphan, TREE_NAMESPACE } from '../src/core/cli/lib/node-directory-publication.js';
 import { EXTERNAL_BACKUP_BYTES, validateExternalBackup } from '../src/core/crypto/recipient-keys/external-backup.js';
@@ -152,7 +152,9 @@ async function run() {
       const fields = multiple ? FIELDS[command].map((name) => name === 'source' ? 'sources' : name) : FIELDS[command];
       const optional = new Set(bounds || command === 'clean-orphan' ? ['acknowledgeUnqualifiedEnvironment'] : creating && !multiple ? ['logicalName', 'mediaType'] : []);
       if (command === 'check-reshare') {
-        optional.add('receiptSuiteId'); optional.add('ownerSlhPublicKey');
+        optional.add('receiptSuiteId'); optional.add('ownerSlhPublicKey'); optional.add('historicalReceiptProfile');
+        if (Object.hasOwn(value, 'historicalReceiptProfile') && (value.historicalReceiptProfile !== HISTORICAL_RECEIPT_PROFILE
+          || Object.hasOwn(value, 'receiptSuiteId') || Object.hasOwn(value, 'ownerSlhPublicKey'))) throw new Error();
         if (Object.hasOwn(value, 'receiptSuiteId') || Object.hasOwn(value, 'ownerSlhPublicKey')) {
           if (value.receiptSuiteId !== 'QV-QSIG-ML-DSA-87-SLH-DSA-SHA2-256s-PURE-v1'
             || typeof value.ownerSlhPublicKey !== 'string' || !path.isAbsolute(value.ownerSlhPublicKey)
@@ -278,10 +280,11 @@ async function run() {
       if (command === 'check-reshare') {
         const successorIntent = await input('successorIntent', 4096, importRecoveryIntent);
         const receiptBytes = await input('receipt', RESHARE_RECEIPT_MAXIMUM_BYTES);
-        const digestProvider = receiptBytes[0] === 0x7b ? undefined : (await createNodeRecoveryProvider({ profile: 'transparent', signal })).digestProvider;
+        if ((receiptBytes[0] === 0x7b) !== Object.hasOwn(config, 'historicalReceiptProfile')) throw new Error('receipt profile mismatch');
+        const digestProvider = config.historicalReceiptProfile ? undefined : (await createNodeRecoveryProvider({ profile: 'transparent', signal })).digestProvider;
         const ownerSlhPublicKey = config.ownerSlhPublicKey ? await input('ownerSlhPublicKey', 82) : null;
         result = { environment, continuityVerified: verifyPersonalReshareReceipt({ receiptBytes, digestProvider,
-          receiptSuiteId: config.receiptSuiteId, ownerSlhPublicKey,
+          receiptSuiteId: config.receiptSuiteId, ownerSlhPublicKey, historicalReceiptProfile: config.historicalReceiptProfile,
           ownerPublicKey, predecessorIntent: recoveryPin, successorIntent }) };
       } else {
         const preservedReader = await checkPreservedReader(root, { profile: 'transparent' });

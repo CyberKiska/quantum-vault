@@ -27,8 +27,8 @@ import { signCandidateCompositeQsig } from '../../crypto/providers/node-native-s
 
 export const RESHARE_RECEIPT_MAXIMUM_BYTES = 53_483;
 
-const PROFILE = 'QV-PERSONAL-RESHARE-CONTINUITY-ML-DSA-87-v1';
-const CONTEXT = Buffer.from(PROFILE, 'ascii');
+export const HISTORICAL_RECEIPT_PROFILE = 'QV-PERSONAL-RESHARE-CONTINUITY-ML-DSA-87-v1';
+const CONTEXT = Buffer.from(HISTORICAL_RECEIPT_PROFILE, 'ascii');
 const MAX_QVPL = 1_048_576;
 const equal = (a, b) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(b);
 const exact = (value, keys) => value && typeof value === 'object' && !Array.isArray(value)
@@ -106,8 +106,9 @@ export async function signPersonalReshareQsig({ record, digestProvider, ownerPub
 }
 
 export function verifyPersonalReshareReceipt({ receiptBytes, ownerPublicKey, predecessorIntent, successorIntent,
-  digestProvider, receiptSuiteId = SIGNATURE_SUITE_ID, ownerSlhPublicKey = null }) {
-  if (receiptBytes?.[0] !== 0x7b) {
+  digestProvider, receiptSuiteId = SIGNATURE_SUITE_ID, ownerSlhPublicKey = null, historicalReceiptProfile }) {
+  if (historicalReceiptProfile === undefined) {
+    if (receiptBytes?.[0] === 0x7b) throw new Error('expected a QSIG receipt');
     const owner = receiptSigner(receiptSuiteId, ownerPublicKey, ownerSlhPublicKey, digestProvider);
     const inspected = inspectQsig({ bytes: receiptBytes, digestProvider, candidateSuiteId: receiptSuiteId });
     if (!inspected.embeddedPublicKeyBytes || !equal(owner.raw, inspected.embeddedPublicKeyBytes)) throw new Error('wrong receipt owner');
@@ -126,13 +127,14 @@ export function verifyPersonalReshareReceipt({ receiptBytes, ownerPublicKey, pre
     if (!results.every(Boolean)) throw new Error('invalid signed continuity');
     return true;
   }
-  if (receiptSuiteId !== SIGNATURE_SUITE_ID || ownerSlhPublicKey !== null) throw new Error('legacy receipt does not satisfy the selected suite');
+  if (historicalReceiptProfile !== HISTORICAL_RECEIPT_PROFILE || receiptBytes?.[0] !== 0x7b
+    || receiptSuiteId !== SIGNATURE_SUITE_ID || ownerSlhPublicKey !== null) throw new Error('expected a historical receipt');
   const { value } = decodeCanonicalJson(receiptBytes, { maximumBytes: 16_384 });
   if (!exact(value, ['record', 'signatureHex']) || typeof value.signatureHex !== 'string'
     || !/^[0-9a-f]{9254}$/.test(value.signatureHex)) throw new Error('invalid continuity signature framing');
   const { record } = value;
   const refs = { stateRef: 'archive-state', envelopeRef: 'envelope', payloadRef: 'immutable-payload', recoveryRouteRef: 'recovery-route' };
-  if (!exact(record, ['profile', 'predecessor', 'successor', ...Object.keys(refs)]) || record.profile !== PROFILE) throw new Error('invalid continuity record');
+  if (!exact(record, ['profile', 'predecessor', 'successor', ...Object.keys(refs)]) || record.profile !== HISTORICAL_RECEIPT_PROFILE) throw new Error('invalid continuity record');
   for (const [name, kind] of Object.entries(refs)) {
     validateTypedReference(record[name]);
     if (record[name].objectType !== kind) throw new Error('invalid continuity reference');

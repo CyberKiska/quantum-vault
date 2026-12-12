@@ -37,6 +37,19 @@ test('owner-signed same-state threshold handoff and cold old/new restore with bo
   const originalCorpus = new URL('../../docs/schema/corpus/v3/m2/personal-reshare/', import.meta.url);
   files.intent = put('fixture-old', fs.readFileSync(new URL('old.json', originalCorpus)));
   files.successorIntent = put('fixture-new', fs.readFileSync(new URL('new.json', originalCorpus)));
+  const legacy = { ...files,
+    ownerPublicKey: put('legacy-owner', Buffer.from(JSON.parse(fs.readFileSync(new URL('owner-spki.json', originalCorpus))).spkiDerHex, 'hex')),
+    receipt: put('legacy-receipt', fs.readFileSync(new URL('receipt.json', originalCorpus))) };
+  const historicalReceiptProfile = 'QV-PERSONAL-RESHARE-CONTINUITY-ML-DSA-87-v1';
+  for (const [request, valid] of [[legacy, false], [{ ...legacy, historicalReceiptProfile }, true],
+    [{ ...legacy, historicalReceiptProfile, successorIntent: legacy.intent }, false],
+    [{ ...legacy, historicalReceiptProfile: 'unknown' }, false]]) {
+    const result = await call('check-reshare', request, { cold: true });
+    assert.equal(result.code === 0, valid, JSON.stringify(result));
+    const atom = spawnSync('/usr/bin/sandbox-exec', ['-p', policy, rust, '--json', 'check-reshare', '--config', config],
+      { cwd: root, env: { HOME: home, PATH: '/usr/bin:/bin' } });
+    assert.equal(atom.status === 0, valid, atom.stdout.toString());
+  }
   const owners = syntheticNativeKeys().map(k => createPublicKey(k).export({ format: 'der', type: 'spki' }));
   files.ownerPublicKey = put('fixture-ml', owners[0]);
   files.ownerSlhPublicKey = put('fixture-slh', owners[1]);
@@ -83,6 +96,7 @@ test('owner-signed same-state threshold handoff and cold old/new restore with bo
   assert.equal(transition.result.subsetsChecked, 3);
   const delivered = transition.result.outputs.filter((e) => e.kind === 'capsule').map((e) => e.outputPath);
   const verify = { intent: oldPins[0], ownerPublicKey, receipt, successorIntent: pins[0] };
+  assert.notEqual((await call('check-reshare', { ...verify, historicalReceiptProfile }, { cold: true })).code, 0);
   assert.equal((await call('check-reshare', verify, { cold: true })).result.continuityVerified, true);
   // The Rust reader checks the same suite-1 receipt from the same configuration.
   const rustCheck = () => spawnSync('/usr/bin/sandbox-exec', ['-p', policy, rust, '--json', 'check-reshare', '--config', config],

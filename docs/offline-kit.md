@@ -19,6 +19,12 @@ at all (see [Custody modes](#custody-modes)).
 
 Both readers use the independently retained cohort pin. Default kits restore one file. Named multi-entry kits restore the complete authenticated tree into a new directory. Use the separately preserved tools below for predecessor archives.
 
+Ordinary recovery admits at most 17 MiB per capsule and 64 MiB in total.
+Each opened regular file within the per-file limit counts once per supplied position,
+including repeated paths, hard links and unrecognized headers. Unreadable files and
+oversized files contribute no bytes and cannot supply a share. Large recovery uses
+its own admission rules.
+
 ### Recovering a historical archive
 
 Keep the original shards, lifecycle bundle and detached evidence together.
@@ -674,6 +680,14 @@ Run `qv reshare /absolute/config.json` with an independently retained old intent
 The canonical JSON config has `capsules` (explicit input paths), `intent`, `ownerPublicKey`, `threshold`, `capsuleDirectories` (one existing private directory for each new share), `pinOutputs` (two new files in separate private directories), `receiptOutput` (a new file in another private directory), and `acknowledgeIndependentRetention: true`. Use absolute paths. Keep old copies available until you have checked the new set. The per-file commit report identifies files made visible if publication stops.
 
 Verify the signed handoff on the receiving machine with `qv check-reshare /absolute/config.json`. Provide the independently retained old `intent` and `ownerPublicKey`, the candidate `successorIntent` and the detached `receipt`. Verify the new capsules with that successor pin and retain independent copies. The new threshold, Shamir shares and cohort pin change. The same encrypted payload, recovery route and DEK remain in use. An old quorum still recovers the original data. Removing that confidentiality path requires re-encryption.
+
+The default `check-reshare` policy accepts QSIG only. For a previously retained JSON receipt,
+set `"historicalReceiptProfile": "QV-PERSONAL-RESHARE-CONTINUITY-ML-DSA-87-v1"`
+in the local check configuration. This read-only profile uses the exact ASCII profile ID as
+the ML-DSA-87 native context and signs the canonical record. QSIG uses an empty native
+context and signs the complete signature input. A format mismatch ends verification.
+Never derive the policy or the expected owner key from the receipt. Verify both cohorts
+separately. A valid statement alone cannot establish which successor is current.
 
 The receipt is a QSIG file (`QVSG`, wrapper version 1). Its signature input is the canonical JSON `quantum-vault-signature-input/v3` object with `purpose` `personal-reshare-continuity`, `target` the successor `custody-cohort` reference, all three `authorizationContext` references `null`, and one extra member, `continuityRecord`. That record has exactly `profile` (`QV-PERSONAL-RESHARE-CONTINUITY-QSIG-v1`), the `stateRef`, `envelopeRef`, `payloadRef` and `recoveryRouteRef` shared by both cohorts, and `predecessor` and `successor`, each with exactly `cohortRef`, `shareEpoch` (0 and 1), `threshold` and `capsules` (2 ≤ threshold < capsules ≤ 16). The two cohorts must differ and so must their threshold or capsule count. The default suite is `ML-DSA-87-FIPS204-PURE-v1` (QSIG suite code 1). The composite suite (code 3) adds `componentSignerKeyRefs`, the ML-DSA-87 and SLH-DSA references in that order. Both readers verify the shared vectors `tests/experiments/composite-qsig/ml-dsa.qsig` and `noble.qsig`.
 

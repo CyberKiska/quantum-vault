@@ -14,7 +14,9 @@ test('signed continuity binds both independently pinned authentic cohorts and th
   const ownerPublicKey = Buffer.from(JSON.parse(read('owner-spki.json')).spkiDerHex, 'hex'), receiptBytes = read('receipt.json');
   const predecessorIntent = importRecoveryIntent(read('old.json'));
   const successorIntent = importRecoveryIntent(read('new.json'));
-  const options = { ownerPublicKey, receiptBytes, predecessorIntent, successorIntent };
+  const current = { ownerPublicKey, receiptBytes, predecessorIntent, successorIntent };
+  assert.throws(() => verifyPersonalReshareReceipt(current), /expected a QSIG receipt/);
+  const options = { ...current, historicalReceiptProfile: 'QV-PERSONAL-RESHARE-CONTINUITY-ML-DSA-87-v1' };
   assert.equal(verifyPersonalReshareReceipt(options), true);
   const provider = await createNodeRecoveryProvider({ profile: 'transparent' });
   const signed = JSON.parse(receiptBytes);
