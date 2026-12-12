@@ -26,7 +26,7 @@ jobs:
   paired:
     runs-on: macos-15
     env:
-      COMPANION: 8acb6de49cde215266862eb0c01af709cd13fe72
+      COMPANION: 51ba82b3327866d5855a555903f8995a6f13be1b
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -84,7 +84,8 @@ jobs:
           "$QV_READER/qv" version
           # Run the terminal cases inside an actual pseudo-terminal. Check the
           # TAP summary too, independently of the script utility's exit code.
-          script -q /dev/null bash -ec 'test -t 0; QV_TTY=1 node --test --test-concurrency=3 --test-reporter=tap tests/cli/*.test.mjs > "$RUNNER_TEMP/paired.tap"'
+          trap 'grep -E "^(not ok |# (pass|fail|skipped|cancelled|todo) )" "$RUNNER_TEMP/paired.tap" || true' EXIT
+          script -q /dev/null bash -ec 'test -t 0; QV_TTY=1 node --test --test-concurrency=1 --test-reporter=tap tests/cli/*.test.mjs > "$RUNNER_TEMP/paired.tap"'
           for field in fail skipped cancelled todo; do
             grep -qx "# $field 0" "$RUNNER_TEMP/paired.tap"
           done
