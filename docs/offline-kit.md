@@ -101,8 +101,11 @@ Default creation accepts a single entry of up to 2,000,000 bytes in each custody
 mode. At 2,000,001 bytes it reports `input-unusable` for `source` before
 publishing any kit files.
 
-By default, for a single-entry restore or verify the packaged JS reader admits up to sixteen
-capsule paths, at most 17 MiB per input and 64 MiB in total. The encoded
+For a default single-entry kit, the packaged JS reader accepts one to sixteen
+capsule paths for verify and two to sixteen for restore. It charges each admitted
+file at its initial size, up to 17 MiB each and 64 MiB in total. Repeated paths
+and hard links count separately before duplicate detection. Files that fail to
+open and files over the individual limit do not enter this budget. The encoded
 representation limit is 8 MiB, including the manifest and framing. The
 genuine maximum-size test has an 8,388,062-byte entry and 16,779,268-byte
 sealed capsules. A pair suffices with the matching backup, secret and pin.
@@ -141,8 +144,11 @@ bounded to 64 MiB per operation in the default profile, plus space for the final
 The existing small-kit path keeps its rollback storage in memory.
 For the file-backed path, an ambiguous error from the pinned provider while
 decrypting a record stops the current selection. Select an intact pair and
-run the command again. A publicly malformed spare or an unmatched recipient
-key can still be excluded individually in ordinary recovery.
+run the command again. In ordinary recovery, a directly malformed inner
+header in a transparent spare or an unmatched recipient key can be excluded
+individually. A transparent fragment or Merkle digest failure stops the
+selection even if you supplied enough other capsules. Retry with an intact
+quorum and the same independent pin.
 
 The launcher gives restore and verify a 64 MiB V8 old-generation limit and
 2 MiB semi-spaces. The OS also counts native crypto, file I/O and other
@@ -522,12 +528,13 @@ must produce the expected output digest. No alternate route is ever tried.
 
 | Status | Meaning |
 | --- | --- |
-| `opened` | the supplied key opened and authenticated it |
+| `opened` | The reader verified this capsule. Pin agreement, eligibility and sufficient coverage are separate checks. |
+| `not-evaluated` | The selection stopped before a per-input result was available. |
 | `locked-or-corrupt` | it did not open; a wrong key and damage are deliberately not distinguished |
 | `format-invalid`, `unsupported`, `resource-limit` | its outer framing is not a usable sealed capsule; `resource-limit` also names a file over the 17 MiB capsule bound, which is never read |
 | `duplicate` | An earlier input already supplied this authenticated coordinate. Default kits count it once. Named personal threshold, transparent inventory and multi-entry kits refuse the selection. |
 | `unreadable` | the file could not be opened or read |
-| `fixity-failed`, `format-invalid`, `context-mismatch` and the other public classes | a transparent capsule that does not verify; unlike a sealed one it needs no key, so its failure is named |
+| `policy-ineligible`, `format-invalid`, `resource-limit` | In ordinary transparent recovery, an observed inner header or policy check ruled out the capsule. |
 
 Choose carriers of a single kind. Mixing sealed and transparent capsules yields
 `input-unusable`. For a default 2-of-3 kit, an unopenable or duplicate input can
@@ -555,9 +562,17 @@ A refusal names its cause only when the cause is not secret:
 
 ## Publication and crash handling
 
-The publication unit is one file. Three capsules, two pins and a key export have
-seven independent outcomes. All crypto checks, source-spool cleanup and creator
-self-check precede capsule publication. Each file uses an exclusive mode-0600
+The publication unit is one file. An ordinary owner kit has seven independent
+outcomes for three capsules, the protected key, its public reference and two pins.
+The creator checks its own reconstruction before publishing capsules. Owner and
+transparent creation check the delivered subsets and full set before publishing
+either pin. Distinct-custodian creation checks reconstruction with a throwaway
+key and checks the delivered bytes and framing. Confirmation with the retained
+custodian keys is still pending. After an interruption, inspect each output.
+Zero, one or both pins may be visible. Even two visible pins do not establish
+successful readback, independent retention or a complete kit.
+
+Each file uses an exclusive mode-0600
 stage inside a new private namespace and descriptor-relative `linkat` with no
 replacement. Reads and traversal reject symlinks. This isolates parent renames;
 it does not defend a compromised process, root, malicious storage, or an attacker

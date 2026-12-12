@@ -23,6 +23,7 @@ import {
 import { assertDigestProvider } from './providers/digest-operation.js';
 import {
   BYTE_SOURCE_READ_MAXIMUM_BYTES,
+  createVerifiedSnapshotByteSource,
   isSeekableImmutableByteSource,
   isStableSnapshotByteSource,
   readByteSource,
@@ -332,6 +333,18 @@ export async function readQvctStructureSource({ source, signal }) {
 export async function openQvctSource({ source, digestProvider, resourceProfile, signal }) {
   requireOperationalQvctSource(source, resourceProfile);
   checkCancellation(signal);
+  if (!isStableSnapshotByteSource(source, digestProvider)) {
+    // Refuse invalid outer framing before scanning a raw callback. The verified
+    // view covers the full carrier, including the header and later fragment reads.
+    await readQvctStructureSource({ source, signal });
+    ({ source } = await createVerifiedSnapshotByteSource({ source, resourceProfile, digestProvider, signal }));
+  }
+  return openQvctSnapshot({ source, digestProvider, resourceProfile, signal });
+}
+
+// Batch admission has already checked every snapshot against the original
+// provider before preflight binds its operations to a separate frozen object.
+async function openQvctSnapshot({ source, digestProvider, resourceProfile, signal }) {
   let firstIdentity;
   let secondIdentity;
   let success = false;
@@ -469,10 +482,8 @@ async function consumeVerifiedBatch({ consume, info, opened }) {
   } finally { disposeVerifiedBatch(opened); }
 }
 
-// `excludeUnopened` (recovery only): a carrier whose inner capsule fails verification, or repeats one already
-// verified, contributes nothing instead of failing the batch, and `report.carrierStatuses` names it by carrier
-// position: `opened`, `duplicate`, or the carrier's own public failure class (nothing here is secret). Every other
-// failure still fails the batch.
+// Recovery may exclude duplicates and directly observed public refusals.
+// Unattributed failures abort the batch even if their public codes coincide.
 export async function withQvctRecoveryBatch({
   authorizeSecretWork,
   carriers,
@@ -525,8 +536,7 @@ export async function withQvctRecoveryBatch({
             signal,
           });
         } catch (error) {
-          if (!excludeUnopened || signal?.aborted || typeof error?.code !== 'string'
-            || error.code === ERROR_CODES.CANCELLED) throw error;
+          if (!excludeUnopened || signal?.aborted || !isPublicQvicSourceRefusal(error)) throw error;
           statuses[position] = error.code;
           continue;
         }
@@ -616,7 +626,7 @@ export async function withQvctSourceRecoveryBatch({
       checkCancellation(signal);
       let verifiedCapsule;
       try {
-        ({ verifiedCapsule } = await openQvctSource({
+        ({ verifiedCapsule } = await openQvctSnapshot({
           digestProvider: stableDigestProvider, resourceProfile, signal, source,
         }));
       } catch (error) {

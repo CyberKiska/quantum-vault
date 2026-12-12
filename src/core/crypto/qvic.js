@@ -336,7 +336,7 @@ function parseHeader(bytes, {
   enforceLocalMaximum = true,
   totalBytes = BigInt(bytes.byteLength),
 } = {}) {
-  if (bytes.byteLength < QVIC_HEADER_BYTES) failQv(ERROR_CODES.FORMAT_INVALID);
+  if (bytes.byteLength < QVIC_HEADER_BYTES) refusePublicQvic(ERROR_CODES.FORMAT_INVALID);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const descriptorLength = view.getUint32(8, false);
   const shareLength = view.getUint16(12, false);
@@ -350,7 +350,7 @@ function parseHeader(bytes, {
     || fragmentLength > QVFR_WIRE_MAXIMUM_BYTES
     || total > QVIC_WIRE_MAXIMUM_BYTES
     || (enforceLocalMaximum && totalBytes > BigInt(QVIC_LOCAL_MAXIMUM_BYTES))) {
-    failQv(ERROR_CODES.RESOURCE_LIMIT);
+    refusePublicQvic(ERROR_CODES.RESOURCE_LIMIT);
   }
   if (!timingSafeEqual(bytes.subarray(0, 4), MAGIC)
     || view.getUint16(4, false) !== 3
@@ -358,7 +358,8 @@ function parseHeader(bytes, {
     || descriptorLength === 0
     || shareLength !== QVSH_BYTES
     || view.getUint16(14, false) !== 0
-    || total !== totalBytes) failQv(ERROR_CODES.FORMAT_INVALID);
+    || total !== totalBytes) refusePublicQvic(ERROR_CODES.FORMAT_INVALID);
+  if (closureCarrierLength > BigInt(QVCL_LOCAL_MAXIMUM_BYTES)) refusePublicQvic(ERROR_CODES.RESOURCE_LIMIT);
   return Object.freeze({
     closureCarrierLength: Number(closureCarrierLength),
     descriptorLength,
@@ -370,6 +371,12 @@ function parseHeader(bytes, {
 // to an individual source. Nested digest, storage and Merkle errors can share
 // its public error code and must still abort the complete selection.
 const PUBLIC_SOURCE_REFUSALS = new WeakSet();
+function refusePublicQvic(code) {
+  const error = new QvError(code);
+  PUBLIC_SOURCE_REFUSALS.add(error);
+  throw error;
+}
+
 export function isPublicQvicSourceRefusal(error) {
   return PUBLIC_SOURCE_REFUSALS.has(error);
 }
@@ -455,10 +462,10 @@ export async function readQvicSource({ source, digestProvider, signal }) {
     failQv(ERROR_CODES.FORMAT_INVALID);
   }
   if (source.byteLength < BigInt(QVIC_HEADER_BYTES)) {
-    failQv(ERROR_CODES.FORMAT_INVALID);
+    refusePublicQvic(ERROR_CODES.FORMAT_INVALID);
   }
   if (source.byteLength > QVIC_WIRE_MAXIMUM_BYTES) {
-    failQv(ERROR_CODES.RESOURCE_LIMIT);
+    refusePublicQvic(ERROR_CODES.RESOURCE_LIMIT);
   }
   const headerBytes = await readByteSource({
     length: QVIC_HEADER_BYTES,
@@ -475,14 +482,7 @@ export async function readQvicSource({ source, digestProvider, signal }) {
   let share;
   let shareBytes;
   try {
-    let header;
-    try {
-      header = parseHeader(headerBytes, { enforceLocalMaximum: false, totalBytes: source.byteLength });
-      if (header.closureCarrierLength > QVCL_LOCAL_MAXIMUM_BYTES) failQv(ERROR_CODES.RESOURCE_LIMIT);
-    } catch (error) {
-      if (error instanceof QvError) PUBLIC_SOURCE_REFUSALS.add(error);
-      throw error;
-    }
+    const header = parseHeader(headerBytes, { enforceLocalMaximum: false, totalBytes: source.byteLength });
     let offset = BigInt(QVIC_HEADER_BYTES);
     descriptorBytes = await readSourceRange({
       length: header.descriptorLength, offset, signal, source,
@@ -631,9 +631,6 @@ export function createQvicStreamRouter({
             enforceLocalMaximum: false,
             totalBytes: BigInt(innerCapsuleLength),
           });
-          if (header.closureCarrierLength > QVCL_LOCAL_MAXIMUM_BYTES) {
-            failQv(ERROR_CODES.RESOURCE_LIMIT);
-          }
           descriptorBytes = new Uint8Array(header.descriptorLength);
           shareBytes = new Uint8Array(QVSH_BYTES);
           closureBytes = new Uint8Array(header.closureCarrierLength);
@@ -861,10 +858,9 @@ function sameReference(left, right) {
 
 function requireJoin(condition, code = ERROR_CODES.CONTEXT_MISMATCH) {
   if (condition) return;
-  const error = new QvError(code);
   // Stage 9, join 12.3 inspects the clear carrier kind and the slot count.
-  if (code === ERROR_CODES.POLICY_INELIGIBLE) PUBLIC_SOURCE_REFUSALS.add(error);
-  throw error;
+  if (code === ERROR_CODES.POLICY_INELIGIBLE) refusePublicQvic(code);
+  failQv(code);
 }
 
 function recordFor(verifiedClosure, reference) {
@@ -1098,6 +1094,7 @@ async function verifyParsedQvic({
       && rebuilt.treeProfileId === cohort.rootDescriptor.treeProfileId && rebuilt.hashAlgorithmId === cohort.rootDescriptor.hashAlgorithmId
       && timingSafeEqual(hashes[descriptor.capsuleIndex], own), ERROR_CODES.FIXITY_FAILED);
   }
+  checkCancellation(signal);
   const verified = disabledResult({
     carrierKind,
     capsule,

@@ -189,7 +189,6 @@ export async function createArchiveKit({ sourceBytes, revalidateSource, entryLay
     const { value: referenceReadback } = decodeCanonicalJson(readLocalFile({ adapter,
       filePath: publicReferencePath, maximum: 4096 }), { maximumBytes: 4096 });
     if (!compareTypedReferences(referenceReadback, keyRef)) throw new Error('public reference readback mismatch');
-    publishPins({ publish, adapter, pins, intentBytes, signal });
     // Every check reads the delivered files again, not the creator's in-memory copies.
     if (outputs.filter((o) => o.kind === 'capsule').length !== geometry.capsules) throw new Error('delivered capsule count differs');
     const deliveredPaths = outputs.filter((o) => o.kind === 'capsule').map((o) => o.outputPath);
@@ -211,6 +210,7 @@ export async function createArchiveKit({ sourceBytes, revalidateSource, entryLay
         } });
     } finally { keyReadbackForChecks.fill(0); }
     if (checks.subsets.some((r) => !r.recovered) || checks.fullSet !== true) throw new Error('delivery readback mismatch');
+    publishPins({ publish, adapter, pins, intentBytes, signal });
     check(signal);
     testOnlyFault('complete');
     const retainedReader = await checkPreservedReader(preservedReader.directory,
@@ -402,7 +402,6 @@ export async function createTransparentKit({ sourceBytes, revalidateSource, entr
         if (!framed || !identical) throw new Error('capsule readback mismatch');
       } finally { bytes.fill(0); }
     }
-    publishPins({ publish, adapter, pins, intentBytes, signal });
     // Every check reads the delivered files again, not the creator's in-memory copies.
     const deliveredPaths = outputs.filter((o) => o.kind === 'capsule').map((o) => o.outputPath);
     const recoverySnapshot = importRecoveryIntent(intentBytes);
@@ -416,6 +415,7 @@ export async function createTransparentKit({ sourceBytes, revalidateSource, entr
         } finally { for (const bytes of capsules) bytes.fill(0); }
       } });
     if (checks.subsets.some((r) => !r.recovered) || checks.fullSet !== true) throw new Error('delivery readback mismatch');
+    publishPins({ publish, adapter, pins, intentBytes, signal });
     check(signal);
     testOnlyFault('complete');
     const retainedReader = await checkPreservedReader(preservedReader.directory,
