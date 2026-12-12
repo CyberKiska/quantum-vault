@@ -5,7 +5,7 @@ import path from 'node:path';
 import { canonicalizeJsonToBytes as canonical } from '../../crypto/manifest/jcs.js';
 import { decodeCanonicalJson } from '../../crypto/format/canonical-json.js';
 import { compareTypedReferences, validateTypedReference } from '../../crypto/digest-profile.js';
-import { PERSONAL_MAXIMUM_CAPSULES, PERSONAL_THRESHOLD_PROFILE_ID } from '../../crypto/archive-objects/archive-state.js';
+import { permitsArchiveTransition, PERSONAL_MAXIMUM_CAPSULES, PERSONAL_THRESHOLD_PROFILE_ID } from '../../crypto/archive-objects/archive-state.js';
 import { emitResharedPersonalCohort, reshareGeometry } from '../../crypto/create-archive.js';
 import { checkCancellation as check } from '../../crypto/common.js';
 import { exportRecoveryIntent } from '../../crypto/recovery-intent.js';
@@ -161,7 +161,8 @@ async function authenticateSet({ capsules, recoveryIntent, provider, signal }) {
 
 export async function preparePersonalReshare({ capsules, recoveryIntent, provider, threshold, count, ownerPublicKey, privateKey, signal, receiptSuiteId = SIGNATURE_SUITE_ID, ownerSlhPublicKey = null, slhPrivateKey = null }) {
   const geometry = reshareGeometry(threshold, count);
-  if (recoveryIntent.expectedArchiveStateProfileId !== PERSONAL_THRESHOLD_PROFILE_ID || provider.profile !== 'transparent'
+  if (!permitsArchiveTransition('reshare', recoveryIntent.expectedArchiveStateProfileId, PERSONAL_THRESHOLD_PROFILE_ID)
+    || provider.profile !== 'transparent'
     || !Array.isArray(capsules) || capsules.length < 2 || capsules.length > PERSONAL_MAXIMUM_CAPSULES || privateKey?.type !== 'private' || privateKey.asymmetricKeyType !== 'ml-dsa-87'
     || !readOwner(ownerPublicKey).equals(createPublicKey(privateKey))) throw new Error('unusable predecessor or owner authority');
   const input = [], verified = [], borrowed = [];

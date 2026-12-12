@@ -3056,6 +3056,21 @@ An ML-KEM-1024 opening key crosses the provider boundary as the 64-byte seed `d 
 
 ## 6. Recovery
 
+### Local maintenance policy
+
+The following is a closed list. A missing edge, including an unknown profile or
+a cross-profile migration, is denied. A profile match alone grants no authority.
+
+| Operation | From and to | Independent checks | Preserved subject |
+| --- | --- | --- | --- |
+| `rotate` | `QV-ARCHIVE-STATE-v1` | Exact cohort pin, authenticated old personal sealed carrier, distinct new recipient key | Inner bytes, suite 1, padded class, state and cohort pin |
+| `reshare` | `QV-PERSONAL-TRANSPARENT-THRESHOLD-v1` | Verified old quorum at epoch 0, changed geometry, owner signing key and separate successor pin | State, recovery route, envelope and encrypted payload |
+
+Resharing generates fresh shares at epoch 1. Rotation and resharing leave existing
+copies recoverable. A leaked data key or a change of authenticated payload requires
+fresh encryption. A pin identifies a cohort under an independent provenance
+assumption. It cannot establish freshness, prevent rollback or resist coercion.
+
 ### Ordinary carrier admission and continuity
 
 Ordinary recovery admits at most 17 MiB per capsule and 64 MiB in total.

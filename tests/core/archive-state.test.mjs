@@ -9,6 +9,7 @@ import {
 } from '../../src/core/crypto/archive-objects/common.js';
 import {
   ARCHIVE_STATE_MAXIMUM_BYTES,
+  permitsArchiveTransition,
   readArchiveState,
 } from '../../src/core/crypto/archive-objects/archive-state.js';
 import { canonicalizeJsonToBytes } from '../../src/core/crypto/manifest/jcs.js';
@@ -244,4 +245,17 @@ test('explicit successor binds the exact sealed floor, cohort and independent st
   }
   for (const ids of [[], [1], ['UNKNOWN'], [v.floorId, 'UNKNOWN']]) assert.throws(() => reseal(ids, state.reference));
   assert.throws(() => reseal(suiteIds, historical.reference));
+});
+
+test('maintenance allows only the two directed profile edges', () => {
+  const ordinary = 'QV-ARCHIVE-STATE-v1', personal = 'QV-PERSONAL-TRANSPARENT-THRESHOLD-v1';
+  const allowed = [];
+  for (const op of ['rotate', 'reshare', 'migrate', 'ROTATE']) {
+    for (const from of [ordinary, personal, 'unknown', undefined]) {
+      for (const to of [ordinary, personal, 'unknown']) {
+        if (permitsArchiveTransition(op, from, to)) allowed.push([op, from, to]);
+      }
+    }
+  }
+  assert.deepEqual(allowed, [['rotate', ordinary, ordinary], ['reshare', personal, personal]]);
 });
