@@ -57,6 +57,14 @@ jobs:
           curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 \
             https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz -o "$archive"
           third_party/openssl/build.sh "$archive"
+          # The static provider deliberately omits command-line tools. Use
+          # the same digest-checked source for the independent PKCS#8 test.
+          cd "$RUNNER_TEMP"
+          tar -xzf "$archive"
+          cd openssl-3.5.10
+          ./Configure darwin64-arm64-cc no-shared no-tests no-docs no-autoload-config
+          make -j3 build_sw > "$RUNNER_TEMP/openssl-build.log"
+          apps/openssl version
       - name: Compare generated registries, corpus and packaged readers
         working-directory: js
         shell: bash
@@ -76,7 +84,18 @@ jobs:
             if grep -Eq 'deterministic-test-vectors|fault-injection' "$RUNNER_TEMP/features"; then exit 1; fi
           )
           export QV_RUST_BIN="$QV_RUST_ROOT/target/debug/qvault-cli" QV_REQUIRE_RUST=1
-          export QV_READER="$RUNNER_TEMP/reader" QV_QUALIFY=1
+          # The cold-recovery sandbox denies the runner home and its temp directory.
+          scratch=$(mktemp -d /tmp/qv-paired.XXXXXX)
+          cleanup() {
+            if [[ -f "$RUNNER_TEMP/paired.tap" ]]; then
+              grep -E "^(not ok |# (pass|fail|skipped|cancelled|todo) )|# SKIP" "$RUNNER_TEMP/paired.tap" || true
+            fi
+            rm -rf "$scratch"
+          }
+          trap cleanup EXIT
+          export QV_READER="$(cd "$scratch" && pwd -P)/reader" QV_QUALIFY=1
+          export QV_OPENSSL="$RUNNER_TEMP/openssl-3.5.10/apps/openssl"
+          test -x "$QV_OPENSSL"
           node scripts/build-offline-reader.mjs "$QV_READER"
           export QV_NATIVE="$QV_READER/posix.node"
           test -x "$QV_RUST_BIN"
@@ -84,12 +103,12 @@ jobs:
           "$QV_READER/qv" version
           # Run the terminal cases inside an actual pseudo-terminal. Check the
           # TAP summary too, independently of the script utility's exit code.
-          trap 'grep -E "^(not ok |# (pass|fail|skipped|cancelled|todo) )" "$RUNNER_TEMP/paired.tap" || true' EXIT
           script -q /dev/null bash -ec 'test -t 0; QV_TTY=1 node --test --test-concurrency=1 --test-reporter=tap tests/cli/*.test.mjs > "$RUNNER_TEMP/paired.tap"'
           for field in fail skipped cancelled todo; do
             grep -qx "# $field 0" "$RUNNER_TEMP/paired.tap"
           done
           grep -Ex '# pass [1-9][0-9]*' "$RUNNER_TEMP/paired.tap"
+          node scripts/verify-rust-maximum.mjs > "$RUNNER_TEMP/maximum.json"
   # The check that main requires: "verify / verify-build" passes only when every test leg passed.
   verify-build:
     needs: [test, paired]
