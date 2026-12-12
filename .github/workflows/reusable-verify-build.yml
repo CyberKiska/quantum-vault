@@ -26,7 +26,7 @@ jobs:
   paired:
     runs-on: macos-15
     env:
-      COMPANION: d147b472864be1e0511a11ebf34de1afcd370ca9
+      COMPANION: 8acb6de49cde215266862eb0c01af709cd13fe72
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -79,7 +79,8 @@ jobs:
           export QV_READER="$RUNNER_TEMP/reader" QV_QUALIFY=1
           node scripts/build-offline-reader.mjs "$QV_READER"
           export QV_NATIVE="$QV_READER/posix.node"
-          test -x "$QV_RUST_BIN" && test -s "$QV_NATIVE"
+          test -x "$QV_RUST_BIN"
+          test -s "$QV_NATIVE"
           "$QV_READER/qv" version
           # Run the terminal cases inside an actual pseudo-terminal. Check the
           # TAP summary too, independently of the script utility's exit code.
